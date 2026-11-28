@@ -5,7 +5,12 @@ public sealed class DeviceActionQueue
 {
     public static readonly string[] Navigation=["open-assistant","open-collective","open-profile","open-avatars"];
     public static readonly string[] Allowed=[..Navigation,"signal-device","open-app-settings","show-device-info"];
-    public sealed record Item(Guid Id,Guid Owner,Guid Source,Guid Target,string Action,DateTimeOffset Expires,string State);
+    private static readonly string[] ReceiveAllowed=[..Allowed,"avatar-handoff"];
+    public sealed record AvatarSnapshot(string Motion,string Mood,double PhaseSeconds)
+    {
+        public bool Valid()=>Motion is ("idle" or "wave" or "nod" or "walk" or "sit" or "dance")&&Mood is ("neutral" or "happy" or "sad" or "angry" or "surprised")&&double.IsFinite(PhaseSeconds)&&PhaseSeconds>=0&&PhaseSeconds<=3600;
+    }
+    public sealed record Item(Guid Id,Guid Owner,Guid Source,Guid Target,string Action,DateTimeOffset Expires,string State,AvatarSnapshot? Avatar=null);
     private sealed record Lease(DateTimeOffset Expires,string[] Actions);
     private readonly object gate=new();
     private readonly Dictionary<Guid,Item> items=new();
@@ -24,9 +29,9 @@ public sealed class DeviceActionQueue
     public bool Presence(Guid owner,Guid session,bool enabled,DateTimeOffset now,string[]? actions=null)
     {
         if(owner==Guid.Empty||session==Guid.Empty)return false;
-        var supported=actions??Navigation;
-        if(enabled&&(supported.Length==0||supported.Length>Allowed.Length||supported.Distinct(StringComparer.Ordinal).Count()!=supported.Length||
-            supported.Any(a=>!Allowed.Contains(a,StringComparer.Ordinal))))return false;
+        var supported=actions??[..Navigation,"avatar-handoff"];
+        if(enabled&&(supported.Length==0||supported.Length>ReceiveAllowed.Length||supported.Distinct(StringComparer.Ordinal).Count()!=supported.Length||
+            supported.Any(a=>!ReceiveAllowed.Contains(a,StringComparer.Ordinal))))return false;
         lock(gate)
         {
             Prune(now);var key=(owner,session);
@@ -55,6 +60,16 @@ public sealed class DeviceActionQueue
             if(!receiving.TryGetValue((owner,target),out var lease)||!lease.Actions.Contains(action,StringComparer.Ordinal))return null;
             if(items.Count>=500||items.Values.Count(i=>i.Owner==owner)>=20)return null;
             var item=new Item(Guid.NewGuid(),owner,source,target,action,now.AddMinutes(2),"pending");
+            items.Add(item.Id,item);return item;
+        }
+    }
+    public Item? Handoff(Guid owner,Guid source,Guid target,AvatarSnapshot snapshot,DateTimeOffset now)
+    {
+        if(owner==Guid.Empty||source==Guid.Empty||target==Guid.Empty||source==target||!snapshot.Valid())return null;
+        lock(gate){
+            Prune(now);
+            if((!receiving.TryGetValue((owner,target),out var lease)||!lease.Actions.Contains("avatar-handoff",StringComparer.Ordinal))||items.Count>=500||items.Values.Count(i=>i.Owner==owner)>=20)return null;
+            var item=new Item(Guid.NewGuid(),owner,source,target,"avatar-handoff",now.AddMinutes(2),"pending",snapshot);
             items.Add(item.Id,item);return item;
         }
     }
