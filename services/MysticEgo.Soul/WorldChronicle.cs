@@ -117,13 +117,13 @@ public sealed partial class WorldAuthorityStore
         using var db=Open(path,SqliteOpenMode.ReadOnly);
         using var tx=db.BeginTransaction(deferred:true);
         using var cmd=db.CreateCommand();cmd.Transaction=tx;
-        cmd.CommandText="SELECT length(payload),payload FROM world_authority WHERE singleton=1 AND revision>0";
-        WorldPresenceFeed? feed;
+        cmd.CommandText="SELECT length(payload),payload,revision FROM world_authority WHERE singleton=1 AND revision>0";
+        WorldPresenceFeed? feed;long revision;
         using(var row=cmd.ExecuteReader())
         {
             if(!row.Read()||row.IsDBNull(0)||row.GetInt64(0) is <=0 or >WorldPresenceFeedReader.MaxBytes)
                 return new(false,null,0);
-            feed=JsonSerializer.Deserialize<WorldPresenceFeed>((byte[])row.GetValue(1),WorldPresenceFeedReader.Json);
+            feed=JsonSerializer.Deserialize<WorldPresenceFeed>((byte[])row.GetValue(1),WorldPresenceFeedReader.Json);revision=row.GetInt64(2);
         }
         var view=new WorldPresenceFeedReader(clock).Project(feed,account);
         if(!view.SnapshotAvailable||view.Presence is null||feed is null)return view;
@@ -131,7 +131,7 @@ public sealed partial class WorldAuthorityStore
         var placement=feed.Snapshot.Placements.SingleOrDefault(p=>p.AccountId==account&&p.Presence.EntityId==entity);
         if(placement is null)return view;
         var lore=QueryChronicle(cmd,placement.Presence.WorldId,null,null,8).Entries;
-        var journey=PlayerWorldJourneyProjection.Project(feed,account,lore);
+        var journey=PlayerWorldJourneyProjection.Project(feed,account,revision,lore);
         var remaining=(int)Math.Floor((feed.PublishedUtc.AddSeconds(15)-clock.GetUtcNow()).TotalSeconds);
         return remaining>0?view with {Journey=journey,FreshForSeconds=Math.Min(view.FreshForSeconds,remaining)}:new(false,null,0);
     }

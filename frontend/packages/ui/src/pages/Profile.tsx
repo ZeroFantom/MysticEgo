@@ -172,7 +172,7 @@ export function ProfilePage(){
       </Panel>
     </div>
     <Panel title="Путешествие души" aside={<button type="button" className="btn secondary" onClick={reloadProfile}>Обновить</button>}>
-      <WorldJourneyPanel key={game.id} data={personal.world}/>
+      <WorldJourneyPanel key={game.id} data={personal.world} onAction={async(q,revision,action)=>{try{await api.request('/collective/world/quest',{method:'POST',body:JSON.stringify({questId:q.questId,revision,kind:q.kind,action})})}finally{reloadProfile()}}}/>
     </Panel>
     <Panel title="Задания осколка">
       <div className="quest-options">{quests.value?.map(item=><button className={'btn secondary '+(quest===item.id?'selected':'')} key={item.id}

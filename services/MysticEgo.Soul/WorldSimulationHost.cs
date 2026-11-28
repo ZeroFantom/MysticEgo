@@ -12,9 +12,10 @@ public sealed record SimulationBatchResult(bool Applied,long Revision);
 public sealed class WorldSimulationHost(WorldAuthorityStore store,WorldSimulationCore core,TimeProvider clock,NpcRoutinePlanner? routines=null,NpcInitiativePlanner? initiatives=null)
     : BackgroundService
 {
-    private sealed record Batch(long Expected,WorldSimulationEvent[] Events,TaskCompletionSource<SimulationBatchResult> Completion);
+    private sealed record Batch(long Expected,WorldSimulationEvent[] Events,TaskCompletionSource<SimulationBatchResult> Completion,bool RequireLive);
     private readonly Channel<Batch> queue=Channel.CreateBounded<Batch>(new BoundedChannelOptions(128)
     {SingleReader=true,SingleWriter=false,FullMode=BoundedChannelFullMode.Wait});
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,byte> playerPending=new();
     private long activeRevision;
     private int accepting;
     public bool Running=>Volatile.Read(ref accepting)==1;
@@ -22,7 +23,9 @@ public sealed class WorldSimulationHost(WorldAuthorityStore store,WorldSimulatio
 
     /// <summary>Once queued, cancellation of the caller does not cancel the batch.
     /// Caller must reconcile uncertain results from durable revision; never blindly replay.</summary>
-    public Task<SimulationBatchResult> Submit(long expected,IReadOnlyList<WorldSimulationEvent> events)
+    public Task<SimulationBatchResult> Submit(long expected,IReadOnlyList<WorldSimulationEvent> events)=>Enqueue(expected,events,false);
+
+    private Task<SimulationBatchResult> Enqueue(long expected,IReadOnlyList<WorldSimulationEvent> events,bool requireLive)
     {
         if(!Running||expected<0||events is null||events.Count is <1 or >64)
             return Task.FromResult(new SimulationBatchResult(false,ActiveRevision));
@@ -37,9 +40,30 @@ public sealed class WorldSimulationHost(WorldAuthorityStore store,WorldSimulatio
             _=>e
         }).ToArray();
         var completion=new TaskCompletionSource<SimulationBatchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if(!queue.Writer.TryWrite(new(expected,copy,completion)))
+        if(!queue.Writer.TryWrite(new(expected,copy,completion,requireLive)))
             completion.TrySetResult(new(false,ActiveRevision));
         return completion.Task;
+    }
+
+    /// <summary>Authenticated human account only. No client actor, player, world or reward
+    /// selection. The core checks ownership and the exact live quest again when applying.</summary>
+    public async Task<SimulationBatchResult> SubmitPlayerQuest(Guid account,long expected,Guid questId,string kind,string action)
+    {
+        if(account==Guid.Empty||questId==Guid.Empty||expected<=0||!Running||ActiveRevision!=expected)
+            return new(false,ActiveRevision);
+        WorldSimulationEvent? e=(kind,action) switch
+        {
+            ("individual","accept")=>new AcceptNpcVisitQuest(questId,account),
+            ("individual","complete")=>new CompleteNpcVisitQuest(questId,account),
+            ("individual","cancel")=>new CancelNpcVisitQuest(questId,account),
+            ("collective","accept")=>new AcceptCollectiveQuest(questId,account),
+            ("collective","complete")=>new CompleteCollectiveQuest(questId,account),
+            ("collective","cancel")=>new CancelCollectiveQuest(questId,account),
+            _=>null
+        };
+        if(e is null||playerPending.Count>=128||!playerPending.TryAdd(account,0))return new(false,ActiveRevision);
+        try{return await Enqueue(expected,[e],true);}
+        finally{playerPending.TryRemove(account,out _);}
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -59,6 +83,13 @@ public sealed class WorldSimulationHost(WorldAuthorityStore store,WorldSimulatio
                     {batch.Completion.TrySetResult(new(false,ActiveRevision));break;}
                     try
                     {
+                        if(batch.RequireLive)
+                        {
+                            var current=store.Current();var now=clock.GetUtcNow();
+                            if(ActiveRevision!=batch.Expected||current is null||current.Revision!=batch.Expected||
+                                current.Feed.PublishedUtc<=now.AddSeconds(-15)||current.Feed.PublishedUtc>now.AddSeconds(2))
+                            {batch.Completion.TrySetResult(new(false,ActiveRevision));continue;}
+                        }
                         var ok=core.Apply(batch.Expected,batch.Events,out var revision);
                         if(ok)Interlocked.Exchange(ref activeRevision,revision);
                         else if(ActiveRevision!=revision)Interlocked.Exchange(ref activeRevision,0);

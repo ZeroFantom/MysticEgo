@@ -13,6 +13,7 @@ public sealed record WorldPresenceFeed(DateTimeOffset PublishedUtc,SpiritualWorl
 public sealed record WorldPresenceRead(bool SnapshotAvailable,SpiritualPresenceView? Presence,int FreshForSeconds)
 {
     public PlayerWorldJourney? Journey {get;init;}
+    public bool QuestActionsAvailable {get;init;}
 }
 
 public sealed class WorldPresenceFeedReader(TimeProvider clock)
