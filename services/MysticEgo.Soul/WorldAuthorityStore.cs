@@ -8,7 +8,7 @@ public sealed record WorldAuthorityRevision(long Revision,WorldPresenceFeed Feed
 /// <summary>Durable single-world authority contract. Only a trusted simulation writer may construct
 /// and publish; no HTTP/MCP or player mutation endpoint. Full snapshots are authoritative: an absent
 /// entity is retired forever, not temporarily unloaded. Use a private local SQLite database.</summary>
-public sealed class WorldAuthorityStore
+public sealed partial class WorldAuthorityStore
 {
     private readonly string path;
     private readonly TimeProvider clock;
@@ -40,6 +40,16 @@ public sealed class WorldAuthorityStore
             );
             CREATE INDEX IF NOT EXISTS world_npc_initiatives_account ON world_npc_initiatives(account,created);
             CREATE INDEX IF NOT EXISTS world_npc_initiatives_tick ON world_npc_initiatives(tick);
+            CREATE TABLE IF NOT EXISTS world_chronicle (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                world TEXT NOT NULL, event_id TEXT NOT NULL,
+                title TEXT NOT NULL, from_area TEXT NOT NULL, to_area TEXT NOT NULL,
+                phase INTEGER NOT NULL CHECK(phase BETWEEN 1 AND 3),
+                tick INTEGER NOT NULL CHECK(tick>=0),
+                revision INTEGER NOT NULL CHECK(revision>0),
+                UNIQUE(world,event_id,phase)
+            );
+            CREATE INDEX IF NOT EXISTS world_chronicle_world ON world_chronicle(world,sequence);
             """;
         cmd.ExecuteNonQuery();
     }
@@ -182,6 +192,7 @@ public sealed class WorldAuthorityStore
         using var cmd=db.CreateCommand();cmd.Transaction=tx;
         cmd.CommandText="SELECT revision,payload FROM world_authority WHERE singleton=1";
         long tick=0;
+        SpiritualWorldSnapshot? previous=null;
         using(var row=cmd.ExecuteReader())
         {
             if(!row.Read())return false;
@@ -191,7 +202,7 @@ public sealed class WorldAuthorityStore
             {
                 var old=JsonSerializer.Deserialize<WorldPresenceFeed>((byte[])row.GetValue(1),WorldPresenceFeedReader.Json);
                 if(old is null||old.SimulationTick<0)return false;
-                tick=old.SimulationTick;
+                tick=old.SimulationTick;previous=old.Snapshot;
             }
         }
         // Preserve logical time across gameplay mutations, inside the same transaction.
@@ -237,6 +248,7 @@ public sealed class WorldAuthorityStore
         cmd.Parameters.AddWithValue("$next",expected+1);cmd.Parameters.AddWithValue("$payload",bytes);
         cmd.Parameters.AddWithValue("$expected",expected);
         if(cmd.ExecuteNonQuery()!=1)return false;
+        if(!AppendChronicle(cmd,previous,copy.Snapshot,tick,expected+1))return false;
         tx.Commit();revision=expected+1;return true;
     }
 }

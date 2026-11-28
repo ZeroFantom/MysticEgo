@@ -5,7 +5,11 @@ public enum WorldEventPhase { Scheduled, Active, Resolved, Expired }
 /// <summary>Approved one-time world event. A directed passage is closed during the
 /// logical time window unless an approved collective quest resolves it first.</summary>
 public sealed record WorldEventDefinition(string EventId,string WorldId,string Title,
-    string FromArea,string ToArea,long StartTick,long EndTick,string? ResolutionQuestDefinitionId=null);
+    string FromArea,string ToArea,long StartTick,long EndTick,string? ResolutionQuestDefinitionId=null)
+{
+    // Explicit operator approval of the title and outcome for an in-world public chronicle.
+    public bool PublishChronicle {get;init;}
+}
 public sealed record WorldEventState(WorldEventDefinition Definition,WorldEventPhase Phase,Guid? ResolvedByQuestId=null);
 internal sealed record RefreshWorldEvents:WorldSimulationEvent;
 

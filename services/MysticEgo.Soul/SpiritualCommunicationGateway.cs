@@ -34,7 +34,10 @@ public sealed record SpiritualContactPage(Guid Revision, IReadOnlyList<Spiritual
 public sealed record SpiritualHistoryItem(Guid MessageId,string Direction,string Text,DateTimeOffset CreatedUtc);
 // Profiles originate exclusively in the trusted simulation, not player speech or generated output.
 public sealed record SpiritualNpcProfile(string EntityId,string Personality,string SpeechStyle,
-    IReadOnlyList<string> KnownFacts,bool RecallDialogue=false);
+    IReadOnlyList<string> KnownFacts,bool RecallDialogue=false)
+{
+    public bool RecallLocalChronicle {get;init;}
+}
 public sealed record SpiritualNpcCharacter(string Personality,string SpeechStyle,IReadOnlyList<string> KnownFacts,bool RecallDialogue);
 public sealed record SpiritualNpcMemory(string PlayerSpeech,string NpcSpeech);
 public sealed record SpiritualNpcTurn(Guid MessageId,string NpcName,string Text,Guid Revision)

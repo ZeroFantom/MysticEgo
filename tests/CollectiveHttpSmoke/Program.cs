@@ -39,6 +39,7 @@ await NpcQuestRewardSmoke.Run();
 NpcQuestChainSmoke.Run();
 await CollectiveVisitQuestSmoke.Run();
 await DynamicWorldEventSmoke.Run();
+WorldChronicleSmoke.Run();
 SpiritualDialogueSmoke.Run();
 SpiritualNpcMemorySmoke.Run();
 
