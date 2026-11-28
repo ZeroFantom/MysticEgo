@@ -148,7 +148,11 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
                     Add($"{key}-{platform}", $"MysticEgo-{product}-{suffix}.{extension}", extension);
                 Add(platform, $"MysticEgo-{(cloudDesk ? "CloudDesk" : "Desktop")}-{suffix}.zip", "zip");
             }
-            if (downloads.Count == products.Length * 2 + 2) break;
+            if (!cloudDesk && !downloads.ContainsKey("android") && assets.OfType<JsonObject>().Any(a =>
+                a["name"]?.ToString()=="MysticEgo-Mobile-Android.apk" && a["state"]?.ToString()=="uploaded" &&
+                System.Text.RegularExpressions.Regex.IsMatch(a["digest"]?.ToString()??"", @"^sha256:[a-f0-9]{64}$")))
+                Add("android","MysticEgo-Mobile-Android.apk","apk");
+            if (downloads.Count == products.Length * 2 + 2 + (cloudDesk ? 0 : 1)) break;
         }
         return downloads;
     }
