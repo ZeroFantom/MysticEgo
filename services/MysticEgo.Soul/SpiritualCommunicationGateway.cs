@@ -14,6 +14,8 @@ public sealed record SpiritualWorldSnapshot(IReadOnlyList<WorldPlacement> Placem
     public IReadOnlyList<SpiritualAreaLabel> AreaLabels { get; init; } = [];
     public IReadOnlyList<SpiritualNpcProfile> NpcProfiles { get; init; } = [];
     public IReadOnlyList<NpcInitiativeConsent> NpcInitiativeConsents { get; init; } = [];
+    public IReadOnlyList<NpcRelationship> NpcRelationships { get; init; } = [];
+    public IReadOnlyList<Guid> NpcRelationshipReceipts { get; init; } = [];
 }
 public sealed record SpiritualAreaLabel(string WorldId,string AreaId,string Name);
 public sealed record SpiritualPublicContact(string Name,string Kind,string Reachability);
@@ -36,6 +38,7 @@ public sealed record SpiritualNpcTurn(Guid MessageId,string NpcName,string Text,
 {
     public SpiritualNpcCharacter? Character {get;init;}
     public IReadOnlyList<SpiritualNpcMemory> Memory {get;init;}=[];
+    public NpcRelationshipContext Relationship {get;init;}=NpcRelationshipPolicy.Describe(null);
 }
 public sealed record SpiritualSendRequest(Guid RequestId, string RecipientId, string Text);
 public enum SpiritualSendStatus { Unavailable, Accepted }
@@ -67,6 +70,7 @@ public sealed class SpiritualCommunicationGateway(TimeProvider clock, SpiritualM
     private Dictionary<string, string> labels = new(StringComparer.Ordinal);
     private Dictionary<(string World,string Area),string> areas=new();
     private Dictionary<string,SpiritualNpcCharacter> npcProfiles=new(StringComparer.Ordinal);
+    private Dictionary<(Guid Account,string Player,string Npc),NpcRelationship> npcRelationships=new();
     private readonly Dictionary<(Guid Account, Guid Request), Entry> requests = new();
     private readonly Queue<Entry> pending = new();
     private readonly Dictionary<Guid, SpiritualMessage> delivered = new();
@@ -147,10 +151,24 @@ public sealed class SpiritualCommunicationGateway(TimeProvider clock, SpiritualM
                 !entities.TryGetValue(consent.NpcId,out var npc)||npc.Presence.Kind!=SpiritualParticipantKind.Npc||
                 player.Presence.WorldId!=npc.Presence.WorldId||!consentPairs.Add((consent.PlayerId,consent.NpcId)))
                 throw new ArgumentException("Invalid initiative consent.");
+        if(snapshot.NpcRelationships is null||snapshot.NpcRelationships.Count>NpcRelationshipPolicy.MaxRelationships||
+            snapshot.NpcRelationshipReceipts is null||snapshot.NpcRelationshipReceipts.Count>NpcRelationshipPolicy.MaxReceipts||
+            snapshot.NpcRelationshipReceipts.Any(id=>id==Guid.Empty)||
+            snapshot.NpcRelationshipReceipts.Distinct().Count()!=snapshot.NpcRelationshipReceipts.Count)
+            throw new ArgumentException("Invalid relationship state.");
+        var nextRelationships=new Dictionary<(Guid,string,string),NpcRelationship>();
+        foreach(var relation in snapshot.NpcRelationships)
+            if(relation is null||!NpcRelationshipPolicy.Valid(relation)||
+                !entities.TryGetValue(relation.PlayerId,out var rp)||rp.AccountId!=relation.AccountId||
+                rp.Presence.Kind!=SpiritualParticipantKind.Player||
+                !entities.TryGetValue(relation.NpcId,out var rn)||rn.Presence.Kind!=SpiritualParticipantKind.Npc||
+                rp.Presence.WorldId!=rn.Presence.WorldId||
+                !nextRelationships.TryAdd((relation.AccountId,relation.PlayerId,relation.NpcId),relation))
+                throw new ArgumentException("Invalid NPC relationship.");
         lock (gate)
         {
             if (!presence.TryReplace(expected, placements, out revision)) return false;
-            active = nextActive; permissions = nextPermissions; friends = nextFriends; labels = nextLabels; areas=nextAreas; npcProfiles=nextProfiles;
+            active = nextActive; permissions = nextPermissions; friends = nextFriends; labels = nextLabels; areas=nextAreas; npcProfiles=nextProfiles; npcRelationships=nextRelationships;
             snapshotReady = true;
             return true;
         }
@@ -321,7 +339,9 @@ public sealed class SpiritualCommunicationGateway(TimeProvider clock, SpiritualM
             if(row is null||!labels.TryGetValue(row.Message.RecipientId,out var name))return null;
             var character=npcProfiles.GetValueOrDefault(row.Message.RecipientId);
             var memory=character?.RecallDialogue==true?journal!.NpcMemory(row,6):[];
-            return new(messageId,name,row.Message.Text,presence.Version){Character=character,Memory=memory};
+            return new(messageId,name,row.Message.Text,presence.Version){Character=character,Memory=memory,
+                Relationship=NpcRelationshipPolicy.Describe(npcRelationships.GetValueOrDefault(
+                    (account,row.Message.SenderId,row.Message.RecipientId)))};
         }
     }
 

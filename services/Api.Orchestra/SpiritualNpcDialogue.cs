@@ -27,6 +27,7 @@ public sealed class SpiritualNpcDialogue(SpiritualCommunicationGateway gateway,W
         {
             var dialogue=JsonSerializer.Serialize(new{npc=turn.NpcName,personality=character.Personality,
                 speechStyle=character.SpeechStyle,knownFacts=character.KnownFacts,
+                relationship=turn.Relationship,
                 previousDialogue=character.RecallDialogue?turn.Memory.Skip(skip).ToArray():[],
                 playerSpeech=turn.Text},options);
             if(rules.Length+dialogue.Length<=5000)return new("npc",rules+dialogue,[],300);

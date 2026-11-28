@@ -3,7 +3,10 @@ namespace MysticEgo.Soul;
 // Explicit consent for one owned incarnation and one NPC. Trusted caller must obtain
 // player authorization; a simulation operator cannot infer consent from friendship.
 public sealed record NpcInitiativeConsent(Guid AccountId,string PlayerId,string NpcId);
-public sealed record NpcInitiativeRule(string RuleId,string NpcId,string WorldId,string AreaId,string Text);
+public sealed record NpcInitiativeRule(string RuleId,string NpcId,string WorldId,string AreaId,string Text)
+{
+    public int MinimumTrust {get;init;}=-100;
+}
 
 /// <summary>Approved scripted greetings only. Never accepts model output or chat text.</summary>
 public sealed class NpcInitiativePlanner
@@ -21,7 +24,7 @@ public sealed class NpcInitiativePlanner
         static bool Text(string? s,int max)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=max&&
             s==s.Trim()&&!s.Any(char.IsControl);
         return r is not null&&Text(r.RuleId,80)&&Text(r.NpcId,256)&&Text(r.WorldId,256)&&
-            Text(r.AreaId,256)&&Text(r.Text,500);
+            Text(r.AreaId,256)&&Text(r.Text,500)&&r.MinimumTrust is >=-100 and <=100;
     }
     internal static IEnumerable<NpcInitiativeConsent> Targets(SpiritualWorldSnapshot s,NpcInitiativeRule rule)
     {
@@ -33,9 +36,11 @@ public sealed class NpcInitiativePlanner
         var players=s.Placements.Where(x=>x.Presence.Kind==SpiritualParticipantKind.Player)
             .ToDictionary(x=>x.Presence.EntityId,StringComparer.Ordinal);
         var active=s.ActiveEmbodiments.ToDictionary(x=>x.AccountId,x=>x.EntityId);
+        var trust=s.NpcRelationships.ToDictionary(x=>(x.AccountId,x.PlayerId,x.NpcId),x=>x.Trust);
         foreach(var consent in s.NpcInitiativeConsents.OrderBy(c=>c.PlayerId,StringComparer.Ordinal))
             if(consent.NpcId==rule.NpcId&&players.TryGetValue(consent.PlayerId,out var player)&&
                 player.AccountId==consent.AccountId&&active.GetValueOrDefault(consent.AccountId)==consent.PlayerId&&
+                trust.GetValueOrDefault((consent.AccountId,consent.PlayerId,rule.NpcId))>=rule.MinimumTrust&&
                 grants.Contains((rule.NpcId,consent.PlayerId))&&grants.Contains((consent.PlayerId,rule.NpcId))&&
                 SpiritualConnectionPolicy.Evaluate(npc.Presence,player.Presence,false)==SpiritualConnectionDecision.Local)
                 yield return consent;

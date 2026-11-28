@@ -33,6 +33,7 @@ await WorldSimulationSmoke.Run();
 await WorldSimulationHostSmoke.Run();
 NpcRoutineSmoke.Run();
 NpcInitiativeSmoke.Run();
+NpcRelationshipSmoke.Run();
 SpiritualDialogueSmoke.Run();
 SpiritualNpcMemorySmoke.Run();
 

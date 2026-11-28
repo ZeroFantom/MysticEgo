@@ -56,6 +56,8 @@ public sealed class WorldSimulationCore
         var profiles=previous.NpcProfiles.ToDictionary(x=>x.EntityId,StringComparer.Ordinal);
         var grants=previous.Permissions.Select(x=>(x.SenderId,x.RecipientId)).ToHashSet();
         var consents=previous.NpcInitiativeConsents.ToHashSet();
+        var relationships=previous.NpcRelationships.ToDictionary(x=>(x.AccountId,x.PlayerId,x.NpcId));
+        var relationshipReceipts=previous.NpcRelationshipReceipts.ToHashSet();
         var friends=previous.Friendships.Select(x=>Pair(x.FirstId,x.SecondId)).ToHashSet();
         // Retire then respawn in one batch is also prohibited.
         var removed=new HashSet<string>(StringComparer.Ordinal);
@@ -98,6 +100,9 @@ public sealed class WorldSimulationCore
                     grants.RemoveWhere(x=>x.SenderId==retire.EntityId||x.RecipientId==retire.EntityId);
                     friends.RemoveWhere(x=>x.First==retire.EntityId||x.Second==retire.EntityId);
                     consents.RemoveWhere(x=>x.PlayerId==retire.EntityId||x.NpcId==retire.EntityId);
+                    foreach(var key in relationships.Keys.Where(k=>k.PlayerId==retire.EntityId||k.NpcId==retire.EntityId).ToArray())
+                        relationships.Remove(key);
+                    // Keep receipts after retirement: old outcomes can never be applied again.
                     break;
                 case SetSpiritualPermission grant:
                     if(grant.SenderId==grant.RecipientId||!placements.TryGetValue(grant.SenderId,out var sender)||
@@ -106,6 +111,22 @@ public sealed class WorldSimulationCore
                         (sender.AccountId is null&&recipient.AccountId is null))return false;
                     if(grant.Allowed)grants.Add((grant.SenderId,grant.RecipientId));
                     else grants.Remove((grant.SenderId,grant.RecipientId));
+                    break;
+                case RecordNpcRelationshipOutcome outcome:
+                    if(outcome.EventId==Guid.Empty||outcome.AccountId==Guid.Empty||
+                        relationshipReceipts.Count>=NpcRelationshipPolicy.MaxReceipts||relationshipReceipts.Contains(outcome.EventId)||
+                        !placements.TryGetValue(outcome.PlayerId,out var op)||op.AccountId!=outcome.AccountId||
+                        op.Presence.Kind!=SpiritualParticipantKind.Player||
+                        active.GetValueOrDefault(outcome.AccountId)!=outcome.PlayerId||
+                        !placements.TryGetValue(outcome.NpcId,out var on)||on.Presence.Kind!=SpiritualParticipantKind.Npc||
+                        SpiritualConnectionPolicy.Evaluate(op.Presence,on.Presence,false)!=SpiritualConnectionDecision.Local||
+                        !profiles.ContainsKey(outcome.NpcId))return false;
+                    var relationKey=(outcome.AccountId,outcome.PlayerId,outcome.NpcId);
+                    if(!relationships.ContainsKey(relationKey)&&relationships.Count>=NpcRelationshipPolicy.MaxRelationships)return false;
+                    var prior=relationships.GetValueOrDefault(relationKey)??new NpcRelationship(
+                        outcome.AccountId,outcome.PlayerId,outcome.NpcId,0,0);
+                    if(NpcRelationshipPolicy.Apply(prior,outcome.Outcome) is not { } updated)return false;
+                    relationships[relationKey]=updated;relationshipReceipts.Add(outcome.EventId);
                     break;
                 case SetNpcInitiativeConsent consent:
                     if(consent.AccountId==Guid.Empty||!placements.TryGetValue(consent.PlayerId,out var cp)||
@@ -137,7 +158,8 @@ public sealed class WorldSimulationCore
             ContactLabels=names.Select(x=>new SpiritualContactLabel(x.Key,x.Value)).ToArray(),
             AreaLabels=placements.Values.Select(p=>(p.Presence.WorldId,p.Presence.AreaId)).Distinct()
                 .Select(x=>new SpiritualAreaLabel(x.WorldId,x.AreaId,areas[x])).ToArray(),
-            NpcProfiles=profiles.Values.ToArray(),NpcInitiativeConsents=consents.ToArray()
+            NpcProfiles=profiles.Values.ToArray(),NpcInitiativeConsents=consents.ToArray(),
+            NpcRelationships=relationships.Values.ToArray(),NpcRelationshipReceipts=relationshipReceipts.Order().ToArray()
         };
         try{return store.TryPublish(expected,next,out revision);}
         catch(ArgumentException){return false;}
