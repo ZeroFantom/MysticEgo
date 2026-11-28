@@ -6,7 +6,7 @@ import {useApp,useRemote} from '../app/context';
 import './desktop-downloads.css';
 import {AndroidDownloadCard} from '../app/MobileAppOffer';
 
-type DownloadAsset={tag:string;url:string;fileName?:string;format?:'exe'|'run'|'zip'};
+type DownloadAsset={tag:string;url:string;fileName?:string;format?:'exe'|'run'|'zip'|'apk'};
 type Downloads=Partial<Record<string,DownloadAsset>>;
 const publicApps=[
   {name:'AuditDesktop',icon:ShieldCheck,tone:'audit',description:'Личное рабочее пространство аудитора. Войдите в MysticEgo, чтобы запустить личный Audit и открыть его панель прямо из приложения.',
@@ -71,16 +71,16 @@ export function PublicDesktopDownloads({scope=''}:{scope?:string}={}){
     </nav>
     <header className="desktop-download-hero">
       <div className="desktop-download-hero-copy">
-        <p className="desktop-download-kicker"><Laptop size={22} aria-hidden="true"/> MysticEgo / Desktop</p>
+        <p className="desktop-download-kicker"><Laptop size={22} aria-hidden="true"/> MysticEgo / Apps</p>
         <h1>Приложения MysticEgo</h1>
-        <p>Выберите нужное приложение и ОС. Windows: запустите EXE. Linux x64: запустите скачанный RUN-файл через bash. Среды выполнения включены. Если установщика пока нет, доступен прежний ZIP.</p>
+        <p>Выберите нужное приложение и ОС. Windows: запустите EXE. Linux x64: запустите скачанный RUN-файл через bash. Среды выполнения включены. Для Android доступна отдельная карточка приложения. Если установщика для ПК пока нет, доступен прежний ZIP.</p>
         <a className="desktop-download-jump" href="#applications"><Download size={18} aria-hidden="true"/> Выбрать приложение</a>
       </div>
     </header>
     <section id="applications" className="desktop-download-content" aria-labelledby="desktop-applications-title">
       <h2 id="desktop-applications-title">Скачивание приложений</h2>
       {error&&<p role="status">Не удалось получить актуальные ссылки GitHub. <button className="btn secondary" onClick={()=>retry(value=>value+1)}>Повторить</button></p>}
-      <div className="desktop-download-grid">{publicApps.map(app=><AppCard key={app.name} app={app} downloads={downloads} loading={!downloads&&!error}/>)}<AndroidDownloadCard/></div>
+      <div className="desktop-download-grid">{publicApps.map(app=><AppCard key={app.name} app={app} downloads={downloads} loading={!downloads&&!error}/>)}<AndroidDownloadCard asset={downloads?.android} loading={!downloads&&!error} unavailable={error}/></div>
     </section>
     <footer className="desktop-download-footnote">Лицензия исходного кода <LicenseLink/>.</footer>
   </main>;
