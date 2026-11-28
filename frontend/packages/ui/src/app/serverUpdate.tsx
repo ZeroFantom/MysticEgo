@@ -24,6 +24,23 @@ export function transientUpdateError(error:unknown){
 const Context=createContext<{pending:Pending|null;reloading:boolean;statusText:string;stopTracking:()=>void;approve:(request:Request,status:UpdateState,viaPlan?:boolean)=>Promise<void>}|null>(null);
 export const useServerUpdate=()=>useContext(Context);
 
+function UpdateTrackingDialog({pending,statusText,onClose}:{pending:Pending;statusText:string;onClose:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const element=dialog.current;
+    if(!element)return;
+    if(!element.open)element.showModal();
+    return()=>{if(element.open)element.close()};
+  },[]);
+  return <dialog ref={dialog} className="browser-consent update-tracking-dialog" aria-labelledby="update-tracking-title"
+    onCancel={event=>{event.preventDefault();onClose()}}>
+    <h2 id="update-tracking-title">Обновление {targetLabel[pending.target]} · {pending.tag}</h2>
+    <p role="status" aria-live="polite">{statusText}</p>
+    <p>Начато: {new Date(pending.startedAt).toLocaleTimeString()}. Проверка до 20 минут.</p>
+    <button className="btn secondary" type="button" onClick={onClose}>Прекратить отслеживание (не отменяет установку)</button>
+  </dialog>;
+}
+
 export function ServerUpdateProvider({children}:{children:ReactNode}){
   const {api,mode,preferenceScope}=useApp();
   const notify=useNoticeFeed()?.notify;
@@ -110,5 +127,5 @@ export function ServerUpdateProvider({children}:{children:ReactNode}){
     timer=window.setTimeout(()=>void poll(pending),2000);
     return ()=>{canceled=true;window.clearTimeout(timer)};
   },[api,pending,notify,key]);
-  return <Context.Provider value={{pending,reloading,approve,statusText,stopTracking:()=>{setReloading(false);save(null)}}}>{children}{pending&&<aside role="status" className="browser-consent"><strong>Обновление {targetLabel[pending.target]} · {pending.tag}</strong><p>{statusText}</p><p>Начато: {new Date(pending.startedAt).toLocaleTimeString()}. Проверка до 20 минут.</p><button className="btn secondary" onClick={()=>{setReloading(false);save(null)}}>Прекратить отслеживание (не отменяет установку)</button></aside>}</Context.Provider>;
+  return <Context.Provider value={{pending,reloading,approve,statusText,stopTracking:()=>{setReloading(false);save(null)}}}>{children}{pending&&<UpdateTrackingDialog pending={pending} statusText={statusText} onClose={()=>{setReloading(false);save(null)}}/>}</Context.Provider>;
 }
