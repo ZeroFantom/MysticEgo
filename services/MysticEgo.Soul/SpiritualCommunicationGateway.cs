@@ -18,6 +18,7 @@ public sealed record SpiritualWorldSnapshot(IReadOnlyList<WorldPlacement> Placem
     public IReadOnlyList<Guid> NpcRelationshipReceipts { get; init; } = [];
     public IReadOnlyList<NpcVisitQuest> NpcVisitQuests { get; init; } = [];
     public IReadOnlyList<CollectiveVisitQuest> CollectiveQuests { get; init; } = [];
+    public IReadOnlyList<WorldEventState> WorldEvents { get; init; } = [];
 }
 public sealed record SpiritualAreaLabel(string WorldId,string AreaId,string Name);
 public sealed record SpiritualPublicContact(string Name,string Kind,string Reachability);
@@ -213,6 +214,21 @@ public sealed class SpiritualCommunicationGateway(TimeProvider clock, SpiritualM
                     throw new ArgumentException("Invalid collective quest placement.");
             }
             if(!owners.Contains(group.Leader))throw new ArgumentException("Invalid collective quest leader.");
+        }
+        if(snapshot.WorldEvents is null||snapshot.WorldEvents.Count>WorldEventPolicy.MaxEvents)
+            throw new ArgumentException("Invalid world events.");
+        var eventIds=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var worldEvent in snapshot.WorldEvents)
+        {
+            if(worldEvent is null||!WorldEventPolicy.Valid(worldEvent.Definition)||!Enum.IsDefined(worldEvent.Phase)||
+                !eventIds.Add(worldEvent.Definition.EventId)||
+                (worldEvent.Phase==WorldEventPhase.Resolved)!=worldEvent.ResolvedByQuestId.HasValue)
+                throw new ArgumentException("Invalid world event state.");
+            if(worldEvent.ResolvedByQuestId is Guid questId&&
+                !snapshot.CollectiveQuests.Any(q=>q.Id==questId&&q.State==CollectiveQuestState.Completed&&
+                    q.Definition.WorldId==worldEvent.Definition.WorldId&&
+                    q.Definition.DefinitionId==worldEvent.Definition.ResolutionQuestDefinitionId))
+                throw new ArgumentException("Invalid world event resolution.");
         }
         lock (gate)
         {

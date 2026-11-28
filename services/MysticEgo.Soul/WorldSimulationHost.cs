@@ -78,6 +78,9 @@ public sealed class WorldSimulationHost(WorldAuthorityStore store,WorldSimulatio
                     if(stoppingToken.IsCancellationRequested)break;
                     var expected=ActiveRevision;
                     if(!store.TryTick(expected)){Interlocked.Exchange(ref activeRevision,0);continue;}
+                    if(!core.RefreshEvents(expected,out var eventRevision)){Interlocked.Exchange(ref activeRevision,0);continue;}
+                    Interlocked.Exchange(ref activeRevision,eventRevision);
+                    expected=eventRevision;
                     if(routines is null&&initiatives is null)continue;
                     var state=store.Current();
                     if(state is null||state.Revision!=expected||

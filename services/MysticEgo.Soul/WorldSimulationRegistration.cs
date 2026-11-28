@@ -35,7 +35,9 @@ public static class WorldSimulationRegistration
             cfg.GetSection("WorldSimulation:NpcQuests").Get<NpcVisitQuestDefinition[]>()??[]:[];
         var collective=cfg.GetValue<bool>("WorldSimulation:CollectiveQuestsEnabled")?
             cfg.GetSection("WorldSimulation:CollectiveQuests").Get<CollectiveQuestDefinition[]>()??[]:[];
-        services.AddSingleton(sp=>new WorldSimulationCore(sp.GetRequiredService<WorldAuthorityStore>(),topology,passages,quests,collective));
+        var events=cfg.GetValue<bool>("WorldSimulation:WorldEventsEnabled")?
+            cfg.GetSection("WorldSimulation:WorldEvents").Get<WorldEventDefinition[]>()??[]:[];
+        services.AddSingleton(sp=>new WorldSimulationCore(sp.GetRequiredService<WorldAuthorityStore>(),topology,passages,quests,collective,events));
         services.AddSingleton(sp=>new WorldSimulationHost(sp.GetRequiredService<WorldAuthorityStore>(),
             sp.GetRequiredService<WorldSimulationCore>(),TimeProvider.System,routines,initiatives));
         services.AddHostedService(sp=>sp.GetRequiredService<WorldSimulationHost>());

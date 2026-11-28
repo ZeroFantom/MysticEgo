@@ -23,11 +23,13 @@ public sealed class WorldSimulationCore
     private readonly HashSet<(string World,string From,string To)> passages=new();
     private readonly Dictionary<string,NpcVisitQuestDefinition> questDefinitions=new(StringComparer.Ordinal);
     private readonly Dictionary<string,CollectiveQuestDefinition> collectiveDefinitions=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,WorldEventDefinition> worldEventDefinitions=new(StringComparer.Ordinal);
     private static bool Valid(string? text,int max)=>!string.IsNullOrWhiteSpace(text)&&text.Length<=max&&
         text==text.Trim()&&!text.Any(char.IsControl);
     public WorldSimulationCore(WorldAuthorityStore store,IEnumerable<SimulationArea> topology,
         IEnumerable<SimulationPassage> connections,IEnumerable<NpcVisitQuestDefinition>? quests=null,
-        IEnumerable<CollectiveQuestDefinition>? collectiveQuests=null)
+        IEnumerable<CollectiveQuestDefinition>? collectiveQuests=null,
+        IEnumerable<WorldEventDefinition>? worldEvents=null)
     {
         this.store=store;
         foreach(var area in topology)
@@ -52,6 +54,13 @@ public sealed class WorldSimulationCore
                 !areas.ContainsKey((definition.WorldId,definition.DestinationArea))||
                 !collectiveDefinitions.TryAdd(definition.DefinitionId,definition))
                 throw new ArgumentException("Invalid collective quest definition.");
+        foreach(var definition in worldEvents??[])
+            if(!WorldEventPolicy.Valid(definition)||worldEventDefinitions.Count>=WorldEventPolicy.MaxEvents||
+                !passages.Contains((definition.WorldId,definition.FromArea,definition.ToArea))||
+                (definition.ResolutionQuestDefinitionId is { } resolution&&
+                    (!collectiveDefinitions.TryGetValue(resolution,out var group)||group.WorldId!=definition.WorldId))||
+                !worldEventDefinitions.TryAdd(definition.EventId,definition))
+                throw new ArgumentException("Invalid world event definition.");
         // Reject missing predecessors, cross-world chains and cycles at startup.
         foreach(var definition in questDefinitions.Values)
         {
@@ -65,6 +74,21 @@ public sealed class WorldSimulationCore
                 cursor=prior;
             }
         }
+    }
+
+    // All event state transitions run through the same CAS as gameplay. No revision
+    // churn when only logical time advances and the event phase is unchanged.
+    internal bool RefreshEvents(long expected,out long revision)
+    {
+        revision=expected;
+        var current=store.Current();
+        if(current is null||current.Revision!=expected){revision=current?.Revision??0;return false;}
+        var existing=current.Feed.Snapshot.WorldEvents;
+        if(existing.All(e=>WorldEventPolicy.At(e,current.Feed.SimulationTick)==e)&&
+            worldEventDefinitions.Values.All(d=>existing.Any(e=>e.Definition==d))&&
+            existing.All(e=>worldEventDefinitions.GetValueOrDefault(e.Definition.EventId)==e.Definition))
+            return true;
+        return Apply(expected,[new RefreshWorldEvents()],out revision);
     }
 
     public bool Apply(long expected,IReadOnlyList<WorldSimulationEvent> events,out long revision)
@@ -86,6 +110,13 @@ public sealed class WorldSimulationCore
         var quests=previous.NpcVisitQuests.ToDictionary(x=>x.Id);
         var groups=previous.CollectiveQuests.ToDictionary(x=>x.Id);
         var tick=current?.Feed.SimulationTick??0;
+        var worldEvents=previous.WorldEvents.ToDictionary(x=>x.Definition.EventId,StringComparer.Ordinal);
+        // Persisted definitions are immutable. Removing/changing a rule must never silently
+        // reopen a passage; an explicit migration is required even for terminal records.
+        if(worldEvents.Values.Any(e=>worldEventDefinitions.GetValueOrDefault(e.Definition.EventId)!=e.Definition))return false;
+        foreach(var definition in worldEventDefinitions.Values)
+            worldEvents.TryAdd(definition.EventId,new WorldEventState(definition,WorldEventPhase.Scheduled));
+        foreach(var key in worldEvents.Keys.ToArray())worldEvents[key]=WorldEventPolicy.At(worldEvents[key],tick);
         var friends=previous.Friendships.Select(x=>Pair(x.FirstId,x.SecondId)).ToHashSet();
         // Retire then respawn in one batch is also prohibited.
         var removed=new HashSet<string>(StringComparer.Ordinal);
@@ -138,6 +169,8 @@ public sealed class WorldSimulationCore
         {
             switch(e)
             {
+                case RefreshWorldEvents:
+                    break;
                 case SpawnWorldPlayer player:
                     if(player.AccountId==Guid.Empty||!Spawn(player.EntityId,player.WorldId,player.AreaId,player.Name,
                         SpiritualParticipantKind.Player,player.AccountId))return false;
@@ -149,7 +182,9 @@ public sealed class WorldSimulationCore
                     break;
                 case MoveWorldEntity move:
                     if(!placements.TryGetValue(move.EntityId,out var location)||
-                        !passages.Contains((location.Presence.WorldId,location.Presence.AreaId,move.DestinationArea)))return false;
+                        !passages.Contains((location.Presence.WorldId,location.Presence.AreaId,move.DestinationArea))||
+                        WorldEventPolicy.Blocks(worldEvents.Values,location.Presence.WorldId,
+                            location.Presence.AreaId,move.DestinationArea,tick))return false;
                     placements[move.EntityId]=location with {Presence=location.Presence with {AreaId=move.DestinationArea}};
                     // A visit is recorded only by a successful simulation movement after acceptance.
                     if(location.AccountId is Guid visitor&&ActivePlayer(visitor,move.EntityId))
@@ -232,6 +267,13 @@ public sealed class WorldSimulationCore
                         if(!Relationship(m.AccountId,m.PlayerId,groupDone.Definition.NpcId,m.RewardId,NpcRelationshipOutcome.Helped))
                             return false;
                     groups[groupDone.Id]=groupDone with {State=CollectiveQuestState.Completed};
+                    // Only a completion occurring during this event can resolve it; historical
+                    // completions cannot be replayed to bypass a newly scheduled restriction.
+                    foreach(var worldEvent in worldEvents.Values.Where(e=>e.Phase==WorldEventPhase.Active&&
+                        e.Definition.WorldId==groupDone.Definition.WorldId&&
+                        e.Definition.ResolutionQuestDefinitionId==groupDone.Definition.DefinitionId).ToArray())
+                        worldEvents[worldEvent.Definition.EventId]=worldEvent with
+                            {Phase=WorldEventPhase.Resolved,ResolvedByQuestId=groupDone.Id};
                     break;
                 case CancelCollectiveQuest abandon:
                     if(!groups.TryGetValue(abandon.QuestId,out var groupCancel)||
@@ -325,7 +367,8 @@ public sealed class WorldSimulationCore
                 .Select(x=>new SpiritualAreaLabel(x.WorldId,x.AreaId,areas[x])).ToArray(),
             NpcProfiles=profiles.Values.ToArray(),NpcInitiativeConsents=consents.ToArray(),
             NpcRelationships=relationships.Values.ToArray(),NpcRelationshipReceipts=relationshipReceipts.Order().ToArray(),
-            NpcVisitQuests=quests.Values.ToArray(),CollectiveQuests=groups.Values.ToArray()
+            NpcVisitQuests=quests.Values.ToArray(),CollectiveQuests=groups.Values.ToArray(),
+            WorldEvents=worldEvents.Values.OrderBy(e=>e.Definition.EventId,StringComparer.Ordinal).ToArray()
         };
         try{return store.TryPublish(expected,next,out revision);}
         catch(ArgumentException){return false;}
