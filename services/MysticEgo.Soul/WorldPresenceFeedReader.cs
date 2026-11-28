@@ -10,7 +10,10 @@ public sealed record WorldPresenceFeed(DateTimeOffset PublishedUtc,SpiritualWorl
     // Logical simulation time, not wall-clock time. Legacy snapshots start at zero.
     public long SimulationTick {get;init;}
 }
-public sealed record WorldPresenceRead(bool SnapshotAvailable,SpiritualPresenceView? Presence,int FreshForSeconds);
+public sealed record WorldPresenceRead(bool SnapshotAvailable,SpiritualPresenceView? Presence,int FreshForSeconds)
+{
+    public PlayerWorldJourney? Journey {get;init;}
+}
 
 public sealed class WorldPresenceFeedReader(TimeProvider clock)
 {
@@ -74,8 +77,7 @@ public sealed class WorldPresenceFeedReader(TimeProvider clock)
         try
         {
             ct.ThrowIfCancellationRequested();
-            var feed=WorldAuthorityStore.ReadCurrent(authorityPath);
-            return Project(feed?.Feed,account);
+            return WorldAuthorityStore.ReadPlayerJourney(authorityPath,account,clock);
         }
         catch(Exception ex) when(ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or
             JsonException or ArgumentException or InvalidOperationException or NullReferenceException or NotSupportedException)

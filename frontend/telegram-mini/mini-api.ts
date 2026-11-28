@@ -1,3 +1,4 @@
+import {validJourney,type Journey} from '../packages/ui/src/components/WorldJourney';
 // Dedicated same-origin API. No application-wide Auth headers, cookies or persisted credentials.
 const endpoint='/api/auth/messenger/telegram/mini/';
 export type MiniSession={sessionToken:string;expiresInSeconds:600};
@@ -66,7 +67,7 @@ export async function soul(token:string):Promise<SoulResponse>{
 
 export type PresenceContact={name:string;kind:'npc'|'player';reachability:'local'|'friend'};
 export type PresenceView={embodiment:string|null;area:string|null;nearby:PresenceContact[];friends:PresenceContact[]};
-export type PresenceResponse={snapshotAvailable:boolean;presence:PresenceView|null;freshForSeconds:number};
+export type PresenceResponse={snapshotAvailable:boolean;presence:PresenceView|null;freshForSeconds:number;journey?:Journey|null};
 export async function presence(token:string):Promise<PresenceResponse>{
   const response=await fetch('/api/mini/presence',{method:'POST',headers:{'Content-Type':'application/json','X-Mystic-Mini-Session':token},
     body:'{}',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
@@ -80,6 +81,7 @@ export async function presence(token:string):Promise<PresenceResponse>{
     !Number.isInteger(value.freshForSeconds)||value.freshForSeconds<0||value.freshForSeconds>15||
     (!value.snapshotAvailable&&(value.presence!==null||value.freshForSeconds!==0))||
     (value.snapshotAvailable&&value.freshForSeconds===0)||
+    (value.journey!=null&&(!value.snapshotAvailable||!value.presence||!validJourney(value.journey)))||
     (value.presence!==null&&(!value.presence||!label(value.presence.embodiment)||!label(value.presence.area)||
       !contacts(value.presence.nearby,false)||!contacts(value.presence.friends,true))))throw new MiniRequestError(502);
   return value as PresenceResponse;

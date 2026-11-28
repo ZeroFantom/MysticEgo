@@ -7,6 +7,7 @@ export type Personality={version:string;resultVersion?:string;completed:boolean;
 export type GameAttribute={id:string;label:string;group:'mind'|'social'|'body';value:number|null;locked:boolean;base:number|null;allocated:number;grade?:string;hint:string};
 export type PersonalAccount={
   profile:AccountProfile;
+  world?:import('../components/WorldJourney').WorldRead|null;
   game:{id:string;nickname:string;rank:string;level:number;state:string;created:string;expiresAt?:string;immortal:boolean;ageHours:number};
   stats:GameAttribute[];
   personality:Personality;

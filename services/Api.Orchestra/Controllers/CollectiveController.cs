@@ -37,9 +37,12 @@ public sealed class CollectiveController(
             ? registered : soul.Created;
         var immortal = soul.State == "EgoShard";
         var progress = GameProgress.Calculate(soul);
+        Response.Headers.CacheControl="no-store";
+        var world=config.GetValue<bool>("WorldAuthority:PlayerReadEnabled")?
+            await new WorldPresenceFeedReader(TimeProvider.System).ReadConfigured(config["WorldAuthority:DatabasePath"],null,id,ct):null;
         return new
         {
-            profile, progress, game = new { id, nickname = Nickname, progress.Rank, progress.Level, soul.State,
+            profile, progress, world, game = new { id, nickname = Nickname, progress.Rank, progress.Level, soul.State,
                 created, immortal, ageHours = Math.Max(0, soul.AgeHours), expiresAt = (DateTimeOffset?)null },
             stats = GameProgress.Attributes(soul),
             personality = Survey(soul)
