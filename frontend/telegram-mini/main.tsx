@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Sparkles,ShieldCheck,Compass,MessagesSquare,Backpack,ScrollText,BookOpen,Landmark,LogOut,Lock} from 'lucide-react';
+import {Sparkles,ShieldCheck,Compass,MessagesSquare,Backpack,Landmark,LogOut,Lock} from 'lucide-react';
 import {exchange,status,logout,soul,presence,MiniRequestError,type SoulResponse,type PresenceResponse} from './mini-api';
 import './mini.css';
+import {WorldJourneyPanel} from '../packages/ui/src/components/WorldJourney';
 
 type TelegramWebApp={
   initData?:string; colorScheme?:'light'|'dark'; ready?:()=>void; expand?:()=>void;
@@ -13,8 +14,6 @@ type Stage='launch'|'loading'|'linked'|'denied'|'expired'|'unavailable'|'closed'
 const sections=[
   {name:'Духовная связь',detail:'Личные диалоги',icon:MessagesSquare},
   {name:'Инвентарь',detail:'Предметы воплощения',icon:Backpack},
-  {name:'Задания',detail:'Текущие цели',icon:ScrollText},
-  {name:'Хроники',detail:'События мира',icon:BookOpen},
   {name:'Сообщества',detail:'Духовные круги',icon:Landmark}
 ];
 function App(){
@@ -186,6 +185,11 @@ function App(){
           <p className="mini-note">Снимок только для просмотра. Отправка сообщений ещё не подключена.</p>
         </div>:world?.snapshotAvailable?<p>Активное воплощение не подтверждено.</p>:<p>Обнови список доступных собеседников.</p>}
       <button className="mini-secondary" disabled={worldState==='loading'} onClick={()=>void loadWorld()}>Обновить окружение</button>
+    </section>}
+    {stage==='linked'&&<section className="mini-panel" aria-label="Путешествие души">
+      <h2><Compass size={20}/> Путешествие души</h2>
+      <WorldJourneyPanel data={world}/>
+      <button className="mini-secondary" disabled={worldState==='loading'} onClick={()=>void loadWorld()}>Обновить задания и хронику</button>
     </section>}
     {stage==='linked'&&<section aria-labelledby="sections"><div className="mini-section-heading"><h2 id="sections">Твой мир</h2><small>В разработке</small></div>
       <div className="mini-grid">{sections.map(({name,detail,icon:Icon})=><article key={name} className="mini-tile" aria-label={name+' — пока недоступно'}>

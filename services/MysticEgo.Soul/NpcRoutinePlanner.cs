@@ -55,18 +55,20 @@ public sealed class NpcRoutinePlanner
     }
 
     // Shortest directed path, stable ordinal tie-breaking; at most one passage per tick.
-    private string? NextHop(string world,string from,string to)
+    private string? NextHop(string world,string from,string to,SpiritualWorldSnapshot snapshot,long tick)
     {
         if(from==to)return null;
         var queue=new Queue<(string Area,string First)>();
         var visited=new HashSet<string>(StringComparer.Ordinal){from};
         foreach(var neighbor in edges.GetValueOrDefault((world,from))??[])
-            if(areas.Contains((world,neighbor))&&visited.Add(neighbor))queue.Enqueue((neighbor,neighbor));
+            if(areas.Contains((world,neighbor))&&!WorldEventPolicy.Blocks(snapshot.WorldEvents,world,from,neighbor,tick)&&
+                visited.Add(neighbor))queue.Enqueue((neighbor,neighbor));
         while(queue.TryDequeue(out var node))
         {
             if(node.Area==to)return node.First;
             foreach(var neighbor in edges.GetValueOrDefault((world,node.Area))??[])
-                if(areas.Contains((world,neighbor))&&visited.Add(neighbor))queue.Enqueue((neighbor,node.First));
+                if(areas.Contains((world,neighbor))&&!WorldEventPolicy.Blocks(snapshot.WorldEvents,world,node.Area,neighbor,tick)&&
+                    visited.Add(neighbor))queue.Enqueue((neighbor,node.First));
         }
         return null;
     }
@@ -77,7 +79,7 @@ public sealed class NpcRoutinePlanner
         foreach(var (placement,stop) in Resolve(snapshot,tick))
         {
             var p=placement.Presence;
-            if(NextHop(p.WorldId,p.AreaId,stop.AreaId) is { } hop)
+            if(NextHop(p.WorldId,p.AreaId,stop.AreaId,snapshot,tick) is { } hop)
                 result.Add(new MoveWorldEntity(p.EntityId,hop));
         }
         return result;

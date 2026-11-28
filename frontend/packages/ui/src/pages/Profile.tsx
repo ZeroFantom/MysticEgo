@@ -5,6 +5,7 @@ import {useApp,useRemote,type AccountProfile,type PersonalAccount,type Personali
 import {Panel,Header,ErrorBanner} from '../components/primitives';
 import {ProfileDialog} from '../components/ProfileDialog';
 import './profile-polish.css';
+import {WorldJourneyPanel} from '../components/WorldJourney';
 
 export function bannerStyle(url?:string):CSSProperties|undefined{
   if(!url)return undefined;
@@ -170,6 +171,9 @@ export function ProfilePage(){
         </div>
       </Panel>
     </div>
+    <Panel title="Путешествие души" aside={<button type="button" className="btn secondary" onClick={reloadProfile}>Обновить</button>}>
+      <WorldJourneyPanel key={game.id} data={personal.world} onAction={async(q,revision,action)=>{try{await api.request('/collective/world/quest',{method:'POST',body:JSON.stringify({questId:q.questId,revision,kind:q.kind,action})})}finally{reloadProfile()}}}/>
+    </Panel>
     <Panel title="Задания осколка">
       <div className="quest-options">{quests.value?.map(item=><button className={'btn secondary '+(quest===item.id?'selected':'')} key={item.id}
         onClick={()=>{setQuest(item.id);setQuestAnswer('');setQuestStatus('')}}>{item.title} · {item.attempt?item.attempt.passed?'выполнено':'ответ сохранён':item.experience+' XP'}</button>)}</div>

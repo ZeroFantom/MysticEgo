@@ -10,7 +10,11 @@ public sealed record WorldPresenceFeed(DateTimeOffset PublishedUtc,SpiritualWorl
     // Logical simulation time, not wall-clock time. Legacy snapshots start at zero.
     public long SimulationTick {get;init;}
 }
-public sealed record WorldPresenceRead(bool SnapshotAvailable,SpiritualPresenceView? Presence,int FreshForSeconds);
+public sealed record WorldPresenceRead(bool SnapshotAvailable,SpiritualPresenceView? Presence,int FreshForSeconds)
+{
+    public PlayerWorldJourney? Journey {get;init;}
+    public bool QuestActionsAvailable {get;init;}
+}
 
 public sealed class WorldPresenceFeedReader(TimeProvider clock)
 {
@@ -46,7 +50,12 @@ public sealed class WorldPresenceFeedReader(TimeProvider clock)
             snapshot.Placements.Count>2048||snapshot.ActiveEmbodiments.Count>1024||
             snapshot.Permissions.Count>8192||snapshot.Friendships.Count>8192||
             snapshot.ContactLabels.Count>2048||snapshot.AreaLabels.Count>2048||
-            snapshot.NpcProfiles.Count>2048)return null;
+            snapshot.NpcProfiles.Count>2048||snapshot.NpcInitiativeConsents is null||snapshot.NpcInitiativeConsents.Count>2048||snapshot.NpcRelationships is null||
+            snapshot.NpcRelationships.Count>NpcRelationshipPolicy.MaxRelationships||snapshot.NpcRelationshipReceipts is null||
+            snapshot.NpcRelationshipReceipts.Count>NpcRelationshipPolicy.MaxReceipts||snapshot.NpcVisitQuests is null||
+            snapshot.NpcVisitQuests.Count>NpcVisitQuestPolicy.MaxQuests||snapshot.CollectiveQuests is null||
+            snapshot.CollectiveQuests.Count>CollectiveQuestPolicy.MaxQuests||snapshot.WorldEvents is null||
+            snapshot.WorldEvents.Count>WorldEventPolicy.MaxEvents||!WorldEraPolicy.Validate(snapshot.WorldEras))return null;
         var gateway=new SpiritualCommunicationGateway(clock);
         return gateway.TryPublish(gateway.Revision,snapshot,out _)?gateway:null;
     }
@@ -69,8 +78,7 @@ public sealed class WorldPresenceFeedReader(TimeProvider clock)
         try
         {
             ct.ThrowIfCancellationRequested();
-            var feed=WorldAuthorityStore.ReadCurrent(authorityPath);
-            return Project(feed?.Feed,account);
+            return WorldAuthorityStore.ReadPlayerJourney(authorityPath,account,clock);
         }
         catch(Exception ex) when(ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or
             JsonException or ArgumentException or InvalidOperationException or NullReferenceException or NotSupportedException)

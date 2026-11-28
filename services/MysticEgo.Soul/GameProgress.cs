@@ -60,6 +60,8 @@ public static class GameProgress
     {
         var xp = soul.Attempts.Values.Where(attempt => attempt.Passed && SoulEngine.Quests.ContainsKey(attempt.QuestId))
             .Sum(attempt => ExperienceFor(SoulEngine.Quests[attempt.QuestId].Difficulty));
+        // The v1 visit reward is derived from immutable completion receipts, not client XP.
+        xp += NpcQuestProgression.Experience(soul);
         var level = Enumerable.Range(1, 90).Last(value => Threshold(value) <= xp);
         var rank = Ranks[(level - 1) / 10];
         var local = xp - Threshold(level);

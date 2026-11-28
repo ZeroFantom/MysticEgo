@@ -32,6 +32,17 @@ await WorldAuthoritySmoke.Run();
 await WorldSimulationSmoke.Run();
 await WorldSimulationHostSmoke.Run();
 NpcRoutineSmoke.Run();
+NpcInitiativeSmoke.Run();
+NpcRelationshipSmoke.Run();
+NpcVisitQuestSmoke.Run();
+await NpcQuestRewardSmoke.Run();
+NpcQuestChainSmoke.Run();
+await CollectiveVisitQuestSmoke.Run();
+await DynamicWorldEventSmoke.Run();
+WorldChronicleSmoke.Run();
+WorldEraSmoke.Run();
+await PlayerWorldJourneySmoke.Run();
+await PlayerWorldQuestActionSmoke.Run();
 SpiritualDialogueSmoke.Run();
 SpiritualNpcMemorySmoke.Run();
 

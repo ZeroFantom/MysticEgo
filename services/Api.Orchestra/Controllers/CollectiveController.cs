@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Models.Commands;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
@@ -37,14 +38,41 @@ public sealed class CollectiveController(
             ? registered : soul.Created;
         var immortal = soul.State == "EgoShard";
         var progress = GameProgress.Calculate(soul);
+        Response.Headers.CacheControl="no-store";
+        var world=config.GetValue<bool>("WorldAuthority:PlayerReadEnabled")?
+            await new WorldPresenceFeedReader(TimeProvider.System).ReadConfigured(config["WorldAuthority:DatabasePath"],null,id,ct):null;
+        var host=HttpContext.RequestServices.GetService<WorldSimulationHost>();
+        if(world is not null&&world.Journey is not null&&config.GetValue<bool>("WorldAuthority:QuestActionsEnabled")&&
+            host is {Running:true}&&host.ActiveRevision==world.Journey.Revision)
+            world=world with {QuestActionsAvailable=true};
         return new
         {
-            profile, progress, game = new { id, nickname = Nickname, progress.Rank, progress.Level, soul.State,
+            profile, progress, world, game = new { id, nickname = Nickname, progress.Rank, progress.Level, soul.State,
                 created, immortal, ageHours = Math.Max(0, soul.AgeHours), expiresAt = (DateTimeOffset?)null },
             stats = GameProgress.Attributes(soul),
             personality = Survey(soul)
         };
     });
+
+    [HttpPost("world/quest"),SkipTool,RequestSizeLimit(1024)]
+    public async Task<IActionResult> WorldQuest(WorldQuestAction input,CancellationToken ct)
+    {
+        var actor=Actor();
+        Response.Headers.CacheControl="no-store";
+        if(!config.GetValue<bool>("WorldAuthority:PlayerReadEnabled")||
+            !config.GetValue<bool>("WorldAuthority:QuestActionsEnabled")||
+            HttpContext.RequestServices.GetService<WorldSimulationHost>() is not {Running:true} host)
+            return NotFound();
+        if(input.QuestId==Guid.Empty||input.Revision<=0||input.Kind is not ("individual" or "collective")||
+            input.Action is not ("accept" or "complete" or "cancel"))return BadRequest();
+        // No automatic retries: a cancelled HTTP response does not undo a queued action.
+        // The next fresh read is the authority on whether the action committed.
+        var result=await host.SubmitPlayerQuest(actor,input.Revision,input.QuestId,input.Kind,input.Action).WaitAsync(ct);
+        return result.Applied?NoContent():Conflict(new{error="Действие недоступно или состояние мира изменилось. Обновите профиль."});
+    }
+
+    [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+    public sealed record WorldQuestAction(Guid QuestId,long Revision,string Kind,string Action);
 
     [HttpGet("profile")]
     public Task<IActionResult> BasicProfile(CancellationToken ct)=>Run(async()=>

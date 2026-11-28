@@ -7,3 +7,5 @@
 @media(prefers-reduced-motion:reduce){.release-highlights-panel[open]{animation:none}}:root[data-ui-motion="off"] .release-highlights-panel[open]{animation:none}
 
 .release-markdown ul,.release-markdown ol{padding-inline-start:22px;margin:8px 0 14px}.release-markdown li{margin:8px 0;overflow-wrap:anywhere}.release-markdown h2{font-size:1.05rem;margin:20px 0 10px}.release-markdown li::marker{color:var(--accent)}.release-markdown code{white-space:normal;overflow-wrap:anywhere}
+
+.release-markdown h2{display:flex;align-items:center;gap:8px;padding-top:14px;border-top:1px solid var(--line);color:var(--ink)}.release-markdown h2:first-child{padding-top:0;border:0}.release-markdown li{padding-inline-start:3px}.release-version{padding:4px 8px;border:1px solid var(--line);border-radius:8px;font-variant-numeric:tabular-nums}.release-notes:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
