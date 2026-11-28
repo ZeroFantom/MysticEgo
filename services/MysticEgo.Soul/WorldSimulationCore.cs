@@ -9,6 +9,7 @@ public sealed record MoveWorldEntity(string EntityId,string DestinationArea):Wor
 public sealed record SelectWorldEmbodiment(Guid AccountId,string? EntityId):WorldSimulationEvent;
 public sealed record RetireWorldEntity(string EntityId):WorldSimulationEvent;
 public sealed record SetSpiritualPermission(string SenderId,string RecipientId,bool Allowed):WorldSimulationEvent;
+public sealed record SetNpcInitiativeConsent(Guid AccountId,string PlayerId,string NpcId,bool Enabled):WorldSimulationEvent;
 public sealed record SetConfirmedWorldFriendship(string FirstId,string SecondId,bool Confirmed):WorldSimulationEvent;
 
 /// <summary>Internal deterministic state transitions over a trusted, operator-provided topology.
@@ -54,6 +55,7 @@ public sealed class WorldSimulationCore
         var names=previous.ContactLabels.ToDictionary(x=>x.EntityId,x=>x.Name,StringComparer.Ordinal);
         var profiles=previous.NpcProfiles.ToDictionary(x=>x.EntityId,StringComparer.Ordinal);
         var grants=previous.Permissions.Select(x=>(x.SenderId,x.RecipientId)).ToHashSet();
+        var consents=previous.NpcInitiativeConsents.ToHashSet();
         var friends=previous.Friendships.Select(x=>Pair(x.FirstId,x.SecondId)).ToHashSet();
         // Retire then respawn in one batch is also prohibited.
         var removed=new HashSet<string>(StringComparer.Ordinal);
@@ -95,6 +97,7 @@ public sealed class WorldSimulationCore
                     foreach(var owner in active.Where(x=>x.Value==retire.EntityId).Select(x=>x.Key).ToArray())active.Remove(owner);
                     grants.RemoveWhere(x=>x.SenderId==retire.EntityId||x.RecipientId==retire.EntityId);
                     friends.RemoveWhere(x=>x.First==retire.EntityId||x.Second==retire.EntityId);
+                    consents.RemoveWhere(x=>x.PlayerId==retire.EntityId||x.NpcId==retire.EntityId);
                     break;
                 case SetSpiritualPermission grant:
                     if(grant.SenderId==grant.RecipientId||!placements.TryGetValue(grant.SenderId,out var sender)||
@@ -103,6 +106,14 @@ public sealed class WorldSimulationCore
                         (sender.AccountId is null&&recipient.AccountId is null))return false;
                     if(grant.Allowed)grants.Add((grant.SenderId,grant.RecipientId));
                     else grants.Remove((grant.SenderId,grant.RecipientId));
+                    break;
+                case SetNpcInitiativeConsent consent:
+                    if(consent.AccountId==Guid.Empty||!placements.TryGetValue(consent.PlayerId,out var cp)||
+                        cp.AccountId!=consent.AccountId||cp.Presence.Kind!=SpiritualParticipantKind.Player||
+                        !placements.TryGetValue(consent.NpcId,out var cn)||cn.Presence.Kind!=SpiritualParticipantKind.Npc||
+                        cp.Presence.WorldId!=cn.Presence.WorldId)return false;
+                    var choice=new NpcInitiativeConsent(consent.AccountId,consent.PlayerId,consent.NpcId);
+                    if(consent.Enabled)consents.Add(choice);else consents.Remove(choice);
                     break;
                 case SetConfirmedWorldFriendship friend:
                     if(friend.FirstId==friend.SecondId||!placements.TryGetValue(friend.FirstId,out var first)||
@@ -126,7 +137,7 @@ public sealed class WorldSimulationCore
             ContactLabels=names.Select(x=>new SpiritualContactLabel(x.Key,x.Value)).ToArray(),
             AreaLabels=placements.Values.Select(p=>(p.Presence.WorldId,p.Presence.AreaId)).Distinct()
                 .Select(x=>new SpiritualAreaLabel(x.WorldId,x.AreaId,areas[x])).ToArray(),
-            NpcProfiles=profiles.Values.ToArray()
+            NpcProfiles=profiles.Values.ToArray(),NpcInitiativeConsents=consents.ToArray()
         };
         try{return store.TryPublish(expected,next,out revision);}
         catch(ArgumentException){return false;}

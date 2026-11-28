@@ -13,6 +13,7 @@ public sealed record SpiritualWorldSnapshot(IReadOnlyList<WorldPlacement> Placem
     public IReadOnlyList<SpiritualContactLabel> ContactLabels { get; init; } = [];
     public IReadOnlyList<SpiritualAreaLabel> AreaLabels { get; init; } = [];
     public IReadOnlyList<SpiritualNpcProfile> NpcProfiles { get; init; } = [];
+    public IReadOnlyList<NpcInitiativeConsent> NpcInitiativeConsents { get; init; } = [];
 }
 public sealed record SpiritualAreaLabel(string WorldId,string AreaId,string Name);
 public sealed record SpiritualPublicContact(string Name,string Kind,string Reachability);
@@ -137,6 +138,15 @@ public sealed class SpiritualCommunicationGateway(TimeProvider clock, SpiritualM
                     Array.AsReadOnly(profile.KnownFacts.ToArray()),profile.RecallDialogue)))
                 throw new ArgumentException("Invalid NPC profile.");
         }
+        if(snapshot.NpcInitiativeConsents is null||snapshot.NpcInitiativeConsents.Count>2048)
+            throw new ArgumentException("Invalid initiative consent.");
+        var consentPairs=new HashSet<(string,string)>();
+        foreach(var consent in snapshot.NpcInitiativeConsents)
+            if(consent is null||!entities.TryGetValue(consent.PlayerId,out var player)||
+                player.AccountId!=consent.AccountId||player.Presence.Kind!=SpiritualParticipantKind.Player||
+                !entities.TryGetValue(consent.NpcId,out var npc)||npc.Presence.Kind!=SpiritualParticipantKind.Npc||
+                player.Presence.WorldId!=npc.Presence.WorldId||!consentPairs.Add((consent.PlayerId,consent.NpcId)))
+                throw new ArgumentException("Invalid initiative consent.");
         lock (gate)
         {
             if (!presence.TryReplace(expected, placements, out revision)) return false;

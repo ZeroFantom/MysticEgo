@@ -23,10 +23,17 @@ public static class WorldSimulationRegistration
             if(schedules.Length==0)throw new InvalidOperationException("Enabled NPC routines require schedules.");
             routines=new NpcRoutinePlanner(topology,passages,schedules);
         }
+        NpcInitiativePlanner? initiatives=null;
+        if(cfg.GetValue<bool>("WorldSimulation:NpcInitiativeEnabled"))
+        {
+            var rules=cfg.GetSection("WorldSimulation:NpcInitiatives").Get<NpcInitiativeRule[]>()??[];
+            if(rules.Length==0)throw new InvalidOperationException("NPC initiative requires approved rules.");
+            initiatives=new NpcInitiativePlanner(rules);
+        }
         services.AddSingleton(sp=>new WorldAuthorityStore(path,TimeProvider.System));
         services.AddSingleton(sp=>new WorldSimulationCore(sp.GetRequiredService<WorldAuthorityStore>(),topology,passages));
         services.AddSingleton(sp=>new WorldSimulationHost(sp.GetRequiredService<WorldAuthorityStore>(),
-            sp.GetRequiredService<WorldSimulationCore>(),TimeProvider.System,routines));
+            sp.GetRequiredService<WorldSimulationCore>(),TimeProvider.System,routines,initiatives));
         services.AddHostedService(sp=>sp.GetRequiredService<WorldSimulationHost>());
         return services;
     }
