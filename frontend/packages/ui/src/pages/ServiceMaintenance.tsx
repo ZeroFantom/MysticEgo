@@ -8,7 +8,7 @@ type Format='xlsx'|'json'|'txt';
 type Service={unit:string;at:string;cpuPercent?:number;memoryBytes?:number;tasks?:number;loadState?:string;activeState?:string;subState?:string;type?:string;result?:string;lastCpuMilliseconds?:number;lastPeakBytes?:number;lastDurationMilliseconds?:number;lastFinishedAt?:string;measurement?:string;lastResult?:string};
 type RecoveryCandidate={tag:string;digest:string;asset:string;id:number;size:number};
 type RecoveryMode='reinstall'|'cycle';
-type Plan={recovery?:{installed:string;options:Partial<Record<RecoveryMode,RecoveryCandidate[]>>};recoveryProgress?:{phase:string;mode:RecoveryMode;steps:string[];completed:number;message?:string};action:string;reason:string;checkedAt:string;update?:UpdateState;components:{name:string;state:string;checkedAt:string}[];services:Service[];host?:{hostCpuPercent?:number;hostMemoryUsedBytes?:number;hostMemoryTotalBytes?:number;rxBytesPerSecond:number;txBytesPerSecond:number}};
+type Plan={updateCheckedAt?:string;updateFresh?:boolean;automaticEnabled?:boolean;automaticAvailable?:boolean;recovery?:{installed:string;options:Partial<Record<RecoveryMode,RecoveryCandidate[]>>};recoveryProgress?:{phase:string;mode:RecoveryMode;steps:string[];completed:number;message?:string};action:string;reason:string;checkedAt:string;update?:UpdateState;components:{name:string;state:string;checkedAt:string}[];services:Service[];host?:{hostCpuPercent?:number;hostMemoryUsedBytes?:number;hostMemoryTotalBytes?:number;rxBytesPerSecond:number;txBytesPerSecond:number}};
 export function ReportDownload({scope='all',label='Скачать отчёт',selfTests=false}:{scope?:string;label?:string;selfTests?:boolean}){
  const t=useLocale();const {api}=useApp();const [format,setFormat]=useState<Format>('xlsx'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function download(){setBusy(true);setError('');try{const blob=selfTests?await api.selfTestReport(format):await api.diagnosticReport(format,scope);const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='MysticEgo-'+(selfTests?'self-tests':scope)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){setError(String(e))}finally{setBusy(false)}}
@@ -39,7 +39,13 @@ export function ServiceMaintenance(){
  return <section className="infra-service-center" aria-label="Обновление и восстановление">
  <Panel title="Обновление и восстановление">
  <ErrorBanner text={remote.error||''}/>
- <p role="status">{p?.reason??'Ожидаем данные сервера'}</p><p>Версия: {p?.update?.current??'—'} · {p?.checkedAt?new Date(p.checkedAt).toLocaleTimeString():'—'}</p>
+ <div className="update-overview" data-phase={remote.error?'unavailable':p?.update?.phase??'unknown'}>
+ <div className="update-overview-heading"><div><small>Orchestra · центр обновлений</small><h3 role="status">{remote.error?'Связь с сервером прервана':p?.reason??'Ожидаем данные сервера'}</h3></div><button className="btn secondary" onClick={remote.reload} disabled={remote.loading}>{remote.loading?'Проверяем…':'Обновить данные'}</button></div>
+ <dl className="update-metrics"><div><dt>Установлено</dt><dd>{p?.update?.current??'—'}</dd></div><div><dt>Доступный релиз</dt><dd>{p?.update?.candidate?.tag??(p?.updateFresh&&p.update?.phase==='current'?'Нет новой версии':'Не подтверждён')}</dd></div><div><dt>Отчёт updater</dt><dd>{p?.updateCheckedAt?new Date(p.updateCheckedAt).toLocaleString():'Нет отчёта'}</dd><small>{p?.updateFresh===true?'Актуальный':p?.updateFresh===false?'Устарел или отсутствует':'Не подтверждён'}</small></div><div><dt>Служба обновлений</dt><dd>{p?.services.find(s=>s.unit==='mysticego-orchestra-updater.timer')?.activeState??'Нет данных'}</dd><small>{p?.automaticAvailable===false?'Канал обновления недоступен':'Проверка панели каждые 5 с'}</small></div></dl>
+ {p?.update?.message&&<p role="status">{p.update.message}</p>}
+ {p?.update?.phase==='failed'&&<p>Автоповтор этой версии заблокирован после ошибки. Проверьте отчёт и повторите установку вручную.</p>}
+ <small>Обновление данных панели не запускает установку или системную службу.</small>
+ </div>
  <button className="btn" disabled={busy||!!tracker?.pending||!!remote.error||!['update','repair'].includes(action??'')} onClick={()=>void execute()}>Обновить / восстановить</button>
  <div className="infra-report-actions">
   <button className="btn secondary" disabled={recoveryBusy||!recovery?.options.reinstall?.length} onClick={()=>void recover('reinstall')}>Принудительно переустановить</button>
@@ -47,7 +53,7 @@ export function ServiceMaintenance(){
  </div>
  {recovery?.options.cycle&&<p>План восстановления: {recovery.options.cycle.map(r=>r.tag).join(' → ')}. Если новый релиз отсутствует, последний шаг повторно устанавливает текущую версию. Данные БД не откатываются.</p>}
  {progress&&<div role="status"><strong>Последний цикл: {({running:'выполняется',success:'завершён',failed:'ошибка',interrupted:'прерван'} as Record<string,string>)[progress.phase]??progress.phase} · {progress.completed}/{progress.steps.length}</strong><p>{progress.steps.join(' → ')}</p>{progress.message&&<p>{progress.message}</p>}</div>}
- <p className="infra-auto-policy">Автоматическое обновление включено · штатная политика Orchestra</p>
+ <p className="infra-auto-policy">Автоматическое обновление включено политикой Orchestra · доступность службы указана выше</p>
  {message&&<p role="status">{message}</p>}
  <ReportDownload label="Сводный отчёт"/>
  </Panel>
