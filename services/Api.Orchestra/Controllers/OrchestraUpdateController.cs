@@ -51,7 +51,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
 
     public sealed record MaintenancePlan(string Action,string Reason,UpdateStatus? Update,
         InfrastructureMaintenanceController.Component[] Components,ServerSample? Host,
-        ServiceLoadMonitor.Sample[] Services,DateTimeOffset CheckedAt,bool AutomaticEnabled,bool AutomaticAvailable,ReleaseRecovery? Recovery=null,RecoveryRun? RecoveryProgress=null);
+        ServiceLoadMonitor.Sample[] Services,DateTimeOffset CheckedAt,bool AutomaticEnabled,bool AutomaticAvailable,ReleaseRecovery? Recovery=null,RecoveryRun? RecoveryProgress=null,DateTimeOffset? UpdateCheckedAt=null,bool UpdateFresh=false);
     public sealed record ReleaseRecovery(string? Installed,Dictionary<string,Candidate[]> Options);
     public sealed record RecoveryRun(string Phase,string Mode,string[] Steps,int Completed,string? Message=null);
     private static RecoveryRun? ReadRecoveryRun()
@@ -89,7 +89,8 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
         var report=await InfrastructureMaintenanceController.ReadAsync(database,ct);
         var recovery=ReadRecovery();
         var maintenance=update?.Maintenance??ReadMaintenance();
-        var updateFresh=now-System.IO.File.GetLastWriteTimeUtc(StateDirectory+"/status.json")<TimeSpan.FromMinutes(3);
+        var updateCheckedAt=update is null?(DateTimeOffset?)null:new DateTimeOffset(System.IO.File.GetLastWriteTimeUtc(StateDirectory+"/status.json"));
+        var updateFresh=updateCheckedAt is { } checkedAt && now-checkedAt<TimeSpan.FromMinutes(3);
         var recoveryRun=ReadRecoveryRun();
         var pending=new[]{"pending.json","maintenance-rescue.json","maintenance-repair.json"}.Any(n=>System.IO.File.Exists(Path.Combine(Inbox,n)));
         var busy=pending||recoveryRun?.Phase=="running"||serviceLoads.Read().Any(s=>s.Unit=="mysticego-infrastructure-reconcile.service"&&s.ActiveState=="activating")||update?.Phase is "switching" or "downloading"||
@@ -110,10 +111,14 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
             "repair"=>"Обнаружена неисправность службы обслуживания или её компонентов."+(maintenance?.Reason is {Length:>0} detail?" "+detail:""),
             "healthy"=>"Все проверяемые службы готовы, обновление не требуется.",
             "unavailable"=>"Канал восстановления недоступен. Используйте доверенный CloudDesk.",
-            _=>"Недостаточно актуальных данных. Ожидается проверка."
+            _ when update is null=>"Отчёт updater отсутствует или недоступен. Проверьте системную службу.",
+            _ when !updateFresh=>"Отчёт updater устарел. Проверьте таймер и журнал службы.",
+            _ when update.Phase=="unavailable"=>update.Message??"GitHub недоступен для updater.",
+            _ when !report.Installed=>"Ожидается актуальный отчёт обслуживания инфраструктуры.",
+            _=>"Не все компоненты имеют свежий подтверждённый статус. Проверьте список ниже."
         };
         var components=report.Components.Concat(peers.Snapshot().Where(p=>p.Name!="orchestra").Select(p=>new InfrastructureMaintenanceController.Component(p.Name,p.State,"HTTP health observation",p.CheckedAt,p.Reason))).ToArray();
-        return new(action,reason,update,components,telemetry.History().LastOrDefault(),serviceLoads.Read(),now,AutoEnabled(),Directory.Exists(Inbox),ReadReleaseRecovery(update),recoveryRun);
+        return new(action,reason,update,components,telemetry.History().LastOrDefault(),serviceLoads.Read(),now,AutoEnabled(),Directory.Exists(Inbox),ReadReleaseRecovery(update),recoveryRun,updateCheckedAt,updateFresh);
     }
 
     private static bool AutoEnabled()=>true;
