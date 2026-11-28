@@ -45,6 +45,19 @@ public sealed class WorldSimulationCore
             if(!NpcVisitQuestPolicy.Valid(quest)||questDefinitions.Count>=64||
                 !areas.ContainsKey((quest.WorldId,quest.DestinationArea))||!questDefinitions.TryAdd(quest.DefinitionId,quest))
                 throw new ArgumentException("Invalid quest definition.");
+        // Reject missing predecessors, cross-world chains and cycles at startup.
+        foreach(var definition in questDefinitions.Values)
+        {
+            var seen=new HashSet<string>(StringComparer.Ordinal){definition.DefinitionId};
+            var cursor=definition;
+            while(cursor.PrerequisiteDefinitionId is { } predecessor)
+            {
+                if(!seen.Add(predecessor)||!questDefinitions.TryGetValue(predecessor,out var prior)||
+                    prior.WorldId!=definition.WorldId)
+                    throw new ArgumentException("Invalid quest prerequisite graph.");
+                cursor=prior;
+            }
+        }
     }
 
     public bool Apply(long expected,IReadOnlyList<WorldSimulationEvent> events,out long revision)
@@ -84,6 +97,21 @@ public sealed class WorldSimulationCore
             SpiritualConnectionPolicy.Evaluate(placements[player].Presence,giver.Presence,false)==SpiritualConnectionDecision.Local&&
             grants.Contains((player,npc))&&grants.Contains((npc,player));
         bool Approved(NpcVisitQuest q)=>questDefinitions.TryGetValue(q.Definition.DefinitionId,out var def)&&def==q.Definition;
+        bool Prerequisites(Guid owner,string player,NpcVisitQuestDefinition definition)
+        {
+            // Require the complete approved ancestor chain. A historical completion of a changed
+            // definition, another incarnation, or a cancelled quest cannot unlock a successor.
+            var cursor=definition;
+            while(cursor.PrerequisiteDefinitionId is { } predecessor)
+            {
+                if(!questDefinitions.TryGetValue(predecessor,out var prior)||
+                    !quests.Values.Any(q=>q.AccountId==owner&&q.PlayerId==player&&
+                        q.Definition==prior&&q.State==NpcQuestState.Completed&&relationshipReceipts.Contains(q.Id)))
+                    return false;
+                cursor=prior;
+            }
+            return true;
+        }
         bool Relationship(Guid owner,string player,string npc,Guid receipt,NpcRelationshipOutcome outcome)
         {
             var key=(owner,player,npc);
@@ -115,6 +143,7 @@ public sealed class WorldSimulationCore
                     if(location.AccountId is Guid visitor&&ActivePlayer(visitor,move.EntityId))
                         foreach(var q in quests.Values.Where(q=>q.AccountId==visitor&&q.PlayerId==move.EntityId&&
                             q.State==NpcQuestState.Active&&q.ExpiresTick>tick&&Approved(q)&&
+                            Prerequisites(q.AccountId,q.PlayerId,q.Definition)&&
                             q.Definition.WorldId==location.Presence.WorldId&&q.Definition.DestinationArea==move.DestinationArea).ToArray())
                             quests[q.Id]=q with {State=NpcQuestState.ObjectiveReached};
                     break;
@@ -150,6 +179,7 @@ public sealed class WorldSimulationCore
                     if(offer.QuestId==Guid.Empty||quests.ContainsKey(offer.QuestId)||quests.Count>=NpcVisitQuestPolicy.MaxQuests||
                         !questDefinitions.TryGetValue(offer.DefinitionId,out var definition)||
                         !CanSpeak(offer.AccountId,offer.PlayerId,definition.NpcId,definition.WorldId)||
+                        !Prerequisites(offer.AccountId,offer.PlayerId,definition)||
                         placements[offer.PlayerId].Presence.AreaId==definition.DestinationArea||
                         tick>long.MaxValue-definition.DurationTicks||
                         (relationships.GetValueOrDefault((offer.AccountId,offer.PlayerId,definition.NpcId))?.Trust??0)<definition.MinimumTrust||
@@ -161,6 +191,7 @@ public sealed class WorldSimulationCore
                 case AcceptNpcVisitQuest accept:
                     if(!quests.TryGetValue(accept.QuestId,out var offered)||offered.AccountId!=accept.AccountId||
                         offered.State!=NpcQuestState.Offered||offered.ExpiresTick<=tick||!Approved(offered)||
+                        !Prerequisites(accept.AccountId,offered.PlayerId,offered.Definition)||
                         !CanSpeak(accept.AccountId,offered.PlayerId,offered.Definition.NpcId,offered.Definition.WorldId)||
                         placements[offered.PlayerId].Presence.AreaId==offered.Definition.DestinationArea||
                         (relationships.GetValueOrDefault((accept.AccountId,offered.PlayerId,offered.Definition.NpcId))?.Trust??0)<offered.Definition.MinimumTrust)
@@ -170,6 +201,7 @@ public sealed class WorldSimulationCore
                 case CompleteNpcVisitQuest complete:
                     if(!quests.TryGetValue(complete.QuestId,out var completed)||completed.AccountId!=complete.AccountId||
                         completed.State!=NpcQuestState.ObjectiveReached||completed.ExpiresTick<=tick||!Approved(completed)||
+                        !Prerequisites(complete.AccountId,completed.PlayerId,completed.Definition)||
                         !CanSpeak(complete.AccountId,completed.PlayerId,completed.Definition.NpcId,completed.Definition.WorldId)||
                         !Relationship(completed.AccountId,completed.PlayerId,completed.Definition.NpcId,completed.Id,NpcRelationshipOutcome.Helped))
                         return false;

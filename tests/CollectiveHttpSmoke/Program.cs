@@ -36,6 +36,7 @@ NpcInitiativeSmoke.Run();
 NpcRelationshipSmoke.Run();
 NpcVisitQuestSmoke.Run();
 await NpcQuestRewardSmoke.Run();
+NpcQuestChainSmoke.Run();
 SpiritualDialogueSmoke.Run();
 SpiritualNpcMemorySmoke.Run();
 
