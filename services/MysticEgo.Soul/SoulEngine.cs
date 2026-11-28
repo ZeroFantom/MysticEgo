@@ -23,6 +23,7 @@ public sealed record SoulRecord(string UserId,string SoulId,DateTimeOffset Creat
     DateTimeOffset? SurveyCompletedAt = null, string? SurveyVersion = null, Dictionary<string, double>? PersonalityScores = null,
     Dictionary<string, int>? PersonalityAnswers = null, Dictionary<string, int>? Allocations = null)
 {
+    public IReadOnlyList<Guid> NpcVisitRewardReceipts {get;init;}=[];
     public bool CanManifest => State=="EgoShard" && DateTimeOffset.UtcNow-Created>=TimeSpan.FromDays(7);
     public double AgeHours => Math.Round((DateTimeOffset.UtcNow-Created).TotalHours,1);
 }
@@ -80,6 +81,10 @@ public sealed class SoulEngine(IConfiguration cfg) : ISoulService
             ??throw new InvalidDataException("Existing soul record is empty.");
         if(record.UserId!=user||string.IsNullOrWhiteSpace(record.SoulId)||record.Created==default)
             throw new InvalidDataException("Existing soul record identity is invalid.");
+        if(record.NpcVisitRewardReceipts is null||record.NpcVisitRewardReceipts.Count>NpcQuestProgression.MaxReceipts||
+            record.NpcVisitRewardReceipts.Any(id=>id==Guid.Empty)||
+            record.NpcVisitRewardReceipts.Distinct().Count()!=record.NpcVisitRewardReceipts.Count)
+            throw new InvalidDataException("Invalid NPC quest reward receipts.");
         // Older additive JSON schemas may omit collections. Preserve existing values and never
         // interpret damaged/unreadable JSON as a new account.
         return record with {
@@ -141,6 +146,26 @@ public sealed class SoulEngine(IConfiguration cfg) : ISoulService
             await Save(soul,ct);return result;
         }finally{_gate.Release();}
     }
+    // Internal trusted reconciler only, not ISoulService or an HTTP/MCP method.
+    // Receipts and all existing soul fields are saved under the same writer gate.
+    internal async Task<NpcQuestRewardResult> GrantNpcVisitReward(NpcVisitQuest quest,CancellationToken ct)
+    {
+        if(quest.State!=NpcQuestState.Completed||quest.Id==Guid.Empty||quest.AccountId==Guid.Empty||
+            !NpcVisitQuestPolicy.Valid(quest.Definition))return NpcQuestRewardResult.Unavailable;
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var soul=await Get(quest.AccountId.ToString("D"),ct);
+            if(soul is null||soul.State is not ("EgoShard" or "DigitalSoul"))return NpcQuestRewardResult.Unavailable;
+            if(soul.NpcVisitRewardReceipts.Contains(quest.Id))return NpcQuestRewardResult.AlreadyGranted;
+            if(soul.NpcVisitRewardReceipts.Count>=NpcQuestProgression.MaxReceipts)return NpcQuestRewardResult.Unavailable;
+            soul=soul with {NpcVisitRewardReceipts=[..soul.NpcVisitRewardReceipts,quest.Id]};
+            await Save(soul,ct);
+            return NpcQuestRewardResult.Granted;
+        }
+        finally{_gate.Release();}
+    }
+
     public async Task<ProgressSheet> Allocate(string user, AllocateAttributes input, CancellationToken ct)
     {
         if (input.Points is null || input.Points.Count == 0 || input.Points.Any(pair => !GameProgress.CanAllocate(pair.Key) || pair.Value is < 1 or > GameProgress.Cap))

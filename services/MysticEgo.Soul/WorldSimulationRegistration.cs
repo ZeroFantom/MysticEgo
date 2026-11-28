@@ -37,6 +37,17 @@ public static class WorldSimulationRegistration
         services.AddSingleton(sp=>new WorldSimulationHost(sp.GetRequiredService<WorldAuthorityStore>(),
             sp.GetRequiredService<WorldSimulationCore>(),TimeProvider.System,routines,initiatives));
         services.AddHostedService(sp=>sp.GetRequiredService<WorldSimulationHost>());
+        if(cfg.GetValue<bool>("WorldSimulation:NpcQuestRewardsEnabled"))
+        {
+            // Existing file-backed SoulEngine is a single-writer service. Require an explicit
+            // topology decision; this flag is not distributed locking or a second account store.
+            if(!cfg.GetValue<bool>("Soul:ExclusiveWriterConfirmed")||
+                cfg["Soul:StoragePath"] is not {Length:>0} soulPath||!Path.IsPathFullyQualified(soulPath))
+                throw new InvalidOperationException("NPC quest rewards require exclusive canonical SoulEngine storage.");
+            services.AddSingleton(sp=>new NpcQuestRewardReconciler(sp.GetRequiredService<WorldAuthorityStore>(),
+                sp.GetRequiredService<SoulEngine>(),TimeProvider.System));
+            services.AddHostedService<NpcQuestRewardWorker>();
+        }
         return services;
     }
 }
