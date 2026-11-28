@@ -162,6 +162,12 @@ try{
           assert.equal(await page.locator('meta[property="og:image"]').count(),1);
         });
       }finally{await cold.close()}
+async function assertModalCentered(locator,viewport){
+  await visible(locator);
+  const bounds=await locator.boundingBox();
+  assert.ok(bounds&&Math.abs(bounds.x+bounds.width/2-viewport.width/2)<3&&Math.abs(bounds.y+bounds.height/2-viewport.height/2)<3,'modal must be centered: '+JSON.stringify(bounds));
+  assert.ok(bounds.x>=-1&&bounds.y>=-1&&bounds.x+bounds.width<=viewport.width+1&&bounds.y+bounds.height<=viewport.height+1,'modal exceeds viewport');
+}
       for(const viewport of sizes){
         const context=await browser.newContext({viewport,locale:'ru-RU',timezoneId:'UTC',colorScheme:'dark',reducedMotion:'reduce'});
         await context.addInitScript(()=>{localStorage.setItem('mysticego.guest.presentation',JSON.stringify({language:'ru',font:'modern'}));Object.defineProperty(navigator,'userAgentData',{configurable:true,value:{brands:[{brand:'Google Chrome',version:'140'}]}})});
@@ -173,7 +179,7 @@ try{
           await page.goto(origin+'/settings',{waitUntil:'domcontentloaded'});
           await visible(page.locator('.auth-form-card'));
           const privacy=page.getByRole('dialog',{name:'Настройки приватности'});
-          await visible(privacy);
+          await assertModalCentered(privacy,viewport);
           await privacy.getByRole('button',{name:'Только необходимые'}).click();
           const highlights=page.getByRole('dialog',{name:'Что нового'});
           await visible(highlights);
@@ -300,7 +306,7 @@ try{
                   await noHorizontalOverflow(page);
                   await capture(page,prefix+'-profile-'+theme+'-'+style);
                 }
-                await page.getByRole('button',{name:'Оформление',exact:true}).click();await visible(page.getByRole('dialog',{name:'Оформление профиля'}));await capture(page,prefix+'-profile-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog',{name:'Оформление профиля'}).waitFor({state:'hidden'})}
+                await page.getByRole('button',{name:'Оформление',exact:true}).click();await assertModalCentered(page.getByRole('dialog',{name:'Оформление профиля'}),viewport);await capture(page,prefix+'-profile-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog',{name:'Оформление профиля'}).waitFor({state:'hidden'})}
               if(route==='diagnostics'){await visible(page.locator('.chart-gap-bridge').first());assert.equal(await page.locator('.chart-line').first().getAttribute('class'),'chart-line')}
               if(route==='collective'){await page.locator('.chat-thread').first().click();await visible(page.getByRole('textbox',{name:'Сообщение',exact:true}));await visible(page.locator('.chat-message').first());await page.getByRole('button',{name:'Эмодзи'}).click();await visible(page.locator('.emoji-menu'));await page.keyboard.press('Escape');await page.locator('.emoji-menu').waitFor({state:'hidden'})}
               await capture(page,prefix+'-'+route);
@@ -358,6 +364,28 @@ try{
                   await visible(action);
                   assert(await action.isDisabled(),'Healthy service must not allow repair');
                   assert.equal(await workspace.getByRole('checkbox',{name:'Автоматическое обновление Orchestra'}).count(),0);
+                  const planPath='/api/v1/orchestra/update/plan',statusPath='/api/v1/orchestra/update';
+                  const oldPlan=fixture[planPath],oldStatus=fixture[statusPath];
+                  const candidate={tag:'v1.0.0-beta.7-r3.2.46',digest:'sha256:'+'a'.repeat(64)};
+                  const update={phase:'ready',protocol:2,current:'v1.0.0-beta.7-r3.2.45',candidate,targets:['orchestra']};
+                  fixture[statusPath]=update;
+                  fixture[planPath]={...oldPlan,action:'update',reason:'Доступен новый релиз',update,updateFresh:true};
+                  await page.reload({waitUntil:'domcontentloaded'});
+                  await visible(action);
+                  await page.route('**'+planPath,r=>r.request().method()==='POST'?r.fulfill({contentType:'application/json',body:'{"accepted":true}'}):r.fallback());
+                  try{
+                    page.once('dialog',dialog=>dialog.accept());
+                    await action.click();
+                    const tracking=page.getByRole('dialog',{name:/Обновление Orchestra/});
+                    await assertModalCentered(tracking,viewport);
+                    await capture(page,prefix+'-update-modal');
+                    await tracking.getByRole('button',{name:'Прекратить отслеживание (не отменяет установку)'}).click();
+                    await tracking.waitFor({state:'hidden'});
+                  }finally{
+                    await page.unroute('**'+planPath);
+                    await page.route('**'+planPath,handler);
+                    fixture[planPath]=oldPlan;fixture[statusPath]=oldStatus;
+                  }
                   fixture['/api/v1/orchestra/update/plan'].action='repair';
                   fixture['/api/v1/orchestra/update/plan'].reason='Обнаружена неисправность';
                   await page.reload({waitUntil:'domcontentloaded'});
