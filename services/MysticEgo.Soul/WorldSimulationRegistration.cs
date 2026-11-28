@@ -31,7 +31,9 @@ public static class WorldSimulationRegistration
             initiatives=new NpcInitiativePlanner(rules);
         }
         services.AddSingleton(sp=>new WorldAuthorityStore(path,TimeProvider.System));
-        services.AddSingleton(sp=>new WorldSimulationCore(sp.GetRequiredService<WorldAuthorityStore>(),topology,passages));
+        var quests=cfg.GetValue<bool>("WorldSimulation:NpcQuestsEnabled")?
+            cfg.GetSection("WorldSimulation:NpcQuests").Get<NpcVisitQuestDefinition[]>()??[]:[];
+        services.AddSingleton(sp=>new WorldSimulationCore(sp.GetRequiredService<WorldAuthorityStore>(),topology,passages,quests));
         services.AddSingleton(sp=>new WorldSimulationHost(sp.GetRequiredService<WorldAuthorityStore>(),
             sp.GetRequiredService<WorldSimulationCore>(),TimeProvider.System,routines,initiatives));
         services.AddHostedService(sp=>sp.GetRequiredService<WorldSimulationHost>());

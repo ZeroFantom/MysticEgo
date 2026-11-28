@@ -16,6 +16,7 @@ public sealed record SpiritualWorldSnapshot(IReadOnlyList<WorldPlacement> Placem
     public IReadOnlyList<NpcInitiativeConsent> NpcInitiativeConsents { get; init; } = [];
     public IReadOnlyList<NpcRelationship> NpcRelationships { get; init; } = [];
     public IReadOnlyList<Guid> NpcRelationshipReceipts { get; init; } = [];
+    public IReadOnlyList<NpcVisitQuest> NpcVisitQuests { get; init; } = [];
 }
 public sealed record SpiritualAreaLabel(string WorldId,string AreaId,string Name);
 public sealed record SpiritualPublicContact(string Name,string Kind,string Reachability);
@@ -165,6 +166,23 @@ public sealed class SpiritualCommunicationGateway(TimeProvider clock, SpiritualM
                 rp.Presence.WorldId!=rn.Presence.WorldId||
                 !nextRelationships.TryAdd((relation.AccountId,relation.PlayerId,relation.NpcId),relation))
                 throw new ArgumentException("Invalid NPC relationship.");
+        if(snapshot.NpcVisitQuests is null||snapshot.NpcVisitQuests.Count>NpcVisitQuestPolicy.MaxQuests)
+            throw new ArgumentException("Invalid quest state.");
+        var questIds=new HashSet<Guid>();
+        var questPairs=new HashSet<(Guid,string,string,string)>();
+        foreach(var quest in snapshot.NpcVisitQuests)
+        {
+            if(quest is null||quest.Id==Guid.Empty||quest.AccountId==Guid.Empty||quest.ExpiresTick<0||
+                !NpcVisitQuestPolicy.Valid(quest.Definition)||!Enum.IsDefined(quest.State)||
+                !questIds.Add(quest.Id)||!questPairs.Add((quest.AccountId,quest.PlayerId,quest.Definition.NpcId,quest.Definition.DefinitionId)))
+                throw new ArgumentException("Invalid quest.");
+            if(quest.State is NpcQuestState.Completed or NpcQuestState.Cancelled)continue;
+            if(!entities.TryGetValue(quest.PlayerId,out var qp)||qp.AccountId!=quest.AccountId||
+                qp.Presence.Kind!=SpiritualParticipantKind.Player||qp.Presence.WorldId!=quest.Definition.WorldId||
+                !entities.TryGetValue(quest.Definition.NpcId,out var qn)||qn.Presence.Kind!=SpiritualParticipantKind.Npc||
+                qn.Presence.WorldId!=quest.Definition.WorldId)
+                throw new ArgumentException("Invalid live quest participants.");
+        }
         lock (gate)
         {
             if (!presence.TryReplace(expected, placements, out revision)) return false;

@@ -48,7 +48,8 @@ public sealed class WorldPresenceFeedReader(TimeProvider clock)
             snapshot.ContactLabels.Count>2048||snapshot.AreaLabels.Count>2048||
             snapshot.NpcProfiles.Count>2048||snapshot.NpcInitiativeConsents is null||snapshot.NpcInitiativeConsents.Count>2048||snapshot.NpcRelationships is null||
             snapshot.NpcRelationships.Count>NpcRelationshipPolicy.MaxRelationships||snapshot.NpcRelationshipReceipts is null||
-            snapshot.NpcRelationshipReceipts.Count>NpcRelationshipPolicy.MaxReceipts)return null;
+            snapshot.NpcRelationshipReceipts.Count>NpcRelationshipPolicy.MaxReceipts||snapshot.NpcVisitQuests is null||
+            snapshot.NpcVisitQuests.Count>NpcVisitQuestPolicy.MaxQuests)return null;
         var gateway=new SpiritualCommunicationGateway(clock);
         return gateway.TryPublish(gateway.Revision,snapshot,out _)?gateway:null;
     }
