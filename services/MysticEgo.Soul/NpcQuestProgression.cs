@@ -41,6 +41,10 @@ public sealed class NpcQuestRewardReconciler(WorldAuthorityStore authority,SoulE
             var snapshot=state.Feed.Snapshot;
             var receipts=snapshot.NpcRelationshipReceipts.ToHashSet();
             var completed=snapshot.NpcVisitQuests.Where(q=>q.State==NpcQuestState.Completed&&receipts.Contains(q.Id))
+                .Select(q=>(Id:q.Id,Account:q.AccountId))
+                .Concat(snapshot.CollectiveQuests.Where(q=>q.State==CollectiveQuestState.Completed)
+                    .SelectMany(q=>q.Members.Where(m=>m.Accepted&&m.Contributed&&receipts.Contains(m.RewardId))
+                        .Select(m=>(Id:m.RewardId,Account:m.AccountId))))
                 .OrderBy(q=>q.Id).ToArray();
             if(completed.Length==0){cursor=null;return 0;}
             var start=cursor is Guid after?Array.FindIndex(completed,q=>q.Id.CompareTo(after)>0):0;
@@ -53,7 +57,7 @@ public sealed class NpcQuestRewardReconciler(WorldAuthorityStore authority,SoulE
                 var quest=completed[(start+i)%completed.Length];
                 try
                 {
-                    if(await souls.GrantNpcVisitReward(quest,ct)==NpcQuestRewardResult.Granted)count++;
+                    if(await souls.GrantVerifiedQuestReceipt(quest.Account,quest.Id,ct)==NpcQuestRewardResult.Granted)count++;
                 }
                 catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
                 {

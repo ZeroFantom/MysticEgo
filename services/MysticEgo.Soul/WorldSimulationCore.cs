@@ -22,10 +22,12 @@ public sealed class WorldSimulationCore
     private readonly Dictionary<(string World,string Area),string> areas=new();
     private readonly HashSet<(string World,string From,string To)> passages=new();
     private readonly Dictionary<string,NpcVisitQuestDefinition> questDefinitions=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,CollectiveQuestDefinition> collectiveDefinitions=new(StringComparer.Ordinal);
     private static bool Valid(string? text,int max)=>!string.IsNullOrWhiteSpace(text)&&text.Length<=max&&
         text==text.Trim()&&!text.Any(char.IsControl);
     public WorldSimulationCore(WorldAuthorityStore store,IEnumerable<SimulationArea> topology,
-        IEnumerable<SimulationPassage> connections,IEnumerable<NpcVisitQuestDefinition>? quests=null)
+        IEnumerable<SimulationPassage> connections,IEnumerable<NpcVisitQuestDefinition>? quests=null,
+        IEnumerable<CollectiveQuestDefinition>? collectiveQuests=null)
     {
         this.store=store;
         foreach(var area in topology)
@@ -45,6 +47,11 @@ public sealed class WorldSimulationCore
             if(!NpcVisitQuestPolicy.Valid(quest)||questDefinitions.Count>=64||
                 !areas.ContainsKey((quest.WorldId,quest.DestinationArea))||!questDefinitions.TryAdd(quest.DefinitionId,quest))
                 throw new ArgumentException("Invalid quest definition.");
+        foreach(var definition in collectiveQuests??[])
+            if(!CollectiveQuestPolicy.Valid(definition)||collectiveDefinitions.Count>=32||
+                !areas.ContainsKey((definition.WorldId,definition.DestinationArea))||
+                !collectiveDefinitions.TryAdd(definition.DefinitionId,definition))
+                throw new ArgumentException("Invalid collective quest definition.");
         // Reject missing predecessors, cross-world chains and cycles at startup.
         foreach(var definition in questDefinitions.Values)
         {
@@ -77,6 +84,7 @@ public sealed class WorldSimulationCore
         var relationships=previous.NpcRelationships.ToDictionary(x=>(x.AccountId,x.PlayerId,x.NpcId));
         var relationshipReceipts=previous.NpcRelationshipReceipts.ToHashSet();
         var quests=previous.NpcVisitQuests.ToDictionary(x=>x.Id);
+        var groups=previous.CollectiveQuests.ToDictionary(x=>x.Id);
         var tick=current?.Feed.SimulationTick??0;
         var friends=previous.Friendships.Select(x=>Pair(x.FirstId,x.SecondId)).ToHashSet();
         // Retire then respawn in one batch is also prohibited.
@@ -112,6 +120,10 @@ public sealed class WorldSimulationCore
             }
             return true;
         }
+        bool GroupApproved(CollectiveVisitQuest q)=>collectiveDefinitions.TryGetValue(q.Definition.DefinitionId,out var d)&&d==q.Definition;
+        bool Eligible(Guid owner,string player,CollectiveQuestDefinition definition)=>
+            CanSpeak(owner,player,definition.NpcId,definition.WorldId)&&
+            (relationships.GetValueOrDefault((owner,player,definition.NpcId))?.Trust??0)>=definition.MinimumTrust;
         bool Relationship(Guid owner,string player,string npc,Guid receipt,NpcRelationshipOutcome outcome)
         {
             var key=(owner,player,npc);
@@ -146,6 +158,13 @@ public sealed class WorldSimulationCore
                             Prerequisites(q.AccountId,q.PlayerId,q.Definition)&&
                             q.Definition.WorldId==location.Presence.WorldId&&q.Definition.DestinationArea==move.DestinationArea).ToArray())
                             quests[q.Id]=q with {State=NpcQuestState.ObjectiveReached};
+                    if(location.AccountId is Guid participant&&ActivePlayer(participant,move.EntityId))
+                        foreach(var group in groups.Values.Where(q=>q.State==CollectiveQuestState.Active&&
+                            q.ExpiresTick>tick&&GroupApproved(q)&&q.Definition.WorldId==location.Presence.WorldId&&
+                            q.Definition.DestinationArea==move.DestinationArea&&
+                            q.Members.Any(m=>m.AccountId==participant&&m.PlayerId==move.EntityId&&!m.Contributed)).ToArray())
+                            groups[group.Id]=group with {Members=group.Members.Select(m=>m.AccountId==participant&&
+                                m.PlayerId==move.EntityId?m with {Contributed=true}:m).ToArray()};
                     break;
                 case SelectWorldEmbodiment select:
                     if(select.AccountId==Guid.Empty)return false;
@@ -166,6 +185,9 @@ public sealed class WorldSimulationCore
                     foreach(var q in quests.Values.Where(q=>(q.PlayerId==retire.EntityId||q.Definition.NpcId==retire.EntityId)&&
                         q.State is not (NpcQuestState.Completed or NpcQuestState.Cancelled)).ToArray())
                         quests[q.Id]=q with {State=NpcQuestState.Cancelled};
+                    foreach(var group in groups.Values.Where(q=>q.State is not (CollectiveQuestState.Completed or CollectiveQuestState.Cancelled)&&
+                        (q.Definition.NpcId==retire.EntityId||q.Members.Any(m=>m.PlayerId==retire.EntityId))).ToArray())
+                        groups[group.Id]=group with {State=CollectiveQuestState.Cancelled};
                     break;
                 case SetSpiritualPermission grant:
                     if(grant.SenderId==grant.RecipientId||!placements.TryGetValue(grant.SenderId,out var sender)||
@@ -174,6 +196,48 @@ public sealed class WorldSimulationCore
                         (sender.AccountId is null&&recipient.AccountId is null))return false;
                     if(grant.Allowed)grants.Add((grant.SenderId,grant.RecipientId));
                     else grants.Remove((grant.SenderId,grant.RecipientId));
+                    break;
+                case OfferCollectiveQuest invitation:
+                    if(invitation.QuestId==Guid.Empty||groups.ContainsKey(invitation.QuestId)||groups.Count>=CollectiveQuestPolicy.MaxQuests||
+                        !collectiveDefinitions.TryGetValue(invitation.DefinitionId,out var collective)||
+                        invitation.Members is null||invitation.Members.Count is <2 or >8||
+                        invitation.Members.Any(m=>m is null)||invitation.Members.Select(m=>m.AccountId).Distinct().Count()!=invitation.Members.Count||
+                        !invitation.Members.Any(m=>m.AccountId==invitation.Leader)||tick>long.MaxValue-collective.DurationTicks||
+                        invitation.Members.Any(m=>!Eligible(m.AccountId,m.PlayerId,collective)||
+                            placements[m.PlayerId].Presence.AreaId==collective.DestinationArea||
+                            groups.Values.Any(q=>q.Definition.DefinitionId==collective.DefinitionId&&
+                                q.Members.Any(old=>old.AccountId==m.AccountId&&old.PlayerId==m.PlayerId))))return false;
+                    groups.Add(invitation.QuestId,new(invitation.QuestId,collective,invitation.Leader,
+                        invitation.Members.Select(m=>new CollectiveQuestMember(m.AccountId,m.PlayerId,Guid.NewGuid())).ToArray(),
+                        CollectiveQuestState.Recruiting,tick+collective.DurationTicks));
+                    break;
+                case AcceptCollectiveQuest join:
+                    if(!groups.TryGetValue(join.QuestId,out var recruiting)||recruiting.State!=CollectiveQuestState.Recruiting||
+                        recruiting.ExpiresTick<=tick||!GroupApproved(recruiting)||
+                        recruiting.Members.SingleOrDefault(m=>m.AccountId==join.AccountId) is not {Accepted:false} joining||
+                        !Eligible(join.AccountId,joining.PlayerId,recruiting.Definition)||
+                        placements[joining.PlayerId].Presence.AreaId==recruiting.Definition.DestinationArea)return false;
+                    var joined=recruiting.Members.Select(m=>m.AccountId==join.AccountId?m with {Accepted=true}:m).ToArray();
+                    if(joined.All(m=>m.Accepted)&&joined.Any(m=>!Eligible(m.AccountId,m.PlayerId,recruiting.Definition)||
+                        placements[m.PlayerId].Presence.AreaId==recruiting.Definition.DestinationArea))return false;
+                    groups[recruiting.Id]=recruiting with {Members=joined,
+                        State=joined.All(m=>m.Accepted)?CollectiveQuestState.Active:CollectiveQuestState.Recruiting};
+                    break;
+                case CompleteCollectiveQuest finish:
+                    if(!groups.TryGetValue(finish.QuestId,out var groupDone)||groupDone.Leader!=finish.AccountId||
+                        groupDone.State!=CollectiveQuestState.Active||groupDone.ExpiresTick<=tick||!GroupApproved(groupDone)||
+                        groupDone.Members.Any(m=>!m.Contributed||!m.Accepted||
+                            !CanSpeak(m.AccountId,m.PlayerId,groupDone.Definition.NpcId,groupDone.Definition.WorldId)))return false;
+                    foreach(var m in groupDone.Members)
+                        if(!Relationship(m.AccountId,m.PlayerId,groupDone.Definition.NpcId,m.RewardId,NpcRelationshipOutcome.Helped))
+                            return false;
+                    groups[groupDone.Id]=groupDone with {State=CollectiveQuestState.Completed};
+                    break;
+                case CancelCollectiveQuest abandon:
+                    if(!groups.TryGetValue(abandon.QuestId,out var groupCancel)||
+                        groupCancel.State is CollectiveQuestState.Completed or CollectiveQuestState.Cancelled||
+                        !groupCancel.Members.Any(m=>m.AccountId==abandon.AccountId&&ActivePlayer(m.AccountId,m.PlayerId)))return false;
+                    groups[groupCancel.Id]=groupCancel with {State=CollectiveQuestState.Cancelled};
                     break;
                 case OfferNpcVisitQuest offer:
                     if(offer.QuestId==Guid.Empty||quests.ContainsKey(offer.QuestId)||quests.Count>=NpcVisitQuestPolicy.MaxQuests||
@@ -261,7 +325,7 @@ public sealed class WorldSimulationCore
                 .Select(x=>new SpiritualAreaLabel(x.WorldId,x.AreaId,areas[x])).ToArray(),
             NpcProfiles=profiles.Values.ToArray(),NpcInitiativeConsents=consents.ToArray(),
             NpcRelationships=relationships.Values.ToArray(),NpcRelationshipReceipts=relationshipReceipts.Order().ToArray(),
-            NpcVisitQuests=quests.Values.ToArray()
+            NpcVisitQuests=quests.Values.ToArray(),CollectiveQuests=groups.Values.ToArray()
         };
         try{return store.TryPublish(expected,next,out revision);}
         catch(ArgumentException){return false;}

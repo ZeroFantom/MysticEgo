@@ -152,14 +152,20 @@ public sealed class SoulEngine(IConfiguration cfg) : ISoulService
     {
         if(quest.State!=NpcQuestState.Completed||quest.Id==Guid.Empty||quest.AccountId==Guid.Empty||
             !NpcVisitQuestPolicy.Valid(quest.Definition))return NpcQuestRewardResult.Unavailable;
+        return await GrantVerifiedQuestReceipt(quest.AccountId,quest.Id,ct);
+    }
+
+    internal async Task<NpcQuestRewardResult> GrantVerifiedQuestReceipt(Guid account,Guid receipt,CancellationToken ct)
+    {
+        if(account==Guid.Empty||receipt==Guid.Empty)return NpcQuestRewardResult.Unavailable;
         await _gate.WaitAsync(ct);
         try
         {
-            var soul=await Get(quest.AccountId.ToString("D"),ct);
+            var soul=await Get(account.ToString("D"),ct);
             if(soul is null||soul.State is not ("EgoShard" or "DigitalSoul"))return NpcQuestRewardResult.Unavailable;
-            if(soul.NpcVisitRewardReceipts.Contains(quest.Id))return NpcQuestRewardResult.AlreadyGranted;
+            if(soul.NpcVisitRewardReceipts.Contains(receipt))return NpcQuestRewardResult.AlreadyGranted;
             if(soul.NpcVisitRewardReceipts.Count>=NpcQuestProgression.MaxReceipts)return NpcQuestRewardResult.Unavailable;
-            soul=soul with {NpcVisitRewardReceipts=[..soul.NpcVisitRewardReceipts,quest.Id]};
+            soul=soul with {NpcVisitRewardReceipts=[..soul.NpcVisitRewardReceipts,receipt]};
             await Save(soul,ct);
             return NpcQuestRewardResult.Granted;
         }

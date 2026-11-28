@@ -17,6 +17,7 @@ public sealed record SpiritualWorldSnapshot(IReadOnlyList<WorldPlacement> Placem
     public IReadOnlyList<NpcRelationship> NpcRelationships { get; init; } = [];
     public IReadOnlyList<Guid> NpcRelationshipReceipts { get; init; } = [];
     public IReadOnlyList<NpcVisitQuest> NpcVisitQuests { get; init; } = [];
+    public IReadOnlyList<CollectiveVisitQuest> CollectiveQuests { get; init; } = [];
 }
 public sealed record SpiritualAreaLabel(string WorldId,string AreaId,string Name);
 public sealed record SpiritualPublicContact(string Name,string Kind,string Reachability);
@@ -182,6 +183,36 @@ public sealed class SpiritualCommunicationGateway(TimeProvider clock, SpiritualM
                 !entities.TryGetValue(quest.Definition.NpcId,out var qn)||qn.Presence.Kind!=SpiritualParticipantKind.Npc||
                 qn.Presence.WorldId!=quest.Definition.WorldId)
                 throw new ArgumentException("Invalid live quest participants.");
+        }
+        if(snapshot.CollectiveQuests is null||snapshot.CollectiveQuests.Count>CollectiveQuestPolicy.MaxQuests)
+            throw new ArgumentException("Invalid collective quest state.");
+        var collectiveIds=new HashSet<Guid>();
+        var collectivePairs=new HashSet<(Guid,string,string)>();
+        foreach(var group in snapshot.CollectiveQuests)
+        {
+            if(group is null||group.Id==Guid.Empty||!collectiveIds.Add(group.Id)||
+                !CollectiveQuestPolicy.Valid(group.Definition)||!Enum.IsDefined(group.State)||group.ExpiresTick<0||
+                group.Members is null||group.Members.Count is <2 or >8)
+                throw new ArgumentException("Invalid collective quest.");
+            var owners=new HashSet<Guid>();
+            foreach(var member in group.Members)
+            {
+                if(member is null||member.AccountId==Guid.Empty||member.RewardId==Guid.Empty||
+                    !owners.Add(member.AccountId)||!questIds.Add(member.RewardId)||
+                    !collectivePairs.Add((member.AccountId,member.PlayerId,group.Definition.DefinitionId))||
+                    (member.Contributed&&!member.Accepted)||
+                    (group.State is CollectiveQuestState.Active or CollectiveQuestState.Completed&&!member.Accepted)||
+                    (group.State==CollectiveQuestState.Completed&&(!member.Contributed||
+                        !snapshot.NpcRelationshipReceipts.Contains(member.RewardId))))
+                    throw new ArgumentException("Invalid collective quest member.");
+                if(group.State is CollectiveQuestState.Completed or CollectiveQuestState.Cancelled)continue;
+                if(!entities.TryGetValue(member.PlayerId,out var mp)||mp.AccountId!=member.AccountId||
+                    mp.Presence.Kind!=SpiritualParticipantKind.Player||mp.Presence.WorldId!=group.Definition.WorldId||
+                    !entities.TryGetValue(group.Definition.NpcId,out var gn)||gn.Presence.Kind!=SpiritualParticipantKind.Npc||
+                    gn.Presence.WorldId!=group.Definition.WorldId)
+                    throw new ArgumentException("Invalid collective quest placement.");
+            }
+            if(!owners.Contains(group.Leader))throw new ArgumentException("Invalid collective quest leader.");
         }
         lock (gate)
         {

@@ -27,8 +27,15 @@ public sealed class WorldSimulationHost(WorldAuthorityStore store,WorldSimulatio
         if(!Running||expected<0||events is null||events.Count is <1 or >64)
             return Task.FromResult(new SimulationBatchResult(false,ActiveRevision));
         // Copy mutable NPC knowledge before crossing threads.
-        var copy=events.Select(e=>e is SpawnWorldNpc npc&&npc.Profile?.KnownFacts is { } facts
-            ? npc with {Profile=npc.Profile with {KnownFacts=Array.AsReadOnly(facts.ToArray())}}:e).ToArray();
+        var copy=events.Select(e=>e switch
+        {
+            SpawnWorldNpc npc when npc.Profile?.KnownFacts is { } facts=>
+                npc with {Profile=npc.Profile with {KnownFacts=Array.AsReadOnly(facts.ToArray())}},
+            OfferCollectiveQuest invite when invite.Members is {Count:>=2 and <=8} members=>
+                invite with {Members=Array.AsReadOnly(members.ToArray())},
+            OfferCollectiveQuest invite=>invite with {Members=[]},
+            _=>e
+        }).ToArray();
         var completion=new TaskCompletionSource<SimulationBatchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         if(!queue.Writer.TryWrite(new(expected,copy,completion)))
             completion.TrySetResult(new(false,ActiveRevision));
