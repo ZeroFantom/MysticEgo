@@ -82,17 +82,49 @@ public sealed partial class WorldAuthorityStore
         return QueryChronicle(cmd,npc.Presence.WorldId,npc.Presence.AreaId,null,limit).Entries;
     }
 
-    private static WorldChroniclePage QueryChronicle(SqliteCommand cmd,string world,string? area,long? before,int limit)
+    /// <summary>Trusted world-scoped legacy. History remains readable without live presence.
+    /// Pre-era records stay unclassified; no fabricated attribution to the founding era.</summary>
+    public IReadOnlyList<WorldEraView> ReadWorldEras(string world)
+    {
+        if(string.IsNullOrWhiteSpace(world)||world.Length>256)return [];
+        var state=Current();
+        if(state is null||!WorldEraPolicy.Validate(state.Feed.Snapshot.WorldEras))return [];
+        return state.Feed.Snapshot.WorldEras.Where(e=>e.Definition.WorldId==world)
+            .OrderBy(e=>e.Definition.Ordinal).Select(e=>new WorldEraView(e.Definition.Ordinal,e.Definition.Title,
+                e.StartedTick,e.EndedTick)).ToArray();
+    }
+
+    public WorldChroniclePage ReadEraChronicle(string world,int ordinal,long? beforeSequence=null,int limit=20)
+    {
+        if(string.IsNullOrWhiteSpace(world)||world.Length>256||ordinal<1||limit is <1 or >50||beforeSequence is <=0)
+            return new([],null);
+        using var db=Open(path,SqliteOpenMode.ReadOnly);
+        using var tx=db.BeginTransaction(deferred:true);
+        using var cmd=db.CreateCommand();cmd.Transaction=tx;
+        cmd.CommandText="SELECT payload FROM world_authority WHERE singleton=1";
+        if(cmd.ExecuteScalar() is not byte[] bytes||bytes.Length>WorldPresenceFeedReader.MaxBytes)return new([],null);
+        var feed=JsonSerializer.Deserialize<WorldPresenceFeed>(bytes,WorldPresenceFeedReader.Json);
+        if(feed is null||!WorldEraPolicy.Validate(feed.Snapshot.WorldEras))return new([],null);
+        var era=feed.Snapshot.WorldEras.SingleOrDefault(e=>e.Definition.WorldId==world&&e.Definition.Ordinal==ordinal);
+        if(era is null)return new([],null);
+        return QueryChronicle(cmd,world,null,beforeSequence,limit,era.StartedRevision,era.EndedRevision);
+    }
+
+    private static WorldChroniclePage QueryChronicle(SqliteCommand cmd,string world,string? area,long? before,int limit,
+        long? fromRevision=null,long? toRevision=null)
     {
         cmd.Parameters.Clear();
         cmd.CommandText="""
             SELECT sequence,tick,title,phase FROM world_chronicle
             WHERE world=$world AND ($area IS NULL OR from_area=$area OR to_area=$area)
                 AND ($before IS NULL OR sequence<$before)
+                AND ($from IS NULL OR revision>=$from) AND ($to IS NULL OR revision<$to)
             ORDER BY sequence DESC LIMIT $limit
             """;
         cmd.Parameters.AddWithValue("$world",world);cmd.Parameters.AddWithValue("$area",(object?)area??DBNull.Value);
         cmd.Parameters.AddWithValue("$before",(object?)before??DBNull.Value);cmd.Parameters.AddWithValue("$limit",limit+1);
+        cmd.Parameters.AddWithValue("$from",(object?)fromRevision??DBNull.Value);
+        cmd.Parameters.AddWithValue("$to",(object?)toRevision??DBNull.Value);
         using var rows=cmd.ExecuteReader();var result=new List<WorldChronicleEntry>();
         while(rows.Read())
         {

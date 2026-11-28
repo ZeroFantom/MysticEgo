@@ -19,6 +19,7 @@ public sealed record SpiritualWorldSnapshot(IReadOnlyList<WorldPlacement> Placem
     public IReadOnlyList<NpcVisitQuest> NpcVisitQuests { get; init; } = [];
     public IReadOnlyList<CollectiveVisitQuest> CollectiveQuests { get; init; } = [];
     public IReadOnlyList<WorldEventState> WorldEvents { get; init; } = [];
+    public IReadOnlyList<WorldEra> WorldEras { get; init; } = [];
 }
 public sealed record SpiritualAreaLabel(string WorldId,string AreaId,string Name);
 public sealed record SpiritualPublicContact(string Name,string Kind,string Reachability);
@@ -233,6 +234,7 @@ public sealed class SpiritualCommunicationGateway(TimeProvider clock, SpiritualM
                     q.Definition.DefinitionId==worldEvent.Definition.ResolutionQuestDefinitionId))
                 throw new ArgumentException("Invalid world event resolution.");
         }
+        if(!WorldEraPolicy.Validate(snapshot.WorldEras))throw new ArgumentException("Invalid world era history.");
         lock (gate)
         {
             if (!presence.TryReplace(expected, placements, out revision)) return false;

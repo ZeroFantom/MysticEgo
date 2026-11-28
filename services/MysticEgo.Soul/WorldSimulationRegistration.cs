@@ -37,7 +37,9 @@ public static class WorldSimulationRegistration
             cfg.GetSection("WorldSimulation:CollectiveQuests").Get<CollectiveQuestDefinition[]>()??[]:[];
         var events=cfg.GetValue<bool>("WorldSimulation:WorldEventsEnabled")?
             cfg.GetSection("WorldSimulation:WorldEvents").Get<WorldEventDefinition[]>()??[]:[];
-        services.AddSingleton(sp=>new WorldSimulationCore(sp.GetRequiredService<WorldAuthorityStore>(),topology,passages,quests,collective,events));
+        var eras=cfg.GetValue<bool>("WorldSimulation:ErasEnabled")?
+            cfg.GetSection("WorldSimulation:Eras").Get<WorldEraDefinition[]>()??[]:[];
+        services.AddSingleton(sp=>new WorldSimulationCore(sp.GetRequiredService<WorldAuthorityStore>(),topology,passages,quests,collective,events,eras));
         services.AddSingleton(sp=>new WorldSimulationHost(sp.GetRequiredService<WorldAuthorityStore>(),
             sp.GetRequiredService<WorldSimulationCore>(),TimeProvider.System,routines,initiatives));
         services.AddHostedService(sp=>sp.GetRequiredService<WorldSimulationHost>());

@@ -205,6 +205,7 @@ public sealed partial class WorldAuthorityStore
                 tick=old.SimulationTick;previous=old.Snapshot;
             }
         }
+        if(!WorldEraPolicy.CanPublish(previous,copy.Snapshot,tick,expected+1))return false;
         // Preserve logical time across gameplay mutations, inside the same transaction.
         bytes=JsonSerializer.SerializeToUtf8Bytes(copy with {SimulationTick=tick},WorldPresenceFeedReader.Json);
         if(bytes.Length>WorldPresenceFeedReader.MaxBytes)return false;

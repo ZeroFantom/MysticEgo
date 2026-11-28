@@ -24,12 +24,13 @@ public sealed class WorldSimulationCore
     private readonly Dictionary<string,NpcVisitQuestDefinition> questDefinitions=new(StringComparer.Ordinal);
     private readonly Dictionary<string,CollectiveQuestDefinition> collectiveDefinitions=new(StringComparer.Ordinal);
     private readonly Dictionary<string,WorldEventDefinition> worldEventDefinitions=new(StringComparer.Ordinal);
+    private readonly Dictionary<(string World,string Era),WorldEraDefinition> eraDefinitions=new();
     private static bool Valid(string? text,int max)=>!string.IsNullOrWhiteSpace(text)&&text.Length<=max&&
         text==text.Trim()&&!text.Any(char.IsControl);
     public WorldSimulationCore(WorldAuthorityStore store,IEnumerable<SimulationArea> topology,
         IEnumerable<SimulationPassage> connections,IEnumerable<NpcVisitQuestDefinition>? quests=null,
         IEnumerable<CollectiveQuestDefinition>? collectiveQuests=null,
-        IEnumerable<WorldEventDefinition>? worldEvents=null)
+        IEnumerable<WorldEventDefinition>? worldEvents=null,IEnumerable<WorldEraDefinition>? eras=null)
     {
         this.store=store;
         foreach(var area in topology)
@@ -61,6 +62,17 @@ public sealed class WorldSimulationCore
                     (!collectiveDefinitions.TryGetValue(resolution,out var group)||group.WorldId!=definition.WorldId))||
                 !worldEventDefinitions.TryAdd(definition.EventId,definition))
                 throw new ArgumentException("Invalid world event definition.");
+        foreach(var era in eras??[])
+            if(!WorldEraPolicy.Valid(era)||eraDefinitions.Count>=WorldEraPolicy.MaxEras||
+                !areas.Keys.Any(k=>k.World==era.WorldId)||
+                (era.RequiredResolvedEventId is { } required&&
+                    (!worldEventDefinitions.TryGetValue(required,out var crisis)||crisis.WorldId!=era.WorldId||
+                        crisis.ResolutionQuestDefinitionId is null))||
+                !eraDefinitions.TryAdd((era.WorldId,era.EraId),era))
+                throw new ArgumentException("Invalid era definition.");
+        foreach(var world in eraDefinitions.Values.GroupBy(e=>e.WorldId,StringComparer.Ordinal))
+            if(!world.Select(e=>e.Ordinal).Order().SequenceEqual(Enumerable.Range(1,world.Count())))
+                throw new ArgumentException("Era ordinals must be contiguous and unique.");
         // Reject missing predecessors, cross-world chains and cycles at startup.
         foreach(var definition in questDefinitions.Values)
         {
@@ -94,7 +106,8 @@ public sealed class WorldSimulationCore
     public bool Apply(long expected,IReadOnlyList<WorldSimulationEvent> events,out long revision)
     {
         revision=expected;
-        if(expected<0||events is null||events.Count is <1 or >64)return false;
+        if(expected<0||expected==long.MaxValue||events is null||events.Count is <1 or >64||
+            (events.Any(e=>e is AdvanceWorldEra)&&events.Count!=1))return false;
         var current=store.Current();
         revision=current?.Revision??0;
         if(revision!=expected)return false;
@@ -110,6 +123,11 @@ public sealed class WorldSimulationCore
         var quests=previous.NpcVisitQuests.ToDictionary(x=>x.Id);
         var groups=previous.CollectiveQuests.ToDictionary(x=>x.Id);
         var tick=current?.Feed.SimulationTick??0;
+        var eras=previous.WorldEras.ToList();
+        if(eras.Any(e=>eraDefinitions.GetValueOrDefault((e.Definition.WorldId,e.Definition.EraId))!=e.Definition))return false;
+        foreach(var genesis in eraDefinitions.Values.Where(e=>e.Ordinal==1))
+            if(!eras.Any(e=>e.Definition.WorldId==genesis.WorldId))
+                eras.Add(new WorldEra(genesis,tick,expected+1));
         var worldEvents=previous.WorldEvents.ToDictionary(x=>x.Definition.EventId,StringComparer.Ordinal);
         // Persisted definitions are immutable. Removing/changing a rule must never silently
         // reopen a passage; an explicit migration is required even for terminal records.
@@ -169,6 +187,17 @@ public sealed class WorldSimulationCore
         {
             switch(e)
             {
+                case AdvanceWorldEra advance:
+                    var last=eras.SingleOrDefault(e=>e.Definition.WorldId==advance.WorldId&&e.EndedRevision is null);
+                    if(last is null||last.Definition.EraId!=advance.ExpectedEraId||last.StartedRevision>expected||
+                        !eraDefinitions.TryGetValue((advance.WorldId,advance.NextEraId),out var successor)||
+                        successor.Ordinal!=last.Definition.Ordinal+1||tick-last.StartedTick<successor.MinimumPreviousTicks||
+                        (successor.RequiredResolvedEventId is { } required&&
+                            !previous.WorldEvents.Any(e=>e.Definition.WorldId==advance.WorldId&&
+                                e.Definition.EventId==required&&e.Phase==WorldEventPhase.Resolved)))return false;
+                    eras[eras.IndexOf(last)]=last with {EndedTick=tick,EndedRevision=expected+1};
+                    eras.Add(new WorldEra(successor,tick,expected+1));
+                    break;
                 case RefreshWorldEvents:
                     break;
                 case SpawnWorldPlayer player:
@@ -368,7 +397,8 @@ public sealed class WorldSimulationCore
             NpcProfiles=profiles.Values.ToArray(),NpcInitiativeConsents=consents.ToArray(),
             NpcRelationships=relationships.Values.ToArray(),NpcRelationshipReceipts=relationshipReceipts.Order().ToArray(),
             NpcVisitQuests=quests.Values.ToArray(),CollectiveQuests=groups.Values.ToArray(),
-            WorldEvents=worldEvents.Values.OrderBy(e=>e.Definition.EventId,StringComparer.Ordinal).ToArray()
+            WorldEvents=worldEvents.Values.OrderBy(e=>e.Definition.EventId,StringComparer.Ordinal).ToArray(),
+            WorldEras=eras.OrderBy(e=>e.Definition.WorldId,StringComparer.Ordinal).ThenBy(e=>e.Definition.Ordinal).ToArray()
         };
         try{return store.TryPublish(expected,next,out revision);}
         catch(ArgumentException){return false;}
