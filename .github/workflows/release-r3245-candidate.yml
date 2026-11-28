@@ -230,6 +230,8 @@ jobs:
           world=services/MysticEgo.WorldAI/bin/Release/net10.0/MysticEgo.WorldAI.dll
           cp "$world" "$root/runtime/app/bin/"
           cp "$world" "$root/ops/orchestra-updater/payload/"
+          cp "$root/runtime/app/bin/MysticEgo.Soul.dll" "$root/ops/orchestra-updater/payload/"
+          test -s "$root/runtime/app/bin/MysticEgo.Soul.dll"
           installer=tools/MysticEgo.Installer/bin/Release/net10.0/MysticEgo.Installer.dll
           cp "$installer" "$root/runtime/app/bin/"
           cp "$installer" "$root/ops/orchestra-updater/payload/"
@@ -246,6 +248,8 @@ jobs:
           for profile in ("simplified-dark-profile", "immersive-dark-profile", "light-profile"):
               assert list((root / "assets").glob(f"{profile}-*.webp")), (sys.argv[1], profile)
           if sys.argv[1] == "orchestra":
+              assert (root / "telegram-mini" / "index.html").is_file()
+              assert list((root / "telegram-mini" / "assets").glob("*.js"))
               for space in ("studio-office", "studio-club", "studio-bar"):
                   assert list((root / "assets").glob(f"{space}-*.webp")), (sys.argv[1], space)
           PY
@@ -276,11 +280,12 @@ jobs:
                   assert (app / "ops/infrastructure" / script).is_file(), script
               for script in ("recover-maintenance.sh", "rescue-request.py", "install-worker.sh", "update-orchestra.py", "mysticego-maintenance-rescue.path", "mysticego-maintenance-rescue.service"):
                   assert (app / "ops/orchestra-updater" / script).is_file(), script
-              for name in ("MysticEgo.Distributed.dll","MysticEgo.Capacity.dll","Api.Orchestra.dll","MysticEgo.WorldAI.dll"):
+              for name in ("MysticEgo.Distributed.dll","MysticEgo.Capacity.dll","Api.Orchestra.dll","MysticEgo.WorldAI.dll","MysticEgo.Soul.dll"):
                   assert (app / "runtime/app/bin" / name).read_bytes() == (app / "ops/orchestra-updater/payload" / name).read_bytes()
               for host in ("Api.Orchestra","Api.Auth","Api.Capacity"):
                   for extension in ("dll","deps.json","runtimeconfig.json"):
                       assert (app / "runtime/app/bin" / f"{host}.{extension}").is_file()
+              assert (app / worker["WEB"] / "orchestra" / "telegram-mini" / "index.html").is_file()
               for component in ("orchestra", "audit", "global", "local", "agent"):
                   assert worker["panel_version"](app / worker["WEB"] / component) == "v1.0.0-beta.7-r3.2.45"
           PY
