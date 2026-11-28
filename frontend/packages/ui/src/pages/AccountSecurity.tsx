@@ -1,7 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Smartphone,Monitor,Tablet,HelpCircle} from 'lucide-react';
 import {QrApprove,deviceLabel,type SessionDevice} from '../app/QrSignIn';
-import {DeviceActions} from '../app/DeviceActions';
 import {MobileAgentPanel} from '../app/MobileAgentPanel';
 import {MobilePcPanel} from '../app/MobilePcPanel';
 import {LocalMobileLaunchPanel} from '../app/LocalMobileLaunchPanel';
@@ -39,7 +38,7 @@ export function AccountSecurity(){
   <Header title={t('Безопасность аккаунта')} description={t('Сессии, документы и разрешения устройств')}/>
   <ErrorBanner text={problem}/>
   <QrApprove session={session}/>
-  <DeviceActions/>
+  <p>Связь устройств MCP доступна в раскрываемой панели над содержимым рабочего пространства.</p>
   <MobileAgentPanel/>
   <MobilePcPanel/>
   <LocalMobileLaunchPanel/>
