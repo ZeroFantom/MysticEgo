@@ -200,6 +200,18 @@ try{
             await page.getByRole('button',{name:'Скрыть пароль',exact:true}).click();
             assert.equal(await page.locator('#auth-password').getAttribute('type'),'password');
           });
+          if(role==='orchestra'&&viewport.width===390)await check(page,prefix+'-panel-choice-grid',async()=>{
+            try {
+              for(const width of [320,360,480]){
+                await page.setViewportSize({width,height:700});
+                const cards=await page.locator('.panel-login-picker .panel-login-card').evaluateAll(items=>
+                  items.map(item=>{const box=item.getBoundingClientRect();return {top:Math.round(box.top),left:box.left,right:box.right};}));
+                assert.equal(cards.length,4);
+                assert.deepEqual(cards.map(card=>card.top),[cards[0].top,cards[0].top,cards[2].top,cards[2].top]);
+                assert(cards.every(card=>card.left>=0&&card.right<=width));
+              }
+            } finally {await page.setViewportSize(viewport)}
+          });
           await check(page,prefix+'-authenticated',async()=>{
             await page.locator('#auth-login').fill('visual-user');await page.locator('#auth-password').fill('fixture-password');
             await page.locator('.auth-submit').click();await visible(page.locator('.mystic-workspace'));
@@ -268,6 +280,21 @@ try{
               await select.selectOption('normal');
               await page.waitForFunction(()=>document.documentElement.dataset.uiMotion==='normal');
               await page.emulateMedia({reducedMotion:'reduce'});
+            });
+            if(viewport.width===390)await check(page,prefix+'-narrow-toolbar',async()=>{
+              try {
+                for(const width of [320,360]){
+                  await page.setViewportSize({width,height:700});
+                  const controls=page.locator('.orchestral-topbar').locator('button:visible,select:visible');
+                  assert(await controls.count()>0,'missing toolbar controls');
+                  const clipped=await controls.evaluateAll(items=>items.filter(item=>{
+                    const box=item.getBoundingClientRect();
+                    return box.left < -1 || box.right > document.documentElement.clientWidth + 1;
+                  }).map(item=>item.getAttribute('aria-label')||item.textContent));
+                  assert.deepEqual(clipped,[],'header controls outside '+width+'px');
+                  await checkHeaderNotifications(page,'.top-actions');
+                }
+              } finally {await page.setViewportSize(viewport)}
             });
             await check(page,prefix+'-workspace-notifications',async()=>{
               await checkHeaderNotifications(page,'.top-actions');

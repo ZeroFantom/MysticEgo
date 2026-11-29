@@ -7,3 +7,9 @@
 @media(max-width:850px){.interface-control .btn{font-size:11px;padding:6px}.interface-control-active{display:none}.interface-control-message{right:auto;left:0}}
 
 @media(max-width:850px){.interface-control-label{display:none}.interface-control[data-enabled="true"] .btn{color:#a78bfa}}
+
+/* Keep the position cue without a travelling pointer when motion is limited. */
+:root:is([data-ui-motion=off],[data-ui-motion=low]) .interface-control-cursor {transition:none}
+@media (prefers-reduced-motion:reduce) {
+  .interface-control-cursor {transition:none}
+}
