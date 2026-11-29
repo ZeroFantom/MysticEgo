@@ -54,9 +54,22 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
 
     public sealed record MaintenancePlan(string Action,string Reason,UpdateStatus? Update,
         InfrastructureMaintenanceController.Component[] Components,ServerSample? Host,
-        ServiceLoadMonitor.Sample[] Services,DateTimeOffset CheckedAt,bool AutomaticEnabled,bool AutomaticAvailable,ReleaseRecovery? Recovery=null,RecoveryRun? RecoveryProgress=null,DateTimeOffset? UpdateCheckedAt=null,bool UpdateFresh=false,bool EventDriven=false,bool WebhookConfigured=false,DateTimeOffset? WorkerCheckedAt=null);
+        ServiceLoadMonitor.Sample[] Services,DateTimeOffset CheckedAt,bool AutomaticEnabled,bool AutomaticAvailable,ReleaseRecovery? Recovery=null,RecoveryRun? RecoveryProgress=null,DateTimeOffset? UpdateCheckedAt=null,bool UpdateFresh=false,bool EventDriven=false,bool WebhookConfigured=false,DateTimeOffset? WorkerCheckedAt=null,MaintenanceEvent[]? Events=null);
     public sealed record ReleaseRecovery(string? Installed,Dictionary<string,Candidate[]> Options);
-    public sealed record RecoveryRun(string Phase,string Mode,string[] Steps,int Completed,string? Message=null);
+    public sealed record RecoveryRun(string Phase,string Mode,string[] Steps,int Completed,string? Message=null,string? OperationId=null);
+    public sealed record MaintenanceEvent(DateTimeOffset At,string Kind,string Phase,string? Release,string? Operation);
+    internal static MaintenanceEvent[] ReadEvents()
+    {
+        try
+        {
+            var file=new FileInfo(StateDirectory+"/maintenance-events.json");
+            if(!file.Exists||file.Length>65536)return [];
+            return (JsonSerializer.Deserialize<MaintenanceEvent[]>(System.IO.File.ReadAllText(file.FullName),Json)??[])
+                .Where(e=>e is not null&&e.Kind is ("update" or "maintenance" or "recovery")&&e.Phase is ("ready" or "waiting" or "repairing" or "degraded" or "unavailable" or "current" or "downloading" or "switching" or "failed" or "repair" or "reinstall" or "blocked" or "verification-pending"))
+                .TakeLast(120).Select(e=>e with {Release=Regex.IsMatch(e.Release??"",@"\Av[0-9][A-Za-z0-9._-]{0,80}\z")?e.Release:null,Operation=Regex.IsMatch(e.Operation??"",@"\A[a-f0-9]{32}\z")?e.Operation:null}).ToArray();
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException){return [];}
+    }
     private static RecoveryRun? ReadRecoveryRun()
     {
         try
@@ -83,7 +96,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
 
     /// <summary>Only authoritative fresh component failure or a newer published release permits a mutation.</summary>
     public static string Decide(bool busy,bool updateAvailable,bool repairNeeded,bool repairAvailable,bool knownHealthy)
-        =>busy?"busy":updateAvailable?"update":repairNeeded?(repairAvailable?"repair":"unavailable"):knownHealthy?"healthy":"unknown";
+        =>busy?"busy":repairNeeded?(repairAvailable?"repair":"unavailable"):updateAvailable?"update":knownHealthy?"healthy":"unknown";
 
     private bool WebhookConfigured()=>config["ReleaseWebhook:Secret"] is {Length:>=32 and <=256};
 
@@ -169,10 +182,14 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
         var healthy=updateFresh&&update?.Phase=="current"&&report.Installed&&report.SocketAvailable&&
             new[]{"orchestra","docker","lmstudio","voice","postgres-service","database"}.All(name=>report.Components.Any(c=>c.Name==name&&(c.State is "available" or "external" or "disabled")&&now-c.CheckedAt<TimeSpan.FromMinutes(3)));
         var action=Decide(busy,available,repairNeeded,repairAvailable,healthy);
+        var options=ReadReleaseRecovery(update);
+        // Combined recovery needs a compatible root worker and a fresh, exact same-version package.
+        if(action=="repair"&&updateFresh&&update?.UnifiedRecovery==true&&maintenance is not null&&now-maintenance.CheckedAt<TimeSpan.FromMinutes(5)&&options?.Options.TryGetValue("reinstall",out var same)==true&&same.Length==1&&same[0].Tag==update.Current)action="repair-reinstall";
         var reason=action switch
         {
             "busy"=>"Обслуживание или обновление уже выполняется.",
             "update"=>"Доступен подтверждённый новый релиз Orchestra.",
+            "repair-reinstall"=>"Сначала восстановление службы; при подтверждённой локальной ошибке — переустановка той же проверенной версии.",
             "repair"=>"Обнаружена неисправность службы обслуживания или её компонентов."+(maintenance?.Reason is {Length:>0} detail?" "+detail:""),
             "healthy"=>eventDriven?"Службы готовы. Ожидается уведомление о новом релизе.":"Все проверяемые службы готовы, обновление не требуется.",
             "unavailable"=>"Канал восстановления недоступен. Используйте доверенный CloudDesk.",
@@ -183,7 +200,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
             _=>"Не все компоненты имеют свежий подтверждённый статус. Проверьте список ниже."
         };
         var components=report.Components.Concat(peers.Snapshot().Where(p=>p.Name!="orchestra").Select(p=>new InfrastructureMaintenanceController.Component(p.Name,p.State,"HTTP health observation",p.CheckedAt,p.Reason))).ToArray();
-        return new(action,reason,update,components,telemetry.History().LastOrDefault(),serviceLoads.Read(),now,AutoEnabled(),Directory.Exists(Inbox),ReadReleaseRecovery(update),recoveryRun,updateCheckedAt,updateFresh,eventDriven,WebhookConfigured(),workerCheckedAt);
+        return new(action,reason,update,components,telemetry.History().LastOrDefault(),serviceLoads.Read(),now,AutoEnabled(),Directory.Exists(Inbox),options,recoveryRun,updateCheckedAt,updateFresh,eventDriven,WebhookConfigured(),workerCheckedAt,ReadEvents());
     }
 
     private static bool AutoEnabled()=>true;
@@ -213,6 +230,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
         {
             "update" when request.Tag is not null&&request.Digest is not null=>Approve(new(request.Tag,request.Digest,true,"orchestra")),
             "repair"=>QueueRepair(),
+            "repair-reinstall" when plan.Recovery is {} recovery&&recovery.Options.TryGetValue("reinstall",out var same)&&same.Length==1&&request.Tag==same[0].Tag&&request.Digest==same[0].Digest=>QueueRecovery("repair-reinstall",recovery.Installed!,same,false),
             _=>Conflict(new{error="Обновление или восстановление не требуется либо уже выполняется."})
         };
     }
@@ -229,16 +247,21 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
             !recovery.Options.TryGetValue(request.Mode,out var expected)||expected.Length==0||
             request.Releases is null||!expected.SequenceEqual(request.Releases))
             return Conflict(new{error="План устарел, обслуживание занято или отсутствует подтверждение резервной копии и совместимости схемы."});
+        return QueueRecovery(request.Mode,recovery.Installed!,expected,request.BackupConfirmed);
+    }
+
+    private IActionResult QueueRecovery(string mode,string installed,Candidate[] expected,bool backupConfirmed)
+    {
         var path=Path.Combine(Inbox,"pending.json");
         var temporary=Path.Combine(Inbox,Guid.NewGuid().ToString("N")+".tmp");
         try
         {
             System.IO.File.WriteAllText(temporary,JsonSerializer.Serialize(new{
-                recovery=request.Mode,installed=recovery.Installed,releases=expected,backupConfirmed=request.BackupConfirmed
+                recovery=mode,installed,releases=expected,backupConfirmed
             },Json));
             try{System.IO.File.Move(temporary,path);}
             catch(IOException) when(System.IO.File.Exists(path)){return Conflict(new{error="Обновление уже ожидает запуска."});}
-            state.Log(User.Identity?.Name??"developer","orchestra.update.recovery",request.Mode+" "+request.Installed,true);
+            state.Log(User.Identity?.Name??"developer","orchestra.update.recovery",mode+" "+installed,true);
             return Accepted(new{accepted=true});
         }
         finally{System.IO.File.Delete(temporary);}
@@ -338,7 +361,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
     private sealed record UpdateRequest(string Target, Candidate Candidate);
     public sealed record Candidate(string Tag, string Digest, string Asset, long Id, long Size);
     public sealed record UpdateStatus(string Phase, string? Current, Candidate? Candidate, string? Message,
-        int Protocol = 0, string? CurrentAudit = null, string[]? Targets = null, string? LastTarget = null, MaintenanceStatus? Maintenance = null, OperationProgress? Progress = null);
+        int Protocol = 0, string? CurrentAudit = null, string[]? Targets = null, string? LastTarget = null, MaintenanceStatus? Maintenance = null, OperationProgress? Progress = null,bool UnifiedRecovery=false);
     public sealed record OperationProgress(int Completed, int Total, string Stage);
     public sealed record MaintenanceStatus(string State, string? Release, string? Reason, DateTimeOffset CheckedAt, double RetryAfter);
     public sealed record RecoveryStatus(string State, string? Reason, DateTimeOffset CheckedAt);
