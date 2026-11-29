@@ -22,8 +22,8 @@ public final class DarkIdentityCandidateActivity extends Activity {
     private static final int CONFIRM=852;
     private EditText owner,realm,challenge;
     private TextView result;
-    private Button create,sign,copy;
-    private String output="",pendingOwner,pendingRealm,pendingChallenge;
+    private Button create,sign,copy,remove;
+    private String output="",pendingOwner,pendingRealm,pendingChallenge,pendingOperation;
     private boolean pending;
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -34,43 +34,57 @@ public final class DarkIdentityCandidateActivity extends Activity {
         panel.addView(text("DarkIdentity · Candidate enrollment",24));
         panel.addView(text("Isolated test accounts only. No login, recovery or Mobile authority. Copy account and realm from the authorized Security page. Never enter passwords here.",15));
         owner=field("Account UUID",36);panel.addView(owner);realm=field("Realm",128);panel.addView(realm);
-        create=new Button(this);create.setText("Create / show public key");create.setOnClickListener(v->begin(false));panel.addView(create);
+        create=new Button(this);create.setText("Create / show public key");create.setOnClickListener(v->begin("create"));panel.addView(create);
         challenge=field("Paste one-time challenge",2048);challenge.setSingleLine(false);challenge.setMinLines(3);panel.addView(challenge);
-        sign=new Button(this);sign.setText("Confirm and sign challenge");sign.setOnClickListener(v->begin(true));panel.addView(sign);
+        sign=new Button(this);sign.setText("Confirm and sign challenge");sign.setOnClickListener(v->begin("sign"));panel.addView(sign);
         result=text("No result",15);result.setTextIsSelectable(true);panel.addView(result);
         copy=new Button(this);copy.setText("Copy public result");copy.setEnabled(false);copy.setOnClickListener(v->{if(!output.isEmpty()){ClipboardManager cm=getSystemService(ClipboardManager.class);if(cm!=null){cm.setPrimaryClip(ClipData.newPlainText("DarkIdentity candidate proof",output));Toast.makeText(this,"Copied",Toast.LENGTH_SHORT).show();}}});panel.addView(copy);
+        remove=new Button(this);remove.setText("Delete local candidate key");
+        remove.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Delete local candidate key?")
+            .setMessage("First revoke the candidate in Account Security. Local deletion is irreversible and does not revoke the server record. Only this account/realm candidate alias is affected.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Continue",(dialog,which)->begin("delete")).show());panel.addView(remove);
         Button back=new Button(this);back.setText("Back");back.setOnClickListener(v->finish());panel.addView(back);
         scroll.addView(panel);setContentView(scroll);
     }
     private TextView text(String value,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(Color.rgb(238,232,247));t.setPadding(0,8,0,12);return t;}
     private EditText field(String hint,int max){EditText e=new EditText(this);e.setHint(hint);e.setTextColor(Color.WHITE);e.setHintTextColor(Color.LTGRAY);e.setSingleLine();e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});e.setSaveEnabled(false);e.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);return e;}
-    private void enable(boolean enabled){create.setEnabled(enabled);sign.setEnabled(enabled);owner.setEnabled(enabled);realm.setEnabled(enabled);challenge.setEnabled(enabled);copy.setEnabled(enabled&&!output.isEmpty());}
-    private void begin(boolean signing){
+    private void enable(boolean enabled){create.setEnabled(enabled);sign.setEnabled(enabled);remove.setEnabled(enabled);owner.setEnabled(enabled);realm.setEnabled(enabled);challenge.setEnabled(enabled);copy.setEnabled(enabled&&!output.isEmpty());}
+    private void begin(String operation){
+        boolean signing="sign".equals(operation);
         if(pending)return;
         output="";copy.setEnabled(false);
         String o=owner.getText().toString().trim(),r=realm.getText().toString().trim(),c=signing?challenge.getText().toString().trim():null;
         if(!DarkIdentityCandidateProof.validOwner(o)||!DarkIdentityCandidateProof.validRealm(r)||(signing&&(c==null||c.isEmpty()))){result.setText("Check account, realm and challenge.");return;}
         KeyguardManager manager=getSystemService(KeyguardManager.class);
         if(manager==null||!manager.isDeviceSecure()){result.setText("Secure screen lock required.");return;}
-        Intent confirm=manager.createConfirmDeviceCredentialIntent("DarkIdentity candidate", (signing?"Sign candidate challenge":"Create or read candidate key")+"\n"+r+"\n"+o);
+        Intent confirm=manager.createConfirmDeviceCredentialIntent("DarkIdentity candidate", (signing?"Sign candidate challenge":"delete".equals(operation)?"Delete local candidate key":"Create or read candidate key")+"\n"+r+"\n"+o);
         if(confirm==null){result.setText("Device confirmation unavailable.");return;}
-        pending=true;pendingOwner=o;pendingRealm=r;pendingChallenge=c;enable(false);result.setText("Waiting for device confirmation");
+        pending=true;pendingOwner=o;pendingRealm=r;pendingChallenge=c;pendingOperation=operation;enable(false);result.setText("Waiting for device confirmation");
         try{startActivityForResult(confirm,CONFIRM);}catch(RuntimeException e){pending=false;enable(true);result.setText("Confirmation unavailable.");}
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);if(requestCode!=CONFIRM||!pending)return;
         if(resultCode!=RESULT_OK){pending=false;enable(true);result.setText("Cancelled.");return;}
-        final String o=pendingOwner,r=pendingRealm,c=pendingChallenge;
-        pendingOwner=null;pendingRealm=null;pendingChallenge=null;challenge.setText("");
+        final String o=pendingOwner,r=pendingRealm,c=pendingChallenge,operation=pendingOperation;
+        pendingOwner=null;pendingRealm=null;pendingChallenge=null;pendingOperation=null;challenge.setText("");
         new Thread(()->{
             String value="",message="Operation failed. Check the exact account, realm, key and challenge expiry.";
-            try{value=perform(o,r,c);message=c==null?"Public key (paste into Security page):":"Signature (paste into Security page):";}catch(Exception ignored){}
+            try{if("delete".equals(operation)){deleteCandidate(o,r);message="Local candidate key removed. Server revocation must be verified separately.";}else{value=perform(o,r,c);message=c==null?"Public key (paste into Security page):":"Signature (paste into Security page):";}}catch(Exception ignored){}
             final String v=value,m=message;
             runOnUiThread(()->{if(isFinishing()||isDestroyed())return;output=v;pending=false;enable(true);result.setText(m+(v.isEmpty()?"":"\n"+v));});
         },"darkidentity-candidate").start();
     }
+    private static String aliasFor(String owner,String realm)throws Exception{
+        if(!DarkIdentityCandidateProof.validOwner(owner)||!DarkIdentityCandidateProof.validRealm(realm))throw new IllegalArgumentException();
+        return "mysticego.darkidentity.candidate.v1."+DarkIdentityCandidateProof.fingerprint((realm+"\n"+owner).getBytes(StandardCharsets.UTF_8));
+    }
+    private static synchronized void deleteCandidate(String owner,String realm)throws Exception{
+        KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);String alias=aliasFor(owner,realm);
+        if(store.containsAlias(alias))store.deleteEntry(alias);
+        if(store.containsAlias(alias))throw new IllegalStateException("Key deletion not confirmed");
+    }
     private static synchronized String perform(String owner,String realm,String challenge)throws Exception{
-        String alias="mysticego.darkidentity.candidate.v1."+DarkIdentityCandidateProof.fingerprint((realm+"\n"+owner).getBytes(StandardCharsets.UTF_8));
+        String alias=aliasFor(owner,realm);
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
         if(!store.containsAlias(alias)){
             if(challenge!=null)throw new IllegalStateException("No candidate key");

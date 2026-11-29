@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 namespace Models.Autorization.Services;
 
 // Internal candidate registry. Do NOT use for login, recovery, step-up or authorization.
-// Public enrollment awaits trusted bootstrap, hardware attestation and recovery review.
+// Candidate-only pilot is gated in Auth. Trusted authority awaits bootstrap, attestation and recovery review.
 public sealed class DarkIdentityRegistry(AuthDbContext db)
 {
     public sealed record Ticket(Guid Id,string PayloadBase64,DateTime ExpiresUtc);
