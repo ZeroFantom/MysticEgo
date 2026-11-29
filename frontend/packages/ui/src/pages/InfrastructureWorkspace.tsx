@@ -41,6 +41,8 @@ export function InfrastructureWorkspace({section}:{section:InfrastructureSection
   const page=sections[section];
   const {api}=useApp();
   const state=useMaintenance();
+  const monitoring=useRemote(()=>section==='metrics'?api.request<{access:string;components:{name:string;state:string;checkedAt:string}[]}>('/managed/infrastructure-setup/monitoring-status'):Promise.resolve(null),[api,section],10000,true);
+  const {value:locale}=usePresentation();
   const data=state.value;
   const status=data?.components??[];
   const worker=status.find(c=>c.name==='worker');
@@ -58,7 +60,16 @@ export function InfrastructureWorkspace({section}:{section:InfrastructureSection
       </div><button className="btn secondary" onClick={state.reload} disabled={state.loading}><RefreshCw size={15}/> {t('Проверить')}</button>
     </div>}
     {!!page.components.length&&<div className="infra-status-grid">{page.components.filter(name=>name!=='worker'||!!worker).map(name=><StatusCard key={name} name={name} component={status.find(c=>c.name===name)}/>)}</div>}
-    {section==='metrics'&&<div className="infra-status-grid"><article className="infra-status-card"><Radio size={24}/><h3>Prometheus</h3><p>{t("Сбор метрик Orchestra. Локальный endpoint на VPS: порт 9090.")}</p></article><article className="infra-status-card"><Activity size={24}/><h3>Grafana</h3><p>{t("Панели наблюдения. Локальный endpoint на VPS: порт 3000.")}</p></article></div>}
+    {section==='metrics'&&<><div className="infra-status-grid">{([{name:'prometheus',title:'Prometheus',port:9090,Icon:Radio},{name:'grafana',title:'Grafana',port:3000,Icon:Activity}]).map(item=>{
+      const probe=monitoring.value?.components.find(c=>c.name===item.name);
+      return <article className="infra-status-card" key={item.name} data-state={monitoring.error?'checking':probe?.state??'checking'}><item.Icon size={24}/><h3>{item.title}</h3>
+      <p>{t('Локальная доступность')}: {t(monitoring.error?'Нет данных':labels[probe?.state??'checking']??probe?.state??'checking')}</p>
+      <code>http://127.0.0.1:{item.port}</code><small>{probe&&!monitoring.error?t('Проверено')+' '+new Date(probe.checkedAt).toLocaleString(locale.language):t('Ожидание отчёта сервера')}</small>
+      <p>{t('Доступ извне не проверен; штатная конфигурация — только loopback.')}</p></article>
+    })}</div><Panel title={t('Безопасный доступ к метрикам')}><p>{t('Подключитесь по SSH с перенаправлением портов. Не открывайте Prometheus и Grafana напрямую в интернет.')}</p>
+    <code className="monitoring-tunnel-command">ssh -N -L 9090:127.0.0.1:9090 -L 3000:127.0.0.1:3000 USER@VPS</code>
+    <p>{t('Замените USER@VPS на доверенный SSH-адрес. После подключения откройте локальные адреса на своём компьютере.')}</p>
+    <div className="row-actions"><a className="btn secondary" href="http://localhost:9090" target="_blank" rel="noreferrer">Prometheus · 9090</a><a className="btn secondary" href="http://localhost:3000" target="_blank" rel="noreferrer">Grafana · 3000</a><button className="btn secondary" onClick={monitoring.reload}>{t('Проверить')}</button></div></Panel></>}
     {section==='services'&&<ServiceMaintenance/>}
     <div className="infra-actions-grid">
       <InfrastructureSetup key={section} initial={page.initial} allowed={page.actions} title={t(page.actionTitle)}/>
