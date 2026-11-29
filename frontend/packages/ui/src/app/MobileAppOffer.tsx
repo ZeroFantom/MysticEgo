@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Smartphone,X} from 'lucide-react';
+import {Download,Smartphone,X} from 'lucide-react';
 import {useLocale} from './presentation';
 import {androidLaunch,ANDROID_FALLBACK,ANDROID_ORIGIN,isAndroidBrowser,shouldOfferAndroid} from './androidLaunch';
 import './mobile-app-offer.css';
@@ -28,14 +28,17 @@ export function MobileAppOffer(){
   <button className="mobile-app-close" type="button" onClick={close} aria-label={t('Закрыть')}><X size={20} aria-hidden="true"/></button>
  </aside>;
 }
-export function AndroidDownloadCard(){
+export function AndroidDownloadCard({asset,loading=false,unavailable=false}:{asset?:{tag:string;url:string};loading?:boolean;unavailable?:boolean}={}){
  const t=useLocale();
  const canOpen=location.origin===ANDROID_ORIGIN&&isAndroidBrowser(navigator.userAgent,platform());
  return <article id="android" className="desktop-download-card" data-product="android">
   <span className="desktop-download-icon"><Smartphone size={24} aria-hidden="true"/></span>
   <h2>MysticEgo Mobile · Android</h2>
   <p>{t('Android-клиент использует существующий личный кабинет и авторизацию MysticEgo.')}</p>
-  <p role="status">{t('Публичная подписанная APK пока не выпущена. Проверяйте официальные релизы.')}</p>
+  <div className="android-download-meta"><span>Android 8+</span><span>APK</span><span>Mobile</span></div>
+  <ul><li>{t('Личный профиль и задания')}</li><li>{t('Помощник и подключение устройств')}</li><li>{t('Вход через существующий аккаунт')}</li></ul>
+  <p role="status">{loading?t('Проверяем GitHub…'):unavailable?t('Не удалось получить актуальные ссылки GitHub.'):asset?asset.tag:t('Публичная подписанная APK пока не выпущена. Проверяйте официальные релизы.')}</p>
+  {asset&&<a className="btn" href={asset.url} rel="noreferrer"><Download size={16} aria-hidden="true"/> {t('Скачать APK')}</a>}
   {canOpen&&<a className="btn secondary" href={androidLaunch('/audit-portal/')}>{t('Открыть приложение')}</a>}
   <a className="btn secondary" href="https://github.com/ZeroFantom/MysticEgo/releases" rel="noreferrer">{t('Официальные релизы')}</a>
  </article>;

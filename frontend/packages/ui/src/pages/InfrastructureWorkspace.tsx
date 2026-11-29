@@ -8,6 +8,8 @@ import {ErrorBanner,Panel} from '../components/primitives';
 import {InfrastructureSetup} from './InfrastructureSetup';
 import {labels,names,useMaintenance,workerMessage,type Maintenance} from './MaintenanceStatus';
 import './infrastructure-workspace.css';
+import {OperationProgress} from '../components/OperationProgress';
+import {MonitoringAccess,type ExternalMetricsAccess} from './MonitoringAccess';
 
 export type InfrastructureSection='services'|'ai'|'database'|'metrics';
 const sections={
@@ -28,6 +30,7 @@ function StatusCard({component,name}:{component?:Component;name:string}){
     <h3>{t(names[name]??name)}</h3>
     <p>{t(component?.message??'Пока нет подтверждённого замера этого компонента.')}</p>
     <small>{component?t('Проверено')+' '+new Date(component.checkedAt).toLocaleString(value.language):t('Ожидание отчёта сервера')}</small>
+    {status==='repairing'&&<OperationProgress running label={component?.message??'Восстановление'}/>}
     {component?.reason&&<small className="footnote">{t('Причина')}: {component.reason}</small>}
     {component?.state==='degraded'&&component.nextRetryAt&&<small className="footnote">{t('Следующая попытка')}: {new Date(component.nextRetryAt).toLocaleString(value.language)}</small>}
     <ReportDownload scope={name}/>
@@ -39,6 +42,8 @@ export function InfrastructureWorkspace({section}:{section:InfrastructureSection
   const page=sections[section];
   const {api}=useApp();
   const state=useMaintenance();
+  const monitoring=useRemote(()=>section==='metrics'?api.request<{access:string;external?:ExternalMetricsAccess;components:{name:string;state:string;checkedAt:string}[]}>('/managed/infrastructure-setup/monitoring-status'):Promise.resolve(null),[api,section],10000,true);
+  const {value:locale}=usePresentation();
   const data=state.value;
   const status=data?.components??[];
   const worker=status.find(c=>c.name==='worker');
@@ -52,19 +57,28 @@ export function InfrastructureWorkspace({section}:{section:InfrastructureSection
     <ErrorBanner text={state.error}/>
     {section==='services'&&<div className="infra-worker-banner" data-state={data?.installed&&!worker?'available':'checking'}>
       <ShieldCheck size={24}/><div><strong>{t(data?.installed&&!worker?'Служба обслуживания передаёт данные':worker?'Служба требует внимания':'Состояние службы обслуживания')}</strong>
-        <p>{worker?.message??(data?.installed?'Отчёт получен '+(data.source==='host-socket'?'через локальный сокет':'из каталога VPS')+'.':data?workerMessage(data):'Проверяем доступность службы обслуживания…')}</p>
+        <p>{t(worker?.message??(data?.installed?(data.source==='host-socket'?'Отчёт получен через локальный сокет.':'Отчёт получен из каталога VPS.'):data?workerMessage(data):'Проверяем доступность службы обслуживания…'))}</p>
       </div><button className="btn secondary" onClick={state.reload} disabled={state.loading}><RefreshCw size={15}/> {t('Проверить')}</button>
     </div>}
     {!!page.components.length&&<div className="infra-status-grid">{page.components.filter(name=>name!=='worker'||!!worker).map(name=><StatusCard key={name} name={name} component={status.find(c=>c.name===name)}/>)}</div>}
-    {section==='metrics'&&<div className="infra-status-grid"><article className="infra-status-card"><Radio size={24}/><h3>Prometheus</h3><p>Сбор метрик Orchestra. Локальный endpoint на VPS: порт 9090.</p></article><article className="infra-status-card"><Activity size={24}/><h3>Grafana</h3><p>Панели наблюдения. Локальный endpoint на VPS: порт 3000.</p></article></div>}
+    {section==='metrics'&&<><div className="infra-status-grid">{([{name:'prometheus',title:'Prometheus',port:9090,Icon:Radio},{name:'grafana',title:'Grafana',port:3000,Icon:Activity}]).map(item=>{
+      const probe=monitoring.value?.components.find(c=>c.name===item.name);
+      return <article className="infra-status-card" key={item.name} data-state={monitoring.error?'checking':probe?.state??'checking'}><item.Icon size={24}/><h3>{item.title}</h3>
+      <p>{t('Локальная доступность')}: {t(monitoring.error?'Нет данных':labels[probe?.state??'checking']??probe?.state??'checking')}</p>
+      <code>http://127.0.0.1:{item.port}</code><small>{probe&&!monitoring.error?t('Проверено')+' '+new Date(probe.checkedAt).toLocaleString(locale.language):t('Ожидание отчёта сервера')}</small>
+      <p>{t('Доступ извне не проверен; штатная конфигурация — только loopback.')}</p></article>
+    })}</div><Panel title={t('Безопасный доступ к метрикам')}><p>{t('Подключитесь по SSH с перенаправлением портов. Не открывайте Prometheus и Grafana напрямую в интернет.')}</p>
+    <code className="monitoring-tunnel-command">ssh -N -L 9090:127.0.0.1:9090 -L 3000:127.0.0.1:3000 USER@VPS</code>
+    <p>{t('Замените USER@VPS на доверенный SSH-адрес. После подключения откройте локальные адреса на своём компьютере.')}</p>
+    <div className="row-actions"><a className="btn secondary" href="http://localhost:9090" target="_blank" rel="noreferrer">Prometheus · 9090</a><a className="btn secondary" href="http://localhost:3000" target="_blank" rel="noreferrer">Grafana · 3000</a><button className="btn secondary" onClick={monitoring.reload}>{t('Проверить')}</button></div></Panel><MonitoringAccess access={monitoring.error?undefined:monitoring.value?.external} onRefresh={monitoring.reload}/></>}
     {section==='services'&&<ServiceMaintenance/>}
     <div className="infra-actions-grid">
       <InfrastructureSetup key={section} initial={page.initial} allowed={page.actions} title={t(page.actionTitle)}/>
-      <Panel title={section==='services'?'Автоматическое обслуживание':section==='ai'?'Вычислительный контур':section==='database'?'Безопасность данных':'Просмотр диагностики'}>
-        {section==='services'&&<p>Проверенные релизы устанавливаются автоматически. Состояние и отчёты доступны выше.</p>}
-        {section==='ai'&&<><p>Распознавание речи устанавливается автоматически при достаточных ресурсах VPS. Явно настроенный внешний сервис сохраняется.</p><Link className="infra-link" to="/assistant?tab=models">Вычислительные узлы и тест модели <ArrowUpRight size={16}/></Link></>}
-        {section==='database'&&<><p>Существующая база и её учётные данные сохраняются. Перенос SQLite в PostgreSQL доступен только как автономная подготовка; переключение рабочей базы пока не автоматизировано.</p><p className="footnote">Не создавайте пустую замену действующей базе. Требуется проверяемая резервная копия и отдельное подтверждение.</p></>}
-        {section==='metrics'&&<><p>Здесь настраиваются источники и системы сбора. Текущая нагрузка, графики ресурсов и состояние сетевых связей отображаются отдельно.</p><Link className="infra-link" to="/diagnostics">Открыть диагностику <ArrowUpRight size={16}/></Link></>}
+      <Panel title={t(section==='services'?'Автоматическое обслуживание':section==='ai'?'Вычислительный контур':section==='database'?'Безопасность данных':'Просмотр диагностики')}>
+        {section==='services'&&<p>{t("Проверенные релизы устанавливаются автоматически. Состояние и отчёты доступны выше.")}</p>}
+        {section==='ai'&&<><p>{t("Распознавание речи устанавливается автоматически при достаточных ресурсах VPS. Явно настроенный внешний сервис сохраняется.")}</p><Link className="infra-link" to="/assistant?tab=models">{t('Вычислительные узлы и тест модели')} <ArrowUpRight size={16}/></Link></>}
+        {section==='database'&&<><p>{t("Существующая база и её учётные данные сохраняются. Перенос SQLite в PostgreSQL доступен только как автономная подготовка; переключение рабочей базы пока не автоматизировано.")}</p><p className="footnote">{t('Не создавайте пустую замену действующей базе. Требуется проверяемая резервная копия и отдельное подтверждение.')}</p></>}
+        {section==='metrics'&&<><p>{t("Здесь настраиваются источники и системы сбора. Текущая нагрузка, графики ресурсов и состояние сетевых связей отображаются отдельно.")}</p><Link className="infra-link" to="/diagnostics">{t('Открыть диагностику')} <ArrowUpRight size={16}/></Link></>}
       </Panel>
     </div>
   </div>;

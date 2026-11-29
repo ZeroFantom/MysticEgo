@@ -18,6 +18,7 @@ import {RuntimeTests} from '../pages/RuntimeTests';
 import {ControlGraphs} from '../pages/ControlGraphs';
 import {InfrastructureWorkspace,type InfrastructureSection} from '../pages/InfrastructureWorkspace';
 import './workspace-rail.css';
+import './navigation-groups.css';
 import './workspace-polish.css';
 import './motion.css';
 import {ErrorBanner} from '../components/primitives';
@@ -104,6 +105,37 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
       {to:'/settings',label:'Настройки',icon:Cog}
     ]}
   ];
+}
+
+function NavigationGroups({sections,pathname,onSelect}:{sections:Section[];pathname:string;onSelect:()=>void}){
+  const t=useLocale();
+  const id=useId();
+  const contains=(section:Section)=>section.items.some(item=>
+    item.to===pathname || item.to!=='/' && pathname.startsWith(item.to+'/'));
+  const active=sections.find(contains)?.name;
+  const [expanded,setExpanded]=useState<string|null>(()=>active??null);
+  useEffect(()=>setExpanded(active??null),[pathname,active]);
+
+  return <nav data-interface-nav className="workspace-groups" aria-label={t('Главная навигация')}>
+    {sections.map((section,index)=>{
+      const open=expanded===section.name;
+      const panel=id+'-'+index;
+      return <div className="nav-section workspace-group" key={section.name} data-current={contains(section)}>
+        <button type="button" className="workspace-group-trigger" data-interface-group
+          aria-expanded={open} aria-controls={panel}
+          onClick={()=>setExpanded(value=>value===section.name?null:section.name)}>
+          <span>{t(section.name)}</span><ChevronDown size={16} aria-hidden="true"/>
+        </button>
+        <div id={panel} className="workspace-group-body" data-open={open} hidden={!open} inert={!open}>
+          {section.items.map(item=><NavLink key={item.to} to={item.to} data-interface-path={item.to}
+            aria-label={t(item.label)} title={t(item.label)} end={item.to==='/'} onClick={onSelect}
+            className={({isActive})=>'nav-link '+(isActive?'active':'')}>
+            <item.icon size={17} aria-hidden="true"/><span>{t(item.label)}</span>
+          </NavLink>)}
+        </div>
+      </div>;
+    })}
+  </nav>;
 }
 
 function AccountMenu({logout}:{logout:()=>void}){
@@ -210,12 +242,7 @@ function Workspace({logout}:{logout:()=>void}){
       <button ref={closeDrawer} className="icon-btn drawer-close" type="button" aria-label={t("Закрыть меню")} onClick={()=>setMobile(false)}><X size={20}/></button>
       <Link to="/" className="brand" aria-label="MysticEgo" onClick={()=>setMobile(false)}><div className="brand-mark"><img src={"/mystic-mark.png"} alt=""/></div><strong>MysticEgo</strong></Link>
       <div className="node-label"><span className="node-icon"><ModeIcon size={18}/></span><div><strong>{t(modes[mode].name)}</strong><small>{t(modes[mode].subtitle)}</small></div></div>
-      <nav data-interface-nav aria-label={t("Главная навигация")}>{nav.map(section=><div className="nav-section" key={section.name}>
-        <div className="nav-title">{t(section.name)}</div>
-        {section.items.map(item=><NavLink key={item.to} to={item.to} data-interface-path={item.to} aria-label={t(item.label)} title={t(item.label)} end={item.to==='/'} onClick={()=>setMobile(false)} className={({isActive})=>'nav-link '+(isActive?'active':'')}>
-          <item.icon size={17}/><span>{t(item.label)}</span>
-        </NavLink>)}
-      </div>)}</nav>
+      <NavigationGroups sections={nav} pathname={pathname} onSelect={()=>setMobile(false)}/>
       <footer className="workspace-project">
         {mode === 'orchestra' && <a href="/studio">{t("Студия и команда")}</a>}
         <LicenseLink/>

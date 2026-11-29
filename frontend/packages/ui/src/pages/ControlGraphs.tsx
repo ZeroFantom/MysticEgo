@@ -4,10 +4,11 @@ import {useApp,useRemote} from '../app/context';
 import {ControlGraph,type GraphNode,type GraphEdge} from '../components/ControlGraph';
 import {Panel,Header,ErrorBanner} from '../components/primitives';
 import {useNetwork,kindNames,online,type NodeStatus} from './Network';
+import {useLocale} from '../app/presentation';
 import {usePanelPreference} from '../app/panelPreferences';
 import './infrastructure-workspace.css';
 
-type Plan={components:{name:string;state:string;checkedAt:string}[];services:{unit:string;activeState?:string;loadState?:string;type?:string;result?:string;cpuPercent?:number;memoryBytes?:number;at:string}[]};
+type Plan={updateFresh?:boolean;updateCheckedAt?:string;update?:{phase:string;message?:string};components:{name:string;state:string;checkedAt:string}[];services:{unit:string;activeState?:string;loadState?:string;type?:string;result?:string;lastResult?:string;lastFinishedAt?:string;cpuPercent?:number;memoryBytes?:number;at:string}[]};
 type Graph={nodes:GraphNode[];edges:GraphEdge[]};
 const fresh=(at?:string,seconds=30)=>!!at&&Number.isFinite(Date.parse(at))&&Date.now()-Date.parse(at)<=seconds*1000&&Date.parse(at)<=Date.now()+5000;
 const remoteState=(row:NodeStatus)=>!row.node.enabled?'disabled':fresh(row.report?.seen)?online(row)?'online':'offline':'pending';
@@ -51,8 +52,26 @@ function microGraph(root:string,rows:NodeStatus[],plan?:Plan|null):Graph{
  const nodes:GraphNode[]=definitions.map(([id,title,service,x,y])=>{
   const s=plan?.services.find(s=>s.unit===service),c=plan?.components.find(c=>c.name===service);
   const confirmed=s&&fresh(s.at,20),checked=c&&fresh(c.checkedAt,180);
-  const state=confirmed?s.loadState==='not-found'?'pending':s.activeState==='failed'?'offline':s.activeState==='active'||s.type==='oneshot'&&s.result==='success'?'online':'pending':checked?c.state==='available'?'online':c.state==='disabled'?'disabled':c.state==='degraded'?'offline':'pending':'pending';
-  const subtitle=confirmed?s.type==='oneshot'&&s.activeState==='inactive'?'Ожидает запуска':s.activeState??'Нет данных':checked?c.state:'Нет свежего замера';
+  let state:GraphNode['state']=confirmed?s.loadState==='not-found'?'pending':s.activeState==='failed'?'offline':s.activeState==='active'||s.type==='oneshot'&&s.result==='success'?'online':'pending':checked?c.state==='available'?'online':c.state==='disabled'?'disabled':c.state==='degraded'?'offline':'pending':'pending';
+  let subtitle=confirmed?s.type==='oneshot'&&s.activeState==='inactive'?'Ожидает запуска':s.activeState??'Нет данных':checked?c.state:'Нет свежего замера';
+  if(id==='updater'||id==='reconcile'){
+   const timer=plan?.services.find(s=>s.unit===(id==='updater'?'mysticego-orchestra-updater.timer':'mysticego-infrastructure-reconcile.timer'));
+   const timerFresh=!!timer&&fresh(timer.at,20);
+   if(!confirmed){state='pending';subtitle='Нет свежего замера';}
+   else if(s.loadState==='not-found'){state='offline';subtitle='Служба не установлена';}
+   else if(s.activeState==='failed'){state='offline';subtitle='Служба завершилась ошибкой';}
+   else if(s.activeState==='activating'||s.activeState==='active'&&s.type==='oneshot'){state='online';subtitle='Выполняется проверка';}
+   else if(timerFresh&&(timer.activeState!=='active'||timer.loadState==='not-found')){state='offline';subtitle='Таймер остановлен';}
+   else if(!timerFresh){state='pending';subtitle='Нет свежего состояния таймера';}
+   else if(s.activeState==='inactive'&&s.type==='oneshot'){
+    if((s.lastResult??s.result)!=='success'){state='offline';subtitle='Последний запуск завершился ошибкой';}
+    else if(id==='updater'&&plan?.updateFresh!==true){state='pending';subtitle='Нет актуального отчёта updater';}
+    else if(id==='updater'&&plan?.update?.phase==='unavailable'){state='pending';subtitle='GitHub недоступен для updater.';}
+    else if(id==='updater'&&plan?.update?.phase==='failed'){state='offline';subtitle='Последнее обновление завершилось ошибкой';}
+    else if(id==='updater'&&plan?.update?.phase==='ready'){state='pending';subtitle='Релиз доступен, установка не началась';}
+    else {state='online';subtitle='Ожидает следующего запуска';}
+   }
+  }
   return {id,title,subtitle,state,x,y};
  });
  const edges=[...localEdges];
@@ -65,6 +84,7 @@ function microGraph(root:string,rows:NodeStatus[],plan?:Plan|null):Graph{
  return {nodes,edges};
 }
 export function ControlGraphs({kind}:{kind:'macro'|'micro'}){
+ const t=useLocale();
  const {api}=useApp(),{context,topology}=useNetwork();
  const plan=useRemote(()=>kind==='micro'?api.request<Plan>('/orchestra/update/plan'):Promise.resolve(null),[api,kind],5000,true);
  const [zoom,setZoom]=usePanelPreference('control.'+kind+'.zoom',100,(v):v is number=>typeof v==='number'&&v>=50&&v<=160);
@@ -76,8 +96,8 @@ export function ControlGraphs({kind}:{kind:'macro'|'micro'}){
  <ErrorBanner text={context.error||topology.error||plan.error}/>
  <div className="control-graph-legend"><span>Сплошная зелёная линия — свежий отчёт узла</span><span>Пунктир — архитектурная связь, не измерение трафика</span><span>Серый / жёлтый — отключён / нет подтверждения</span></div>
  <Panel title={kind==='macro'?'Сетевой контур':'Сервисный контур'}><label className="graph-zoom">Масштаб {zoom}%<input type="range" min={50} max={160} step={5} value={zoom} onChange={e=>setZoom(Number(e.target.value))}/></label>
- {graph?<ControlGraph key={kind} nodes={graph.nodes} edges={graph.edges} scope={kind} selected={selected} choose={setSelected} zoom={zoom}/>:<p>Ожидаем зарегистрированные узлы.</p>}
- {node&&<div className="infra-status-card"><h3>{node.title}</h3><p>{node.subtitle}</p><small>Состояние: {node.state}</small></div>}</Panel>
+ {graph?<ControlGraph key={kind} nodes={graph.nodes.map(n=>({...n,title:t(n.title),subtitle:t(n.subtitle??'')}))} edges={graph.edges.map(e=>({...e,label:e.label?t(e.label):undefined}))} scope={kind} selected={selected} choose={setSelected} zoom={zoom}/>:<p>Ожидаем зарегистрированные узлы.</p>}
+ {node&&<div className="infra-status-card"><h3>{t(node.title)}</h3><p>{t(node.subtitle??'')}</p><small>Состояние: {node.state}</small></div>}</Panel>
  <p className="footnote">Физическая сеть и межсервисный трафик не сканируются. Отдельные процессы удалённых серверов пока не передают собственные системные счётчики; удалённый API показан как один узел.</p>
  </div>
 }

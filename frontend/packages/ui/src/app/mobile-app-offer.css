@@ -6,3 +6,5 @@
 .mobile-app-close{display:grid;place-items:center;min-width:44px;min-height:44px;border:0;border-radius:10px;background:transparent;color:inherit}
 .mobile-app-close:focus-visible{outline:2px solid var(--accent,#9982ee)}
 .desktop-download-card[data-product=android]{--card-accent:#39a982;scroll-margin-top:20px}
+
+.android-download-meta{display:flex;flex-wrap:wrap;gap:6px}.android-download-meta span{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:.8rem}.desktop-download-card[data-product=android] .btn{min-height:44px;white-space:normal;overflow-wrap:anywhere}.desktop-download-card[data-product=android] ul{margin-bottom:auto}

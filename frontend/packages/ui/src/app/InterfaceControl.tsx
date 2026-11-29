@@ -34,12 +34,22 @@ export async function visibleNavigation(path:string,allowed:()=>boolean){
   const link=candidates.find(isVisible)??candidates[0];
   if(!link)return false;
   if(!isVisible(link)){
-    const menu=document.querySelector<HTMLButtonElement>('button[data-interface-menu]');
-    if(!menu||!isVisible(menu))return false;
-    menu.click();await delay(300);
+    const nav=link.closest('nav[data-interface-nav]');
+    if(nav?.closest('[inert]')){
+      const menu=document.querySelector<HTMLButtonElement>('button[data-interface-menu]');
+      if(!menu||!isVisible(menu)||!allowed())return false;
+      menu.click();await delay(300);
+    }
+    if(!allowed())return false;
+    const group=link.closest('.workspace-group');
+    const toggle=group?.querySelector<HTMLButtonElement>('button[data-interface-group][aria-expanded="false"]');
+    if(toggle && isVisible(toggle)){toggle.click();await delay(180);}
   }
   if(!allowed()||!isVisible(link))return false;
-  link.scrollIntoView({block:'nearest',behavior:'smooth'});await delay(220);
+  const limitedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches ||
+    document.documentElement.dataset.uiMotion!=='normal';
+  link.scrollIntoView({block:'nearest',behavior:limitedMotion?'instant':'smooth'});
+  if(!limitedMotion)await delay(220);
   if(!allowed()||!isVisible(link))return false;
   const point=link.getBoundingClientRect();
   const cursor=document.createElement('div');
@@ -49,7 +59,7 @@ export async function visibleNavigation(path:string,allowed:()=>boolean){
   document.body.append(cursor);
   try{
     await delay(30);cursor.style.left=point.left+point.width/2+'px';cursor.style.top=point.top+point.height/2+'px';
-    await delay(390);
+    if(!limitedMotion)await delay(390);
     if(!allowed()||document.visibilityState!=='visible'||!link.isConnected||!isVisible(link))return false;
     const hit=document.elementFromPoint(point.left+point.width/2,point.top+point.height/2);
     if(!hit||!link.contains(hit))return false;

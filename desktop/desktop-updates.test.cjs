@@ -127,3 +127,47 @@ test('cancelled restart preserves installed state and retries without reinstall'
   await c.action('restart');assert.equal(installs,1);assert.equal(launches,2);
  }finally{await fs.rm(dir,{recursive:true,force:true})}
 });
+
+test('a publication signal discovers a newer verified installer for all desktop products',async()=>{
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),'desktop-publication-'));
+ try{
+  for(const product of ['CloudDesk','AgentDesktop','AuditDesktop','LocalDesktop']){
+   const newer='v1.0.0-beta.7-r3.2.41';
+   let clock=1000,available=tag,githubReads=0,failStage=false;
+   const root=path.join(folder,product,current);
+   const controller=createUpdateController({
+    app:{getPath:()=>folder},root,product,platform:'linux',arch:'x64',now:()=>clock,
+    fetcher:async(url,options)=>{
+     if(url.startsWith('https://orchestra.isdarkline.ru/')){
+      assert.equal(options.credentials,'omit');
+      assert.equal(options.headers.Authorization,undefined);
+      return Response.json({latest:{tag:available}});
+     }
+     assert.match(url,/^https:\/\/api\.github\.com\//);
+     githubReads++;
+     return Response.json([release(available,[asset(product,'linux-x64.run')])]);
+    },
+    stageFile:async candidate=>{
+     if(failStage)throw Error('temporary download failure');
+     return path.join(folder,candidate.tag+'-'+candidate.filename);
+    }
+   });
+   await controller.checkPublication();
+   assert.equal(controller.status().tag,tag);
+   assert.equal(githubReads,1);
+   clock+=60_000;
+   await controller.checkPublication();
+   assert.equal(githubReads,1,'same tag never triggers a metadata fetch');
+   available=newer;
+   failStage=true;
+   await controller.checkPublication();
+   assert.equal(controller.status().phase,'ready');
+   assert.equal(controller.status().tag,tag,'verified staged candidate survives a failed replacement');
+   failStage=false;
+   clock+=60_000;
+   await controller.checkPublication();
+   assert.equal(controller.status().tag,newer);
+   assert.equal(controller.status().phase,'ready');
+  }
+ }finally{await fs.rm(folder,{recursive:true,force:true})}
+});

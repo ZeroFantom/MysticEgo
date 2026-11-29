@@ -8,6 +8,9 @@ const {spawn,execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const run=promisify(execFile);
 const repo='ZeroFantom/MysticEgo';
+const publicationUrl='https://orchestra.isdarkline.ru/api/v1/public/project-release';
+const publicationInterval=20_000;
+const fallbackInterval=5*60_000;
 const products=new Set(['CloudDesk','AgentDesktop','AuditDesktop','LocalDesktop']);
 const maxSize=2_000_000_000;
 const automaticProducts=new Set(['AgentDesktop','LocalDesktop']);
@@ -154,26 +157,53 @@ function createUpdateController({app,root,product,platform=process.platform,arch
  const local=arch==='x64'?installation(root,product,platform):null;
  const folder=path.join(app.getPath('userData'),'verified-updates',product);
  let phase=local?'idle':'unsupported',candidate=null,file=null,target=null,bytes=0,error='',busy=false,restarting=false,autoAt=0,stopped=false;
- let installedTarget=false,cancelLaunch=null;
+ let installedTarget=false,cancelLaunch=null,checkingPublication=false,nextSignalCheck=0;
  const safe=()=>{const win=window?.();return !stopped&&!restarting&&!!win&&!win.isDestroyed()&&canRestart()};
  const status=()=>({phase,installed:local?.installed??null,tag:candidate?.tag??null,notes:candidate?.notes??'',bytes,total:candidate?.size??0,error,canRestart:safe(),automatic:automaticProducts.has(product)});
  const fail=(e)=>{error=String(e?.message??e).slice(0,240);phase=installedTarget?'restart-ready':'error';autoAt=0;};
  async function check(){
-  if(!local||stopped||busy||restarting||installedTarget||phase==='ready')return status();
-  busy=true;phase='checking';error='';
+  if(!local||stopped||busy||restarting||installedTarget)return status();
+  const previous=phase==='ready'?{candidate,file,bytes,autoAt}:null;
+  busy=true;
+  if(!previous){phase='checking';error='';}
   try{
    const response=await fetcher('https://api.github.com/repos/'+repo+'/releases?per_page=30',{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'User-Agent':'MysticEgo-Desktop-Updater','Accept':'application/vnd.github+json'}});
    if(!response.ok)throw Error('GitHub HTTP '+response.status);
    const next=select(await response.json(),product,platform,local.installed);
-   if(!next){candidate=null;file=null;bytes=0;phase='idle';return status();}
+   if(!next||previous&&compare(next.tag,previous.candidate.tag)!==1){
+    if(!previous){candidate=null;file=null;bytes=0;phase='idle';}
+    return status();
+   }
    candidate=next;bytes=0;phase='downloading';
    file=await stageFile(candidate,folder,fetcher,(received)=>{bytes=received});
-   bytes=candidate.size;phase='ready';
-   // Agent and Local retain automatic updates, with time to use the visible action.
+   bytes=candidate.size;phase='ready';error='';
+   // Leave time to use the visible action before an automatic restart.
    autoAt=automaticProducts.has(product)?now()+15000:0;
-  }catch(e){fail(e);}
+  }catch(e){
+   if(previous){({candidate,file,bytes,autoAt}=previous);phase='ready';}
+   else fail(e);
+  }
   finally{busy=false;}
   return status();
+ }
+ async function checkPublication(){
+  if(!local||stopped||busy||restarting||installedTarget||checkingPublication||now()<nextSignalCheck)return;
+  checkingPublication=true;
+  try{
+   const response=await fetcher(publicationUrl,{
+    credentials:'omit',redirect:'error',signal:AbortSignal.timeout(6000),
+    headers:{'Accept':'application/json','User-Agent':'MysticEgo-Desktop-Updater'}
+   });
+   if(!response.ok)return;
+   const signal=await response.json();
+   const seen=phase==='ready'?candidate.tag:local.installed;
+   if(compare(signal?.latest?.tag,seen)===1){
+    // The public signal triggers discovery; GitHub still supplies assets and verification metadata.
+    nextSignalCheck=now()+60_000;
+    await check();
+   }
+  }catch{/* Offline installations still use periodic GitHub discovery. */}
+  finally{checkingPublication=false;}
  }
  async function restart(){
   if(!installedTarget||!safe())return status();
@@ -218,7 +248,7 @@ function createUpdateController({app,root,product,platform=process.platform,arch
   if(automaticProducts.has(product)&&safe()&&(installedTarget||phase==='ready'&&autoAt&&now()>=autoAt))await apply();
  }
  function cancelRestart(reason){if(typeof cancelLaunch==='function')cancelLaunch();cancelLaunch=null;restarting=false;fail(reason);}
- return {status,action,check,tick,restarting:()=>restarting,cancelRestart,stop:()=>{stopped=true}};
+ return {status,action,check,checkPublication,tick,restarting:()=>restarting,cancelRestart,stop:()=>{stopped=true}};
 }
 function registerUpdateIpc(ipcMain,window,controller){
  const check=e=>{const win=window?.();if(!win||win.isDestroyed()||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('IPC denied');};
@@ -227,10 +257,16 @@ function registerUpdateIpc(ipcMain,window,controller){
 }
 function startDesktopUpdates(options){
  const controller=createUpdateController(options);
- const first=setTimeout(()=>void controller.check(),5000);
- const timer=setInterval(()=>void controller.check(),5*60_000);
+ const first=setTimeout(()=>{void controller.check();},3000);
+ const poll=()=>void controller.checkPublication();
+ const signalTimer=setInterval(poll,publicationInterval);
+ const timer=setInterval(()=>void controller.check(),fallbackInterval);
  const progressTimer=setInterval(()=>void controller.tick(),1000);
- options.app.once('quit',()=>{clearTimeout(first);clearInterval(timer);clearInterval(progressTimer);controller.stop()});
+ options.app.on('browser-window-focus',poll);
+ options.app.once('quit',()=>{
+  clearTimeout(first);clearInterval(signalTimer);clearInterval(timer);clearInterval(progressTimer);
+  options.app.removeListener('browser-window-focus',poll);controller.stop();
+ });
  return controller;
 }
 module.exports={version,compare,select,downloadResponse,verified,stage,installation,requiresConfirmation,releaseNotes,createReleaseHighlights,confirmUpdate,createUpdateController,registerUpdateIpc,startDesktopUpdates};

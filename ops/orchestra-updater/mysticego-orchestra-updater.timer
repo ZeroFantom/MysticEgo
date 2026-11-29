@@ -3,7 +3,8 @@ Description=Check Orchestra releases and process developer approval
 
 [Timer]
 OnBootSec=20s
-OnUnitInactiveSec=30s
+OnUnitInactiveSec=120s
+RandomizedDelaySec=5s
 
 [Install]
 WantedBy=timers.target

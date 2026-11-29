@@ -49,3 +49,7 @@
 .infra-last-run{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}
 .infra-auto-policy{padding:10px 12px;border:1px solid var(--line);border-radius:10px}
 @media(max-width:600px){.infra-service-center{gap:16px}.infra-service-center .panel{padding:14px}.infra-service-center .infra-status-grid{gap:12px}}
+
+.update-overview{display:grid;gap:16px;padding:clamp(12px,2vw,24px);border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--accent) 7%,var(--surface));min-width:0}.update-overview-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.update-overview-heading h3{font-size:clamp(1rem,2vw,1.3rem);margin:6px 0;overflow-wrap:anywhere}.update-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:0}.update-metrics>div{min-width:0;border:1px solid var(--line);padding:12px;border-radius:12px;background:var(--surface)}.update-metrics dt,.update-metrics small{font-size:.8rem;opacity:.8}.update-metrics dd{margin:6px 0;font-weight:650;overflow-wrap:anywhere}.update-overview .btn{min-height:44px}.update-overview[data-phase=failed],.update-overview[data-phase=unavailable]{border-inline-start:4px solid #c77b43}
+
+.monitoring-tunnel-command{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--line);border-radius:10px}.infra-status-card{min-width:0;overflow-wrap:anywhere}

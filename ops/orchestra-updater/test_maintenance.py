@@ -156,6 +156,32 @@ class MaintenanceTests(unittest.TestCase):
         (self.inbox / "auto-update.json").symlink_to(target)
         self.assertTrue(updater.automatic_enabled())
 
+    def test_event_queue_bootstrap_and_idle(self):
+        self.assertTrue(updater.event_check_due())
+        (self.state/"release-event-initialized.json").write_text("{}")
+        (self.state/"release-check-work.json").unlink()
+        self.assertFalse(updater.event_check_due())
+        (self.inbox/"release-check.json").write_text("{}")
+        self.assertTrue(updater.event_check_due())
+        self.assertFalse((self.inbox/"release-check.json").exists())
+        self.assertTrue((self.state/"release-check-work.json").exists())
+
+    @patch.dict(updater.os.environ, {"MYSTICEGO_RELEASE_EVENT_ONLY":"1"})
+    @patch.object(updater,"ensure_maintenance")
+    @patch.object(updater,"ensure_rescue")
+    @patch.object(updater,"versions",return_value=("v1.0.0-beta.7-r3.2.37",None))
+    @patch.object(updater,"newest",return_value=(None,[]))
+    def test_event_idle_does_not_call_github(self,newest,versions,rescue,maintenance):
+        (self.state/"release-event-initialized.json").write_text("{}")
+        updater.run_locked()
+        newest.assert_not_called()
+        self.assertTrue((self.state/"worker-heartbeat.json").exists())
+        (self.inbox/"release-check.json").write_text("{}")
+        updater.run_locked()
+        newest.assert_called_once()
+        updater.run_locked()
+        newest.assert_called_once()
+
     @staticmethod
     def published_release(suffix, draft=False, digest="sha256:"+"a"*64):
         return {"tag_name":"v1.0.0-beta.7-r3.2."+suffix,"draft":draft,
@@ -198,6 +224,39 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual([c.kwargs["intermediate"] for c in apply.call_args_list],[True,True,False])
         result=json.loads((self.state/"recovery-run.json").read_text())
         self.assertEqual((result["phase"],result["completed"]),("success",3))
+
+class GitHubRetryTests(unittest.TestCase):
+    @patch.object(updater, "panel_token", return_value=None)
+    @patch.object(updater.time, "sleep")
+    @patch.object(updater.subprocess, "check_output")
+    def test_temporary_error_recovers(self, output, sleep, token):
+        output.side_effect = [subprocess.CalledProcessError(1, "gh", stderr=b"HTTP 503"), b"[]"]
+        self.assertEqual(updater.github("api", "repos/test/releases"), b"[]")
+        self.assertEqual(output.call_count, 2)
+        sleep.assert_called_once_with(2)
+
+    @patch.object(updater, "panel_token", return_value=None)
+    @patch.object(updater.time, "sleep")
+    @patch.object(updater.subprocess, "check_output")
+    def test_auth_failure_not_retried(self, output, sleep, token):
+        output.side_effect = subprocess.CalledProcessError(1, "gh", stderr=b"HTTP 401")
+        with self.assertRaises(updater.GitHubUnavailable) as raised:
+            updater.github("api", "repos/test/releases")
+        self.assertFalse(raised.exception.transient)
+        output.assert_called_once()
+        sleep.assert_not_called()
+
+    @patch.object(updater, "panel_token", return_value=None)
+    @patch.object(updater.time, "sleep")
+    @patch.object(updater.subprocess, "check_output")
+    def test_transient_retries_are_bounded(self, output, sleep, token):
+        output.side_effect = subprocess.CalledProcessError(1, "gh", stderr=b"connection reset")
+        with self.assertRaises(updater.GitHubUnavailable) as raised:
+            updater.github("api", "repos/test/releases")
+        self.assertTrue(raised.exception.transient)
+        self.assertEqual(output.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

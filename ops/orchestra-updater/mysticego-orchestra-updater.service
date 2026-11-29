@@ -8,6 +8,7 @@ CPUAccounting=yes
 MemoryAccounting=yes
 TasksAccounting=yes
 Environment=GH_PROMPT_DISABLED=1
+Environment=MYSTICEGO_RELEASE_EVENT_ONLY=1
 EnvironmentFile=-/etc/mysticego/orchestra-updater.env
 StateDirectory=mysticego-orchestra-updater
 StateDirectoryMode=0755

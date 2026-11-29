@@ -42,9 +42,10 @@ function openTerminal(command,args,env=processEnvironment()){
   });
 }
 let backend,win,center,updatesController,localMutations=0,quitting=false,quitReady=false; const pending=new Map();
+let selectedRemoteScript=null,remoteScriptBusy=false;
 const allowed=new Set(['github.status','github.release','github.enable','github.disconnect','timeweb.status','timeweb.connect','timeweb.restore','timeweb.disconnect','servers','catalog','key.info','key.register','server.create','ssh.prepare','ssh.status','ssh.trust','ssh.cloudKey','ssh.passwordKey','ssh.terminal','ssh.test','ssh.command','deploy','deploy.inspectOrchestra','deploy.resetPreview','deploy.factoryReset','deploy.maintenancePlan','deploy.maintenanceReport','deploy.executeMaintenance','deploy.restoreOrchestra','deploy.recoverMaintenance','deploy.auditPortal','deploy.infrastructure','deploy.reuploadGlobal','deploy.preflight','domains.list','dns.check','dns.prepare','topology.poll','topology.developerPassword','topology.login','topology.logout','topology.discover','dns.suggest','dns.inventory','dns.delete','deploy.reserve','dns.reconcile']);
 function check(e){if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('IPC denied');}
-function request(action,args){return new Promise((resolve,reject)=>{if(!backend||!backend.stdin.writable)return reject(Error('C# backend недоступен'));const id=crypto.randomUUID();pending.set(id,{resolve,reject,action,flowId:typeof args?.flowId==='string'&&/^[0-9]+$/.test(args.flowId)?args.flowId:null});backend.stdin.write(JSON.stringify({id,action,args})+'\n',err=>{if(err){pending.delete(id);reject(err);}});});}
+function request(action,args){return new Promise((resolve,reject)=>{if(!backend||!backend.stdin.writable)return reject(Error('C# backend недоступен'));const id=crypto.randomUUID();pending.set(id,{resolve,reject,action,flowId:typeof args?.flowId==='string'&&/^[0-9]+$/.test(args.flowId)?args.flowId:null,scriptId:action==='ssh.script'?args.scriptId:null});backend.stdin.write(JSON.stringify({id,action,args})+'\n',err=>{if(err){pending.delete(id);reject(err);}});});}
 if(!app.requestSingleInstanceLock()){app.quit();}else{
 app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.focus();}});
 app.whenReady().then(()=>{
@@ -58,11 +59,47 @@ app.whenReady().then(()=>{
    if(typeof r.progress==='string'){
      if(p.flowId&&['ssh.prepare','ssh.trust','ssh.cloudKey','ssh.passwordKey'].includes(p.action)&&['identity','access','ready'].includes(r.progress)&&win&&!win.isDestroyed())win.webContents.send('ssh-progress',{flowId:p.flowId,stage:r.progress});
      if(['deploy','deploy.factoryReset','deploy.executeMaintenance','deploy.restoreOrchestra','deploy.recoverMaintenance','deploy.auditPortal','deploy.infrastructure'].includes(p.action)&&win&&!win.isDestroyed())win.webContents.send('deploy-progress',r.progress);
+     if(p.action==='ssh.script'&&win&&!win.isDestroyed())win.webContents.send('remote-script-progress',{scriptId:p.scriptId,progress:r.progress});
      return;
    }
    pending.delete(r.id);r.ok?p.resolve(r.result):p.reject(Error(r.error));
  }}catch{}});
  ipcMain.handle('rpc',async(e,action,args)=>{check(e);if(!allowed.has(action))throw Error('Unknown action');if(updatesController?.restarting())throw Error('Приложение перезапускается.');if(action==='deploy.factoryReset'){const target=String(args?.domain||''),tag=String(args?.releaseTag||'');if(!/^[a-zA-Z0-9.-]{1,253}$/.test(target)||!/^v1\.0\.0-beta\.7-r\d+\.\d+\.\d+$/.test(tag)||args.confirmation!=='DELETE '+target)throw Error('Invalid reset confirmation');const r=await dialog.showMessageBox(win,{type:'warning',buttons:['Отмена','Удалить данные и переустановить'],defaultId:0,cancelId:0,message:'Необратимый сброс '+target,detail:'Будут удалены локальные базы Auth и Orchestra, аккаунты, настройки, история и резервные версии. Новая версия: '+tag+'. VPS, DNS и SSH сохранятся.'});if(r.response!==1)throw Error('Полная переустановка отменена.');check(e);}if(action==='ssh.terminal')return request(action,args).then(r=>openTerminal(r.command,r.args));return request(action,args);});
+ ipcMain.handle('remote-script:choose',async e=>{
+   check(e);if(remoteScriptBusy)throw Error('Скрипт уже выполняется.');
+   const r=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Linux scripts',extensions:['sh','py']}]});
+   check(e);if(r.canceled)return null;
+   const file=r.filePaths[0],name=path.basename(file);
+   if(!/\.(sh|py)$/i.test(name)||name.length>240||/[\x00-\x1f\x7f]/.test(name))throw Error('Выберите файл .sh или .py.');
+   const fd=await fs.promises.open(file,'r');
+   let data;
+   try{const stat=await fd.stat();if(!stat.isFile()||stat.size<1||stat.size>1048576)throw Error('Файл должен быть обычным файлом размером до 1 МиБ.');
+     const buffer=Buffer.alloc(1048577);let size=0;while(size<buffer.length){const {bytesRead}=await fd.read(buffer,size,buffer.length-size,null);if(!bytesRead)break;size+=bytesRead;}
+     if(!size||size>1048576)throw Error('Файл превышает лимит.');data=buffer.subarray(0,size);
+   }finally{await fd.close();}
+   if(data.includes(0))throw Error('Ожидается текстовый скрипт.');
+   const preview=new TextDecoder('utf-8',{fatal:true}).decode(data);
+   selectedRemoteScript={id:crypto.randomUUID(),name,sha256:crypto.createHash('sha256').update(data).digest('hex'),content:data.toString('base64'),size:data.length};
+   const {content,...meta}=selectedRemoteScript;
+   return {...meta,preview:preview.slice(0,32768),previewTruncated:preview.length>32768,crlf:preview.includes('\r\n')};
+ });
+ ipcMain.handle('remote-script:run',async(e,args)=>{
+   check(e);if(remoteScriptBusy||quitting||updatesController?.restarting())throw Error('Другая операция или перезапуск уже выполняется.');
+   const script=selectedRemoteScript;
+   if(!script||args?.scriptId!==script.id)throw Error('Выберите файл заново.');
+   const host=String(args.host??''),user=String(args.user??''),port=Number(args.port),seconds=Number(args.timeoutSeconds),argv=args.arguments;
+   if(!/^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/.test(host)||!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)||!Number.isInteger(port)||port<1||port>65535||!Number.isInteger(seconds)||seconds<30||seconds>1800||
+       !Array.isArray(argv)||argv.length>20||argv.some(v=>typeof v!=='string'||v.length>512||/[\x00-\x1f\x7f-\x9f]/.test(v)))throw Error('Некорректные параметры запуска.');
+   remoteScriptBusy=true;localMutations++;
+   try{
+     const confirmed=await dialog.showMessageBox(win,{type:'warning',buttons:['Отмена','Запустить скрипт'],defaultId:0,cancelId:0,
+       message:'Выполнить '+script.name+' на '+user+'@'+host+':'+port+'?',
+       detail:'SHA-256: '+script.sha256+'\nАргументы: '+JSON.stringify(argv)+'\nЛимит: '+seconds+' с.\nСкрипт получит права указанного SSH-пользователя и может изменить или удалить данные. Запускайте только проверенные файлы.'});
+     if(confirmed.response!==1)return {state:'cancelled'};
+     check(e);
+     return await request('ssh.script',{host,user,port,timeoutSeconds:seconds,arguments:argv,scriptId:script.id,name:script.name,sha256:script.sha256,content:script.content,confirm:'RUN_REMOTE_SCRIPT'});
+   }finally{remoteScriptBusy=false;localMutations--;}
+ });
  ipcMain.handle('login',e=>{check(e);const env=processEnvironment();delete env.GH_PROMPT_DISABLED;return openTerminal(windowsTool('gh'),['auth','login','--hostname','github.com','--git-protocol','https','--web'],env);});
  ipcMain.handle('orchestraPanel',e=>{check(e);return shell.openExternal('https://orchestra.isdarkline.ru/');});
  ipcMain.handle('cloudConsole',e=>{check(e);return shell.openExternal('https://timeweb.cloud/my/');});
@@ -87,7 +124,7 @@ app.whenReady().then(()=>{
  }
 });app.on('window-all-closed',()=>app.quit());app.on('before-quit',event=>{
  if(quitReady)return;
- event.preventDefault();if(quitting)return;quitting=true;
+ event.preventDefault();if(remoteScriptBusy){dialog.showErrorBox('CloudDesk','Дождитесь завершения скрипта. Закрытие SSH не гарантирует остановку удалённой операции.');return;}if(quitting)return;quitting=true;
  Promise.resolve(center?.close()).then(()=>{backend?.stdin.end();quitReady=true;app.quit();}).catch(error=>{quitting=false;if(updatesController?.restarting())updatesController.cancelRestart(error);dialog.showErrorBox('CloudDesk',error.message);});
 });
 

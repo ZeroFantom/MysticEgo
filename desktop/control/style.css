@@ -140,3 +140,9 @@ button.plain{color:var(--ink)}
 :root[lang="ko"][data-font="editorial"]{font-family:"Noto Serif CJK KR","Batang",serif}
 :root[data-font] textarea{font-family:inherit}
 #presentation-controls{display:grid;gap:10px;margin-bottom:14px}
+
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-ui-motion=normal] :is(body,.desktop-card,.desktop-header,button,input,select,textarea) {
+    transition:background-color 200ms ease,border-color 200ms ease,color 180ms ease;
+  }
+}

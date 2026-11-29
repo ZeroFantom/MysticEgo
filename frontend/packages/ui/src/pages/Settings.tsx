@@ -3,6 +3,7 @@ import {Check,ChevronDown,Globe2,Moon,Palette,Sparkles,Sun} from 'lucide-react';
 import {useApp} from '../app/context';
 import {preferenceKey} from '../app/panelPreferences';
 import {changePresentation,fonts,languages,syncAppearance,useLocale,usePresentation} from '../app/presentation';
+import {applyAppearanceTransition} from '../app/appearanceTransition';
 import {Header,Panel} from '../components/primitives';
 
 import {appearanceDefaults as defaults,mergeAppearance,palettes,type Style} from '../app/appearancePreferences';
@@ -43,11 +44,11 @@ export function applyStyle(style:Style){
  root.style.setProperty('--accent-light','color-mix(in srgb,var(--accent) 70%,var(--ink))');
  root.style.setProperty('--neon-strength',String(Math.max(.05,Math.min(1,style.intensity/100))));
 }
-function save(scope:string,style:Style,sync=true){const before=current(scope);applyStyle(style);try{localStorage.setItem(preferenceKey(scope,'appearance'),JSON.stringify(style));volatileStyles.delete(scope)}catch{volatileStyles.set(scope,style)}window.dispatchEvent(new Event('mystic-appearance'));if(sync&&scope){const patch=Object.fromEntries(Object.entries(style).filter(([key,value])=>before[key as keyof Style]!==value));if(Object.keys(patch).length)syncAppearance(patch)}}
+function save(scope:string,style:Style,sync=true){const before=current(scope);applyAppearanceTransition(style,()=>applyStyle(style),sync);try{localStorage.setItem(preferenceKey(scope,'appearance'),JSON.stringify(style));volatileStyles.delete(scope)}catch{volatileStyles.set(scope,style)}window.dispatchEvent(new Event('mystic-appearance'));if(sync&&scope){const patch=Object.fromEntries(Object.entries(style).filter(([key,value])=>before[key as keyof Style]!==value));if(Object.keys(patch).length)syncAppearance(patch)}}
 export function applyAccountAppearance(scope:string,value:Record<string,unknown>){save(scope,mergeAppearance(current(scope),value),false)}
 export function initPalette(scope:string){
  const media=matchMedia('(prefers-color-scheme:light)');
- const update=()=>applyStyle(current(scope));
+ const update=()=>{const style=current(scope);applyAppearanceTransition(style,()=>applyStyle(style),false);};
  update();media.addEventListener('change',update);window.addEventListener('storage',update);
  return()=>{media.removeEventListener('change',update);window.removeEventListener('storage',update)};
 }
