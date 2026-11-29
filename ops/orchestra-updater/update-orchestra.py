@@ -376,11 +376,11 @@ def newest(installed):
     return None, []
 
 
-def take_request():
+def take_request(name="pending.json"):
     directory = os.open(INBOX, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         try:
-            fd = os.open("pending.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         except FileNotFoundError:
             return None
         try:
@@ -393,7 +393,7 @@ def take_request():
                 return None
         finally:
             os.close(fd)
-            os.unlink("pending.json", dir_fd=directory)
+            os.unlink(name, dir_fd=directory)
     finally:
         os.close(directory)
 
@@ -600,11 +600,31 @@ def automatic_target(candidate, targets, last):
     return "orchestra" if automatic_block_reason(candidate, targets, last) is None else None
 
 
+def event_check_due():
+    """The timer checks local state only; remote discovery needs a durable event."""
+    work = STATE / "release-check-work.json"
+    # Persist before consuming the app-owned notification so a restart cannot lose it.
+    if (INBOX / "release-check.json").exists() or (INBOX / "pending.json").exists():
+        if not work.exists():
+            write("release-check-work.json", {"retryAfter": 0})
+        take_request("release-check.json")
+    if not (STATE / "release-event-initialized.json").exists() and not work.exists():
+        write("release-check-work.json", {"retryAfter": 0})
+    if not work.exists():
+        return False
+    try:
+        return time.time() >= float(json.loads(work.read_text()).get("retryAfter", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True
+
+
 def run_locked():
     file = STATE / "status.json"
     last = json.loads(file.read_text()) if file.exists() else {}
     candidate, targets, target = None, [], None
     recovery_run = None
+    event_only = os.environ.get("MYSTICEGO_RELEASE_EVENT_ONLY") == "1"
+    release_checked = False
     try:
         recovery_file = STATE / "recovery-run.json"
         if recovery_file.exists():
@@ -621,7 +641,14 @@ def run_locked():
         # Retry locally before contacting GitHub, even with no newer release or no network.
         ensure_maintenance(installed[0], force=take_maintenance_request())
         ensure_rescue(installed[0])
+        if event_only:
+            write("worker-heartbeat.json", {"mode": "event", "at": time.time()})
+            if not event_check_due():
+                return
         candidate, targets = newest(installed)
+        release_checked = True
+        if event_only:
+            write("release-event-initialized.json", {"checkedAt": time.time()})
         request = take_request()
         if isinstance(request, dict) and request.get("recovery") in ("reinstall", "cycle"):
             mode = request["recovery"]
@@ -658,7 +685,12 @@ def run_locked():
             write("automatic-attempt.json", {"tag": candidate["tag"]})
             apply(candidate, installed, targets, target)
         else:
-            status("ready", installed, candidate, targets, automatic_block_reason(candidate, targets, last))
+            reason = automatic_block_reason(candidate, targets, last)
+            status("ready", installed, candidate, targets, reason)
+            if event_only and reason == "Ожидается завершение обслуживания инфраструктуры.":
+                # Keep the event alive until a safe window opens.
+                release_checked = False
+                write("release-check-work.json", {"retryAfter": time.time()+120})
     except Exception as error:
         print(f"MysticEgo update failed: {type(error).__name__}: {error}", flush=True)
         if recovery_run is not None:
@@ -673,7 +705,16 @@ def run_locked():
             message = str(error) if isinstance(error, GitHubUnavailable) else "Проверьте журнал службы обновления на VPS."
             status("unavailable" if isinstance(error, GitHubUnavailable) else "failed",
                    versions(), candidate, targets, message, target)
+        if event_only and isinstance(error, GitHubUnavailable):
+            # Retry the discovery event, not a potentially failed version switch.
+            release_checked = False
+            write("release-check-work.json", {"retryAfter": time.time()+300})
         raise SystemExit(1)
+    finally:
+        if event_only:
+            if release_checked:
+                (STATE / "release-check-work.json").unlink(missing_ok=True)
+            write("worker-heartbeat.json", {"mode": "event", "at": time.time()})
 
 
 if __name__ == "__main__":
