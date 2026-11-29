@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {useApp,useRemote} from '../app/context';
+import {ExternalAccountsPanel} from '../app/ExternalAccountsPanel';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 
 type Membership={id:string;login:string;status:'pending'|'approved'|'rejected'|'revoked'};
@@ -42,5 +43,6 @@ export function DevelopmentTeam(){
         <button className="btn" disabled={busy} onClick={()=>void submit('/apply')}>Подать заявку</button>}
       {membership?.status==='approved'&&<p>Войди в Orchestra под тем же личным аккаунтом MysticEgo.</p>}
     </Panel>}
+    {(data.value?.owner||membership?.status==='approved')&&<ExternalAccountsPanel developer showWhenUnavailable/>}
   </>;
 }
