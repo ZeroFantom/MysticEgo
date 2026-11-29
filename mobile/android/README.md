@@ -82,6 +82,14 @@ Device connection is now a collapsible workspace panel, not limited to Account S
 ## Signed distribution workflow
 After device acceptance, configure a protected GitHub environment `android-release` with secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_CERT_SHA256` (64 hex characters). Preserve the dedicated production key offline for future updates. Run **Signed Android distribution** from `main` with the existing verified, mutable full release tag and the exact commit SHA behind that tag. It checks the revision belongs to main, builds and tests that commit, verifies the production certificate and package, then uploads the checksum followed by the APK without overwriting assets. Android Preview CI exercises the same signing script with a disposable key and checks that a wrong certificate is rejected. Do not use a debug key. If publication partially fails, inspect assets before a manual recovery. The web download page discovers the fixed APK name only in published releases with GitHub SHA-256 metadata. A digest establishes integrity, not independently verified signing identity; only the protected release workflow should upload this name. Production device acceptance and signing secrets remain operator prerequisites.
 
+For the first signing identity only, run the following on the owner's device with a JDK and an authenticated GitHub CLI. The repository owner must have already configured the protected `android-release` environment. Use a password you can keep in your password manager; the script uploads only missing secrets and keeps the encrypted PKCS12 file under your local data directory. Back up the file and its password separately before publication.
+
+```bash
+bash mobile/android/release/configure-first-key.sh
+```
+
+If a connection fails during setup, run the same command from the same device using the same password. An existing signing identity from another release must be configured directly; this script is for the first release identity.
+
 For the R3.2.48 first distribution, use:
 
 ```bash
