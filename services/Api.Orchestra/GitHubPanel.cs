@@ -15,6 +15,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
     public const string Repository = "ZeroFantom/MysticEgo";
     private readonly SemaphoreSlim gate=new(1,1);
     private readonly Dictionary<string,(DateTimeOffset Until,JsonArray Data)> cache=new();
+    private readonly Dictionary<bool,DateTimeOffset> rateCooldown=new();
 
     private string TokenFile => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(state.Options.DataPath))!, "github-read-token");
     private string? EnvironmentToken => config["PanelGitHub:Token"];
@@ -45,7 +46,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
                 await using (var writer = new StreamWriter(new FileStream(temporary, options)))
                     await writer.WriteAsync(token.AsMemory(), ct);
                 File.Move(temporary, TokenFile, overwrite:true);
-                cache.Clear();
+                cache.Clear(); rateCooldown.Clear();
             }
             finally { File.Delete(temporary); }
         }
@@ -55,7 +56,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
     public async Task Disconnect(CancellationToken ct)
     {
         await gate.WaitAsync(ct);
-        try { File.Delete(TokenFile); cache.Clear(); }
+        try { File.Delete(TokenFile); cache.Clear(); rateCooldown.Clear(); }
         finally { gate.Release(); }
     }
 
@@ -66,6 +67,21 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
         if (!string.IsNullOrWhiteSpace(token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await client.SendAsync(request, ct);
+        if(response.StatusCode==(HttpStatusCode)429||response.StatusCode==HttpStatusCode.Forbidden)
+        {
+            var now=DateTimeOffset.UtcNow;
+            string? Header(string name)=>response.Headers.TryGetValues(name,out var values)?values.FirstOrDefault():null;
+            var primary=Header("X-RateLimit-Remaining")=="0";
+            if(primary||response.StatusCode==(HttpStatusCode)429||response.Headers.RetryAfter is not null)
+            {
+                var until=now.AddMinutes(primary?60:1);
+                if(primary&&long.TryParse(Header("X-RateLimit-Reset"),out var reset)&&reset>now.ToUnixTimeSeconds()&&reset<=now.AddDays(1).ToUnixTimeSeconds())
+                    until=DateTimeOffset.FromUnixTimeSeconds(reset).AddSeconds(5);
+                if(response.Headers.RetryAfter?.Date is {} date&&date>until)until=date;
+                if(response.Headers.RetryAfter?.Delta is {} delta&&now+delta>until)until=now+delta;
+                rateCooldown[!string.IsNullOrWhiteSpace(token)]=until;
+            }
+        }
         response.EnsureSuccessStatusCode();
         return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)) as JsonArray
             ?? throw new InvalidDataException("Unexpected GitHub response");
@@ -77,8 +93,12 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
         try
         {
             if (cache.TryGetValue(kind,out var saved) && saved.Until > DateTimeOffset.UtcNow) return saved.Data;
-            var data = await Fetch(kind, Token(), ct);
-            cache[kind] = (DateTimeOffset.UtcNow.AddSeconds(kind == "releases" ? 20 : 120), data);
+            var token=Token();
+            var authenticated=!string.IsNullOrWhiteSpace(token);
+            if(rateCooldown.TryGetValue(authenticated,out var until)&&until>DateTimeOffset.UtcNow)
+                throw new HttpRequestException("GitHub API rate limit",null,(HttpStatusCode)429);
+            var data = await Fetch(kind, token, ct);
+            cache[kind] = (DateTimeOffset.UtcNow.AddMinutes(authenticated?5:10), data);
             return data;
         }
         finally { gate.Release(); }
