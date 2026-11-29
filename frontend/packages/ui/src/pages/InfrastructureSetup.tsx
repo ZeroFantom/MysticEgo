@@ -1,3 +1,5 @@
+import {useLocale} from '../app/presentation';
+import {OperationProgress} from '../components/OperationProgress';
 import {useState,type FormEvent} from 'react';
 import {useApp,useRemote} from '../app/context';
 import {Panel,ErrorBanner} from '../components/primitives';
@@ -5,7 +7,7 @@ import {Panel,ErrorBanner} from '../components/primitives';
 type Setup={
   targets:string[];
   localAvailable?:boolean;
-  run?:{target:string;component:string;status:'running'|'done'|'failed';message:string};
+  run?:{target:string;component:string;status:'running'|'done'|'failed';message:string;stage?:string};
 };
 const items=[
   ['monitoring','Prometheus и Grafana'],['metrics-source','Источник метрик Orchestra'],
@@ -14,10 +16,11 @@ const items=[
 ] as const;
 
 export function InfrastructureSetup({initial='monitoring',allowed,title='Развёртывание'}:{initial?:string;allowed?:readonly string[];title?:string}){
+  const t=useLocale();
   const options=items.filter(([id])=>!allowed||allowed.includes(id));
   const {api}=useApp();
   const endpoint='/managed/infrastructure-setup';
-  const state=useRemote(()=>api.request<Setup>(endpoint),[api],4000);
+  const state=useRemote(()=>api.request<Setup>(endpoint),[api],4000,true);
   const [component,setComponent]=useState(initial),[target,setTarget]=useState('');
   const [url,setUrl]=useState(''),[secret,setSecret]=useState('');
   const [bind,setBind]=useState('127.0.0.1'),[cidr,setCidr]=useState('127.0.0.1/32');
@@ -26,7 +29,7 @@ export function InfrastructureSetup({initial='monitoring',allowed,title='Раз�
   const showSecret=needsSecret||['postgres','postgres-native','prepare-postgres'].includes(component);
   const candidates=[...(state.value?.localAvailable&&['monitoring','metrics-source','docker','lmstudio','postgres','postgres-native'].includes(component)?['@local']:[]),...(state.value?.targets??[])];
   const selected=candidates.includes(target)?target:candidates[0]??'';
-  const targetName=(value:string)=>value==='@local'?'Этот VPS Orchestra':value;
+  const targetName=(value:string)=>value==='@local'?t('Этот VPS Orchestra'):value;
 
   async function install(event:FormEvent){
     event.preventDefault();
@@ -43,16 +46,16 @@ export function InfrastructureSetup({initial='monitoring',allowed,title='Раз�
     finally {setBusy(false);}
   }
 
-  if(!state.value)return state.error?<Panel title="Развёртывание инфраструктуры">
-    <p>Развёртывание доступно главному разработчику.</p><ErrorBanner text={state.error}/>
+  if(!state.value)return state.error?<Panel title={t("Развёртывание инфраструктуры")}>
+    <p>{t("Развёртывание доступно главному разработчику.")}</p><ErrorBanner text={state.error}/>
   </Panel>:null;
 
-  return <Panel title={title}>
+  return <Panel title={t(title)}>
     <form className="stack" onSubmit={install}>
-      <label>Компонент<select aria-label="Компонент" value={component} onChange={e=>{setComponent(e.target.value);setSecret('');setUrl('');setRole(e.target.value==='prepare-postgres'?'orchestra':'panel-data')}}>
-        {options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
-      <label>Сервер<select aria-label="Сервер" value={selected} onChange={e=>setTarget(e.target.value)} disabled={!candidates.length}>
-        {!candidates.length&&<option value="">Нет доступного сервера</option>}
+      <label>{t("Компонент")}<select aria-label={t("Компонент")} value={component} onChange={e=>{setComponent(e.target.value);setSecret('');setUrl('');setRole(e.target.value==='prepare-postgres'?'orchestra':'panel-data')}}>
+        {options.map(([id,label])=><option key={id} value={id}>{t(label)}</option>)}</select></label>
+      <label>{t("Сервер")}<select aria-label={t("Сервер")} value={selected} onChange={e=>setTarget(e.target.value)} disabled={!candidates.length}>
+        {!candidates.length&&<option value="">{t("Нет доступного сервера")}</option>}
         {candidates.map(host=><option key={host} value={host}>{targetName(host)}</option>)}</select></label>
       {!candidates.length&&<p className="footnote">{['monitoring','metrics-source','docker','lmstudio','postgres','postgres-native'].includes(component)
         ?'Установите актуальную версию Orchestra через встроенное обновление. Установка службы обслуживания выполняется автоматически. Состояние можно проверить в разделе «Сервисы».'
@@ -66,19 +69,17 @@ export function InfrastructureSetup({initial='monitoring',allowed,title='Раз�
       {['postgres','postgres-native'].includes(component)&&<label>CIDR клиентов PostgreSQL
         <input value={cidr} onChange={e=>setCidr(e.target.value)} required/>
       </label>}
-      {component==='prepare-postgres'&&<><label>Роль новой панели<select value={['auth','orchestra','global','local','agent','audit'].includes(role)?role:'orchestra'} onChange={e=>setRole(e.target.value)}>{['auth','orchestra','global','local','agent','audit'].map(item=><option key={item} value={item}>{item}</option>)}</select></label><label className="check"><input type="checkbox" checked={url==='private-vpn'} onChange={e=>setUrl(e.target.checked?'private-vpn':'')}/>Удалённый IPv4 находится в защищённой частной сети/VPN</label><p>На машине панели подготовьте подключение до первого запуска. На том же VPS пароль можно оставить пустым; для удалённой базы нужен пароль роли. Для новой Orchestra подготовьте Auth и Orchestra отдельно. Существующие базы не переключаются автоматически.</p></>}
+      {component==='prepare-postgres'&&<><label>Роль новой панели<select value={['auth','orchestra','global','local','agent','audit'].includes(role)?role:'orchestra'} onChange={e=>setRole(e.target.value)}>{['auth','orchestra','global','local','agent','audit'].map(item=><option key={item} value={item}>{item}</option>)}</select></label><label className="check"><input type="checkbox" checked={url==='private-vpn'} onChange={e=>setUrl(e.target.checked?'private-vpn':'')}/>Удалённый IPv4 находится в защищённой частной сети/VPN</label><p>{t("На машине панели подготовьте подключение до первого запуска. На том же VPS пароль можно оставить пустым; для удалённой базы нужен пароль роли. Для новой Orchestra подготовьте Auth и Orchestra отдельно. Существующие базы не переключаются автоматически.")}</p></>}
       {['lmstudio','model-connect'].includes(component)&&<label>Профиль модели<select value={role} onChange={e=>setRole(e.target.value)}>
-        <option value="panel-data">Данные панелей · Qwen3 1.7B</option><option value="world">Мир · Qwen3 4B</option>
+        <option value="panel-data">{t("Данные панелей · Qwen3 1.7B")}</option><option value="world">{t("Мир · Qwen3 4B")}</option>
       </select></label>}
       {showSecret&&<label>{['postgres','postgres-native','prepare-postgres','auth-postgres'].includes(component)?'Пароль PostgreSQL (для установки — Auth; для подключения — выбранная роль)':'Ключ метрик'}
         <input type="password" autoComplete="off" pattern="[a-f0-9]{64}" placeholder="64 строчных hex-символа"
           required={needsSecret} value={secret} onChange={e=>setSecret(e.target.value)}/>
       </label>}
-      <button className="btn" disabled={!selected||busy||state.loading||state.value.run?.status==='running'}>Подтвердить установку</button>
+      <button className="btn" disabled={!selected||busy||state.loading||state.value.run?.status==='running'}>{t('Подтвердить установку')}</button>
     </form>
-    {state.value.run&&(!allowed||allowed.includes(state.value.run.component))&&<div role="status"><p>{state.value.run.target} · {{
-      running:'Установка выполняется',done:'Установлено',failed:'Ошибка установки',
-    }[state.value.run.status]}</p><pre className="output">{state.value.run.message}</pre></div>}
+    {state.value.run&&(!allowed||allowed.includes(state.value.run.component))&&<div role="status"><p>{state.value.run.target} · {t({running:'Установка выполняется',done:'Установлено',failed:'Ошибка установки'}[state.value.run.status])}</p><OperationProgress running={state.value.run.status==='running'} label={state.value.run.message}/><pre className="output">{t(state.value.run.message)}</pre></div>}
     <ErrorBanner text={error||state.error}/>
   </Panel>;
 }
