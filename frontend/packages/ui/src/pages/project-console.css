@@ -41,3 +41,12 @@
   .github-repo a {margin-inline-start:0}
   .github-console .row-actions .btn {width:100%; justify-content:center}
 }
+
+.github-recovery {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px 14px;
+}
+.github-recovery a {display:inline-flex;align-items:center;gap:4px;color:var(--accent)}

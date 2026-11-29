@@ -7,6 +7,13 @@ using System.Net;
 
 namespace MysticEgo.Api.Orchestra;
 
+public sealed class GitHubRateLimited(bool authenticated, DateTimeOffset retryAt)
+    : HttpRequestException("GitHub API rate limit", null, (HttpStatusCode)429)
+{
+    public bool Authenticated { get; } = authenticated;
+    public DateTimeOffset RetryAt { get; } = retryAt;
+}
+
 /// <summary>
 /// Retrieves repository metadata with the configured server credentials and caches responses.
 /// </summary>
@@ -94,7 +101,9 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
                     until=DateTimeOffset.FromUnixTimeSeconds(reset).AddSeconds(5);
                 if(response.Headers.RetryAfter?.Date is {} date&&date>until)until=date;
                 if(response.Headers.RetryAfter?.Delta is {} delta&&now+delta>until)until=now+delta;
-                rateCooldown[!string.IsNullOrWhiteSpace(token)]=until;
+                var authenticated = !string.IsNullOrWhiteSpace(token);
+                rateCooldown[authenticated]=until;
+                throw new GitHubRateLimited(authenticated, until);
             }
         }
         response.EnsureSuccessStatusCode();
@@ -111,7 +120,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
             var token=Token();
             var authenticated=!string.IsNullOrWhiteSpace(token);
             if(rateCooldown.TryGetValue(authenticated,out var until)&&until>DateTimeOffset.UtcNow)
-                throw new HttpRequestException("GitHub API rate limit",null,(HttpStatusCode)429);
+                throw new GitHubRateLimited(authenticated, until);
             var data = await Fetch(kind, token, ct);
             cache[kind] = (DateTimeOffset.UtcNow.AddMinutes(authenticated?5:10), data);
             return data;
@@ -240,6 +249,18 @@ public sealed class GitHubPanelController(GitHubPanel github,DevelopmentTeam tea
         e is HttpRequestException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException ||
         e is OperationCanceledException && !ct.IsCancellationRequested;
 
+    private IActionResult RateLimit(GitHubRateLimited limited)
+    {
+        var scope = limited.Authenticated ? "подключённого токена" : "анонимных запросов";
+        Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling((limited.RetryAt - DateTimeOffset.UtcNow).TotalSeconds))
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return StatusCode(429, new
+        {
+            error = $"Исчерпан лимит GitHub для {scope}. Следующая попытка после {limited.RetryAt.UtcDateTime:HH:mm} UTC.",
+            code = "github_rate_limited", authenticated = limited.Authenticated, retryAt = limited.RetryAt
+        });
+    }
+
     public sealed record ConnectInput(string Token);
 
     [AllowAnonymous,HttpGet("api/v1/public/project-release"), ResponseCache(NoStore=true, Location=ResponseCacheLocation.None)]
@@ -247,6 +268,7 @@ public sealed class GitHubPanelController(GitHubPanel github,DevelopmentTeam tea
     {
         Response.Headers.AccessControlAllowOrigin="*";
         try{return Ok(new {latest=await github.Latest(ct)});}
+        catch (GitHubRateLimited limited) { return RateLimit(limited); }
         catch(Exception e) when(Unavailable(e,ct))
         {return StatusCode(503,new {error="GitHub недоступен."});}
     }
@@ -256,6 +278,7 @@ public sealed class GitHubPanelController(GitHubPanel github,DevelopmentTeam tea
     public async Task<IActionResult> PublicDesktops(CancellationToken ct)
     {
         try { return Ok(await github.DesktopDownloads(false, ct)); }
+        catch (GitHubRateLimited limited) { return RateLimit(limited); }
         catch (Exception e) when (Unavailable(e, ct))
         { return StatusCode(503, new { error = "Не удалось загрузить ссылки GitHub." }); }
     }
@@ -266,6 +289,7 @@ public sealed class GitHubPanelController(GitHubPanel github,DevelopmentTeam tea
     {
         if (!team.IsOwner(User) && !await team.IsMember(User, ct)) return Forbid();
         try { return Ok(await github.DesktopDownloads(true, ct)); }
+        catch (GitHubRateLimited limited) { return RateLimit(limited); }
         catch (Exception e) when (Unavailable(e, ct))
         { return StatusCode(503, new { error = "Не удалось загрузить ссылки GitHub." }); }
     }
@@ -276,6 +300,7 @@ public sealed class GitHubPanelController(GitHubPanel github,DevelopmentTeam tea
         var owner=team.IsOwner(User);
         if(!owner&&!await team.IsMember(User,ct))return Forbid();
         try{return Ok(new {releases=await github.Releases(ct),canUpdate=owner});}
+        catch (GitHubRateLimited limited) { return RateLimit(limited); }
         catch(Exception e) when(Unavailable(e,ct))
         {return StatusCode(503,new {error="Не удалось получить релизы GitHub."});}
     }
@@ -285,6 +310,7 @@ public sealed class GitHubPanelController(GitHubPanel github,DevelopmentTeam tea
     {
         if(!team.IsOwner(User)&&!await team.IsMember(User,ct))return Forbid();
         try{return Ok(await github.Branches(ct));}
+        catch (GitHubRateLimited limited) { return RateLimit(limited); }
         catch(Exception e) when(Unavailable(e,ct))
         {return StatusCode(503,new {error="Не удалось получить ветки GitHub."});}
     }
