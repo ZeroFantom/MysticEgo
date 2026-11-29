@@ -255,3 +255,11 @@ button.studio-button { background: transparent; color: inherit; }
 /* Five roles including Audit; retain existing narrow viewport layout. */
 @media (min-width:1100px){.studio-landing .studio-steps{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .studio-landing .landing-project > .landing-project-copy:only-child{height:100%;align-content:center}
+
+/* Architecture-led editorial cards, fluid grid and keyboard focus. */
+.studio-landing .landing-identity-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:clamp(12px,2vw,24px)}
+.studio-landing .landing-identity-grid .studio-card{min-width:0;display:flex;flex-direction:column;gap:12px;padding:clamp(18px,2.5vw,32px);border-radius:14px;overflow-wrap:anywhere}
+.studio-landing .landing-identity-grid .studio-card>svg{color:var(--studio-accent);flex:none}
+.studio-landing .studio-actions{flex-wrap:wrap;min-width:0}
+.studio-landing .studio-button{max-width:100%;white-space:normal;text-align:start}
+.studio-landing .landing-experience .studio-card{min-width:0;overflow-wrap:anywhere}
