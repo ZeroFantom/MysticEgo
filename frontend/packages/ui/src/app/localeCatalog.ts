@@ -1,5 +1,18 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Подтверждение обслуживания": ["Confirm maintenance","确认维护","유지보수 확인"],
+  "Сначала восстанавливаем службу. Только при подтверждённой локальной ошибке возможна переустановка той же версии.": ["Repair the service first. Reinstall the same version only after a confirmed local failure.","先修复服务，仅在确认本地故障后重新安装同一版本。","서비스를 먼저 복구하고 확인된 로컬 오류가 있을 때만 동일 버전을 재설치합니다."],
+  "Восстановить службу обслуживания без переустановки.": ["Repair the maintenance service without reinstalling.","修复维护服务，无需重新安装。","재설치 없이 유지보수 서비스를 복구합니다."],
+  "Установить проверенный новый релиз Orchestra.": ["Install the verified new Orchestra release.","安装已验证的 Orchestra 新版本。","검증된 새 Orchestra 릴리스를 설치합니다."],
+  "Возможны перезапуски. База данных не откатывается. Проверьте резервную копию перед продолжением.": ["Restarts are possible. The database is not rolled back. Verify your backup before continuing.","可能重启，不回滚数据库。继续前请检查备份。","재시작될 수 있습니다. 데이터베이스는 롤백되지 않습니다. 계속하기 전에 백업을 확인하세요."],
+  "План изменился. Подтвердите операцию заново.": ["The plan changed. Confirm again.","计划已更改，请重新确认。","계획이 변경되었습니다. 다시 확인하세요."],
+  "Последняя операция": ["Last operation","最近操作","최근 작업"],
+  "Ожидается проверка компонентов": ["Waiting for component verification","等待组件验证","구성 요소 검증 대기"],
+  "Восстановление службы": ["Service recovery","服务恢复","서비스 복구"],
+  "Журнал обслуживания": ["Maintenance history","维护日志","유지보수 기록"],
+  "Последние 120 структурированных событий updater. Полный системный журнал доступен на доверенном VPS; секреты и необработанный вывод не передаются в панель.": ["Last 120 structured updater events. Full system logs are available on the trusted VPS; secrets and raw output are not sent to the panel.","最近 120 条结构化更新事件。完整系统日志位于可信 VPS，密钥和原始输出不会传到面板。","최근 120개의 구조화된 업데이트 이벤트입니다. 전체 시스템 로그는 신뢰된 VPS에 있으며 비밀과 원시 출력은 패널에 전송되지 않습니다."],
+  "Нет сохранённых событий": ["No retained events","无保存事件","저장된 이벤트 없음"],
+  "local-service-validation-failed": ["Local service validation failed","本地服务验证失败","로컬 서비스 검증 실패","Не пройдена проверка локальной службы"],
   "Send this comment to GitHub?": ["Send this comment to GitHub?","将此评论发送到 GitHub？","이 댓글을 GitHub에 보낼까요?","Отправить этот комментарий на GitHub?"],
   "Загрузка сведений о ветке…": ["Loading branch details…","正在加载分支详情…","브랜치 정보 로딩 중…"],
   "Нет сведений о ветке": ["No branch details","无分支详情","브랜치 정보 없음"],

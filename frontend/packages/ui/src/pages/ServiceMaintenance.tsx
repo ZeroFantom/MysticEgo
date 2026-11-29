@@ -8,8 +8,9 @@ import {ErrorBanner,Panel} from '../components/primitives';
 type Format='xlsx'|'json'|'txt';
 type Service={unit:string;at:string;cpuPercent?:number;memoryBytes?:number;tasks?:number;loadState?:string;activeState?:string;subState?:string;type?:string;result?:string;lastCpuMilliseconds?:number;lastPeakBytes?:number;lastDurationMilliseconds?:number;lastFinishedAt?:string;measurement?:string;lastResult?:string};
 type RecoveryCandidate={tag:string;digest:string;asset:string;id:number;size:number};
-type RecoveryMode='reinstall'|'cycle';
-type Plan={eventDriven?:boolean;webhookConfigured?:boolean;workerCheckedAt?:string;updateCheckedAt?:string;updateFresh?:boolean;automaticEnabled?:boolean;automaticAvailable?:boolean;recovery?:{installed:string;options:Partial<Record<RecoveryMode,RecoveryCandidate[]>>};recoveryProgress?:{phase:string;mode:RecoveryMode;steps:string[];completed:number;message?:string};action:string;reason:string;checkedAt:string;update?:UpdateState;components:{name:string;state:string;checkedAt:string}[];services:Service[];host?:{hostCpuPercent?:number;hostMemoryUsedBytes?:number;hostMemoryTotalBytes?:number;rxBytesPerSecond:number;txBytesPerSecond:number}};
+type RecoveryMode='reinstall'|'cycle'|'repair-reinstall';
+type MaintenanceEvent={at:string;kind:string;phase:string;release?:string;operation?:string};
+type Plan={eventDriven?:boolean;webhookConfigured?:boolean;workerCheckedAt?:string;updateCheckedAt?:string;updateFresh?:boolean;automaticEnabled?:boolean;automaticAvailable?:boolean;recovery?:{installed:string;options:Partial<Record<RecoveryMode,RecoveryCandidate[]>>};recoveryProgress?:{phase:string;mode:RecoveryMode;steps:string[];completed:number;message?:string;operationId?:string};events?:MaintenanceEvent[];action:string;reason:string;checkedAt:string;update?:UpdateState;components:{name:string;state:string;checkedAt:string}[];services:Service[];host?:{hostCpuPercent?:number;hostMemoryUsedBytes?:number;hostMemoryTotalBytes?:number;rxBytesPerSecond:number;txBytesPerSecond:number}};
 export function ReportDownload({scope='all',label='Скачать отчёт',selfTests=false}:{scope?:string;label?:string;selfTests?:boolean}){
  const t=useLocale();const {api}=useApp();const [format,setFormat]=useState<Format>('xlsx'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function download(){setBusy(true);setError('');try{const blob=selfTests?await api.selfTestReport(format):await api.diagnosticReport(format,scope);const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='MysticEgo-'+(selfTests?'self-tests':scope)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){setError(String(e))}finally{setBusy(false)}}
@@ -25,25 +26,25 @@ export function ServiceMaintenance(){
  const p=remote.value,action=p?.action;
  const recovery=p?.recovery,progress=p?.recoveryProgress;
  const recoveryBusy=busy||remote.loading||!!tracker?.pending||!!remote.error||action==='busy';
+ const [approval,setApproval]=useState('');
+ const candidate=action==='repair-reinstall'?recovery?.options.reinstall?.[0]:p?.update?.candidate;
+ const approvalKey=JSON.stringify([action,p?.update?.current,candidate?.tag,candidate?.digest]);
+ const actionable=['update','repair','repair-reinstall'].includes(action??'');
+ const confirmed=approval!==''&&approval===approvalKey;
  async function checkRelease(){
   setBusy(true);setMessage('');
   try{await api.request('/orchestra/update/check',{method:'POST',body:'{}'});setMessage('Проверка релизов поставлена в очередь.');remote.reload()}
   catch(e){setMessage(String(e))}finally{setBusy(false)}
  }
- async function recover(mode:RecoveryMode){
-  const releases=recovery?.options[mode];
-  if(!recovery||!releases?.length||recoveryBusy)return;
-  const steps=releases.map(r=>r.tag).join(' → ');
-  const prompt=mode==='cycle'
-   ?'Восстановление: '+steps+'. Будут перезапуски Orchestra. PostgreSQL не откатывается. Продолжайте только если проверена совместимость предыдущей версии с текущей схемой БД и имеется проверенная резервная копия. Подтверждаете?'
-   :'Принудительно переустановить '+steps+' из проверенного релиза? Orchestra будет перезапущена.';
-  if(!window.confirm(prompt))return;
-  setBusy(true);setMessage('');
-  try{await api.request('/orchestra/update/recovery-cycle',{method:'POST',body:JSON.stringify({mode,installed:recovery.installed,releases,confirmed:true,backupConfirmed:mode==='cycle'})});setMessage('Запрос восстановления принят. Проверяйте состояние всех шагов.');remote.reload()}
-  catch(e){setMessage(String(e))}finally{setBusy(false)}
+ async function execute(){
+  if(recoveryBusy||!p||!actionable||!confirmed)return;
+  setBusy(true);setApproval('');setMessage('');
+  try{
+   if(p.action==='update'&&p.update?.candidate&&tracker){await tracker.approve({...p.update.candidate,target:'orchestra'},p.update,true);remote.reload();return}
+   await api.request('/orchestra/update/plan',{method:'POST',body:JSON.stringify({action:p.action,confirmed:true,tag:candidate?.tag,digest:candidate?.digest})});
+   setMessage('Запрос принят. Проверяем результат.');remote.reload()
+  }catch(e){setMessage(String(e))}finally{setBusy(false)}
  }
- async function execute(){if(remote.loading||remote.error||busy||!p||!['update','repair'].includes(p.action)||!window.confirm(p.action==='update'?'Установить '+p.update?.candidate?.tag+'?':'Восстановить неисправные службы?'))return;
- setBusy(true);setMessage('');try{if(p.action==='update'&&p.update?.candidate&&tracker){await tracker.approve({...p.update.candidate,target:'orchestra'},p.update,true);remote.reload();return;}await api.request('/orchestra/update/plan',{method:'POST',body:JSON.stringify({action:p.action,confirmed:true,tag:p.update?.candidate?.tag,digest:p.update?.candidate?.digest})});setMessage('Запрос принят. Проверяем результат.');remote.reload()}catch(e){setMessage(String(e))}finally{setBusy(false)}}
  return <section className="infra-service-center" aria-label="Обновление и восстановление">
  <Panel title={t("Обновление и восстановление")}>
  <ErrorBanner text={remote.error||''}/>
@@ -58,13 +59,24 @@ export function ServiceMaintenance(){
  {p?.eventDriven&&<div className="infra-last-run"><strong>{t('Проверка по событию публикации')}</strong><p>{t(p.webhookConfigured?'Webhook настроен. Доставка уведомлений проверяется в GitHub.':'Webhook не настроен. Автоматическое получение уведомлений недоступно.')}</p><p>{t('Последняя активность updater')}: {p.workerCheckedAt?new Date(p.workerCheckedAt).toLocaleString(value.language):'—'}</p><button className="btn secondary" disabled={busy||remote.loading||!!remote.error||action==='busy'} onClick={()=>void checkRelease()}>{t('Проверить GitHub сейчас')}</button></div>}
  <small>{t("Обновление данных панели не запускает установку или системную службу.")}</small>
  </div>
- <button className="btn" disabled={busy||remote.loading||!!tracker?.pending||!!remote.error||!['update','repair'].includes(action??'')} onClick={()=>void execute()}>{t("Обновить / восстановить")}</button>
- <div className="infra-report-actions">
-  <button className="btn secondary" disabled={recoveryBusy||!recovery?.options.reinstall?.length} onClick={()=>void recover('reinstall')}>{t("Принудительно переустановить")}</button>
-
+ <div className="maintenance-action">
+ <button className="btn" disabled={recoveryBusy||(!actionable&&action!=='healthy')||confirmed} onClick={()=>action==='healthy'?void checkRelease():setApproval(approvalKey)}>{t('Обновить')}</button>
+ {confirmed&&actionable&&<section className="maintenance-confirm" aria-label={t('Подтверждение обслуживания')}>
+ <strong>{t('Подтверждение обслуживания')}</strong>
+ <p>{t(action==='repair-reinstall'?'Сначала восстанавливаем службу. Только при подтверждённой локальной ошибке возможна переустановка той же версии.':action==='repair'?'Восстановить службу обслуживания без переустановки.':'Установить проверенный новый релиз Orchestra.')}</p>
+ {candidate&&action!=='repair'&&<code>{candidate.tag} · {candidate.digest}</code>}
+ <p className="footnote">{t('Возможны перезапуски. База данных не откатывается. Проверьте резервную копию перед продолжением.')}</p>
+ <div className="row-actions"><button type="button" className="btn" disabled={recoveryBusy} onClick={()=>void execute()}>{t('Подтвердить')}</button><button type="button" className="btn secondary" onClick={()=>setApproval('')}>{t('Отмена')}</button></div>
+ </section>}
+ {approval&&!confirmed&&<p role="status">{t('План изменился. Подтвердите операцию заново.')}</p>}
  </div>
-
- {progress&&<div role="status"><OperationProgress running={progress.phase==='running'} progress={{completed:progress.completed,total:progress.steps.length,stage:progress.phase}} label="Восстановление"/><strong>Последний цикл: {({running:'выполняется',success:'завершён',failed:'ошибка',interrupted:'прерван'} as Record<string,string>)[progress.phase]??progress.phase} · {progress.completed}/{progress.steps.length}</strong><p>{progress.steps.join(' → ')}</p>{progress.message&&<p>{progress.message}</p>}</div>}
+ {progress&&<div className="maintenance-run" role="status"><strong>{t('Последняя операция')}: {t(({running:'выполняется',success:'завершена',failed:'ошибка',interrupted:'прервана','verification-pending':'Ожидается проверка компонентов'} as Record<string,string>)[progress.phase]??progress.phase)}</strong>
+ <OperationProgress running={progress.phase==='running'||progress.phase==='verification-pending'} progress={{completed:progress.completed,total:progress.steps.length,stage:progress.phase}} label={t('Восстановление')}/>
+ <p>{progress.steps.map(step=>step==='repair'?t('Восстановление службы'):step).join(' → ')}</p>{progress.operationId&&<small><code>{progress.operationId}</code></small>}{progress.message&&<p>{t(progress.message)}</p>}</div>}
+ <details className="maintenance-journal"><summary>{t('Журнал обслуживания')} · {p?.events?.length??0}</summary>
+ <p className="footnote">{t('Последние 120 структурированных событий updater. Полный системный журнал доступен на доверенном VPS; секреты и необработанный вывод не передаются в панель.')}</p>
+ <div className="maintenance-event-list">{[...(p?.events??[])].reverse().map((event,i)=><div className="maintenance-event" key={event.at+'-'+i}><time>{new Date(event.at).toLocaleString(value.language)}</time><strong>{t(event.kind)} · {t(event.phase)}</strong><code>{event.release??'—'}</code>{event.operation&&<small>{event.operation}</small>}</div>)}</div>
+ {!p?.events?.length&&<p className="footnote">{t('Нет сохранённых событий')}</p>}</details>
  <p className="infra-auto-policy">{t("Автоматическое обновление включено политикой Orchestra · доступность службы указана выше")}</p>
  {message&&<p role="status">{t(message)}</p>}
  <ReportDownload label="Сводный отчёт"/>

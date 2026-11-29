@@ -65,7 +65,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
             var file=new FileInfo(StateDirectory+"/maintenance-events.json");
             if(!file.Exists||file.Length>65536)return [];
             return (JsonSerializer.Deserialize<MaintenanceEvent[]>(System.IO.File.ReadAllText(file.FullName),Json)??[])
-                .Where(e=>e is not null&&e.Kind is ("update" or "maintenance" or "recovery")&&e.Phase is ("ready" or "waiting" or "repairing" or "degraded" or "unavailable" or "current" or "downloading" or "switching" or "failed" or "repair" or "reinstall" or "blocked" or "verification-pending"))
+                .Where(e=>e is not null&&e.Kind is ("update" or "maintenance" or "recovery")&&e.Phase is ("ready" or "waiting" or "repairing" or "degraded" or "unavailable" or "current" or "downloading" or "switching" or "failed" or "repair" or "reinstall" or "blocked" or "verification-pending" or "success"))
                 .TakeLast(120).Select(e=>e with {Release=Regex.IsMatch(e.Release??"",@"\Av[0-9][A-Za-z0-9._-]{0,80}\z")?e.Release:null,Operation=Regex.IsMatch(e.Operation??"",@"\A[a-f0-9]{32}\z")?e.Operation:null}).ToArray();
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException){return [];}
@@ -171,7 +171,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
         var updateFresh=update is not null&&(eventDriven?workerCheckedAt is {} workerAt&&now-workerAt<TimeSpan.FromMinutes(5):updateCheckedAt is {} checkedAt&&now-checkedAt<TimeSpan.FromMinutes(3));
         var recoveryRun=ReadRecoveryRun();
         var pending=new[]{"pending.json","maintenance-rescue.json","maintenance-repair.json"}.Any(n=>System.IO.File.Exists(Path.Combine(Inbox,n)));
-        var busy=pending||recoveryRun?.Phase=="running"||serviceLoads.Read().Any(s=>s.Unit=="mysticego-infrastructure-reconcile.service"&&s.ActiveState=="activating")||update?.Phase is "switching" or "downloading"||
+        var busy=pending||recoveryRun?.Phase is ("running" or "verification-pending")||serviceLoads.Read().Any(s=>s.Unit=="mysticego-infrastructure-reconcile.service"&&s.ActiveState=="activating")||update?.Phase is "switching" or "downloading"||
             recovery?.State=="repairing"&&now-recovery.CheckedAt<TimeSpan.FromMinutes(10)||
             report.Components.Any(c=>c.State=="repairing"&&now-c.CheckedAt<TimeSpan.FromMinutes(55));
         var failed=report.Components.Any(c=>c.Name is ("docker" or "lmstudio" or "voice" or "postgres-service" or "worker")&&c.State=="degraded"&&now-c.CheckedAt<TimeSpan.FromMinutes(55));
@@ -240,7 +240,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
     {
         if(!team.IsOwner(User))return Forbid();
         var plan=await BuildPlan(ct);
-        if(!request.Confirmed||request.Mode is not ("reinstall" or "cycle")||
+        if(!request.Confirmed||request.Mode!="reinstall"||
             (request.Mode=="cycle"&&!request.BackupConfirmed)||plan.Action=="busy"||
             !Directory.Exists(Inbox)||plan.Recovery is not { } recovery||
             recovery.Installed!=request.Installed||recovery.Options is null||

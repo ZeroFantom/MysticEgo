@@ -147,7 +147,11 @@ def maintenance_event(kind, phase, release=None, operation=None):
     # Avoid flooding the history with identical timer observations.
     if previous and isinstance(previous[-1],dict) and all(previous[-1].get(k)==event[k] for k in ("kind","phase","release","operation")):
         return
-    write("maintenance-events.json", [*previous[-119:],event])
+    try:
+        write("maintenance-events.json", [*previous[-119:],event])
+    except OSError:
+        print("Maintenance history unavailable",flush=True)
+        return
     print("MysticEgo maintenance "+json.dumps(event,ensure_ascii=True),flush=True)
 
 
@@ -290,7 +294,7 @@ def ensure_maintenance(release, force=False):
         return True
     except (OSError, subprocess.SubprocessError, RuntimeError) as error:
         print("Orchestra Maintenance Service setup: " + type(error).__name__, flush=True)
-        maintenance_record("degraded", release, type(error).__name__, time.time()+120)
+        maintenance_record("degraded", release, "local-service-validation-failed" if isinstance(error,RuntimeError) and str(error)=="maintenance service validation failed" else type(error).__name__, time.time()+120)
         return False
 
 
@@ -644,7 +648,33 @@ def event_check_due():
 
 
 def permits_reinstall(state):
-    return state.get('state')=='degraded' and state.get('reason') in ('OSError','CalledProcessError','TimeoutExpired','RuntimeError')
+    return state.get('state')=='degraded' and state.get('reason')=='local-service-validation-failed'
+
+
+def verify_pending_recovery(run):
+    if run.get("phase")!="verification-pending":
+        return
+    after=run.get("verifyAfter",0)
+    if not isinstance(after,(float,int)) or after<=0:
+        return
+    healthy=False
+    try:
+        if report_fresh() and MAINTENANCE_STATUS.stat().st_mtime>=after:
+            report=json.loads(MAINTENANCE_STATUS.read_text())
+            components={c["name"]:c for c in report["components"]}
+            # Each expected local service must have a fresh, explicit observation.
+            required=("docker","lmstudio","voice","postgres-service")
+            healthy=all(name in components and components[name].get("state") in ("available","external","disabled")
+                        and datetime.fromisoformat(components[name]["checkedAt"]).timestamp()>=after
+                        for name in required)
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        healthy=False
+    if healthy:
+        write("recovery-run.json",{**run,"phase":"success","message":"Получен свежий успешный отчёт локальных служб."})
+        maintenance_event("recovery","success",versions()[0],run.get("operationId"))
+    elif time.time()-after>900:
+        write("recovery-run.json",{**run,"phase":"failed","message":"Не получено подтверждение готовности компонентов. Проверьте диагностику; повторная переустановка не запускается."})
+        maintenance_event("recovery","failed",versions()[0],run.get("operationId"))
 
 
 def run_locked():
@@ -658,6 +688,7 @@ def run_locked():
         recovery_file = STATE / "recovery-run.json"
         if recovery_file.exists():
             old = json.loads(recovery_file.read_text())
+            verify_pending_recovery(old)
             if old.get("phase") == "running":
                 write("recovery-run.json", {**old, "phase": "interrupted", "message": "Процесс прерван. Проверьте установленную версию и журнал."})
         for component, previous in PREVIOUS.items():
@@ -705,7 +736,7 @@ def run_locked():
                 write("recovery-run.json",recovery_run)
                 if repaired:
                     maintenance_event("recovery","verification-pending",installed[0],operation)
-                    write("recovery-run.json",{**recovery_run,"phase":"verification-pending","message":"Служба восстановлена; ожидается свежий отчёт компонентов. Переустановка не выполнялась."})
+                    write("recovery-run.json",{**recovery_run,"phase":"verification-pending","verifyAfter":time.time(),"steps":["repair"],"message":"Служба восстановлена; ожидается свежий отчёт компонентов. Переустановка не выполнялась."})
                     return
                 # Escalate only a confirmed local installer failure, never an external
                 # dependency failure or an untrusted/incomplete package.
@@ -718,7 +749,7 @@ def run_locked():
                 write("automatic-attempt.json",{"tag":candidate["tag"]})
                 apply(candidate,versions(),targets,target,recovery=True)
                 recovery_run["completed"]=2
-                write("recovery-run.json",{**recovery_run,"phase":"verification-pending","message":"Сборка проверена; ожидается свежий отчёт компонентов."})
+                write("recovery-run.json",{**recovery_run,"phase":"verification-pending","verifyAfter":time.time(),"message":"Сборка проверена; ожидается свежий отчёт компонентов."})
                 maintenance_event("recovery","verification-pending",installed[0],operation)
                 return
             write("recovery-run.json", recovery_run)
