@@ -27,7 +27,9 @@ PANEL_TOKEN = INBOX.parent / "orchestra" / "github-read-token"
 
 
 class GitHubUnavailable(RuntimeError):
-    pass
+    def __init__(self, message, transient=False):
+        super().__init__(message)
+        self.transient = transient
 
 
 def panel_token():
@@ -61,14 +63,29 @@ def github(*args, timeout=60):
         token = panel_token()
         if token:
             env["GH_TOKEN"] = token
-    try:
-        return subprocess.check_output(("gh", *args), timeout=timeout, stderr=subprocess.PIPE, env=env)
-    except (OSError, subprocess.SubprocessError) as error:
-        detail = getattr(error, "stderr", b"") or b""
-        if any(hint in detail.lower() for hint in
-               (b"http 401", b"http 403", b"http 404", b"auth login", b"bad credentials")):
-            raise GitHubUnavailable("Проверьте токен GitHub с правом Contents: Read для ZeroFantom/MysticEgo.") from None
-        raise GitHubUnavailable("Служба обновления не смогла обратиться к GitHub. Проверьте сеть VPS и журнал службы.") from None
+    deadline = time.monotonic() + timeout
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        try:
+            return subprocess.check_output(("gh", *args), timeout=max(.1, remaining), stderr=subprocess.PIPE, env=env)
+        except (OSError, subprocess.SubprocessError) as error:
+            detail = (getattr(error, "stderr", b"") or b"").lower()
+            limited = b"rate limit" in detail or b"http 429" in detail
+            if not limited and any(hint in detail for hint in
+                   (b"http 401", b"http 403", b"http 404", b"auth login", b"bad credentials")):
+                raise GitHubUnavailable("Проверьте токен GitHub с правом Contents: Read для ZeroFantom/MysticEgo.") from None
+            transient = limited or isinstance(error, subprocess.TimeoutExpired) or any(hint in detail for hint in
+                (b"http 500", b"http 502", b"http 503", b"http 504", b"i/o timeout", b"context deadline exceeded",
+                 b"connection reset", b"connection refused", b"unexpected eof", b"temporary failure",
+                 b"no such host", b"tls handshake timeout", b"network is unreachable"))
+            delay = 2 * (attempt + 1)
+            if transient and attempt < 2 and deadline - time.monotonic() > delay + .1:
+                print(f"GitHub temporarily unavailable; retry {attempt+2}/3", flush=True)
+                time.sleep(delay)
+                continue
+            message = ("Временно недоступен GitHub. Лимит запросов или сетевая ошибка."
+                       if transient else "Служба обновления не смогла обратиться к GitHub. Проверьте сеть VPS и журнал службы.")
+            raise GitHubUnavailable(message, transient=transient) from None
 
 
 def command(*args, timeout=60):
@@ -463,7 +480,7 @@ def apply(candidate, installed, targets, target, recovery=False, intermediate=Fa
         stage = Path(folder)
         package = stage / candidate["asset"]
         github("release", "download", candidate["tag"], "--repo", REPO,
-                "--pattern", candidate["asset"], "--dir", folder, timeout=600)
+                "--pattern", candidate["asset"], "--dir", folder, "--clobber", timeout=600)
         milestone("downloading", 2, "verify")
         with package.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -532,6 +549,7 @@ def main():
                 fcntl.flock(deployment, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 fcntl.flock(infrastructure, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                print("Updater deferred: deployment or infrastructure lock is busy", flush=True)
                 return
             run_locked()
     finally:
