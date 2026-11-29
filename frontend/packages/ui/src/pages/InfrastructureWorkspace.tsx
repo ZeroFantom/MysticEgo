@@ -9,6 +9,7 @@ import {InfrastructureSetup} from './InfrastructureSetup';
 import {labels,names,useMaintenance,workerMessage,type Maintenance} from './MaintenanceStatus';
 import './infrastructure-workspace.css';
 import {OperationProgress} from '../components/OperationProgress';
+import {MonitoringAccess,type ExternalMetricsAccess} from './MonitoringAccess';
 
 export type InfrastructureSection='services'|'ai'|'database'|'metrics';
 const sections={
@@ -41,7 +42,7 @@ export function InfrastructureWorkspace({section}:{section:InfrastructureSection
   const page=sections[section];
   const {api}=useApp();
   const state=useMaintenance();
-  const monitoring=useRemote(()=>section==='metrics'?api.request<{access:string;components:{name:string;state:string;checkedAt:string}[]}>('/managed/infrastructure-setup/monitoring-status'):Promise.resolve(null),[api,section],10000,true);
+  const monitoring=useRemote(()=>section==='metrics'?api.request<{access:string;external?:ExternalMetricsAccess;components:{name:string;state:string;checkedAt:string}[]}>('/managed/infrastructure-setup/monitoring-status'):Promise.resolve(null),[api,section],10000,true);
   const {value:locale}=usePresentation();
   const data=state.value;
   const status=data?.components??[];
@@ -69,7 +70,7 @@ export function InfrastructureWorkspace({section}:{section:InfrastructureSection
     })}</div><Panel title={t('Безопасный доступ к метрикам')}><p>{t('Подключитесь по SSH с перенаправлением портов. Не открывайте Prometheus и Grafana напрямую в интернет.')}</p>
     <code className="monitoring-tunnel-command">ssh -N -L 9090:127.0.0.1:9090 -L 3000:127.0.0.1:3000 USER@VPS</code>
     <p>{t('Замените USER@VPS на доверенный SSH-адрес. После подключения откройте локальные адреса на своём компьютере.')}</p>
-    <div className="row-actions"><a className="btn secondary" href="http://localhost:9090" target="_blank" rel="noreferrer">Prometheus · 9090</a><a className="btn secondary" href="http://localhost:3000" target="_blank" rel="noreferrer">Grafana · 3000</a><button className="btn secondary" onClick={monitoring.reload}>{t('Проверить')}</button></div></Panel></>}
+    <div className="row-actions"><a className="btn secondary" href="http://localhost:9090" target="_blank" rel="noreferrer">Prometheus · 9090</a><a className="btn secondary" href="http://localhost:3000" target="_blank" rel="noreferrer">Grafana · 3000</a><button className="btn secondary" onClick={monitoring.reload}>{t('Проверить')}</button></div></Panel><MonitoringAccess access={monitoring.error?undefined:monitoring.value?.external} onRefresh={monitoring.reload}/></>}
     {section==='services'&&<ServiceMaintenance/>}
     <div className="infra-actions-grid">
       <InfrastructureSetup key={section} initial={page.initial} allowed={page.actions} title={t(page.actionTitle)}/>
