@@ -295,7 +295,20 @@ if(avatarQueue.Handoff(deviceOwner,deviceSource,deviceTarget,avatarState with{Ph
 var avatarOffer=avatarQueue.Handoff(deviceOwner,deviceSource,deviceTarget,avatarState,deviceNow)??throw new Exception("Avatar handoff missing");
 if(avatarQueue.List(Guid.NewGuid(),deviceTarget,deviceNow).Length!=0||avatarQueue.Decide(deviceOwner,deviceSource,avatarOffer.Id,true,deviceNow)!=null)throw new Exception("Avatar isolation");
 if(avatarQueue.Decide(deviceOwner,deviceTarget,avatarOffer.Id,true,deviceNow)?.Avatar!=avatarState||avatarQueue.Decide(deviceOwner,deviceTarget,avatarOffer.Id,true,deviceNow)!=null)throw new Exception("Avatar one-shot decision");
+if(avatarQueue.ReportAvatarFrame(Guid.NewGuid(),deviceTarget,avatarOffer.Id,deviceNow)!=null||
+   avatarQueue.ReportAvatarFrame(deviceOwner,deviceSource,avatarOffer.Id,deviceNow)!=null)
+    throw new Exception("Avatar frame receipt isolation");
+var avatarReceipt=avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarOffer.Id,deviceNow);
+if(avatarReceipt?.RenderReportedAt!=deviceNow||
+   avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarOffer.Id,deviceNow.AddSeconds(1))?.RenderReportedAt!=deviceNow||
+   avatarQueue.List(deviceOwner,deviceSource,deviceNow).Single(x=>x.Id==avatarOffer.Id).RenderReportedAt!=deviceNow||
+   avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarOffer.Id,deviceNow.AddMinutes(3))!=null)
+    throw new Exception("Avatar frame receipt lifecycle");
+if(deviceQueue.ReportAvatarFrame(deviceOwner,deviceTarget,deviceRequest.Id,deviceNow)!=null)
+    throw new Exception("Non-avatar frame receipt");
 var avatarStale=avatarQueue.Handoff(deviceOwner,deviceSource,deviceTarget,avatarState,deviceNow)!;
+if(avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarStale.Id,deviceNow)!=null)
+    throw new Exception("Unapproved avatar frame receipt");
 avatarQueue.Presence(deviceOwner,deviceTarget,false,deviceNow);
 if(avatarQueue.Decide(deviceOwner,deviceTarget,avatarStale.Id,true,deviceNow)!=null)throw new Exception("Avatar readiness revoked");
 

@@ -1,5 +1,6 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Клиент сообщил об отрисовке кадра": ["Client reported a rendered frame","客户端报告已渲染一帧","클라이언트가 프레임 렌더링을 보고했습니다."],
   "Запрос отправлен в очередь телефона": ["Request queued for phone","请求已进入手机队列","휴대전화 요청 대기열 등록"],
   "Ожидает подтверждения на телефоне": ["Waiting for phone confirmation","等待手机确认","휴대전화 확인 대기"],
   "Запрос недоступен": ["Request unavailable","请求不可用","요청 사용 불가"],

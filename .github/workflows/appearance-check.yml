@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test frontend/packages/ui/tests/command-workspace.test.mjs frontend/packages/ui/tests/avatar-inbox.test.mjs
+      - run: node --test frontend/packages/ui/tests/command-workspace.test.mjs frontend/packages/ui/tests/avatar-inbox.test.mjs frontend/packages/ui/tests/avatar-receipt.test.mjs
       - run: npm --prefix frontend ci --ignore-scripts --no-audit
       - run: npm --prefix frontend run build
       - run: npm --prefix desktop ci --ignore-scripts --no-audit

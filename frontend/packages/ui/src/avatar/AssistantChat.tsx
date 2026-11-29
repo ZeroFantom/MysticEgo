@@ -7,7 +7,8 @@ import {AvatarStage,type AvatarMotion} from './AvatarStage';
 import {defaultAppearance,deviceAvatar,intensityByStyle,useAvatarMedia,usePersonalAvatar,type AvatarAsset} from './PersonalAvatar';
 import {inferVisualMood,useAvatarVoice,useMusicBeat} from './avatarAudio';
 import {AvatarTransfer} from './AvatarTransfer';
-import {useIncomingAvatar,type Snapshot} from './avatarTransferState';
+import {ANDROID_ORIGIN} from '../app/androidLaunch';
+import {useIncomingAvatar,type Snapshot,type IncomingSnapshot} from './avatarTransferState';
 
 export type Proposal={id:string;type:string;argument:string};
 export type Character={name:string;tone:string;detail:string;initiative:number;interests:string;mood:string;music:string;voice:boolean;moveDesktop:boolean;version:string};
@@ -19,7 +20,7 @@ const actions:Record<string,string>={launch_application:'Запустить пр
 const time=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'});
 
 export function AssistantChat({status,compact=false,patrol=false}:{status?:AssistantStatus|null;compact?:boolean;patrol?:boolean}){
-  const {api,mode,portal,preferenceScope}=useApp();
+  const {api,mode,portal,preferenceScope,session}=useApp();
   const localHandoff=(mode==='agent'||mode==='audit')&&!portal&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const hasAvatar=mode==='audit'||mode==='agent';
   const library=usePersonalAvatar(hasAvatar);
@@ -35,10 +36,11 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
   const [text,setText]=useState(''),[pending,setPending]=useState(''),[clearing,setClearing]=useState(false);
   const [error,setError]=useState(''),[proposals,setProposals]=useState<Proposal[]>([]),[result,setResult]=useState('');
   const [manualMotion,setManualMotion]=useState<AvatarMotion>(),[expression,setExpression]=useState('');
-  const [importedAvatar,setImportedAvatar]=useState<Snapshot|null>(null);
+  const [importedAvatar,setImportedAvatar]=useState<(IncomingSnapshot&{scope:string})|null>(null);
+  const reportedFrame=useRef<string|undefined>(undefined);
   const [avatarTransferVersion,advanceAvatarTransfer]=useState(0);
   useEffect(()=>{setImportedAvatar(null);setManualMotion(undefined)},[preferenceScope]);
-  useIncomingAvatar('chat',value=>{setImportedAvatar(value);setManualMotion(value.motion);advanceAvatarTransfer(v=>v+1)},!compact&&hasAvatar);
+  useIncomingAvatar('chat',value=>{setImportedAvatar({...value,scope:preferenceScope});setExpression('');setManualMotion(value.motion);advanceAvatarTransfer(v=>v+1)},!compact&&hasAvatar);
   const voice=useAvatarVoice(),music=useMusicBeat();
   const [handoff,setHandoff]=useState<Handoff|null>(null),[handoffBusy,setHandoffBusy]=useState(false),[onDesktop,setOnDesktop]=useState(false);
   const scene=useRef<HTMLDivElement>(null);
@@ -110,6 +112,13 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
       else setResult(action.output??JSON.stringify(action.structuredOutput??action,null,2));
     }catch(problem){setError(String(problem))}
   }
+  function reportFrame(motion:AvatarMotion){
+    const imported=importedAvatar;
+    if(!imported?.requestId||imported.scope!==preferenceScope||reportedFrame.current===imported.requestId||motion!==imported.motion||expression||document.hidden||!scene.current?.getClientRects().length||location.origin!==ANDROID_ORIGIN||session.authUrl.replace(/\/$/,'')!==location.origin)return;
+    reportedFrame.current=imported.requestId;
+    // Called after renderer.render; this is only the client's one-time observation.
+    void fetch('/api/auth/device-actions/avatar-frame',{method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify({id:imported.requestId}),credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)}).catch(()=>{});
+  }
   const moving=busy?'listen':voice.speaking&&view.animateReplies?'talk':manualMotion??(patrol?'walk':view.idleMotion);
   return <div className={'assistant-chat'+(compact?' compact':'')}>
     <div className="assistant-chat-header">
@@ -118,7 +127,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
       <button type="button" className="icon-btn" aria-label="Очистить историю" disabled={busy||!messages.length} onClick={()=>setClearing(value=>!value)}><Trash2 size={17}/></button>
     </div>
     {visible&&!onDesktop&&<div className="assistant-scene" ref={scene}>
-      <AvatarStage key={importedAvatar?'handoff-'+avatarTransferVersion:'default'} url={media.model?.url} mime={media.model?.mime} motion={moving} mood={expression?inferVisualMood(expression):importedAvatar?.mood??'neutral'} initialPhase={importedAvatar?.phaseSeconds??0} play={importedAvatar?1:0} onPlayback={(motion,seconds)=>{playback.current={motion,seconds}}}
+      <AvatarStage key={importedAvatar?'handoff-'+avatarTransferVersion:'default'} url={media.model?.url} mime={media.model?.mime} motion={moving} mood={expression?inferVisualMood(expression):importedAvatar?.mood??'neutral'} initialPhase={importedAvatar?.phaseSeconds??0} play={importedAvatar?1:0} onPlayback={(motion,seconds)=>{playback.current={motion,seconds};reportFrame(motion)}}
         speech={view.animateReplies?voice.speech:0} viseme={voice.viseme} beat={music.beat} animations={media.clips}
         appearance={view} intensity={intensityByStyle[selection?.motionStyle??'calm']}/>
       <div className="assistant-scene-tools"><Link to="/avatars" className="btn secondary tiny">Студия VRM</Link>
