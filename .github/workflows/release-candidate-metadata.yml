@@ -1,0 +1,19 @@
+name: Release candidate metadata
+on:
+  pull_request:
+    paths:
+      - 'ops/desktop-releases/verify-candidate.py'
+      - 'ops/desktop-releases/test_verify_candidate.py'
+      - '.github/workflows/release-r3247-candidate.yml'
+      - '.github/workflows/release-candidate-metadata.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s ops/desktop-releases -p test_verify_candidate.py
