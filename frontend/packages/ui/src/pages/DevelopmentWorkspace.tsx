@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {GitPullRequest,MessageSquare,Plus,RefreshCw,Search,LayoutGrid,List,ArrowUpRight} from 'lucide-react';
+import {GitPullRequest,MessageSquare,Plus,RefreshCw,Search,LayoutGrid,List} from 'lucide-react';
 import {useLocale} from '../app/presentation';
 import './development-workspace.css';
 import {useApp,useRemote} from '../app/context';
@@ -18,7 +18,7 @@ function DiscussionThread({item,writes}:{item:Item;writes:boolean}){
  const remote=useRemote(()=>api.request<Thread>(path),[api,path],15000,true);
  const [text,setText]=useState(''),[parent,setParent]=useState<string|undefined>(),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [confirm,setConfirm]=useState<string|null>(null);
- async function send(suffix:string,data:unknown){setBusy(true);setError('');try{await api.request(path+suffix,{method:'POST',body:JSON.stringify(data)});remote.reload();return true}catch(e){setError(String(e));return false}finally{setBusy(false);setConfirm(null)}}
+ async function send(suffix:string,data:unknown){if(busy||remote.error||!remote.value||suffix.endsWith('/publish')&&!writes)return false;setBusy(true);setError('');try{await api.request(path+suffix,{method:'POST',body:JSON.stringify(data)});remote.reload();return true}catch(e){setError(String(e));return false}finally{setBusy(false);setConfirm(null)}}
  return <section className="stack workspace-thread">
   <ErrorBanner text={error||remote.error}/>
   {remote.value?.remoteUnavailable&&<p>{t("GitHub unavailable · showing saved comments")}</p>}
@@ -28,12 +28,12 @@ function DiscussionThread({item,writes}:{item:Item;writes:boolean}){
    {c.parentId&&<small>{t('Ответ на')}: {remote.value?.comments.find(p=>p.id===c.parentId)?.author??'comment'}</small>}
    <p>{c.body}</p><button className="btn secondary" onClick={()=>setParent(c.id)}>{t("Reply")}</button>
    {writes&&item.syncState==='synced'&&c.syncState==='local'&&<button className="btn secondary" onClick={()=>setConfirm(c.id)}>{t("Publish comment")}</button>}
-   {confirm===c.id&&<div role="alert">Send this comment to GitHub? <button className="btn" disabled={busy} onClick={()=>void send('/'+c.id+'/publish',{})}>{t("Confirm")}</button> <button className="btn secondary" onClick={()=>setConfirm(null)}>{t("Cancel")}</button></div>}
+   {confirm===c.id&&<div className="workspace-confirm" role="alert">{t('Send this comment to GitHub?')} <button className="btn" disabled={busy||!writes||!!remote.error} onClick={()=>void send('/'+c.id+'/publish',{})}>{t("Confirm")}</button> <button className="btn secondary" onClick={()=>setConfirm(null)}>{t("Cancel")}</button></div>}
   </article>)}
   <form className="stack" onSubmit={async e=>{e.preventDefault();if(await send('',{body:text,parentId:parent})){setText('');setParent(undefined)}}}>
-   {parent&&<p>Reply to {remote.value?.comments.find(c=>c.id===parent)?.author} <button type="button" className="btn secondary" onClick={()=>setParent(undefined)}>{t("Cancel reply")}</button></p>}
+   {parent&&<p>{t('Ответ на')}: {remote.value?.comments.find(c=>c.id===parent)?.author} <button type="button" className="btn secondary" onClick={()=>setParent(undefined)}>{t("Cancel reply")}</button></p>}
    <label>{t("Internal comment")}<textarea required maxLength={8000} value={text} onChange={e=>setText(e.target.value)}/></label>
-   <button className="btn" disabled={busy}>{t("Add comment")}</button>
+   <button className="btn" disabled={busy||!!remote.error||!remote.value||!text.trim()}>{t("Add comment")}</button>
   </form>
  </section>;
 }
@@ -47,17 +47,23 @@ export function DevelopmentWorkspace(){
  const [category,setCategory]=useState(''),[number,setNumber]=useState(''),[reconcile,setReconcile]=useState<string|null>(null);
  const categories=useRemote(()=>remote.value?.writesEnabled&&kind==='discussion'?api.request<{id:string;name:string}[]>('/managed/development-workspace/categories'):Promise.resolve([]),[api,kind,remote.value?.writesEnabled]);
  async function action(path:string,data:unknown={}){
+  if(busy||remote.error||!remote.value)return false;
+  if((path.endsWith('/publish')||path.endsWith('/reconcile'))&&!remote.value.writesEnabled)return false;
   setBusy(true);setError('');
   try{await api.request('/managed/development-workspace'+path,{method:'POST',body:JSON.stringify(data)});remote.reload();return true}
   catch(e){setError(String(e));return false}finally{setBusy(false);setPublish(null);setReconcile(null)}
  }
  const items=(remote.value?.items??[]).filter(x=>x.kind===kind);
  const assignees=[...new Set(items.flatMap(x=>[x.assignee??'',...(x.remoteAssignees??[])].filter(Boolean)))].sort();
- const rows=items.filter(x=>(filter==='all'||x.status===filter)&&(source==='all'||x.syncState===source)&&(assignee==='all'||assignee==='unassigned'?! (assignee==='unassigned'&&(x.assignee||x.remoteAssignees?.length)):[x.assignee,...(x.remoteAssignees??[])].includes(assignee))&&[x.title,x.body,x.githubNumber??'',x.creator].join(' ').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+ const rows=items.filter(x=>{
+  const assigned=[x.assignee??'',...(x.remoteAssignees??[])].filter(Boolean);
+  return (filter==='all'||x.status===filter)&&(source==='all'||x.syncState===source)&&(assignee==='all'||(assignee==='unassigned'?!assigned.length:assigned.includes(assignee)))&&[x.title,x.body,x.githubNumber??'',x.creator].join(' ').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
+ }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
  const writable=remote.value?.writesEnabled===true&&!remote.error;
- function switchKind(next:'issue'|'discussion'){setKind(next);setFilter('all');setSource('all');setAssignee('all');setExpanded(null);setPublish(null);setReconcile(null);setCreating(false)}
+ const available=!!remote.value&&!remote.error;
+ function switchKind(next:'issue'|'discussion'){setKind(next);setFilter('all');setSource('all');setAssignee('all');setExpanded(null);setPublish(null);setReconcile(null);setCreating(false);setTitle('');setBody('')}
  return <>
-  <Header title="Development workspace" description="Team tasks, discussions and GitHub synchronization" action={<button type="button" className="btn" disabled={busy||!!remote.error} onClick={()=>setCreating(v=>!v)} aria-expanded={creating}><Plus size={17}/>{t(kind==='issue'?'Новая задача':'Новое обсуждение')}</button>}/>
+  <Header title="Development workspace" description="Team tasks, discussions and GitHub synchronization" action={<button type="button" className="btn" disabled={busy||!available} onClick={()=>setCreating(v=>!v)} aria-expanded={creating}><Plus size={17}/>{t(kind==='issue'?'Новая задача':'Новое обсуждение')}</button>}/>
   <ErrorBanner text={error||remote.error||remote.value?.syncError||''}/>
   <Panel title="Repository · ZeroFantom/MysticEgo">
    <div className="workspace-repo-status"><span className="workspace-status-dot" data-online={remote.value?.connected===true}/><p>{t(remote.value?.connected?'GitHub connected · synchronization every two minutes':'Local workspace · GitHub not configured')} · {t(remote.value?.writesEnabled?'Publishing enabled':'Publishing disabled')}</p></div><small>{t('Последняя синхронизация')}: {remote.value?.lastSync?new Date(remote.value.lastSync).toLocaleString():'—'}</small>
@@ -66,7 +72,7 @@ export function DevelopmentWorkspace(){
    {creating&&<form className="stack workspace-create" onSubmit={async e=>{e.preventDefault();if(!title.trim()||busy||remote.error)return;if(await action('',{kind,title:title.trim(),body})){setTitle('');setBody('');setCreating(false)}}}>
     <label>{t("Title")}<input required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label>
     <label>{t("Description")}<textarea maxLength={16000} value={body} onChange={e=>setBody(e.target.value)}/></label>
-    <div className="row-actions"><button className="btn" disabled={busy||!title.trim()||!!remote.error}>{t(kind==='issue'?'Создать локальную задачу':'Создать локальное обсуждение')}</button><button type="button" className="btn secondary" onClick={()=>setCreating(false)}>{t('Cancel')}</button></div>
+    <div className="row-actions"><button className="btn" disabled={busy||!title.trim()||!available}>{t(kind==='issue'?'Создать локальную задачу':'Создать локальное обсуждение')}</button><button type="button" className="btn secondary" onClick={()=>setCreating(false)}>{t('Cancel')}</button></div>
    </form>}
   </Panel>
   <Panel title={t(kind==='issue'?'Task board':'Discussion board')}>
@@ -78,15 +84,15 @@ export function DevelopmentWorkspace(){
     {(item.assignee||item.remoteAssignees?.length)?<p>{t('Исполнитель')}: {item.remoteAssignees?.join(', ')||item.assignee}</p>:null}
     {item.githubNumber&&<a href={'https://github.com/ZeroFantom/MysticEgo/'+(item.kind==='issue'?'issues':'discussions')+'/'+item.githubNumber} target="_blank" rel="noreferrer">GitHub #{item.githubNumber}</a>}
     <div className="actions">
-     {(item.syncState==='local'||item.syncState==='synced'&&writable)&&item.kind==='issue'&&item.status==='open'&&<button className="btn secondary" disabled={busy} onClick={()=>void action('/'+item.id+'/take')}>{t("Take task")}</button>}
-     {(item.syncState==='local'||item.syncState==='synced'&&writable)&&item.status==='in-progress'&&<><button className="btn secondary" disabled={busy} onClick={()=>void action('/'+item.id+'/release')}>{t("Release")}</button><button className="btn" disabled={busy} onClick={()=>void action('/'+item.id+'/complete')}>{t("Complete")}</button></>}
+     {(item.syncState==='local'&&available||item.syncState==='synced'&&writable)&&item.kind==='issue'&&item.status==='open'&&<button className="btn secondary" disabled={busy} onClick={()=>void action('/'+item.id+'/take')}>{t("Take task")}</button>}
+     {(item.syncState==='local'&&available||item.syncState==='synced'&&writable)&&item.status==='in-progress'&&<><button className="btn secondary" disabled={busy} onClick={()=>void action('/'+item.id+'/release')}>{t("Release")}</button><button className="btn" disabled={busy} onClick={()=>void action('/'+item.id+'/complete')}>{t("Complete")}</button></>}
      {item.syncState==='local'&&writable&&<button className="btn secondary" disabled={busy} onClick={()=>{setCategory('');setPublish(item.id)}}>{t("Publish to GitHub")}</button>}
     </div>
     {publish===item.id&&<div className="workspace-confirm" role="alert"><p>{t("Publish this title and description to the configured GitHub repository? Check for private information first.")}</p>
      {item.kind==='discussion'&&<><ErrorBanner text={categories.error}/><label>{t("Discussion category")}<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">{t("Select category")}</option>{categories.value?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label></>}
      <button className="btn" disabled={busy||!writable||item.kind==='discussion'&&!category} onClick={()=>void action('/'+item.id+'/publish',{categoryId:category||null})}>{t("Confirm publication")}</button> <button className="btn secondary" onClick={()=>setPublish(null)}>{t("Cancel")}</button></div>}
-    {item.syncState==='publishing'&&remote.value?.owner&&<button className="btn secondary" onClick={()=>{setNumber('');setReconcile(item.id)}}>{t("Reconcile publication")}</button>}
-    {reconcile===item.id&&<div className="workspace-confirm" role="alert"><p>{t("Verify the exact title and body on GitHub before linking. No new remote item is created. Existing duplicate links require manual review.")}</p><label>{t("GitHub item number")}<input type="number" min={1} step={1} value={number} onChange={e=>setNumber(e.target.value)}/></label><button className="btn" disabled={busy||!Number.isSafeInteger(Number(number))||Number(number)<1} onClick={()=>void action('/'+item.id+'/reconcile',{number:Number(number),confirmed:true})}>{t("Confirm link")}</button><button className="btn secondary" onClick={()=>setReconcile(null)}>{t("Cancel")}</button></div>}
+    {item.syncState==='publishing'&&remote.value?.owner&&writable&&<button className="btn secondary" onClick={()=>{setNumber('');setReconcile(item.id)}}>{t("Reconcile publication")}</button>}
+    {reconcile===item.id&&<div className="workspace-confirm" role="alert"><p>{t("Verify the exact title and body on GitHub before linking. No new remote item is created. Existing duplicate links require manual review.")}</p><label>{t("GitHub item number")}<input type="number" min={1} step={1} value={number} onChange={e=>setNumber(e.target.value)}/></label><button className="btn" disabled={busy||!writable||!Number.isSafeInteger(Number(number))||Number(number)<1} onClick={()=>void action('/'+item.id+'/reconcile',{number:Number(number),confirmed:true})}>{t("Confirm link")}</button><button className="btn secondary" onClick={()=>setReconcile(null)}>{t("Cancel")}</button></div>}
     <button type="button" className="btn secondary" aria-expanded={expanded===item.id} onClick={()=>setExpanded(expanded===item.id?null:item.id)}>{t(expanded===item.id?'Hide thread':'Open thread')}</button>
     {expanded===item.id&&<DiscussionThread item={item} writes={writable}/>}
    </article>)}</section>)}</div>

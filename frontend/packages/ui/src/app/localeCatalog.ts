@@ -1,5 +1,6 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Send this comment to GitHub?": ["Send this comment to GitHub?","将此评论发送到 GitHub？","이 댓글을 GitHub에 보낼까요?","Отправить этот комментарий на GitHub?"],
   "Загрузка сведений о ветке…": ["Loading branch details…","正在加载分支详情…","브랜치 정보 로딩 중…"],
   "Нет сведений о ветке": ["No branch details","无分支详情","브랜치 정보 없음"],
   "Нет описания коммита": ["No commit message","无提交说明","커밋 메시지 없음"],
