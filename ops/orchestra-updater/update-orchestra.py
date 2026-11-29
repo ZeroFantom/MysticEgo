@@ -546,22 +546,25 @@ def automatic_enabled():
     return True
 
 
-def automatic_target(candidate, targets, last):
+def automatic_block_reason(candidate, targets, last):
     if not candidate or "orchestra" not in targets or not automatic_enabled():
-        return None
+        return "Автоматическая установка этого релиза не предусмотрена."
     if last.get("candidate") == candidate and last.get("phase") in ("downloading", "switching", "failed"):
-        return None
-    # Persistent root-owned guard survives temporary GitHub outages and process restarts.
+        return "Предыдущая установка не завершилась. Требуется проверка."
+    # Persistent root-owned guard survives GitHub outages and process restarts.
     try:
         prior = json.loads((STATE / "automatic-attempt.json").read_text())
         if prior.get("tag") == candidate["tag"]:
-            return None
+            return "Автоматическая повторная установка этого релиза заблокирована."
     except (OSError, ValueError, AttributeError):
         pass
-    # No unattended retries of a failed release. Do not race active dependency provisioning.
     if system_ok("is-active", "--quiet", "mysticego-infrastructure-reconcile.service"):
-        return None
-    return "orchestra"
+        return "Ожидается завершение обслуживания инфраструктуры."
+    return None
+
+
+def automatic_target(candidate, targets, last):
+    return "orchestra" if automatic_block_reason(candidate, targets, last) is None else None
 
 
 def run_locked():
@@ -622,7 +625,7 @@ def run_locked():
             write("automatic-attempt.json", {"tag": candidate["tag"]})
             apply(candidate, installed, targets, target)
         else:
-            status("ready", installed, candidate, targets)
+            status("ready", installed, candidate, targets, automatic_block_reason(candidate, targets, last))
     except Exception as error:
         print(f"MysticEgo update failed: {type(error).__name__}: {error}", flush=True)
         if recovery_run is not None:
