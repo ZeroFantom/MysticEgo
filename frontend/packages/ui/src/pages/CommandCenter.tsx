@@ -66,7 +66,7 @@ export function CommandCenter(){
   const {api,mode}=useApp();
   const t=useLocale();
   const [params]=useSearchParams();
-  const agents=useRemote(()=>api.agents(),[api],5000);
+  const agents=useRemote(()=>api.agents(),[api],5000,true);
   const nodes=useRemote(()=>api.request<{node:{id:string;name:string}}[]>('/managed/topology'),[api]);
   const catalog=useRemote(()=>api.request<Capability[]>('/commands/catalog'),[api]);
   const saved=useRemote(()=>['agent','audit'].includes(mode)?Promise.resolve([]):api.records('presets'),[api,mode]);
@@ -105,7 +105,10 @@ export function CommandCenter(){
     return data?.commandId?[{id:row.id,name:row.name,commandId:data.commandId,rawArgs:data.rawArgs??''}]:[];
   })];
   function pick(commandId:string,raw?:string){
-    setId(commandId);setValues(raw===undefined?{}:{_raw:raw});setResult(null);setConfirmed(false);setError('');
+    setId(commandId);setResult(null);setConfirmed(false);setError('');
+    const parameters=commands.find(c=>c.id===commandId)?.parameters??[];
+    if(raw!==undefined&&parameters.length>1){try{const parsed=JSON.parse(raw);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error();const mapped:Record<string,string>={};for(const field of parameters){const value=parsed[field.name];if(value!==undefined&&value!==null)mapped[field.name]=typeof value==='object'?JSON.stringify(value):String(value)}setValues(mapped);return}catch{setError(t('Не удалось прочитать параметры пресета.'));setValues({});return}}
+    setValues(raw===undefined?{}:{_raw:raw});
   }
   function argumentsFor(){
     const inputs=fields.map(field=>[field,values[field.name]??values._raw??field.default??''] as const);
@@ -140,7 +143,7 @@ export function CommandCenter(){
       </div>
       <Panel title={current?t(commandLabel(current)):t('Параметры команды')}>
         <form className="stack" onSubmit={execute}>
-          <label>Исполнитель<select value={effective} onChange={event=>{setTarget(event.target.value);setConfirmed(false);setResult(null)}} required>
+          <label>Исполнитель<select value={effective} disabled={busy} onChange={event=>{setTarget(event.target.value);setConfirmed(false);setResult(null)}} required>
             <option value="">Выберите компьютер</option>{agents.value?.map(agent=><option key={agent.clientId} value={agent.clientId}>
               {(nodes.value?.find(row=>row.node.id===agent.clientId)?.node.name||agent.host||agent.clientId.slice(0,12))+' · '+(agent.online?'в сети':'офлайн')}</option>)}
           </select></label>

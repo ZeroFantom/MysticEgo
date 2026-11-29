@@ -5,7 +5,7 @@ export const commandLabels:Record<string,string>={
  'process.list':'Список процессов','process.details':'Диагностика процессов','process.terminate':'Завершить процесс','app.launch':'Запустить приложение','network.interfaces':'Сетевые адаптеры','audio.devices':'Аудиоустройства','rgb.status':'Состояние подсветки','rgb.set':'Настроить подсветку','integrations.status':'Проверка интеграций','mobile.launch.propose':'Предложить запуск приложения','mobile.launch.status':'Статус предложения запуска'
 };
 type CatalogItem={id:string;displayName:string;description:string;category:string;tags?:string[]};
-export const commandLabel=(c:CatalogItem)=>commandLabels[c.id]??(c.displayName||c.id);
+export const commandLabel=(c:CatalogItem)=>Object.hasOwn(commandLabels,c.id)?commandLabels[c.id]:(c.displayName||c.id);
 export const commandCategory=(c:CatalogItem)=>{const prefix=c.id.split('.')[0];return Object.hasOwn(categoryLabels,prefix)?prefix:'other'};
 export function commandGroups<T extends CatalogItem>(items:T[],query:string,translate:(s:string)=>string){
  const groups=new Map<string,T[]>(),needle=query.trim().toLocaleLowerCase();

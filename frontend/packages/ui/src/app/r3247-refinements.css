@@ -55,3 +55,8 @@
 @media(max-width:1100px){.orchestra-commands,.operation-workspace{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){.scenario-step{grid-template-columns:repeat(2,minmax(0,1fr))}.scenario-step>strong{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.command-group-grid .example-card{transition:none;transform:none}}
+
+.preset-group{display:grid;gap:8px;margin-top:18px;min-width:0}.preset-group h3{font-size:.9rem;margin:0;color:var(--ink)}
+.preset-group .preset-list{display:grid;gap:8px}.preset-group .preset-item{display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+.preset-group .preset-item .grow{min-width:110px;flex:1;overflow-wrap:anywhere}.preset-group .preset-item>svg{color:var(--accent);flex:none}.preset-group .preset-item .row-actions{margin:0;flex-wrap:wrap}
+.preset-confirmation{display:grid;gap:10px;padding:14px;border:1px solid var(--accent);border-radius:12px;background:var(--violet-wash);margin-top:16px;overflow-wrap:anywhere}.preset-confirmation h3,.preset-confirmation p{margin:0}.preset-confirmation pre{max-height:180px;overflow:auto;white-space:pre-wrap}

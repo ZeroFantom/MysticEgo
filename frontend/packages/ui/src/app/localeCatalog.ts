@@ -1,5 +1,18 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Редактировать пресет": ["Edit preset","编辑预设","프리셋 편집"],
+  "Подтвердить запуск": ["Confirm execution","确认执行","실행 확인"],
+  "Пресет изменился. Повторите подтверждение.": ["The preset changed. Confirm it again.","预设已更改，请重新确认。","프리셋이 변경되었습니다. 다시 확인하세요."],
+  "Не удалось прочитать параметры пресета.": ["Could not read preset parameters.","无法读取预设参数。","프리셋 매개변수를 읽지 못했습니다."],
+  "Неизвестная система координат.": ["Unknown coordinate space.","未知坐标系。","알 수 없는 좌표 공간입니다."],
+  "Пресет хранит идентификатор команды и аргументы. Выполняется через авторизованный API.": ["A preset stores the command ID and arguments. It runs through the authorized API.","预设保存命令 ID 和参数，通过授权 API 执行。","프리셋은 명령 ID와 인수를 저장하며 인증된 API를 통해 실행됩니다."],
+  "Read operating system, host and process information": ["Read operating system, host and process information","读取操作系统、主机和进程信息","운영 체제, 호스트 및 프로세스 정보 읽기","Сведения об операционной системе, компьютере и процессах"],
+  "List running processes with their IDs and names": ["List running processes with their IDs and names","列出运行进程的 ID 和名称","실행 중인 프로세스의 ID와 이름 목록","Список запущенных процессов, их ID и имён"],
+  "Read local storage volumes and free capacity": ["Read local storage volumes and free capacity","读取本地存储卷和剩余容量","로컬 저장소 및 여유 용량 읽기","Локальные накопители и свободное место"],
+  "Read network adapters, addresses and interface speeds": ["Read network adapters, addresses and interface speeds","读取网络适配器、地址和接口速度","네트워크 어댑터, 주소 및 인터페이스 속도 읽기","Сетевые адаптеры, адреса и скорость интерфейсов"],
+  "Read machine runtime and memory telemetry": ["Read machine runtime and memory telemetry","读取运行时间和内存遥测","컴퓨터 가동 시간 및 메모리 정보 읽기","Время работы компьютера и телеметрия памяти"],
+  "Terminate an allowlisted process by PID; disabled by default": ["Terminate an allowlisted process by PID; disabled by default","按 PID 结束允许列表中的进程；默认禁用","허용 목록의 프로세스를 PID로 종료(기본 비활성화)","Завершить разрешённый процесс по PID; отключено по умолчанию"],
+  "Create a short-lived launch proposal for local PC owner approval; never launches an app": ["Create a short-lived launch proposal for local PC owner approval; never launches an app","创建短期启动请求，由本地电脑所有者批准；不会启动应用","로컬 PC 소유자의 승인을 위한 단기 실행 제안 생성(앱 실행 없음)","Создать краткосрочное предложение запуска для владельца ПК; приложение не запускается"],
   "Процессы": ["Processes","进程","프로세스"],
   "Приложения": ["Applications","应用","애플리케이션"],
   "Сеть": ["Network","网络","네트워크"],
