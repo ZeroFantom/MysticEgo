@@ -156,6 +156,32 @@ class MaintenanceTests(unittest.TestCase):
         (self.inbox / "auto-update.json").symlink_to(target)
         self.assertTrue(updater.automatic_enabled())
 
+    def test_event_queue_bootstrap_and_idle(self):
+        self.assertTrue(updater.event_check_due())
+        (self.state/"release-event-initialized.json").write_text("{}")
+        (self.state/"release-check-work.json").unlink()
+        self.assertFalse(updater.event_check_due())
+        (self.inbox/"release-check.json").write_text("{}")
+        self.assertTrue(updater.event_check_due())
+        self.assertFalse((self.inbox/"release-check.json").exists())
+        self.assertTrue((self.state/"release-check-work.json").exists())
+
+    @patch.dict(updater.os.environ, {"MYSTICEGO_RELEASE_EVENT_ONLY":"1"})
+    @patch.object(updater,"ensure_maintenance")
+    @patch.object(updater,"ensure_rescue")
+    @patch.object(updater,"versions",return_value=("v1.0.0-beta.7-r3.2.37",None))
+    @patch.object(updater,"newest",return_value=(None,[]))
+    def test_event_idle_does_not_call_github(self,newest,versions,rescue,maintenance):
+        (self.state/"release-event-initialized.json").write_text("{}")
+        updater.run_locked()
+        newest.assert_not_called()
+        self.assertTrue((self.state/"worker-heartbeat.json").exists())
+        (self.inbox/"release-check.json").write_text("{}")
+        updater.run_locked()
+        newest.assert_called_once()
+        updater.run_locked()
+        newest.assert_called_once()
+
     @staticmethod
     def published_release(suffix, draft=False, digest="sha256:"+"a"*64):
         return {"tag_name":"v1.0.0-beta.7-r3.2."+suffix,"draft":draft,
