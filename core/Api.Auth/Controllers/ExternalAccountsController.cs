@@ -26,12 +26,24 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     public sealed record ConfirmRequest(string LinkCode, string Provider, string Realm, string Subject, string Password);
     public sealed record UnlinkRequest(string Provider, string Realm, string Subject, string Password);
 
-    private static string LinkCookie(string provider) => provider == "vk" ? "__Host-mystic-external-vk-link" : Cookie;
-    private static string Realm(ExternalCallbackConfiguration c) => (c.Provider == "vk" ? "oauth:" : "oidc:") + c.ClientId;
+    private static string LinkCookie(string provider) => provider=="telegram"?Cookie:"__Host-mystic-external-"+provider+"-link";
+    private static string Realm(ExternalCallbackConfiguration c) => ExternalOAuthFlows.Realm(c.Provider,c.ClientId);
 
     private ExternalCallbackConfiguration? Provider(string provider)
     {
         if (provider == "telegram") return Telegram();
+        if(provider is "google" or "github")
+        {
+            var key="ExternalIdentity:"+(provider=="google"?"Google":"Github")+":";
+            var client=configuration[key+"ClientId"];
+            var secret=configuration[key+"ClientSecret"];
+            if(!configuration.GetValue<bool>(key+"Enabled")||!ExternalOAuthFlows.ValidClient(provider,client)||
+               string.IsNullOrWhiteSpace(secret)||secret.Length>1024||secret.Any(char.IsControl)||
+               !Uri.TryCreate(configuration[key+"RedirectUri"],UriKind.Absolute,out var callback)||
+               callback.Scheme!="https"||callback.UserInfo.Length!=0||callback.Query.Length!=0||callback.Fragment.Length!=0||
+               callback.AbsolutePath!="/api/auth/external/"+provider+"/callback")return null;
+            return new(provider,client!,callback,secret);
+        }
         if (provider != "vk" || !configuration.GetValue<bool>("ExternalIdentity:Vk:Enabled")) return null;
         var id = configuration["ExternalIdentity:Vk:ClientId"];
         if (!ulong.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ||
@@ -54,6 +66,26 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
             redirect.Scheme != Uri.UriSchemeHttps || redirect.UserInfo.Length != 0 ||
             redirect.AbsolutePath != CallbackPath || redirect.Query.Length != 0 || redirect.Fragment.Length != 0) return null;
         return new("telegram", id!, redirect, secret);
+    }
+
+    // Recheck actual Orchestra membership before linking; provider identity grants no role.
+    private async Task<bool> GithubAllowed(ExternalCallbackConfiguration config,CancellationToken ct)
+    {
+        if(User.Identity?.IsAuthenticated!=true||User.HasClaim("token_use","device"))return false;
+        var header=Request.Headers.Authorization.ToString();
+        if(!System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(header,out var bearer)||
+           !string.Equals(bearer.Scheme,"Bearer",StringComparison.OrdinalIgnoreCase)||string.IsNullOrWhiteSpace(bearer.Parameter))return false;
+        try
+        {
+            using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=4096};
+            using var request=new HttpRequestMessage(HttpMethod.Get,new Uri(config.RedirectUri,"/api/v1/managed/development-team/identity-eligibility"));
+            request.Headers.Authorization=bearer;
+            using var response=await http.SendAsync(request,ct);
+            if(!response.IsSuccessStatusCode)return false;
+            using var body=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+            return body.RootElement.TryGetProperty("allowed",out var allowed)&&allowed.ValueKind==System.Text.Json.JsonValueKind.True;
+        }
+        catch(Exception e) when(e is HttpRequestException or System.Text.Json.JsonException or InvalidOperationException||e is OperationCanceledException&&!ct.IsCancellationRequested){return false;}
     }
 
     private async Task<(Guid User, Guid Session)?> Account(CancellationToken ct, string? password = null, bool reauthenticate = false)
@@ -79,7 +111,7 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     private bool ManagementOrigin()
     {
         var configured = configuration["ExternalIdentity:ManagementOrigin"] ??
-            configuration["ExternalIdentity:Telegram:RedirectUri"] ?? configuration["ExternalIdentity:Vk:RedirectUri"];
+            configuration["ExternalIdentity:Telegram:RedirectUri"] ?? configuration["ExternalIdentity:Vk:RedirectUri"] ?? configuration["ExternalIdentity:Google:RedirectUri"] ?? configuration["ExternalIdentity:Github:RedirectUri"];
         return Uri.TryCreate(configured, UriKind.Absolute, out var uri) &&
             uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 &&
             Request.Headers.Origin.Count == 1 &&
@@ -107,7 +139,9 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         if (actor is null) return Unauthorized();
         var rows = await db.ExternalIdentities.AsNoTracking().Where(x => x.UserId == actor.Value.User)
             .Select(x => new { x.Provider, x.Realm, x.Subject, x.LinkedUtc }).ToListAsync(ct);
-        return Ok(new { telegramLinkEnabled = Telegram() is not null, vkLinkEnabled = Provider("vk") is not null,
+        var github=Provider("github");
+        var githubAllowed=github is not null&&await GithubAllowed(github,ct);
+        return Ok(new { telegramLinkEnabled = Telegram() is not null, vkLinkEnabled = Provider("vk") is not null, googleLinkEnabled=Provider("google") is not null, githubLinkEnabled=githubAllowed,
             messengerLinks = new[] { "telegram", "vk" }.Select(p => MessengerConfiguration.Read(configuration,p))
                 .Where(x => x.HasValue).Select(x => new { provider = x!.Value.Realm.Provider, realm = "bot:" + x.Value.Realm.BotId }).ToArray(), identities = rows });
     }
@@ -118,12 +152,18 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     [HttpPost("vk/start"), RequestSizeLimit(4096)]
     public Task<IActionResult> VkStart(StartRequest input, CancellationToken ct) => StartFor("vk", input, ct);
 
+    [HttpPost("google/start"),RequestSizeLimit(4096)]
+    public Task<IActionResult> GoogleStart(StartRequest input,CancellationToken ct)=>StartFor("google",input,ct);
+    [HttpPost("github/start"),RequestSizeLimit(4096)]
+    public Task<IActionResult> GithubStart(StartRequest input,CancellationToken ct)=>StartFor("github",input,ct);
+
     private async Task<IActionResult> StartFor(string provider, StartRequest input, CancellationToken ct)
     {
         PrivateResponse();
         var config = Provider(provider);
         if (config is null) return NotFound();
         if (!SameOrigin(config)) return StatusCode(403);
+        if(provider=="github"&&!await GithubAllowed(config,ct))return Forbid();
         var actor = await Account(ct, input.Password, true);
         if (actor is null) return Unauthorized();
         // Bounded maintenance on this authenticated, throttled entry point; scheduled cleanup
@@ -136,7 +176,7 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
             provider, config.ClientId, config.RedirectUri, ct);
         if (flow is null) return Conflict();
         var url = provider == "telegram" ? TelegramOAuthExchange.AuthorizationUri(config.ClientId, config.RedirectUri, flow) :
-            VkIdentityProof.AuthorizationUri(config.ClientId, config.RedirectUri, flow);
+            provider=="vk"?VkIdentityProof.AuthorizationUri(config.ClientId, config.RedirectUri, flow):PersonalOAuthExchange.AuthorizationUri(provider,config.ClientId,config.RedirectUri,flow);
         if (url is null) return Conflict();
         Response.Cookies.Append(LinkCookie(provider), browser, CookieSettings());
         return Ok(new { linkCode = code, authorizationUrl = url.AbsoluteUri, expiresInSeconds = 300 });
@@ -147,6 +187,11 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
 
     [HttpGet("vk/callback"), AllowAnonymous]
     public Task<IActionResult> VkCallback(CancellationToken ct) => CallbackFor("vk", ct);
+
+    [HttpGet("google/callback"),AllowAnonymous]
+    public Task<IActionResult> GoogleCallback(CancellationToken ct)=>CallbackFor("google",ct);
+    [HttpGet("github/callback"),AllowAnonymous]
+    public Task<IActionResult> GithubCallback(CancellationToken ct)=>CallbackFor("github",ct);
 
     private async Task<IActionResult> CallbackFor(string provider, CancellationToken ct)
     {
@@ -174,12 +219,18 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     [HttpPost("vk/candidate"), RequestSizeLimit(4096)]
     public Task<IActionResult> VkCandidate(CandidateRequest input, CancellationToken ct) => CandidateFor("vk", input, ct);
 
+    [HttpPost("google/candidate"),RequestSizeLimit(4096)]
+    public Task<IActionResult> GoogleCandidate(CandidateRequest input,CancellationToken ct)=>CandidateFor("google",input,ct);
+    [HttpPost("github/candidate"),RequestSizeLimit(4096)]
+    public Task<IActionResult> GithubCandidate(CandidateRequest input,CancellationToken ct)=>CandidateFor("github",input,ct);
+
     private async Task<IActionResult> CandidateFor(string provider, CandidateRequest input, CancellationToken ct)
     {
         PrivateResponse();
         var config = Provider(provider);
         if (config is null) return NotFound();
         if (!SameOrigin(config)) return StatusCode(403);
+        if(provider=="github"&&!await GithubAllowed(config,ct))return Forbid();
         var actor = await Account(ct);
         if (actor is null) return Unauthorized();
         var proof = await links.Candidate(actor.Value.User, actor.Value.Session, input.LinkCode, ct);
@@ -194,12 +245,18 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     [HttpPost("vk/confirm"), RequestSizeLimit(8192)]
     public Task<IActionResult> VkConfirm(ConfirmRequest input, CancellationToken ct) => ConfirmFor("vk", input, ct);
 
+    [HttpPost("google/confirm"),RequestSizeLimit(8192)]
+    public Task<IActionResult> GoogleConfirm(ConfirmRequest input,CancellationToken ct)=>ConfirmFor("google",input,ct);
+    [HttpPost("github/confirm"),RequestSizeLimit(8192)]
+    public Task<IActionResult> GithubConfirm(ConfirmRequest input,CancellationToken ct)=>ConfirmFor("github",input,ct);
+
     private async Task<IActionResult> ConfirmFor(string provider, ConfirmRequest input, CancellationToken ct)
     {
         PrivateResponse();
         var config = Provider(provider);
         if (config is null) return NotFound();
         if (!SameOrigin(config)) return StatusCode(403);
+        if(provider=="github"&&!await GithubAllowed(config,ct))return Forbid();
         var actor = await Account(ct, input.Password, true);
         if (actor is null) return Unauthorized();
         if (input.Provider != provider || input.Realm != Realm(config))
@@ -265,6 +322,8 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         if (result is null) return Conflict();
         Response.Cookies.Delete(Cookie, CookieSettings());
         Response.Cookies.Delete(LinkCookie("vk"), CookieSettings());
+        Response.Cookies.Delete(LinkCookie("google"), CookieSettings());
+        Response.Cookies.Delete(LinkCookie("github"), CookieSettings());
         return Ok(new { reauthenticate = true, revokedSessions = result.RevokedSessions });
     }
 
