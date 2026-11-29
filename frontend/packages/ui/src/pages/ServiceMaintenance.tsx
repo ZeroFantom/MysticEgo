@@ -1,7 +1,8 @@
-import {useLocale} from '../app/presentation';
+import {useLocale,usePresentation} from '../app/presentation';
 import {useState} from 'react';
 import {useServerUpdate,type UpdateState} from '../app/serverUpdate';
 import './infrastructure-workspace.css';
+import {OperationProgress} from '../components/OperationProgress';
 import {useApp,useRemote} from '../app/context';
 import {ErrorBanner,Panel} from '../components/primitives';
 type Format='xlsx'|'json'|'txt';
@@ -16,6 +17,7 @@ export function ReportDownload({scope='all',label='Скачать отчёт',se
 }
 const metric=(v:number|undefined|null,div=1)=>v==null?'—':(v/div).toLocaleString(undefined,{maximumFractionDigits:1});
 export function ServiceMaintenance(){
+ const t=useLocale(),{value}=usePresentation();
  const {api}=useApp();const tracker=useServerUpdate();
  const remote=useRemote(()=>api.request<Plan>('/orchestra/update/plan'),[api],5000,true);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -37,34 +39,36 @@ export function ServiceMaintenance(){
  async function execute(){if(!p||!['update','repair'].includes(p.action)||!window.confirm(p.action==='update'?'Установить '+p.update?.candidate?.tag+'?':'Восстановить неисправные службы?'))return;
  setBusy(true);setMessage('');try{if(p.action==='update'&&p.update?.candidate&&tracker){await tracker.approve({...p.update.candidate,target:'orchestra'},p.update,true);remote.reload();return;}await api.request('/orchestra/update/plan',{method:'POST',body:JSON.stringify({action:p.action,confirmed:true,tag:p.update?.candidate?.tag,digest:p.update?.candidate?.digest})});setMessage('Запрос принят. Проверяем результат.');remote.reload()}catch(e){setMessage(String(e))}finally{setBusy(false)}}
  return <section className="infra-service-center" aria-label="Обновление и восстановление">
- <Panel title="Обновление и восстановление">
+ <Panel title={t("Обновление и восстановление")}>
  <ErrorBanner text={remote.error||''}/>
  <div className="update-overview" data-phase={remote.error?'unavailable':p?.update?.phase??'unknown'}>
- <div className="update-overview-heading"><div><small>Orchestra · центр обновлений</small><h3 role="status">{remote.error?'Связь с сервером прервана':p?.reason??'Ожидаем данные сервера'}</h3></div><button className="btn secondary" onClick={remote.reload} disabled={remote.loading}>{remote.loading?'Проверяем…':'Обновить данные'}</button></div>
- <dl className="update-metrics"><div><dt>Установлено</dt><dd>{p?.update?.current??'—'}</dd></div><div><dt>Доступный релиз</dt><dd>{p?.update?.candidate?.tag??(p?.updateFresh&&p.update?.phase==='current'?'Нет новой версии':'Не подтверждён')}</dd></div><div><dt>Отчёт updater</dt><dd>{p?.updateCheckedAt?new Date(p.updateCheckedAt).toLocaleString():'Нет отчёта'}</dd><small>{p?.updateFresh===true?'Актуальный':p?.updateFresh===false?'Устарел или отсутствует':'Не подтверждён'}</small></div><div><dt>Служба обновлений</dt><dd>{p?.services.find(s=>s.unit==='mysticego-orchestra-updater.timer')?.activeState??'Нет данных'}</dd><small>{p?.automaticAvailable===false?'Канал обновления недоступен':'Проверка панели каждые 5 с'}</small></div></dl>
- {p?.update?.message&&<p role="status">{p.update.message}</p>}
- {p?.update?.phase==='failed'&&<p>Автоповтор этой версии заблокирован после ошибки. Проверьте отчёт и повторите установку вручную.</p>}
- <small>Обновление данных панели не запускает установку или системную службу.</small>
+ <div className="update-overview-heading"><div><small>{t("Orchestra · центр обновлений")}</small><h3 role="status">{t(remote.error?'Связь с сервером прервана':p?.reason??'Ожидаем данные сервера')}</h3></div><button className="btn secondary" onClick={remote.reload} disabled={remote.loading}>{t(remote.loading?'Проверяем…':'Обновить данные')}</button></div>
+ <dl className="update-metrics"><div><dt>{t("Установлено")}</dt><dd>{p?.update?.current??'—'}</dd></div><div><dt>{t("Доступный релиз")}</dt><dd>{p?.update?.candidate?.tag??t(p?.updateFresh&&p.update?.phase==='current'?'Нет новой версии':'Не подтверждён')}</dd></div><div><dt>{t("Отчёт updater")}</dt><dd>{p?.updateCheckedAt?new Date(p.updateCheckedAt).toLocaleString(value.language) :t('Нет отчёта')}</dd><small>{t(p?.updateFresh===true?'Актуальный':p?.updateFresh===false?'Устарел или отсутствует':'Не подтверждён')}</small></div><div><dt>{t("Служба обновлений")}</dt><dd>{p?.services.find(s=>s.unit==='mysticego-orchestra-updater.timer')?.activeState??'Нет данных'}</dd><small>{t(p?.automaticAvailable===false?'Канал обновления недоступен':'Проверка панели каждые 5 с')}</small></div></dl>
+ {p?.update?.message&&<p role="status">{t(p.update.message)}</p>}
+ {p?.update&&['downloading','switching'].includes(p.update.phase)&&<OperationProgress running progress={p.update.progress} label={p.update.phase==='downloading'?'Загрузка и подготовка релиза':'Переключение версии'}/>}
+ {p?.action==='busy'&&!['downloading','switching'].includes(p.update?.phase??'')&&<OperationProgress running label="Обслуживание или обновление уже выполняется."/>}
+ {p?.update?.phase==='failed'&&<p>{t("Автоповтор этой версии заблокирован после ошибки. Проверьте отчёт и повторите установку вручную.")}</p>}
+ <small>{t("Обновление данных панели не запускает установку или системную службу.")}</small>
  </div>
- <button className="btn" disabled={busy||!!tracker?.pending||!!remote.error||!['update','repair'].includes(action??'')} onClick={()=>void execute()}>Обновить / восстановить</button>
+ <button className="btn" disabled={busy||!!tracker?.pending||!!remote.error||!['update','repair'].includes(action??'')} onClick={()=>void execute()}>{t("Обновить / восстановить")}</button>
  <div className="infra-report-actions">
-  <button className="btn secondary" disabled={recoveryBusy||!recovery?.options.reinstall?.length} onClick={()=>void recover('reinstall')}>Принудительно переустановить</button>
-  <button className="btn secondary" disabled={recoveryBusy||!recovery?.options.cycle?.length} onClick={()=>void recover('cycle')}>Откат → два шага вперёд</button>
+  <button className="btn secondary" disabled={recoveryBusy||!recovery?.options.reinstall?.length} onClick={()=>void recover('reinstall')}>{t("Принудительно переустановить")}</button>
+  <button className="btn secondary" disabled={recoveryBusy||!recovery?.options.cycle?.length} onClick={()=>void recover('cycle')}>{t("Откат → два шага вперёд")}</button>
  </div>
  {recovery?.options.cycle&&<p>План восстановления: {recovery.options.cycle.map(r=>r.tag).join(' → ')}. Если новый релиз отсутствует, последний шаг повторно устанавливает текущую версию. Данные БД не откатываются.</p>}
- {progress&&<div role="status"><strong>Последний цикл: {({running:'выполняется',success:'завершён',failed:'ошибка',interrupted:'прерван'} as Record<string,string>)[progress.phase]??progress.phase} · {progress.completed}/{progress.steps.length}</strong><p>{progress.steps.join(' → ')}</p>{progress.message&&<p>{progress.message}</p>}</div>}
- <p className="infra-auto-policy">Автоматическое обновление включено политикой Orchestra · доступность службы указана выше</p>
+ {progress&&<div role="status"><OperationProgress running={progress.phase==='running'} progress={{completed:progress.completed,total:progress.steps.length,stage:progress.phase}} label="Восстановление"/><strong>Последний цикл: {({running:'выполняется',success:'завершён',failed:'ошибка',interrupted:'прерван'} as Record<string,string>)[progress.phase]??progress.phase} · {progress.completed}/{progress.steps.length}</strong><p>{progress.steps.join(' → ')}</p>{progress.message&&<p>{progress.message}</p>}</div>}
+ <p className="infra-auto-policy">{t("Автоматическое обновление включено политикой Orchestra · доступность службы указана выше")}</p>
  {message&&<p role="status">{message}</p>}
  <ReportDownload label="Сводный отчёт"/>
  </Panel>
- <Panel title="Нагрузка хоста">
+ <Panel title={t("Нагрузка хоста")}>
  <p>CPU хоста {metric(p?.host?.hostCpuPercent)}% · RAM {metric(p?.host?.hostMemoryUsedBytes,1048576)} / {metric(p?.host?.hostMemoryTotalBytes,1048576)} MiB · RX {metric(p?.host?.rxBytesPerSecond,1048576)} / TX {metric(p?.host?.txBytesPerSecond,1048576)} MiB/s</p>
  </Panel>
- <h2>Компоненты и зависимости</h2>
- <div className="infra-status-grid">{p?.components.map(c=><article className="infra-status-card" key={c.name}><h3>{c.name}</h3><p>{c.state} · {new Date(c.checkedAt).toLocaleTimeString()}</p><ReportDownload scope={c.name}/></article>)}</div>
- <h2>Системные службы</h2>
+ <h2>{t("Компоненты и зависимости")}</h2>
+ <div className="infra-status-grid">{p?.components.map(c=><article className="infra-status-card" key={c.name}><h3>{c.name}</h3><p>{c.state} · {new Date(c.checkedAt).toLocaleTimeString(value.language)}</p><ReportDownload scope={c.name}/></article>)}</div>
+ <h2>{t("Системные службы")}</h2>
  <div className="infra-status-grid">{p?.services.map(s=><article className="infra-status-card" key={s.unit}><h3 style={{overflowWrap:'anywhere'}}>{s.unit}</h3><p>{s.loadState==='loaded'&&s.measurement==='idle'&&s.type==='oneshot'&&s.result==='success'?'Ожидает следующего запуска':s.activeState??'Нет данных'} · {s.subState??'—'}</p>
- {s.measurement==='not-applicable'?<p>Таймер / сокет / путь · нагрузка не применяется</p>:<div className="infra-resource-values"><span>CPU <b>{s.cpuPercent==null?'Нет замера':metric(s.cpuPercent)+'%'}</b></span><span>RAM <b>{s.memoryBytes==null?'Нет замера':metric(s.memoryBytes,1048576)+' MiB'}</b></span><span>Задачи <b>{metric(s.tasks)}</b></span></div>}
- {s.type==='oneshot'&&<div className="infra-last-run"><strong>Последнее выполнение</strong><p>Результат: {s.lastResult??s.result??'Нет данных'}</p><p>Длительность: {s.lastDurationMilliseconds==null?'Нет замера':metric(s.lastDurationMilliseconds,1000)+' с'}</p><p>CPU-время: {s.lastCpuMilliseconds==null?'Нет замера':metric(s.lastCpuMilliseconds,1000)+' с'} · Пик RAM: {s.lastPeakBytes==null?'Нет замера':metric(s.lastPeakBytes,1048576)+' MiB'}</p>{s.lastFinishedAt&&<small>{new Date(s.lastFinishedAt).toLocaleString()}</small>}</div>}<small>{new Date(s.at).toLocaleTimeString()}</small><ReportDownload scope={s.unit}/></article>)}</div>
+ {s.measurement==='not-applicable'?<p>{t("Таймер / сокет / путь · нагрузка не применяется")}</p>:<div className="infra-resource-values"><span>CPU <b>{s.cpuPercent==null?'Нет замера':metric(s.cpuPercent)+'%'}</b></span><span>RAM <b>{s.memoryBytes==null?'Нет замера':metric(s.memoryBytes,1048576)+' MiB'}</b></span><span>{t("Задачи ")}<b>{metric(s.tasks)}</b></span></div>}
+ {s.type==='oneshot'&&<div className="infra-last-run"><strong>{t("Последнее выполнение")}</strong><p>Результат: {s.lastResult??s.result??'Нет данных'}</p><p>Длительность: {s.lastDurationMilliseconds==null?'Нет замера':metric(s.lastDurationMilliseconds,1000)+' с'}</p><p>CPU-время: {s.lastCpuMilliseconds==null?'Нет замера':metric(s.lastCpuMilliseconds,1000)+' с'} · Пик RAM: {s.lastPeakBytes==null?'Нет замера':metric(s.lastPeakBytes,1048576)+' MiB'}</p>{s.lastFinishedAt&&<small>{new Date(s.lastFinishedAt).toLocaleString()}</small>}</div>}<small>{new Date(s.at).toLocaleTimeString(value.language)}</small><ReportDownload scope={s.unit}/></article>)}</div>
  </section>
 }
