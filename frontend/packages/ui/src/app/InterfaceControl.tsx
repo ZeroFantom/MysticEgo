@@ -121,7 +121,7 @@ export function InterfaceControl(){
         result=undefined;
         if(stopped||!active.current||version!==epoch.current)return;
         setLessons(data.tutorials??[]);
-        if(!data.pending&&result===undefined&&requested.current){requested.current=false;setRequesting(false)}
+
         if(data.pending&&!running.current){
           running.current=true;
           try{
@@ -129,8 +129,8 @@ export function InterfaceControl(){
             setGuide(null);setChooser(false);
             const allowed=()=>!!active.current&&version===epoch.current&&Date.now()<Math.min(Date.parse(pending.expiresAt),Date.parse(active.current.expiresAt))&&document.visibilityState==='visible';
             const clicked=allowed()&&(current.current===pending.path||await visibleNavigation(pending.path,allowed));
-            if(!allowed())return;
-            result={id:pending.id,state:clicked&&current.current===pending.path?'done':'failed',path:current.current};
+            if(stopped||!active.current||version!==epoch.current)return;
+            result={id:pending.id,state:allowed()&&clicked&&current.current===pending.path?'done':'failed',path:current.current};
             if(result.state==='done'&&pending.tutorial?.step.path===current.current)setGuide(pending.tutorial);
             requested.current=false;setRequesting(false);
             setMessage(result.state==='done'?'Переход выполнен: '+pending.path:'Переход не выполнен.');
@@ -163,7 +163,7 @@ export function InterfaceControl(){
     const lesson=lessons.find(l=>l.id===lessonId);
     if(!lesson||index<0||index>=lesson.steps.length)return;
     requested.current=true;setRequesting(true);const generation=epoch.current;
-    try{await api.request(endpoint+'/'+currentSession.id+'/tutorial',{method:'POST',body:JSON.stringify({lessonId,index}),signal:AbortSignal.timeout(4000)})}
+    try{await api.request(endpoint+'/'+currentSession.id+'/tutorial',{method:'POST',body:JSON.stringify({lessonId,index}),signal:AbortSignal.timeout(4000)});if(generation===epoch.current){requested.current=false;setRequesting(false)}}
     catch(error){if(generation===epoch.current){requested.current=false;setRequesting(false);setMessage(String(error))}}
   }
   useEffect(()=>{
@@ -177,16 +177,16 @@ export function InterfaceControl(){
     return()=>{window.cancelAnimationFrame(frame);if(target)delete target.dataset.tutorialHighlight};
   },[guide,pathname,search]);
   return <div className="interface-control" data-enabled={!!session}>
-    <button type="button" className="btn secondary" disabled={busy} onClick={()=>session?stopLocal():void start()} aria-label={session?'Остановить MCP':'Управление MCP'} title="Управление интерфейсом через ассистента и MCP">
-      {session?<Square size={15}/>:<MousePointer2 size={15}/>} <span className="interface-control-label">{session?'Остановить MCP':'Управление MCP'}</span>
+    <button type="button" className="btn secondary" disabled={busy} onClick={()=>session?stopLocal():void start()} aria-label={t(session?'Остановить MCP':'Управление MCP')} title={t('Управление интерфейсом через ассистента и MCP')}>
+      {session?<Square size={15}/>:<MousePointer2 size={15}/>} <span className="interface-control-label">{t(session?'Остановить MCP':'Управление MCP')}</span>
     </button>
     <button type="button" className="icon-btn" aria-label={t('Интерактивное обучение')} title={t('Интерактивное обучение')} disabled={busy} onClick={()=>session?setChooser(v=>!v):void start(true)}><BookOpen size={18}/></button>
     {session&&(chooser||guide)&&createPortal(<aside className="tutorial-overlay" aria-label={t('Интерактивное обучение')}>
-      <div className="tutorial-heading"><BookOpen size={18}/><strong>{t('Интерактивное обучение')}</strong><button className="icon-btn" type="button" aria-label={t('Закрыть')} onClick={()=>{setChooser(false);setGuide(null)}}><X size={17}/></button></div>
-      {chooser?<div className="tutorial-choices">{lessons.map(lesson=><button type="button" key={lesson.id} className="btn secondary" disabled={requesting} onClick={()=>void requestStep(lesson.id,0)}>{t(lesson.title)} · {lesson.steps.length}</button>)}{!lessons.length&&<p>{t('Нет доступных уроков для этой панели.')}</p>}</div>:guide&&<><small>{guide.index+1} / {guide.total}</small><progress value={guide.index+1} max={guide.total}/><h3>{t(guide.step.title)}</h3><p>{t(guide.step.explanation)}</p><div className="row-actions"><button type="button" className="btn secondary" disabled={requesting||guide.index===0} onClick={()=>void requestStep(guide.lessonId,guide.index-1)}><ChevronLeft size={15}/>{t('Назад')}</button>{guide.index+1<guide.total?<button type="button" className="btn" disabled={requesting} onClick={()=>void requestStep(guide.lessonId,guide.index+1)}>{t('Далее')}<ChevronRight size={15}/></button>:<button type="button" className="btn" onClick={()=>{setGuide(null);setChooser(true)}}>{t('Завершить урок')}</button>}</div></>}
+      <div className="tutorial-heading"><BookOpen size={18}/><strong>{t('Интерактивное обучение')}</strong><button className="icon-btn" type="button" aria-label={t('Закрыть')} onClick={()=>{stopLocal();}}><X size={17}/></button></div>
+      {chooser?<div className="tutorial-choices">{lessons.map(lesson=><button type="button" key={lesson.id} className="btn secondary" disabled={requesting} onClick={()=>void requestStep(lesson.id,0)}>{t(lesson.title)} · {lesson.steps.length}</button>)}{!lessons.length&&<p>{t('Нет доступных уроков для этой панели.')}</p>}</div>:guide&&<><small>{guide.index+1} / {guide.total}</small><progress value={guide.index+1} max={guide.total}/><h3>{t(guide.step.title)}</h3><p>{t(guide.step.explanation)}</p><div className="row-actions"><button type="button" className="btn secondary" disabled={requesting||guide.index===0} onClick={()=>void requestStep(guide.lessonId,guide.index-1)}><ChevronLeft size={15}/>{t('Назад')}</button>{guide.index+1<guide.total?<button type="button" className="btn" disabled={requesting} onClick={()=>void requestStep(guide.lessonId,guide.index+1)}>{t('Далее')}<ChevronRight size={15}/></button>:<button type="button" className="btn" onClick={()=>{stopLocal();setMessage('Урок завершён.')}}>{t('Завершить урок')}</button>}</div></>}
       <small>{t('Только навигация и пояснения. Esc — остановить управление.')}</small><button className="btn secondary" type="button" onClick={stopLocal}>{t('Остановить MCP')}</button>
     </aside>,document.body)}
-    {session&&<span className="interface-control-active" role="status">ИИ управляет навигацией · Esc</span>}
-    {message&&<span className="interface-control-message" role="status">{message}</span>}
+    {session&&<span className="interface-control-active" role="status">{t('ИИ управляет навигацией · Esc')}</span>}
+    {message&&<span className="interface-control-message" role="status">{t(message)}</span>}
   </div>;
 }
