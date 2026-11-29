@@ -1,8 +1,8 @@
-# Original MysticEgo generated design assets
+# Исходные дизайн-материалы MysticEgo
 
-The 23 unique originals below are byte-for-byte copies of the generated design boards and animated storyboard clips from the design conversation. A duplicate imagegen.png was byte-identical to the production-ready board and is not stored twice. These are source references, not UI screenshots of the running system or telemetry. Keep them outside deployed web roots.
+Ниже 23 уникальных файла. Макеты и анимированные раскадровки сохранены без изменения байтов. Дубликат `imagegen.png` совпадал с итоговым макетом. Эти файлы служат источниками для разработки интерфейса и хранятся вне каталогов веб-публикации.
 
-| Original | Git blob SHA-1 |
+| Оригинал | Git blob SHA-1 |
 |---|---|
 | [a_clean_polished_highly_detailed_concept_board_2_batch_2.png](a_clean_polished_highly_detailed_concept_board_2_batch_2.png) | `7cb5ff3c116a458223043b84f7ec0c1ff64ae569` |
 | [a_detailed_high_detail_ui_concept_board_dark_ne_1.png](a_detailed_high_detail_ui_concept_board_dark_ne_1.png) | `630de0a89e45cc47a1750f3e8dfabbaea8f79aab` |
@@ -28,4 +28,4 @@ The 23 unique originals below are byte-for-byte copies of the generated design b
 | [a_wide_cinematic_fantasy_landscape_rendered_as_a_2_4_batch_1.gif](a_wide_cinematic_fantasy_landscape_rendered_as_a_2_4_batch_1.gif) | `8ef9054c077316baab1a143b51d2a07a695e0311` |
 | [a_wide_clean_cinematic_tech_themed_promotional_h_7_batch_6.gif](a_wide_clean_cinematic_tech_themed_promotional_h_7_batch_6.gif) | `20efb8f85b9c1a139ccaf0454ca8177d0fbd1b59` |
 
-Runtime derivatives are in frontend/packages/ui/src/app/appearance-art, desktop/control/appearance-art and tools/MysticEgo.CloudDesk/src/appearance-art. The WebP artwork is cropped from the actual source boards and GIF frames to remove decorative text/controls. The three WebM clips are VP9, muted, derived from original GIFs, about 1 second each. The five social previews are PNG composites from the dark landscape. Original files are not fetched at runtime.
+Подготовленные для интерфейса файлы находятся в `frontend/packages/ui/src/app/appearance-art`, `desktop/control/appearance-art` и `tools/MysticEgo.CloudDesk/src/appearance-art`. WebP получены обрезкой макетов и кадров GIF. Три беззвучных ролика WebM используют VP9 и длятся около секунды каждый. Пять карточек для соцсетей собраны в PNG на основе тёмного пейзажа. Интерфейс загружает подготовленные ресурсы.

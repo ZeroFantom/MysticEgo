@@ -107,3 +107,7 @@ python3 scripts/project-map.py --check
 [Сайт](https://orchestra.isdarkline.ru/studio) · [Релизы](https://github.com/ZeroFantom/MysticEgo/releases) · [Задачи и обсуждения](https://github.com/ZeroFantom/MysticEgo/issues)
 
 </div>
+
+## Android
+
+Первый публичный APK готовится для R3.2.48. Инструкции по тестовой сборке, проверке подписи и выпуску находятся в [документации Android](mobile/android/README.md). Актуальные файлы для установки публикуются в [GitHub Releases](https://github.com/ZeroFantom/MysticEgo/releases).
