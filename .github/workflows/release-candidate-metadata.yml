@@ -1,0 +1,25 @@
+name: Release candidate metadata
+on:
+  pull_request:
+    paths:
+      - 'ops/desktop-releases/verify-candidate.py'
+      - 'ops/desktop-releases/test_verify_candidate.py'
+      - 'ops/desktop-releases/candidate-overlay.py'
+      - 'ops/desktop-releases/test_candidate_overlay.py'
+      - 'frontend/apps/*/public/release-info.json'
+      - 'docs/releases/beta7-r3.2.49.md'
+      - '.github/workflows/release-r3249-candidate.yml'
+      - '.github/workflows/release-candidate-metadata.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s ops/desktop-releases -p test_verify_candidate.py
+      - run: python3 -m unittest discover -s ops/desktop-releases -p test_candidate_overlay.py
+      - run: python3 ops/desktop-releases/verify-candidate.py source --root . --tag v1.0.0-beta.7-r3.2.49

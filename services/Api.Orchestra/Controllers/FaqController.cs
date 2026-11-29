@@ -24,7 +24,8 @@ public sealed class FaqController(NodeState state, IWebHostEnvironment environme
 {
     private static readonly (string Slug, string Category)[] Articles =
     [
-        ("start", "Экосистема"), ("deployment", "Экосистема"), ("operations", "Экосистема"),
+        ("start", "Экосистема"), ("deployment", "Экосистема"), ("operations", "Экосистема"), ("github-webhooks", "Интеграции"),
+        ("identity", "Безопасность"), ("tutorials", "Обучение"), ("distributed-labs", "Инфраструктура"), ("mobile-presence", "Ассистент"),
         ("canon", "Игра"), ("shards", "Игра"), ("stats", "Игра"), ("character", "Ассистент")
     ];
 

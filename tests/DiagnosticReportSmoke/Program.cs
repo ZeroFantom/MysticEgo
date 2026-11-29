@@ -31,7 +31,7 @@ var history=new OptionalDependencyState();
 for(var i=0;i<800;i++)history.Set("auth",i%2==0?"available":"degraded");
 Check(history.History().Length==720&&history.Snapshot().Length==1,"bounded history");
 Check(MysticEgo.Api.Orchestra.Controllers.OrchestraUpdateController.Decide(true,true,true,true,true)=="busy","Busy must block mutation");
-Check(MysticEgo.Api.Orchestra.Controllers.OrchestraUpdateController.Decide(false,true,true,true,false)=="update","Verified release priority");
+Check(MysticEgo.Api.Orchestra.Controllers.OrchestraUpdateController.Decide(false,true,true,true,false)=="repair","Repair precedes release installation");
 Check(MysticEgo.Api.Orchestra.Controllers.OrchestraUpdateController.Decide(false,false,false,true,true)=="healthy","Healthy services must not repair");
 Check(MysticEgo.Api.Orchestra.Controllers.OrchestraUpdateController.Decide(false,false,true,false,false)=="unavailable","Missing recovery channel");
 Check(RuntimeSelfTests.Evaluate("available",time,time.AddMinutes(5),TimeSpan.FromSeconds(30))=="unknown","Stale observation cannot pass");

@@ -80,6 +80,7 @@ public static class Program
         builder.Services.AddScoped<ExternalOAuthCallbacks>();
         // The external service uses the existing AuthService issuance implementation.
         builder.Services.AddScoped<AuthService>();
+        builder.Services.AddScoped<Models.Autorization.Services.DarkIdentityRegistry>();
         builder.Services.AddScoped<ExternalLoginService>();
         builder.Services.AddScoped<MessengerIdentityService>();
         builder.Services.AddScoped<TelegramMiniSessions>();
@@ -103,6 +104,9 @@ public static class Program
             options.AddPolicy("messenger-webhook",ctx=>RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions
                 {PermitLimit=120,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+            options.AddPolicy("dark-identity-pilot",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+                ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions
+                {PermitLimit=6,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
             options.AddPolicy("external-link",ctx=>RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions
                 {PermitLimit=12,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));

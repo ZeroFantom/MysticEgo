@@ -111,7 +111,7 @@ function NavigationGroups({sections,pathname,onSelect}:{sections:Section[];pathn
   const t=useLocale();
   const id=useId();
   const contains=(section:Section)=>section.items.some(item=>
-    item.to===pathname || item.to!=='/' && pathname.startsWith(item.to+'/'));
+    item.to===pathname || item.to!=='/' && pathname.startsWith(item.to+'/') || item.to==='/infrastructure/graphs/macro' && pathname==='/infrastructure/graphs/micro');
   const active=sections.find(contains)?.name;
   const [expanded,setExpanded]=useState<string|null>(()=>active??null);
   useEffect(()=>setExpanded(active??null),[pathname,active]);
@@ -124,12 +124,12 @@ function NavigationGroups({sections,pathname,onSelect}:{sections:Section[];pathn
         <button type="button" className="workspace-group-trigger" data-interface-group
           aria-expanded={open} aria-controls={panel}
           onClick={()=>setExpanded(value=>value===section.name?null:section.name)}>
-          <span>{t(section.name)}</span><ChevronDown size={16} aria-hidden="true"/>
+          <span>{t(section.name)}</span>
         </button>
         <div id={panel} className="workspace-group-body" data-open={open} hidden={!open} inert={!open}>
           {section.items.map(item=><NavLink key={item.to} to={item.to} data-interface-path={item.to}
             aria-label={t(item.label)} title={t(item.label)} end={item.to==='/'} onClick={onSelect}
-            className={({isActive})=>'nav-link '+(isActive?'active':'')}>
+            className={({isActive})=>'nav-link '+(isActive||item.to==='/infrastructure/graphs/macro'&&pathname==='/infrastructure/graphs/micro'?'active':'')}>
             <item.icon size={17} aria-hidden="true"/><span>{t(item.label)}</span>
           </NavLink>)}
         </div>
@@ -195,10 +195,10 @@ function Workspace({logout}:{logout:()=>void}){
   const nav=navigation(mode,portal);
   if(cloudDownloads)nav.splice(nav.length-1,0,{name:'Development',items:[{to:'/development-workspace',label:'Tasks & discussions',icon:UsersRound}]});
   const infrastructureOwner=mode==='orchestra'&&developer.value?.owner===true;
-  if(infrastructureOwner)nav.splice(nav.length-1,0,{name:'Инфраструктура',items:[{to:'/infrastructure/services',label:'Сервисы',icon:Container},{to:'/infrastructure/ai',label:'AI и речь',icon:BrainCircuit},{to:'/infrastructure/database',label:'Базы данных',icon:Database},{to:'/infrastructure/metrics',label:'Мониторинг',icon:Radio},{to:'/infrastructure/graphs/macro',label:'Макро контроль',icon:Network},{to:'/infrastructure/graphs/micro',label:'Микро контроль',icon:Network},{to:'/infrastructure/self-tests',label:'Автотесты',icon:Activity},{to:'/infrastructure/capacity',label:'Capacity & resilience',icon:Activity}]});
+  if(infrastructureOwner)nav.splice(nav.length-1,0,{name:'Инфраструктура',items:[{to:'/infrastructure/services',label:'Сервисы',icon:Container},{to:'/infrastructure/ai',label:'AI и речь',icon:BrainCircuit},{to:'/infrastructure/database',label:'Базы данных',icon:Database},{to:'/infrastructure/metrics',label:'Мониторинг',icon:Radio},{to:'/infrastructure/graphs/macro',label:'Контрольные графы',icon:Network},{to:'/infrastructure/self-tests',label:'Автотесты',icon:Activity},{to:'/infrastructure/capacity',label:'Capacity & resilience',icon:Activity}]});
   if(mode==='orchestra')nav[0].items.push({to:'/project-branches',label:'Ветки GitHub',icon:Network});
   if(cloudDownloads)nav[0].items.push({to:'/clouddesk-downloads',label:'Скачать CloudDesk',icon:Cloud});
-  const current=nav.flatMap(section=>section.items).find(item=>item.to===pathname)?.label??(pathname==='/profile'?'Мой профиль':modes[mode].name);
+  const current=nav.flatMap(section=>section.items).find(item=>item.to===pathname||item.to==='/infrastructure/graphs/macro'&&pathname==='/infrastructure/graphs/micro')?.label??(pathname==='/profile'?'Мой профиль':modes[mode].name);
   const [mobile,setMobile]=useState(false);
   const [narrow,setNarrow]=useState(()=>matchMedia('(max-width:850px)').matches);
   const drawer=useRef<HTMLElement>(null);
@@ -318,8 +318,11 @@ function MysticAppContent({mode,defaultApi}:{mode:NodeMode;title:string;defaultA
     authUrl:runtime.authUrl||(import.meta.env.DEV?(import.meta.env.VITE_AUTH_URL||'http://127.0.0.1:5400'):location.origin)
   });
   const [guestToken,setGuestToken]=useState('');
-  const api=useMemo(()=>new NodeApi(session.url,()=>session.token),[session.url,session.token]);
   const scope=accountScope(session,mode,portal);
+  // Keep polling subscriptions stable across token rotation, but never share an API client between accounts.
+  const connection=useMemo(()=>{const credentials={token:session.token};return {credentials,api:new NodeApi(session.url,()=>credentials.token)}},[session.url,session.authUrl,scope||session.token]);
+  connection.credentials.token=session.token;
+  const api=connection.api;
   const profile=useRemote(async()=>session.token?{scope,account:await api.request<PersonalAccount>('/collective/me')}:null,[api,scope]);
   useLayoutEffect(()=>initPalette(scope),[scope]);
   useAccountPresentation(session.authUrl,session.token,scope,value=>applyAccountAppearance(scope,value));

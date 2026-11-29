@@ -1,9 +1,11 @@
 import {useMemo,useState,type FormEvent} from 'react';
 import {useSearchParams} from 'react-router-dom';
-import {Activity,Bookmark,CheckCircle2,CircleAlert,Clipboard,Play,Search,Sparkles} from 'lucide-react';
+import {Activity,Bookmark,CheckCircle2,CircleAlert,Clipboard,Play,Search,Sparkles,Monitor,Cpu,Network,Volume2,Palette,Plug,Smartphone,AppWindow} from 'lucide-react';
 import type {Capability,DispatchResult,Parameter} from '@mysticego/sdk';
 import {useApp,useRemote} from '../app/context';
 import {Panel,Header,ErrorBanner,Badge} from '../components/primitives';
+import {useLocale} from '../app/presentation';
+import {categoryLabels,commandLabel,commandGroups,requiresApproval,operationKey} from '../app/commandWorkspace';
 
 const presetDefaults=[
   {id:'computer',name:'Сведения о ПК',commandId:'system.info',rawArgs:''},
@@ -12,7 +14,7 @@ const presetDefaults=[
   {id:'network',name:'Сетевые адаптеры',commandId:'network.interfaces',rawArgs:''},
   {id:'color',name:'Фиолетовая подсветка',commandId:'rgb.set',rawArgs:'#8B5CF6'}
 ];
-const sensitive=new Set(['process.terminate','app.launch','system.power','automation.play','rgb.set']);
+const commandIcons={system:Monitor,process:Cpu,app:AppWindow,network:Network,audio:Volume2,rgb:Palette,integrations:Plug,mobile:Smartphone,other:Activity};
 const resultLabels:Record<string,string>={host:'Компьютер',os:'Операционная система',version:'Версия',processors:'Процессоры',uptime:'Время работы',
   platform:'Платформа',name:'Название',available:'Доступен',total:'Всего',free:'Свободно',used:'Используется',duration:'Длительность',clicks:'Клики'};
 
@@ -62,8 +64,9 @@ function Argument({param,value,onChange}:{param:Parameter;value:string;onChange:
 
 export function CommandCenter(){
   const {api,mode}=useApp();
+  const t=useLocale();
   const [params]=useSearchParams();
-  const agents=useRemote(()=>api.agents(),[api],5000);
+  const agents=useRemote(()=>api.agents(),[api],5000,true);
   const nodes=useRemote(()=>api.request<{node:{id:string;name:string}}[]>('/managed/topology'),[api]);
   const catalog=useRemote(()=>api.request<Capability[]>('/commands/catalog'),[api]);
   const saved=useRemote(()=>['agent','audit'].includes(mode)?Promise.resolve([]):api.records('presets'),[api,mode]);
@@ -76,7 +79,9 @@ export function CommandCenter(){
   const [result,setResult]=useState<DispatchResult|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [confirmed,setConfirmed]=useState(false);
+  const [approval,setApproval]=useState('');
+  const [onlyAvailable,setOnlyAvailable]=useState(false);
+  const setConfirmed=(value:boolean)=>setApproval(value?approvalKey:'');
   const capabilities=useRemote(()=>effective?api.capabilities(effective):Promise.resolve([]),[api,effective]);
   const commands=useMemo(()=>{
     const byId=new Map((catalog.value??[]).map(command=>[command.id,command]));
@@ -89,13 +94,21 @@ export function CommandCenter(){
   const current=commands.find(command=>command.id===id);
   const fields=current?.parameters??[];
   const supported=capabilities.value?.some(command=>command.id===id)===true;
-  const needsConfirm=sensitive.has(id)||current?.tags?.includes('approval-required')===true;
+  const needsConfirm=!!current&&requiresApproval(current);
+  const online=agents.value?.some(a=>a.clientId===effective&&a.online)===true&&!agents.error;
+  const approvalKey=operationKey(effective,id,argumentsFor());
+  const confirmed=approval===approvalKey;
+  const availableIds=new Set((capabilities.value??[]).map(c=>c.id));
+  const groups=commandGroups(onlyAvailable?commands.filter(c=>availableIds.has(c.id)):commands,query,t);
   const presets=[...presetDefaults,...(saved.value??[]).flatMap(row=>{
     const data=row.data as {commandId?:string;rawArgs?:string}|null;
     return data?.commandId?[{id:row.id,name:row.name,commandId:data.commandId,rawArgs:data.rawArgs??''}]:[];
   })];
   function pick(commandId:string,raw?:string){
-    setId(commandId);setValues(raw===undefined?{}:{_raw:raw});setResult(null);setConfirmed(false);setError('');
+    setId(commandId);setResult(null);setConfirmed(false);setError('');
+    const parameters=commands.find(c=>c.id===commandId)?.parameters??[];
+    if(raw!==undefined&&parameters.length>1){try{const parsed=JSON.parse(raw);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error();const mapped:Record<string,string>={};for(const field of parameters){const value=parsed[field.name];if(value!==undefined&&value!==null)mapped[field.name]=typeof value==='object'?JSON.stringify(value):String(value)}setValues(mapped);return}catch{setError(t('Не удалось прочитать параметры пресета.'));setValues({});return}}
+    setValues(raw===undefined?{}:{_raw:raw});
   }
   function argumentsFor(){
     const inputs=fields.map(field=>[field,values[field.name]??values._raw??field.default??''] as const);
@@ -105,7 +118,7 @@ export function CommandCenter(){
     return {rawArgs,namedArgs};
   }
   async function execute(event:FormEvent){
-    event.preventDefault();setError('');setResult(null);setBusy(true);
+    event.preventDefault();if(busy||!effective||!online||!supported||capabilities.loading||!!capabilities.error||needsConfirm&&!confirmed)return;setError('');setResult(null);setBusy(true);setApproval('');
     try{setResult(await api.dispatch({targetId:effective,commandId:id,...argumentsFor(),confirmedByHuman:confirmed,timeoutSeconds:45}))}
     catch(error){setError(String(error))}
     finally{setBusy(false)}
@@ -120,29 +133,28 @@ export function CommandCenter(){
     <div className="command-layout orchestra-commands">
       <div>
         <Panel title="Каталог команд" aside={<Sparkles size={18}/>}>
-          <label className="search"><Search size={16}/><input value={query} placeholder="Найти команду" onChange={event=>setQuery(event.target.value)}/></label>
-          <div className="command-catalog">{commands.filter(command=>[command.id,command.displayName,command.description].join(' ').toLowerCase().includes(query.toLowerCase())).map(command=>
-            <button type="button" className={'example-card '+(command.id===id?'selected':'')} key={command.id} onClick={()=>pick(command.id)}>
-              <span className="example-icon"><Activity size={16}/></span><span><strong>{command.displayName||command.id}</strong><small>{command.id}</small></span>
-            </button>)}</div>
+          <label className="search"><Search size={16}/><input value={query} placeholder={t('Найти команду')} onChange={event=>setQuery(event.target.value)}/></label>
+          <div className="command-filter-line"><span>{groups.reduce((n,g)=>n+g.commands.length,0)} / {commands.length}</span><label className="check-row"><input type="checkbox" checked={onlyAvailable} disabled={!effective||capabilities.loading||!!capabilities.error} onChange={e=>setOnlyAvailable(e.target.checked)}/>{t('Только доступные')}</label></div>
+          <div className="command-groups">{groups.map(group=>{const Icon=commandIcons[group.category as keyof typeof commandIcons]??Activity;return <section className="command-group" key={group.category}><h3><Icon size={17}/>{t(categoryLabels[group.category])}<small>{group.commands.length}</small></h3><div className="command-group-grid">{group.commands.map(command=><button type="button" aria-pressed={command.id===id} className={'example-card '+(command.id===id?'selected':'')} key={command.id} disabled={busy} onClick={()=>pick(command.id)}><span className="example-icon"><Icon size={18}/></span><span className="command-item-copy"><strong>{t(commandLabel(command))}</strong><small>{command.id}</small>{command.description&&<span className="command-description">{t(command.description)}</span>}{effective&&!capabilities.loading&&!capabilities.error&&<small className="command-availability">{availableIds.has(command.id)?t('Доступен'):t('Недоступен')}</small>}{requiresApproval(command)&&<small className="command-approval">{t('Требует подтверждения')}</small>}</span></button>)}</div></section>})}
+          {!groups.length&&<p className="footnote" role="status">{t('Команды не найдены')}</p>}</div>
         </Panel>
         <Panel title="Пресеты"><div className="preset-buttons">{presets.map(preset=><button className="btn secondary" key={preset.id} onClick={()=>pick(preset.commandId,preset.rawArgs)}>
-          <Bookmark size={14}/>{preset.name}</button>)}</div></Panel>
+          <Bookmark size={14}/>{t(preset.name)}</button>)}</div></Panel>
       </div>
-      <Panel title={current?.displayName||'Параметры команды'}>
+      <Panel title={current?t(commandLabel(current)):t('Параметры команды')}>
         <form className="stack" onSubmit={execute}>
-          <label>Исполнитель<select value={effective} onChange={event=>{setTarget(event.target.value);setConfirmed(false);setResult(null)}} required>
+          <label>Исполнитель<select value={effective} disabled={busy} onChange={event=>{setTarget(event.target.value);setConfirmed(false);setResult(null)}} required>
             <option value="">Выберите компьютер</option>{agents.value?.map(agent=><option key={agent.clientId} value={agent.clientId}>
               {(nodes.value?.find(row=>row.node.id===agent.clientId)?.node.name||agent.host||agent.clientId.slice(0,12))+' · '+(agent.online?'в сети':'офлайн')}</option>)}
           </select></label>
-          {current?.description&&<p className="footnote">{current.description}</p>}
+          {current?.description&&<p className="footnote">{t(current.description)}</p>}
           {fields.map(field=><Argument key={field.name} param={field} value={values[field.name]??values._raw??field.default??''}
-            onChange={value=>setValues(current=>({...current,[field.name]:value}))}/>)}
+            onChange={value=>{setApproval('');setValues(current=>({...current,[field.name]:value}))}}/>)}
           {current&&fields.length===0&&<p className="footnote">Команда запускается без аргументов.</p>}
           {effective&&!capabilities.loading&&!supported&&<p className="footnote">У выбранного исполнителя эта команда недоступна.</p>}
           {capabilities.error&&<ErrorBanner text={capabilities.error}/>}
           {needsConfirm&&<label className="check-row"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> Подтверждаю изменение на выбранном компьютере</label>}
-          <button className="btn" disabled={busy||!effective||!supported||needsConfirm&&!confirmed}><Play size={16}/>{busy?'Выполняется…':'Выполнить'}</button>
+          <button className="btn" disabled={busy||!effective||!online||!supported||capabilities.loading||!!capabilities.error||needsConfirm&&!confirmed}><Play size={16}/>{busy?'Выполняется…':'Выполнить'}</button>
         </form>
         {!['agent','audit'].includes(mode)&&current&&<details className="command-preset-save"><summary>Сохранить как пресет</summary>
           <div className="row-actions"><input value={presetName} maxLength={160} onChange={event=>setPresetName(event.target.value)} placeholder="Название пресета"/>

@@ -18,7 +18,7 @@ public sealed class DiagnosticReportController(DevelopmentTeam team, DatabaseMai
         or "checking" or "disabled" or "external" or "missing" or "waiting" or "unreachable" or "unreadable"
         or "reporting" or "current" or "ready" or "downloading" or "switching" or "failed" or "running" or "done"
         ? value : "unknown";
-    private static string SafeReason(string? value) => value is "invalid-upstream-url" or "upstream-http-error" or "timeout" or "connection-failed" or "CalledProcessError" or "TimeoutExpired" or "OSError" or "PermissionError" or "FileNotFoundError" or "ValueError" or "RuntimeError" or "OtherError" or "trusted-package-incomplete" or "service-start-failed" ? value : "";
+    private static string SafeReason(string? value) => value is "invalid-upstream-url" or "upstream-http-error" or "timeout" or "connection-failed" or "CalledProcessError" or "TimeoutExpired" or "OSError" or "PermissionError" or "FileNotFoundError" or "ValueError" or "RuntimeError" or "OtherError" or "trusted-package-incomplete" or "service-start-failed" or "local-service-validation-failed" ? value : "";
     private static string SafeTag(string? value) => value is not null && value.Length <= 90 &&
         System.Text.RegularExpressions.Regex.IsMatch(value, @"\Av[0-9][a-zA-Z0-9._-]*\z") ? value : "unknown";
     private static string SafeName(string value) => value is "auth" or "orchestra" or "global" or "local" or "audit" or "agent"
@@ -148,7 +148,8 @@ public sealed class DiagnosticReportController(DevelopmentTeam team, DatabaseMai
         };
         var load=new DiagnosticReport.Table("ServiceLoad",["unit","atUtc","cpuPercentOfHost","memoryBytes","tasks","loadState","activeState","subState","type","result","lastCpuMilliseconds","lastPeakBytes","lastDurationMilliseconds","lastFinishedAt","measurement","lastResult"],
             serviceLoads.Read().Select(s=>new object?[]{s.Unit,s.At,s.CpuPercent,s.MemoryBytes,s.Tasks,s.LoadState,s.ActiveState,s.SubState,s.Type,s.Result,s.LastCpuMilliseconds,s.LastPeakBytes,s.LastDurationMilliseconds,s.LastFinishedAt,s.Measurement,s.LastResult}).ToArray());
-        tables=[..tables,load];
+        var events=new DiagnosticReport.Table("MaintenanceEvents",["atUtc","kind","phase","release","operation"],OrchestraUpdateController.ReadEvents().Select(e=>new object?[]{e.At,e.Kind,e.Phase,e.Release,e.Operation}).ToArray());
+        tables=[..tables,load,events];
         if(scope!="all")
         {
             string[] matching=scope switch
@@ -165,7 +166,8 @@ public sealed class DiagnosticReportController(DevelopmentTeam team, DatabaseMai
                 new("Summary",["field","value"],[["schemaVersion",2],["generatedUtc",at],["scope",scope],["privacy","No credentials or raw logs"],["note","Unknown measurements are null; shared unit totals are not per-process values."]]),
                 new("Checks",tables[1].Columns,checks.Where(r=>Equals(r[1],scope)).ToArray()),
                 new("HostServices",tables[4].Columns,units.Where(r=>r[0] is string u&&matching.Contains(u)).ToArray()),
-                new("ServiceLoad",load.Columns,load.Rows.Where(r=>r[0] is string u&&matching.Contains(u)).ToArray())
+                new("ServiceLoad",load.Columns,load.Rows.Where(r=>r[0] is string u&&matching.Contains(u)).ToArray()),
+                new("MaintenanceEvents",events.Columns,matching.Contains("mysticego-orchestra-updater.service")||matching.Contains("mysticego-orchestra.service")?events.Rows:[])
             ];
         }
         var content = DiagnosticReport.Encode(tables, format);

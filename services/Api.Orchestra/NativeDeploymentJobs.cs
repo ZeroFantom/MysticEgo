@@ -44,7 +44,8 @@ public sealed class NativeDeploymentJobs(
             foreach(var t in targets)
             {
                 var host=t.GetProperty("host").GetString()??"";
-                // No arbitrary remote targets. A literal explicit allowlist is required.
+                // Legacy raw-host plans cannot prove provider ownership. Permit only explicit local maintenance.
+                if(host!="local")return ("Remote native plans require a provider-verified server; use Global deployment",null);
                 if(!allowlist.Contains(host,StringComparer.OrdinalIgnoreCase))return ("Host is not in NativeDeploymentRunner AllowedHosts: "+host,null);
                 if(t.GetProperty("roles").EnumerateArray().Any(r=>string.Equals(r.GetString(),"auth",StringComparison.OrdinalIgnoreCase)))
                     return ("Auth bootstrap from Orchestra runner is prohibited; initialize Auth securely beforehand",null);

@@ -124,7 +124,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
         <div className="landing-hero-copy">
           <p className="landing-kicker">MysticEgo / Независимая студия</p>
           <h1 id="studio-title">{t("Студия")}<br/>MysticEgo</h1>
-          <p>Независимая разработка программного обеспечения, персональных ИИ-ассистентов и игровых систем. От управления целыми компьютерными площадками до живого цифрового персонажа, который помогает человеку, и мира, который помнит решения своих жителей.</p>
+          <p>Единая экосистема инфраструктуры, личных цифровых ассистентов и живых миров. От управления компьютерными площадками до персонального VRM, который сопровождает человека на компьютере и телефоне.</p>
           <div className="studio-actions">
             <a className="studio-button primary" href="#join">Присоединиться к проекту <ArrowDownRight size={17} aria-hidden="true"/></a>
             <a className="studio-button" href="#partners">Предложить партнёрство</a>
@@ -187,6 +187,16 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
         </div>
       </section>
 
+      <section className="studio-section landing-band" aria-labelledby="identity-title">
+        <div className="studio-section-heading"><p className="landing-kicker">Видение / Персональная экосистема</p><h2 id="identity-title">Личность в центре системы</h2><p>Целевая архитектура: мобильный ключ, собственный интеллект на устройствах и единое присутствие ассистента. Эти возможности развиваются поэтапно.</p></div>
+        <div className="studio-grid landing-identity-grid">
+          <article className="studio-card"><ShieldCheck size={24}/><h3>DarkIdentity</h3><p>DarkCard и телефон — основные ключи восстановления. DarkRing — быстрый NFC-вход; полная потеря доступа требует ручной проверки разработчиками.</p></article>
+          <article className="studio-card"><Monitor size={24}/><h3>MysticEgo Mobile</h3><p>Главный доверенный персональный узел: управление своими устройствами, подтверждение сессий, ассистент и VRM. Права ограничены ролью владельца.</p></article>
+          <article className="studio-card"><Bot size={24}/><h3>VRM Presence</h3><p>Личный ассистент на Mobile, Audit и Agent, локальный LM Studio на каждом ПК, раздельные контексты и разрешённая синхронизация.</p></article>
+          <article className="studio-card"><Workflow size={24}/><h3>Distributed Labs</h3><p>Цель CloudDesk — проверяемые временные топологии, отдельные базы, AI, голос и мониторинг с подтверждённой стоимостью и очисткой.</p></article>
+        </div>
+        <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>Архитектура <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/blob/main/docs/architecture-examples.md'}>Примеры сценариев</a></div>
+      </section>
       <StudioSpaces/>
 
       <section className="studio-section landing-scene" aria-labelledby="scene-title">
@@ -200,8 +210,8 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
 
       <section id="architecture" className="studio-section landing-band" aria-labelledby="studio-workflow">
         <div className="studio-section-heading">
-          <h2 id="studio-workflow">От оператора до станции</h2>
-          <p>Orchestra отвечает за установки и обновления. Global объединяет площадки, Local знает оборудование каждого клуба, Agent сообщает о состоянии конкретного ПК, а Audit связывает личный профиль и компьютер пользователя.</p>
+          <h2 id="studio-workflow">От инфраструктуры до личности</h2>
+          <p>Orchestra отвечает за установки и обновления. Global объединяет площадки, Local знает оборудование каждого клуба, Agent сообщает о состоянии конкретного ПК, а Audit связывает личный профиль и компьютер пользователя. Mobile становится главным персональным ключом, а не очередным интерфейсом.</p>
         </div>
         <ol className="studio-steps">
           <li><strong>Orchestra</strong><span>Реестр, версии и состояние развёртывания</span></li>
@@ -210,6 +220,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
           <li><strong>Agent</strong><span>Диагностика и разрешённые операции на ПК</span></li>
           <li><strong>Audit</strong><span>Личный компьютер и ассистент</span></li>
         </ol>
+        <p>Личный контур Audit и Mobile не зависит от клуба. Local и Agent работают в LAN; облачный стенд имитирует эту границу.</p>
         <p>Приоритет пилота — измерить время подключения станции, восстановления после сбоя и обновления нескольких площадок. Для Ether And Chaos ближайшая цель — небольшой игровой прототип, где событие возникает из действий участников, а его последствия сохраняются.</p>
       </section>
 
@@ -312,9 +323,19 @@ export function DeveloperPage({scope=''}:{scope?:string}={}) {
           </article>
         </div>
       </section>
+      <section className="studio-section landing-band" aria-labelledby="developer-architecture-title">
+        <p className="landing-kicker">Инженерный фокус</p><h2 id="developer-architecture-title">Проектирование экосистем</h2>
+        <div className="studio-grid landing-identity-grid">
+          <article className="studio-card"><Workflow size={24}/><h3>Распределённые системы</h3><p>Разделение локального, организационного и центрального управления; API, SignalR, диагностика и отказоустойчивость.</p></article>
+          <article className="studio-card"><ShieldCheck size={24}/><h3>Идентификация и мобильный клиент</h3><p>Проектирую модель доверенных устройств, NFC-ключей, восстановления личности и разрешений. Это целевая архитектура, а не готовый механизм авторизации.</p></article>
+          <article className="studio-card"><Bot size={24}/><h3>Персональный интеллект</h3><p>Локальные модели и MCP-инструменты, изолированные контексты, VRM и связь между личными устройствами.</p></article>
+        </div>
+        <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>Инженерная архитектура <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/blob/main/docs/architecture-examples.md'}>Сценарии проверок</a></div>
+      </section>
       <section className="studio-section studio-ideas">
         <h2>{t("Идеи, которые хочу развивать")}</h2>
         <p>Инфраструктура с прозрачными правами доступа, персональный ИИ как параллельный помощник пользователя и живые цифровые персонажи. В играх — самостоятельные жители, локальные события и последствия, которые сохраняются после выхода игрока.</p>
+        <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>Архитектура проекта <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/actions'}>Проверки CI</a></div>
         <a href="/studio">Подробнее о проектах студии <ArrowUpRight size={16} aria-hidden="true"/></a>
       </section>
     </main>

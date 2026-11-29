@@ -1,0 +1,16 @@
+[Unit]
+Description=MysticEgo CloudDesk simulation watchdog (%i)
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env node %h/.local/lib/mysticego-clouddesk/lab-simulation/lab-watchdog.mjs --simulation --watch %h/.local/share/mysticego-clouddesk/lab-simulation/%i/journal %h/.local/share/mysticego-clouddesk/lab-simulation/%i/checkpoint
+Restart=on-abnormal
+RestartSec=5s
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStopSec=10s
+
+[Install]
+WantedBy=default.target

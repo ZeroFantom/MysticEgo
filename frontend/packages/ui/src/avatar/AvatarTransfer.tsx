@@ -5,7 +5,7 @@ import {deviceLabel,type SessionDevice} from '../app/QrSignIn';
 import {useLocale} from '../app/presentation';
 import {validSnapshot,type Snapshot} from './avatarTransferState';
 type Target={id:string;device?:SessionDevice;ready:boolean;actions?:string[]};
-type Offer={id:string;state:string;expires:string};
+type Offer={id:string;state:string;expires:string;renderReportedAt?:string|null};
 export function AvatarTransfer({snapshot}:{snapshot:()=>Snapshot}){
  const {session,preferenceScope}=useApp(),t=useLocale();
  const eligible=location.origin===ANDROID_ORIGIN&&session.authUrl.replace(/\/$/,'')===location.origin;
@@ -22,6 +22,6 @@ export function AvatarTransfer({snapshot}:{snapshot:()=>Snapshot}){
  <button className="btn secondary" disabled={busy} onClick={()=>void run(async id=>{const rows=await mcp('device.list',{});if(id===epoch.current){setTargets(rows.filter((row:Target)=>row.actions?.includes('avatar-handoff')));setTarget('')}})}>Найти принимающие устройства</button>
  {targets&&<><label>Устройство<select value={target} onChange={e=>setTarget(e.target.value)}><option value="">Выберите устройство</option>{targets.map(row=><option key={row.id} value={row.id} disabled={!row.ready}>{deviceLabel(row.device,undefined,t)} · {row.ready?'Принимает':'Недоступно'}</option>)}</select></label>
  <button className="btn" disabled={busy||!targets.some(row=>row.id===target&&row.ready)} onClick={()=>void run(async id=>{const value=snapshot();if(!validSnapshot(value))throw Error();const result=await mcp('avatar.handoff',{targetId:target,...value});if(id===epoch.current)setOffer(result)})}>Предложить перенос VRM</button></>}
- {offer&&<div className="stack"><p role="status">{offer.state==='approved'?'Перенос принят (рендеринг не подтверждён).':offer.state==='pending'?'Ожидает подтверждения до двух минут.':offer.state}</p><button className="btn secondary" disabled={busy} onClick={()=>void run(async id=>{const result=await mcp('device.status',{requestId:offer.id});if(id===epoch.current)setOffer(result)})}>Обновить статус</button>{offer.state==='pending'&&<button className="btn secondary" disabled={busy} onClick={()=>void run(async id=>{const result=await mcp('device.cancel',{requestId:offer.id});if(id===epoch.current)setOffer({...offer,...result})})}>Отменить перенос</button>}</div>}
+ {offer&&<div className="stack"><p role="status">{offer.state==='approved'?(offer.renderReportedAt?t('Клиент сообщил об отрисовке кадра'):t('Перенос принят (рендеринг не подтверждён).')):offer.state==='pending'?'Ожидает подтверждения до двух минут.':offer.state}</p><button className="btn secondary" disabled={busy} onClick={()=>void run(async id=>{const result=await mcp('device.status',{requestId:offer.id});if(id===epoch.current)setOffer(result)})}>Обновить статус</button>{offer.state==='pending'&&<button className="btn secondary" disabled={busy} onClick={()=>void run(async id=>{const result=await mcp('device.cancel',{requestId:offer.id});if(id===epoch.current)setOffer({...offer,...result})})}>Отменить перенос</button>}</div>}
  {error&&<p role="alert">{error}</p>}</section>;
 }

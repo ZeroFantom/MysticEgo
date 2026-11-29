@@ -30,7 +30,7 @@ function decodeSearch(value:string):string{
 
 export function Collective(){
   const {api,personal,session}=useApp();
-  const t=useLocale();const [friendQr,setFriendQr]=useState(false);
+  const t=useLocale();const [friendQr,setFriendQr]=useState(false);const qrDialog=useRef<HTMLDialogElement>(null);const [qrCopied,setQrCopied]=useState(false);
   const [params]=useSearchParams();
   const [input,setInput]=useState(params.get('add')??'');
   const [query,setQuery]=useState(params.get('add')??'');
@@ -89,6 +89,7 @@ export function Collective(){
   const messages=useRemote(()=>selected?api.request<Message[]>('/collective/messages/'+selected.id):Promise.resolve([]),[api,selected?.id],3000,true);
   const mine=personal?.game.id;
   const friendLink=mine?ANDROID_ORIGIN+'/audit-portal/collective?add='+encodeURIComponent(mine):'';
+  useEffect(()=>{const dialog=qrDialog.current;if(friendQr&&friendLink&&dialog&&!dialog.open)dialog.showModal();if(!friendQr)setQrCopied(false)},[friendQr,friendLink]);
   const newest=messages.value?.at(-1);
   const lastId=newest&&(newest.sender===selected?.id||newest.recipient===selected?.id)?newest.id:undefined;
   function scrollDown(){
@@ -251,7 +252,7 @@ export function Collective(){
       <button className="btn secondary" onClick={()=>void copy(true)}><Link2 size={16}/> Поделиться</button>
       {location.origin===ANDROID_ORIGIN&&<button className="btn secondary" type="button" aria-expanded={friendQr} onClick={()=>setFriendQr(v=>!v)}><QrCode size={18}/>{t("Мой QR друга")}</button>}
     </div>}/>
-    {friendQr&&friendLink&&<section className="panel qr-sign-in"><h2>{t('Добавление друга по QR')}</h2><div className="qr-paper"><QRCodeSVG value={friendLink} size={192} level="M" marginSize={4}/></div><p>{t('QR содержит ссылку на публичный ID. Друг должен открыть профиль и отправить запрос; контакт появится после принятия.')}</p><label>{t('Скопируйте ссылку запроса')}<input readOnly value={friendLink} onFocus={e=>e.target.select()}/></label><button className="btn secondary" type="button" onClick={()=>setFriendQr(false)}>{t('Закрыть')}</button></section>}
+    {friendQr&&friendLink&&<dialog ref={qrDialog} className="panel friend-qr-dialog" aria-labelledby="friend-qr-title" onCancel={()=>setFriendQr(false)} onClose={()=>setFriendQr(false)}><h2 id="friend-qr-title">{t('Добавление друга по QR')}</h2><div className="qr-paper"><QRCodeSVG value={friendLink} size={192} level="M" marginSize={4}/></div><p>{t('QR содержит ссылку на публичный ID. Друг должен открыть профиль и отправить запрос; контакт появится после принятия.')}</p><label>{t('Скопируйте ссылку запроса')}<input readOnly value={friendLink} onFocus={e=>e.target.select()}/></label><div className="row-actions"><button className="btn" type="button" onClick={()=>void navigator.clipboard.writeText(friendLink).then(()=>setQrCopied(true)).catch(()=>setQrCopied(false))}>{t(qrCopied?'Скопировано':'Копировать')}</button><button className="btn secondary" type="button" onClick={()=>qrDialog.current?.close()}>{t('Закрыть')}</button></div></dialog>}
     <ErrorBanner text={error||contacts.error||people.error}/>
     <div className="collective-layout mystic-chats" data-chat-open={!!selected}>
       <aside className="chat-sidebar" aria-label="Чаты и контакты">

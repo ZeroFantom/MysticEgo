@@ -11,6 +11,9 @@ namespace Models.Autorization.Data
         public DbSet<AccountLicenseAcceptance> AccountLicenseAcceptances => Set<AccountLicenseAcceptance>();
         public DbSet<AccountFeatureConsent> AccountFeatureConsents => Set<AccountFeatureConsent>();
         public DbSet<AccountDeviceGrant> AccountDeviceGrants => Set<AccountDeviceGrant>();
+        public DbSet<DarkIdentityKey> DarkIdentityKeys => Set<DarkIdentityKey>();
+        public DbSet<DarkIdentityChallenge> DarkIdentityChallenges => Set<DarkIdentityChallenge>();
+        public DbSet<DarkIdentityRecoveryReview> DarkIdentityRecoveryReviews => Set<DarkIdentityRecoveryReview>();
         public DbSet<AccountMobileAgent> AccountMobileAgents => Set<AccountMobileAgent>();
         public DbSet<MobileAgentAction> MobileAgentActions => Set<MobileAgentAction>();
         public DbSet<TelegramMiniSession> TelegramMiniSessions => Set<TelegramMiniSession>();
@@ -231,6 +234,37 @@ namespace Models.Autorization.Data
                 e.Property(x=>x.Result).HasMaxLength(8);
                 e.HasIndex(x=>new{x.UserId,x.CreatedUtc});
                 e.HasIndex(x=>new{x.Target,x.ExpiresUtc});
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<DarkIdentityKey>(e =>
+            {
+                e.ToTable("dark_identity_keys");e.HasKey(x=>x.Id);
+                e.Property(x=>x.Realm).HasMaxLength(128);
+                e.Property(x=>x.Kind).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.Fingerprint).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.PublicKey).HasMaxLength(256).IsRequired();
+                e.HasIndex(x=>new{x.UserId,x.Fingerprint}).IsUnique();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<DarkIdentityRecoveryReview>(e =>
+            {
+                e.ToTable("dark_identity_recovery_reviews");e.HasKey(x=>x.Id);
+                e.Property(x=>x.Realm).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.ReplacementFingerprint).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.State).HasMaxLength(24).IsRequired();
+                e.HasIndex(x=>x.ExternalCaseId).IsUnique();
+                e.HasIndex(x=>new{x.UserId,x.Realm,x.ExpiresUtc});
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<DarkIdentityChallenge>(e =>
+            {
+                e.ToTable("dark_identity_challenges");e.HasKey(x=>x.Id);
+                e.Property(x=>x.Kind).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.Fingerprint).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.PublicKey).HasMaxLength(256).IsRequired();
+                e.Property(x=>x.Realm).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.Nonce).HasMaxLength(64).IsRequired();
+                e.HasIndex(x=>new{x.UserId,x.ExpiresUtc});
                 e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
             });
             mb.Entity<AccountMobileAgent>(e =>

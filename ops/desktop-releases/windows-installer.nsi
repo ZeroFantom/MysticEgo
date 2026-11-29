@@ -10,7 +10,8 @@ ShowInstDetails show
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "@SOURCE@/LICENSE"
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\launch.cmd"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\@LAUNCH_TARGET@"
+!define MUI_FINISHPAGE_RUN_PARAMETERS "@LAUNCH_ARGS@"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch @PRODUCT@"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -30,7 +31,7 @@ Section "Application"
   File /r "@SOURCE@/*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\MysticEgo"
-  CreateShortCut "$SMPROGRAMS\MysticEgo\@PRODUCT@ @VERSION@.lnk" "$INSTDIR\launch.cmd"
+  CreateShortCut "$SMPROGRAMS\MysticEgo\@PRODUCT@ @VERSION@.lnk" "$INSTDIR\@LAUNCH_TARGET@" "@LAUNCH_ARGS@"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MysticEgo-@PRODUCT@-@VERSION@" "DisplayName" "MysticEgo @PRODUCT@ @VERSION@"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MysticEgo-@PRODUCT@-@VERSION@" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MysticEgo-@PRODUCT@-@VERSION@" "NoModify" 1

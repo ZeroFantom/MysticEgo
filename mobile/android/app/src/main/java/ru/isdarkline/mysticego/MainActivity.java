@@ -141,6 +141,7 @@ public final class MainActivity extends ComponentActivity {
             button("QR", "Сканировать QR входа или контакта", this::scanQr),
             button("AI", "Выбор вычислений ИИ", this::chooseInference),
             button("MCP", "Mobile Agent", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
+            button("KEY", "DarkIdentity: проверка ключа", () -> startActivity(new Intent(this, DarkIdentityActivity.class))),
             button("↻", "Обновить страницу", () -> web.reload())
         };
         for (int index = 0; index < actions.length; index++) {
