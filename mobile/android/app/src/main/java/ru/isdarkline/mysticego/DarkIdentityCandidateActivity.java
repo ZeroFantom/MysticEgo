@@ -74,7 +74,7 @@ public final class DarkIdentityCandidateActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);if(requestCode!=CONFIRM||!pending)return;
-        if(resultCode!=RESULT_OK){pending=false;enable(true);result.setText("Cancelled.");return;}
+        if(resultCode!=RESULT_OK){pending=false;pendingOwner=null;pendingRealm=null;pendingChallenge=null;pendingOperation=null;enable(true);result.setText("Cancelled.");return;}
         final String o=pendingOwner,r=pendingRealm,c=pendingChallenge,operation=pendingOperation;
         pendingOwner=null;pendingRealm=null;pendingChallenge=null;pendingOperation=null;if(deliveryId==null)challenge.setText("");
         final String delivery=deliveryId,target=deliveryTarget;

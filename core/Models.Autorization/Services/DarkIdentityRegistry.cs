@@ -22,7 +22,8 @@ public sealed class DarkIdentityRegistry(AuthDbContext db)
     {
         if(now.Kind!=DateTimeKind.Utc||owner==Guid.Empty||session==Guid.Empty||!DarkIdentityProof.ValidRealm(realm)||kind!="mobile"||!DarkIdentityProof.CanonicalKey(publicKey,out var fingerprint)||!await Active(owner,session,now,ct))return null;
         await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
-        await db.DarkIdentityChallenges.Where(x=>x.UserId==owner&&x.ExpiresUtc<=now).ExecuteDeleteAsync(ct);
+        await db.DarkIdentityChallenges.Where(x=>x.UserId==owner&&x.ExpiresUtc<=now&&x.Kind!=DarkIdentityProof.DeliveryKind).ExecuteDeleteAsync(ct);
+        await db.DarkIdentityChallenges.Where(x=>x.UserId==owner&&x.Kind==DarkIdentityProof.DeliveryKind&&x.ExpiresUtc<=now.AddMinutes(-5)).ExecuteDeleteAsync(ct);
         if(await db.DarkIdentityKeys.CountAsync(x=>x.UserId==owner,ct)>=100||
            await db.DarkIdentityKeys.AnyAsync(x=>x.Fingerprint==fingerprint,ct)||
            await db.DarkIdentityChallenges.CountAsync(x=>x.UserId==owner&&x.ExpiresUtc>now,ct)>=10)return null;
@@ -51,7 +52,8 @@ public sealed class DarkIdentityRegistry(AuthDbContext db)
         await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
         var key=await db.DarkIdentityKeys.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==keyId&&x.UserId==owner&&x.Kind=="mobile"&&x.Realm==realm&&x.RevokedUtc==null,ct);
         if(key is null||target.HasValue&&!await db.AccountMobileAgents.AnyAsync(a=>a.Id==target.Value&&a.UserId==owner&&a.RevokedUtc==null&&a.LastSeenUtc>now.AddSeconds(-35),ct))return null;
-        await db.DarkIdentityChallenges.Where(x=>x.UserId==owner&&x.ExpiresUtc<=now).ExecuteDeleteAsync(ct);
+        await db.DarkIdentityChallenges.Where(x=>x.UserId==owner&&x.ExpiresUtc<=now&&x.Kind!=DarkIdentityProof.DeliveryKind).ExecuteDeleteAsync(ct);
+        await db.DarkIdentityChallenges.Where(x=>x.UserId==owner&&x.Kind==DarkIdentityProof.DeliveryKind&&x.ExpiresUtc<=now.AddMinutes(-5)).ExecuteDeleteAsync(ct);
         if(await db.DarkIdentityChallenges.CountAsync(x=>x.UserId==owner&&x.ExpiresUtc>now,ct)>=10)return null;
         var row=new DarkIdentityChallenge{Id=Guid.NewGuid(),UserId=owner,SessionId=session,Realm=realm,Kind=target.HasValue?DarkIdentityProof.DeliveryKind:DarkIdentityProof.PresenceKind,TargetMobileAgentId=target,PublicKey=key.PublicKey,Fingerprint=key.Fingerprint,Nonce=Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),ExpiresUtc=now.AddMinutes(2)};
         db.DarkIdentityChallenges.Add(row);await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
@@ -67,7 +69,7 @@ public sealed class DarkIdentityRegistry(AuthDbContext db)
         if(row is null||!DarkIdentityProof.Verify(row.PublicKey,Payload(row),signature))return null;
         if(await pending.Where(x=>db.DarkIdentityKeys.Any(k=>k.UserId==owner&&k.Kind=="mobile"&&k.Realm==realm&&k.Fingerprint==x.Fingerprint&&k.PublicKey==x.PublicKey&&k.RevokedUtc==null)&&
             db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>now&&t.User!.IsActive)&&
-            (!target.HasValue||db.AccountMobileAgents.Any(a=>a.Id==target.Value&&a.UserId==owner&&a.RevokedUtc==null)))
+            (!target.HasValue||db.AccountMobileAgents.Any(a=>(Guid?)a.Id==target&&a.UserId==owner&&a.RevokedUtc==null)))
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ConsumedUtc,now),ct)!=1)return null;
         await tx.CommitAsync(ct);
         return new(row.Id,row.Fingerprint,now);
