@@ -48,6 +48,7 @@ public final class DarkIdentityActivity extends Activity {
         status=text("Not tested",16);panel.addView(status);
         run=new Button(this);run.setText("Test protected signature");
         run.setOnClickListener(v->begin());panel.addView(run);
+        Button enroll=new Button(this);enroll.setText("Candidate enrollment");enroll.setOnClickListener(v->startActivity(new Intent(this,DarkIdentityCandidateActivity.class)));panel.addView(enroll);
         Button close=new Button(this);close.setText("Back");close.setOnClickListener(v->finish());panel.addView(close);
         scroll.addView(panel);setContentView(scroll);
     }

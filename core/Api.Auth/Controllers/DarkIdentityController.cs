@@ -39,7 +39,7 @@ public sealed class DarkIdentityController(AuthDbContext db,DarkIdentityRegistry
         var account=await Account(ct);if(account is not {} a)return Unauthorized();
         var enabled=PilotAllowed(configuration,a.Owner);
         return Ok(new {enrollmentEnabled=enabled,loginEnabled=false,recoveryEnabled=false,authorityEnabled=false,
-            pilotOwner=enabled?(Guid?)a.Owner:null,pilotRealm=enabled?configuration["DarkIdentity:Realm"]:null,keys=await registry.List(a.Owner,ct)});
+            pilotOwner=enabled?(Guid?)a.Owner:null,pilotRealm=enabled?configuration["DarkIdentity:Realm"]:null,managementOrigin=ValidOrigin(configuration["DarkIdentity:ManagementOrigin"])?configuration["DarkIdentity:ManagementOrigin"]:null,keys=await registry.List(a.Owner,ct)});
     }
     [HttpPost("begin"),EnableRateLimiting("dark-identity-pilot"),RequestSizeLimit(4096)]
     public async Task<IActionResult> Begin(BeginInput input,CancellationToken ct)
