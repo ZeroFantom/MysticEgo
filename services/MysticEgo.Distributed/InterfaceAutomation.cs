@@ -16,9 +16,45 @@ public sealed class InterfaceAutomation
     private static readonly Regex Route = new(@"\A(?:/(?:[a-z][a-z0-9-]*(?:/[a-z][a-z0-9-]*){0,2})?|/assistant\?tab=(?:chat|persona|models|developer))\z");
     public sealed record Target(string Path,string Label);
     public sealed record Frame(string Path,Target[] Targets);
-    public sealed record Action(Guid Id,string Path,DateTimeOffset ExpiresAt);
+    public sealed record LessonStep(string Path,string Title,string Explanation);
+    public sealed record Lesson(string Id,string Title,LessonStep[] Steps);
+    public sealed record LessonPosition(string LessonId,int Index,int Total,LessonStep Step);
+    public sealed record Action(Guid Id,string Path,DateTimeOffset ExpiresAt,LessonPosition? Tutorial=null);
+    private static readonly Lesson[] Lessons=
+    [
+        new("first-steps","Первые шаги",[
+            new("/","Обзор","Здесь отображается состояние текущего узла. Неизвестный статус не означает успешную проверку."),
+            new("/collective","Коллектив","Контакты и сообщения относятся к вашей личности; приглашения не дают административных прав."),
+            new("/settings","Настройки","Здесь меняются язык, оформление и разрешения. Обучение не изменяет настройки."),
+            new("/faq","FAQ","Здесь находятся справка, примеры и каталог доступных методов.")
+        ]),
+        new("operations","Команды и автоматизация",[
+            new("/commands","Быстрые команды","Выберите исполнитель и команду, проверьте аргументы и разрешения. Обучение не отправляет команды."),
+            new("/automation","Автоматизация","Сценарий описывает клики, координаты и время. Запуск требует отдельного подтверждения."),
+            new("/faq","FAQ","Изучите описание команд и ограничения перед выполнением.")
+        ]),
+        new("infrastructure","Инфраструктура Orchestra",[
+            new("/infrastructure/services","Сервисы","Состояние служб, обновления, последние измерения и журнал обслуживания. Ничего не перезапускается."),
+            new("/infrastructure/ai","AI и речь","Локальные и облачные модели, распознавание речи и доступные настройки."),
+            new("/infrastructure/database","Базы данных","Проверяйте источник данных и готовность базы. Обучение не меняет подключение."),
+            new("/infrastructure/metrics","Мониторинг","Метрики и наблюдаемость. Отсутствующие данные не равны нулю."),
+            new("/infrastructure/graphs/macro","Контрольные графы","Переключайте уровни детализации и изучайте связи компонентов."),
+            new("/infrastructure/self-tests","Автотесты","Различайте успешно проверенное, ошибку, пропуск и отсутствие данных.")
+        ]),
+        new("development","Разработка",[
+            new("/project-branches","Ветки GitHub","Сравнение загружается для выбранной ветки; цель ветки не выводится из имени."),
+            new("/development-workspace","Задачи и обсуждения","Локальные записи отличаются от GitHub. Публикация требует отдельного подтверждения.")
+        ]),
+        new("presence","Личный ассистент",[
+            new("/assistant","Ассистент","Проверяйте статус локальной модели и доступные инструменты."),
+            new("/avatars","Аватар VRM","Настройте внешний вид и движения своего ассистента. Обучение не изменяет аватар."),
+            new("/collective","Коллектив","Личные связи и общение не дают доступа к чужим устройствам.")
+        ])
+    ];
+    public static Lesson[] AvailableLessons(Frame frame)=>Lessons.Where(l=>l.Steps.All(step=>frame.Targets.Any(t=>t.Path==step.Path))).ToArray();
+
     public sealed record Outcome(Guid Id,string State,string Path);
-    public sealed record View(Guid Id,string Panel,DateTimeOffset ExpiresAt,Frame Frame,Action? Pending,Outcome? Last);
+    public sealed record View(Guid Id,string Panel,DateTimeOffset ExpiresAt,Frame Frame,Action? Pending,Outcome? Last,Lesson[] Tutorials);
     private sealed class Session(string owner,string panel,Guid id,Frame frame)
     {
         public string Owner=owner, Panel=panel;
@@ -27,7 +63,7 @@ public sealed class InterfaceAutomation
         public Frame Frame=frame;
         public Action? Pending;
         public Outcome? Last;
-        public View View()=>new(Id,Panel,ExpiresAt,Frame,Pending,Last);
+        public View View()=>new(Id,Panel,ExpiresAt,Frame,Pending,Last,AvailableLessons(Frame));
     }
     private static Frame Validate(Frame frame)
     {
@@ -88,6 +124,20 @@ public sealed class InterfaceAutomation
             s.Pending=new(Guid.NewGuid(),path,DateTimeOffset.UtcNow.AddSeconds(10));return s.View();
         }
     }
+    public View TutorialStep(string owner,Guid id,string lessonId,int index)
+    {
+        lock(gate)
+        {
+            var s=Find(owner,id);
+            if(s.Pending is not null)throw new AssistantApiException(409,"An action is already pending.");
+            var lesson=AvailableLessons(s.Frame).FirstOrDefault(l=>l.Id==lessonId);
+            if(lesson is null||index<0||index>=lesson.Steps.Length)
+                throw new AssistantApiException(400,"Tutorial or step is unavailable in this window.");
+            var step=lesson.Steps[index];
+            s.Pending=new(Guid.NewGuid(),step.Path,DateTimeOffset.UtcNow.AddSeconds(10),new(lesson.Id,index,lesson.Steps.Length,step));
+            return s.View();
+        }
+    }
     public void Close(string owner,Guid id){lock(gate){Find(owner,id);sessions.Remove(id);}}
 }
 
@@ -111,6 +161,8 @@ public sealed class InterfaceControlController(InterfaceAutomation service,IAssi
     [HttpPost("sessions/{id:guid}/poll")] public IActionResult Poll(Guid id,PollInput input)=>Run(owner=>service.Poll(owner,id,input.Frame,input.Result));
     [HttpDelete("sessions/{id:guid}")] public IActionResult Close(Guid id)=>Run(owner=>{service.Close(owner,id);return new{closed=true};});
     [HttpGet("sessions")] public IActionResult List()=>Run(owner=>service.List(owner));
+    public sealed record TutorialInput(string LessonId,int Index);
+    [HttpPost("sessions/{id:guid}/tutorial")] public IActionResult Tutorial(Guid id,TutorialInput input)=>Run(owner=>service.TutorialStep(owner,id,input.LessonId,input.Index));
     [HttpPost("mcp")]
     public IActionResult Mcp(JsonObject request)
     {
@@ -127,7 +179,9 @@ public sealed class InterfaceControlController(InterfaceAutomation service,IAssi
             Tool("interface_sessions","List explicitly enabled visible windows",false,false),
             Tool("interface_inspect","Read route, allowed navigation controls and observed last result",true,false),
             Tool("interface_navigate","Click an allowed navigation control in the selected window; inspect afterwards to verify completion",true,true),
-            Tool("interface_assert_view","Check that the observed route equals the expected path; does not navigate",true,true)
+            Tool("interface_assert_view","Check that the observed route equals the expected path; does not navigate",true,true),
+            Tool("interface_tutorials","List fixed tutorials available to this session; use step indexes starting at zero",true,false),
+            TutorialTool()
         }});
         if(method!="tools/call")return Error(-32601,"Method not found");
         if(request["params"] is not JsonObject p)return Error(-32602,"Invalid params");
@@ -144,6 +198,8 @@ public sealed class InterfaceControlController(InterfaceAutomation service,IAssi
                     "interface_inspect"=>service.Inspect(owner,session),
                     "interface_navigate"=>service.Navigate(owner,session,args?["path"]?.ToString()??""),
                     "interface_assert_view"=>AssertView(service.Inspect(owner,session),args?["path"]?.ToString()??""),
+                    "interface_tutorials"=>service.Inspect(owner,session).Tutorials,
+                    "interface_tutorial_step"=>args?["index"] is JsonValue index&&index.TryGetValue<int>(out var step)?service.TutorialStep(owner,session,args["lessonId"]?.ToString()??"",step):throw new AssistantApiException(400,"Invalid tutorial index."),
                     _=>throw new AssistantApiException(400,"Unknown tool")
                 };
             }
@@ -152,6 +208,7 @@ public sealed class InterfaceControlController(InterfaceAutomation service,IAssi
         return Reply(new{content=new[]{new{type="text",text=System.Text.Json.JsonSerializer.Serialize(result,new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))}},isError=false});
     }
     private static object AssertView(InterfaceAutomation.View view,string expected)=>new {passed=view.Frame.Path==expected,expected,actual=view.Frame.Path,pending=view.Pending is not null};
+    private static object TutorialTool()=>new{name="interface_tutorial_step",description="Open a fixed tutorial step in the consenting visible window and show its explanation. No business operation is invoked.",inputSchema=new{type="object",properties=new{sessionId=new{type="string",format="uuid"},lessonId=new{type="string"},index=new{type="integer",minimum=0}},required=new[]{"sessionId","lessonId","index"},additionalProperties=false},annotations=new{readOnlyHint=false,destructiveHint=false}};
     private static object Tool(string name,string description,bool session,bool navigation)
     {
         var properties=new Dictionary<string,object>();var required=new List<string>();

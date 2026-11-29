@@ -103,3 +103,20 @@ var expiredLaunch=launchQueue.Propose("owner","editor",launchPath,launchNow)!;
 Check(launchQueue.Decide("owner",expiredLaunch.Id,true,launchNow.AddMinutes(3))==null&&launchQueue.Read("owner",expiredLaunch.Id,launchNow.AddMinutes(3))?.State=="expired","Mobile launch expiration");
 var declinedLaunch=launchQueue.Propose("owner","editor",launchPath,launchNow.AddMinutes(3))!;
 Check(launchQueue.Decide("owner",declinedLaunch.Id,false,launchNow.AddMinutes(3))?.State=="declined"&&launchQueue.Finish("owner",declinedLaunch.Id,true,launchNow.AddMinutes(3))==null,"Mobile launch denial");
+
+// Tutorials must only navigate the consenting session's advertised routes.
+var interfaceGuide=new MysticEgo.Distributed.InterfaceAutomation();
+var tutorialFrame=new MysticEgo.Distributed.InterfaceAutomation.Frame("/",new[]{new MysticEgo.Distributed.InterfaceAutomation.Target("/","Overview"),new("/collective","Collective"),new("/settings","Settings"),new("/faq","FAQ")});
+var tutorialSession=interfaceGuide.Open("tutorial-owner","Audit",tutorialFrame);
+Check(tutorialSession.Tutorials.Length==1&&tutorialSession.Tutorials[0].Id=="first-steps","Tutorial catalog respects available navigation");
+var lessonAction=interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"first-steps",1).Pending!;
+Check(lessonAction.Path=="/collective"&&lessonAction.Tutorial?.Index==1,"Fixed tutorial step queued");
+var seen=interfaceGuide.Poll("tutorial-owner",tutorialSession.Id,tutorialFrame with {Path="/collective"},new(lessonAction.Id,"done","/collective"));
+Check(seen.Last?.State=="done"&&seen.Pending is null,"Tutorial verifies observed route");
+bool denied=false;try{interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"infrastructure",0);}catch(Exception){denied=true;}
+Check(denied,"Tutorial cannot expose hidden routes");
+denied=false;try{interfaceGuide.TutorialStep("another-owner",tutorialSession.Id,"first-steps",0);}catch(Exception){denied=true;}
+Check(denied,"Tutorial session owner isolation");
+interfaceGuide.Close("tutorial-owner",tutorialSession.Id);
+denied=false;try{interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"first-steps",0);}catch(Exception){denied=true;}
+Check(denied,"Closed tutorial cannot navigate");
