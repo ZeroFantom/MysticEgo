@@ -6,6 +6,10 @@ on:
         description: Existing verified MysticEgo release tag
         required: true
         type: string
+      expected_sha:
+        description: Exact verified commit behind the release tag
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -15,17 +19,34 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
     environment: android-release
     permissions:
       contents: write
     env:
       TAG: ${{ inputs.release_tag }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Validate signing configuration
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EXPECTED_CERT: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo 'Missing ANDROID_KEYSTORE_BASE64 in android-release'; exit 1; }
+          test -n "$KS_PASS" && test -n "$KEY_PASS" && test -n "$KEY_ALIAS" ||
+            { echo 'Missing Android keystore password, key password or alias'; exit 1; }
+          [[ "$EXPECTED_CERT" =~ ^[a-fA-F0-9]{64}$ ]] ||
+            { echo 'ANDROID_CERT_SHA256 must contain 64 hexadecimal characters'; exit 1; }
       - name: Validate existing release
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+-r[0-9]+(\.[0-9]+)+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
           python3 - "$RUNNER_TEMP/release.json" <<'PY'
           import json,sys
@@ -36,8 +57,16 @@ jobs:
           PY
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag }}
+          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Pin source to the verified release commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$EXPECTED_SHA"
+          git merge-base --is-ancestor "$EXPECTED_SHA" "$GITHUB_SHA"
+          cp mobile/android/release/sign-apk.sh "$RUNNER_TEMP/sign-apk.sh"
+          git checkout --detach "$EXPECTED_SHA"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -52,7 +81,7 @@ jobs:
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Build and test exact release source
         working-directory: mobile/android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease
       - name: Sign and verify production APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -62,25 +91,15 @@ jobs:
           EXPECTED_CERT: ${{ secrets.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          umask 077
-          test -n "$KEYSTORE_BASE64" && test -n "$KS_PASS" && test -n "$KEY_PASS" && test -n "$KEY_ALIAS"
-          [[ "$EXPECTED_CERT" =~ ^[a-fA-F0-9]{64}$ ]]
-          ks=$(mktemp)
-          trap 'rm -f "$ks"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/zipalign" -P 16 -f 4 mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out MysticEgo-Mobile-Android.apk "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs MysticEgo-Mobile-Android.apk > "$RUNNER_TEMP/cert.txt"
-          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert.txt")
-          test "${actual,,}" = "${EXPECTED_CERT,,}"
-          "$tools/aapt" dump badging MysticEgo-Mobile-Android.apk | grep -F "package: name='ru.isdarkline.mysticego'"
+          bash "$RUNNER_TEMP/sign-apk.sh" \
+            mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk MysticEgo-Mobile-Android.apk
           sha256sum MysticEgo-Mobile-Android.apk > SHA256SUMS-android.txt
       - name: Publish verified Android files without replacing assets
         run: |
           set -euo pipefail
           sha256sum -c SHA256SUMS-android.txt
-          gh release upload "$TAG" SHA256SUMS-android.txt MysticEgo-Mobile-Android.apk --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" SHA256SUMS-android.txt --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" MysticEgo-Mobile-Android.apk --repo "$GITHUB_REPOSITORY"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/published.json"
           python3 - "$RUNNER_TEMP/published.json" <<'PY'
           import hashlib,json,sys

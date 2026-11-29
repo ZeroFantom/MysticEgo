@@ -80,4 +80,14 @@ Device connection is now a collapsible workspace panel, not limited to Account S
 Профиль в защищённой панели Orchestra/Audit использует общую веб-реализацию: при настроенном авторитетном мире показывает собственные задания, эпоху, опубликованные события и хронику. Нет локальной копии игрового состояния или прямых команд в хранилище; без актуального снимка показывает недоступность. Android остаётся preview до подписанной сборки и проверки на устройстве.
 
 ## Signed distribution workflow
-After device acceptance, configure a protected GitHub environment `android-release` with secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_CERT_SHA256` (64 hex characters). Preserve the dedicated production key offline for future updates. Run Signed Android distribution from main with an existing verified, mutable full release tag; it builds that exact tag, tests, signs, verifies the certificate and package, then uploads APK and checksum without overwriting assets. Do not use a debug key. If publication partially fails, inspect assets before a manual recovery. The web download page discovers the fixed APK name only in published releases with GitHub SHA-256 metadata. A digest establishes integrity, not independently verified signing identity; only the protected release workflow should upload this name. Production device acceptance and signing secrets remain operator prerequisites.
+After device acceptance, configure a protected GitHub environment `android-release` with secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_CERT_SHA256` (64 hex characters). Preserve the dedicated production key offline for future updates. Run **Signed Android distribution** from `main` with the existing verified, mutable full release tag and the exact commit SHA behind that tag. It checks the revision belongs to main, builds and tests that commit, verifies the production certificate and package, then uploads the checksum followed by the APK without overwriting assets. Android Preview CI exercises the same signing script with a disposable key and checks that a wrong certificate is rejected. Do not use a debug key. If publication partially fails, inspect assets before a manual recovery. The web download page discovers the fixed APK name only in published releases with GitHub SHA-256 metadata. A digest establishes integrity, not independently verified signing identity; only the protected release workflow should upload this name. Production device acceptance and signing secrets remain operator prerequisites.
+
+For the R3.2.48 first distribution, use:
+
+```bash
+gh workflow run android-distribution.yml -R ZeroFantom/MysticEgo --ref main \
+  -f release_tag=v1.0.0-beta.7-r3.2.48 \
+  -f expected_sha=6b663ade1a0b7cce7e80e86f176adb6e99d5153a
+```
+
+After approval and successful publication, download both files and run `sha256sum -c SHA256SUMS-android.txt`. Confirm that the APK appears in the public download catalog after its GitHub cache refreshes. Use the same production signer for subsequent Android versions.
