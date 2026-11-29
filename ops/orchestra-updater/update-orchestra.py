@@ -100,10 +100,10 @@ def versions():
     return panel_version(APP / WEB / "orchestra"), panel_version(AUDIT)
 
 
-def status(phase, installed, candidate=None, targets=(), message=None, last_target=None):
+def status(phase, installed, candidate=None, targets=(), message=None, last_target=None, progress=None):
     write("status.json", dict(phase=phase, current=installed[0], currentAudit=installed[1],
                              candidate=candidate, protocol=2, targets=list(targets),
-                             message=message, lastTarget=last_target))
+                             message=message, lastTarget=last_target, progress=progress))
 
 
 MAINTENANCE_FILES = ("install.sh", "install.py", "local-runner.py", "reconcile.py", "install-voice.sh", "voice-server.py", "record-oneshot.py")
@@ -453,19 +453,25 @@ def audit_health(expected):
 
 
 def apply(candidate, installed, targets, target, recovery=False, intermediate=False):
-    status("downloading", installed, candidate, last_target=target)
+    def milestone(phase, completed, stage):
+        status(phase, installed, candidate, last_target=target,
+               progress=dict(completed=completed, total=6, stage=stage))
+    milestone("downloading", 0, "preflight")
     expected_node = health()
+    milestone("downloading", 1, "download")
     with tempfile.TemporaryDirectory(prefix=".mysticego-update-", dir=ROOT) as folder:
         stage = Path(folder)
         package = stage / candidate["asset"]
         github("release", "download", candidate["tag"], "--repo", REPO,
                 "--pattern", candidate["asset"], "--dir", folder, timeout=600)
+        milestone("downloading", 2, "verify")
         with package.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if package.stat().st_size != candidate["size"] or "sha256:" + digest != candidate["digest"]:
             raise ValueError("digest or size mismatch")
         if versions() != installed or (candidate not in verified_candidates(published_releases()) if recovery else newest(installed) != (candidate, targets)):
             raise ValueError("release or installed build changed")
+        milestone("downloading", 3, "prepare")
         app = unpack(package, stage)
         orchestra = app / WEB / "orchestra"
         audit = app / WEB / "audit"
@@ -475,10 +481,11 @@ def apply(candidate, installed, targets, target, recovery=False, intermediate=Fa
             shutil.rmtree(audit)
             shutil.copytree(AUDIT, audit)
         web_assets(audit, APP / WEB / "orchestra" if target == "audit" else orchestra)
-        status("switching", installed, candidate, last_target=target)
+        milestone("switching", 4, "switch")
         if target == "audit":
             AUDIT.rename(PREVIOUS["audit"])
             audit.rename(AUDIT)
+            milestone("switching", 5, "health")
             audit_health(AUDIT / "index.html")
             if health() != expected_node:
                 raise ValueError("unexpected Orchestra ID")
@@ -491,6 +498,7 @@ def apply(candidate, installed, targets, target, recovery=False, intermediate=Fa
                 raise
             app.rename(APP)
             command("systemctl", "start", SERVICE)
+            milestone("switching", 5, "health")
             for _ in range(30):
                 try:
                     if health() == expected_node:
@@ -505,7 +513,7 @@ def apply(candidate, installed, targets, target, recovery=False, intermediate=Fa
         # roll back a healthy app or touch its existing database.
         if target != "audit" and not intermediate:
             maintenance_record("repairing", candidate["tag"], retry_after=time.time()+120)
-        status("current", versions(), last_target=target)
+        status("current", versions(), last_target=target, progress=dict(completed=6, total=6, stage="verified"))
         if target != "audit" and not intermediate:
             ensure_maintenance(versions()[0], force=True)
             ensure_rescue(versions()[0])
