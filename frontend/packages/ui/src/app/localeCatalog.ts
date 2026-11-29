@@ -1,5 +1,8 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Проверка присутствия телефона": ["Phone presence test","手机在场验证测试","휴대전화 보유 확인 테스트"],
+  "Одноразовый запрос присутствия": ["One-time presence challenge","一次性在场验证挑战","일회용 보유 확인 챌린지"],
+  "Подпись присутствия проверена. Права не выданы.": ["Presence signature verified. No authority granted.","在场签名已验证。未授予权限。","보유 확인 서명을 검증했습니다. 권한은 부여되지 않았습니다."],
   "Доступен закрытый пилот регистрации кандидатного ключа. Вход и восстановление отключены.": ["Private candidate enrollment pilot available. Sign-in and recovery disabled.","可使用封闭候选密钥注册试点。登录和恢复已禁用。","비공개 후보 키 등록 파일럿을 사용할 수 있습니다. 로그인 및 복구는 비활성화되었습니다."],
   "Пилот DarkIdentity": ["DarkIdentity pilot","DarkIdentity 试点","DarkIdentity 파일럿"],
   "Только кандидатные ключи. Не используйте их для восстановления доступа.": ["Candidate keys only. Do not use them for account recovery.","仅限候选密钥。请勿用于账户恢复。","후보 키 전용입니다. 계정 복구에 사용하지 마세요."],
