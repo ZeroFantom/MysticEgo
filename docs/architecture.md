@@ -123,3 +123,7 @@ CloudDesk: полные пресеты с отдельными VPS для Orches
 Релиз включает проверенные Windows/Linux артефакты и подписанный Android APK с SHA-256. Проверить CI, безопасность, визуальную регрессию, тесты API/MCP, совместимость обновлений. Не публиковать debug/unsigned APK, не менять старый релиз. Архитектурные цели не объявлять реализованными до проверок.
 
 [Примеры сценариев](architecture-examples.md) · [Фактическая карта проекта](project-map.md) · [Разработка](development-roadmap.md) · [Репозиторий](https://github.com/ZeroFantom/MysticEgo)
+
+## DarkIdentity implementation boundary (R3.2.47 foundation)
+
+Auth has an internal durable candidate-key ledger and short-lived, account/session/realm-bound challenge storage. The P-256 ECDSA SHA-256 proof uses canonical DER SubjectPublicKeyInfo, SHA-256 fingerprint and a versioned, operation-specific payload; the challenge is consumed transactionally on successful registration. Revocation is recorded and does not imply session revocation: candidate keys have never issued sessions. The read-only authenticated status endpoint /api/auth/dark-identity exposes only the owner's candidate metadata, and explicitly reports enrollment, sign-in, recovery and authority disabled. No public write endpoint or JWT/role change is introduced. Before enabling enrollment, define trusted bootstrap, attestation, device key lifecycle, step-up authorization, manual recovery procedure, audit/retention and cross-node revocation. Android has a local diagnostic only, not a registered key or NFC reader. No automatic email reset.

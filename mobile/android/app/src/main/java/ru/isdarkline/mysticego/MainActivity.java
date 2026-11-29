@@ -135,6 +135,7 @@ public final class MainActivity extends ComponentActivity {
         bar.addView(button("QR", "Scan sign-in or friend QR", this::scanQr));
         bar.addView(button("AI", "Выбор вычислений ИИ", this::chooseInference));
         bar.addView(button("MCP", "Mobile Agent", () -> startActivity(new Intent(this,MobileAgentActivity.class))));
+        bar.addView(button("KEY", "DarkIdentity: local security check", () -> startActivity(new Intent(this,DarkIdentityActivity.class))));
         bar.addView(button("↻", "Reload", () -> web.reload()));
         android.widget.HorizontalScrollView actionScroll=new android.widget.HorizontalScrollView(this);
         actionScroll.setHorizontalScrollBarEnabled(false);actionScroll.setFillViewport(false);

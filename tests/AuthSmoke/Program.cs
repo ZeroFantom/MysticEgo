@@ -75,6 +75,9 @@ await using(var db=new AuthDbContext(dbOptions))
     // Internal candidate registry: verify possession, replay, expiry, account/session/realm isolation.
     var identity=new Models.Autorization.Services.DarkIdentityRegistry(db);
     var identityNow=DateTime.UtcNow;
+    var secondIdentitySession=Guid.NewGuid();
+    db.RefreshTokens.Add(new RefreshToken{UserId=owner.Id,SessionId=secondIdentitySession,Token="identity-test-session",ExpiresAt=identityNow.AddDays(1)});
+    await db.SaveChangesAsync();
     using var identityPrivate=ECDsa.Create(ECCurve.NamedCurves.nistP256);
     using var wrongPrivate=ECDsa.Create(ECCurve.NamedCurves.nistP256);
     var publicIdentity=Convert.ToBase64String(identityPrivate.ExportSubjectPublicKeyInfo());
@@ -82,7 +85,7 @@ await using(var db=new AuthDbContext(dbOptions))
     string SignCandidate(ECDsa key,Models.Autorization.Services.DarkIdentityRegistry.Ticket challenge)=>Convert.ToBase64String(key.SignData(Convert.FromBase64String(challenge.PayloadBase64),HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
     var proof=SignCandidate(identityPrivate,ticket);
     if(await identity.Complete(other.Id,unrelated,ticket.Id,"test-auth",proof,identityNow,default)!=null||
-       await identity.Complete(owner.Id,remote,ticket.Id,"test-auth",proof,identityNow,default)!=null||
+       await identity.Complete(owner.Id,secondIdentitySession,ticket.Id,"test-auth",proof,identityNow,default)!=null||
        await identity.Complete(owner.Id,current,ticket.Id,"other-auth",proof,identityNow,default)!=null||
        await identity.Complete(owner.Id,current,ticket.Id,"test-auth",SignCandidate(wrongPrivate,ticket),identityNow,default)!=null||
        await identity.Complete(owner.Id,current,ticket.Id,"test-auth",proof,identityNow.AddMinutes(3),default)!=null)
