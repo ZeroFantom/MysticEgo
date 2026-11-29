@@ -1,0 +1,43 @@
+:root[data-interface] .mystic-workspace .sidebar .workspace-groups {
+  display:grid;
+  gap:6px;
+  padding:0 12px 12px;
+}
+.workspace-group-trigger {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  width:100%;
+  min-height:40px;
+  padding:7px 10px;
+  border:1px solid transparent;
+  border-radius:9px;
+  background:transparent;
+  color:var(--ink);
+  font:inherit;
+  font-size:.85rem;
+  font-weight:650;
+  text-align:start;
+  cursor:pointer;
+}
+.workspace-group-trigger span {min-width:0;overflow-wrap:anywhere}
+.workspace-group-trigger svg {flex:none;color:var(--subtle)}
+.workspace-group-trigger:hover,.workspace-group[data-current=true] .workspace-group-trigger {
+  background:var(--raised);
+  border-color:var(--line);
+}
+.workspace-group-trigger:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+.workspace-group-trigger[aria-expanded=true] svg {rotate:180deg}
+.workspace-group-body:not([hidden]) {
+  display:grid;
+  gap:3px;
+  margin:4px 0 2px 6px;
+  padding-inline-start:6px;
+  border-inline-start:1px solid var(--line);
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-ui-motion=normal] .workspace-group-trigger svg {transition:rotate 160ms ease}
+  :root[data-ui-motion=normal] .workspace-group-body:not([hidden]) {animation:workspace-group-in 160ms ease-out backwards}
+}
+@keyframes workspace-group-in {from {opacity:.2;translate:0 -4px} to {opacity:1;translate:0 0}}

@@ -162,6 +162,12 @@ try{
           assert.equal(await page.locator('meta[property="og:image"]').count(),1);
         });
       }finally{await cold.close()}
+async function assertModalCentered(locator,viewport){
+  await visible(locator);
+  const bounds=await locator.boundingBox();
+  assert.ok(bounds&&Math.abs(bounds.x+bounds.width/2-viewport.width/2)<3&&Math.abs(bounds.y+bounds.height/2-viewport.height/2)<3,'modal must be centered: '+JSON.stringify(bounds));
+  assert.ok(bounds.x>=-1&&bounds.y>=-1&&bounds.x+bounds.width<=viewport.width+1&&bounds.y+bounds.height<=viewport.height+1,'modal exceeds viewport');
+}
       for(const viewport of sizes){
         const context=await browser.newContext({viewport,locale:'ru-RU',timezoneId:'UTC',colorScheme:'dark',reducedMotion:'reduce'});
         await context.addInitScript(()=>{localStorage.setItem('mysticego.guest.presentation',JSON.stringify({language:'ru',font:'modern'}));Object.defineProperty(navigator,'userAgentData',{configurable:true,value:{brands:[{brand:'Google Chrome',version:'140'}]}})});
@@ -173,7 +179,7 @@ try{
           await page.goto(origin+'/settings',{waitUntil:'domcontentloaded'});
           await visible(page.locator('.auth-form-card'));
           const privacy=page.getByRole('dialog',{name:'Настройки приватности'});
-          await visible(privacy);
+          await assertModalCentered(privacy,viewport);
           await privacy.getByRole('button',{name:'Только необходимые'}).click();
           const highlights=page.getByRole('dialog',{name:'Что нового'});
           await visible(highlights);
@@ -255,6 +261,22 @@ try{
               await page.waitForFunction(()=>document.querySelector('.main')?.inert===false);
               assert.equal(await trigger.getAttribute('aria-expanded'),'false');
             });
+            if(viewport.width===390)await check(page,prefix+'-navigation-groups',async()=>{
+              const menu=page.getByRole('button',{name:'Открыть меню'});
+              await menu.click();
+              const workspace=page.locator('nav[data-interface-nav]');
+              const work=workspace.getByRole('button',{name:'Рабочая область',exact:true});
+              const system=workspace.getByRole('button',{name:'Система',exact:true});
+              assert.equal(await system.getAttribute('aria-expanded'),'true');
+              assert.equal(await work.getAttribute('aria-expanded'),'false');
+              await work.click();
+              assert.equal(await system.getAttribute('aria-expanded'),'false');
+              await visible(workspace.getByRole('link',{name:'Обзор',exact:true}));
+              await work.press('Enter');
+              assert.equal(await work.getAttribute('aria-expanded'),'false');
+              await page.keyboard.press('Escape');
+              await page.waitForFunction(()=>!document.querySelector('.main')?.inert);
+            });
             await check(page,prefix+'-appearance-persistence',async()=>{
               // Observe the server patch, not only the optimistic browser state.
               for(let n=0;n<50&&(serverAppearance.theme!=='light'||serverAppearance.interfaceStyle!=='simplified');n++)await page.waitForTimeout(100);
@@ -279,7 +301,24 @@ try{
               assert(duration.split(',').every(v=>parseFloat(v)===0),'off must disable control transitions');
               await select.selectOption('normal');
               await page.waitForFunction(()=>document.documentElement.dataset.uiMotion==='normal');
+              await page.evaluate(()=>{
+                const original=document.startViewTransition.bind(document);
+                document.documentElement.dataset.testAppearanceTransitions='0';
+                document.startViewTransition=(...args)=>{
+                  const root=document.documentElement;
+                  root.dataset.testAppearanceTransitions=String(Number(root.dataset.testAppearanceTransitions)+1);
+                  return original(...args);
+                };
+              });
+              await page.locator('.appearance-quick button').first().click();
+              await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark' &&
+                 Number(document.documentElement.dataset.testAppearanceTransitions)>0);
+              const transitions=await page.locator('html').getAttribute('data-test-appearance-transitions');
               await page.emulateMedia({reducedMotion:'reduce'});
+              await page.locator('.appearance-quick button').first().click();
+              await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+              assert.equal(await page.locator('html').getAttribute('data-test-appearance-transitions'),transitions);
+
             });
             if(viewport.width===390)await check(page,prefix+'-narrow-toolbar',async()=>{
               try {
@@ -327,7 +366,7 @@ try{
                   await noHorizontalOverflow(page);
                   await capture(page,prefix+'-profile-'+theme+'-'+style);
                 }
-                await page.getByRole('button',{name:'Оформление',exact:true}).click();await visible(page.getByRole('dialog',{name:'Оформление профиля'}));await capture(page,prefix+'-profile-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog',{name:'Оформление профиля'}).waitFor({state:'hidden'})}
+                await page.getByRole('button',{name:'Оформление',exact:true}).click();await assertModalCentered(page.getByRole('dialog',{name:'Оформление профиля'}),viewport);await capture(page,prefix+'-profile-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog',{name:'Оформление профиля'}).waitFor({state:'hidden'})}
               if(route==='diagnostics'){await visible(page.locator('.chart-gap-bridge').first());assert.equal(await page.locator('.chart-line').first().getAttribute('class'),'chart-line')}
               if(route==='collective'){await page.locator('.chat-thread').first().click();await visible(page.getByRole('textbox',{name:'Сообщение',exact:true}));await visible(page.locator('.chat-message').first());await page.getByRole('button',{name:'Эмодзи'}).click();await visible(page.locator('.emoji-menu'));await page.keyboard.press('Escape');await page.locator('.emoji-menu').waitFor({state:'hidden'})}
               await capture(page,prefix+'-'+route);
@@ -335,23 +374,28 @@ try{
           }
           if(role==='orchestra')await check(page,prefix+'-visible-interface-mcp',async()=>{
             await page.goto(origin+'/nodes');await visible(page.locator('.mystic-workspace'));
+            if(viewport.width>850){
+              const work=page.locator('nav[data-interface-nav]').getByRole('button',{name:'Рабочая область',exact:true});
+              await work.click();
+              assert.equal(await work.getAttribute('aria-expanded'),'false');
+            }
             const id='12345678-1234-1234-1234-123456789abc',actionId='87654321-4321-4321-4321-cba987654321';
             let observed=false,revoked=false;
             const root='**/api/v1/interface-control/sessions';
             await page.route(root,async r=>{
               const frame=r.request().postDataJSON();
-              assert.ok(frame.targets.some(t=>t.path==='/'));
+              assert.ok(frame.targets.some(t=>t.path==='/settings'));
               await r.fulfill({json:{id,expiresAt:new Date(Date.now()+600000).toISOString()}});
             });
             await page.route(root+'/'+id+'/poll',async r=>{
               const data=r.request().postDataJSON();
-              if(data.result?.id===actionId){observed=data.result.state==='done'&&data.frame.path==='/';}
-              await r.fulfill({json:{id,expiresAt:new Date(Date.now()+600000).toISOString(),pending:observed?null:{id:actionId,path:'/',expiresAt:new Date(Date.now()+10000).toISOString()}}});
+              if(data.result?.id===actionId){observed=data.result.state==='done'&&data.frame.path==='/settings';}
+              await r.fulfill({json:{id,expiresAt:new Date(Date.now()+600000).toISOString(),pending:observed?null:{id:actionId,path:'/settings',expiresAt:new Date(Date.now()+10000).toISOString()}}});
             });
             await page.route(root+'/'+id,async r=>{revoked=r.request().method()==='DELETE';await r.fulfill({json:{closed:true}});});
             page.once('dialog',dialog=>dialog.accept());
             await page.getByRole('button',{name:'Управление MCP',exact:true}).click();
-            await page.waitForURL(url=>url.pathname==='/');
+            await page.waitForURL(url=>url.pathname==='/settings');
             await page.waitForFunction(()=>!!document.querySelector('.interface-control[data-enabled="true"]'));
             for(let n=0;n<30&&!observed;n++)await page.waitForTimeout(100);
             assert.ok(observed,'Visible link click must report the observed route');
@@ -370,6 +414,7 @@ try{
               '/api/v1/orchestra/update/maintenance':{available:true,automatic:true,independent:{state:'ready',checkedAt:now}},
               '/api/v1/orchestra/update/plan':{action:'healthy',reason:'Все проверяемые службы готовы',checkedAt:now,update:{current:'v1.0.0-beta.7-r3.2.38'},components:[],services:[]},
               '/api/v1/orchestra/update/automatic':{enabled:false,available:true},
+              '/api/v1/managed/infrastructure-setup/monitoring-status':{access:'loopback',external:{state:'disabled'},components:[{name:'prometheus',state:'available',checkedAt:now},{name:'grafana',state:'unavailable',checkedAt:now}]},
               '/api/v1/orchestra/self-tests':{latest:{at:now,checks:[{name:'database.connectivity',category:'storage',result:'pass',reason:'Read-only probe',at:now}]},history:[]}
             };
             const handler=route=>route.fulfill({contentType:'application/json',body:JSON.stringify(fixture[new URL(route.request().url()).pathname])});
@@ -385,6 +430,31 @@ try{
                   await visible(action);
                   assert(await action.isDisabled(),'Healthy service must not allow repair');
                   assert.equal(await workspace.getByRole('checkbox',{name:'Автоматическое обновление Orchestra'}).count(),0);
+                  const planPath='/api/v1/orchestra/update/plan',statusPath='/api/v1/orchestra/update';
+                  const oldPlan=fixture[planPath],oldStatus=fixture[statusPath];
+                  const candidate={tag:'v1.0.0-beta.7-r3.2.46',digest:'sha256:'+'a'.repeat(64)};
+                  const update={phase:'ready',protocol:2,current:'v1.0.0-beta.7-r3.2.45',candidate,targets:['orchestra']};
+                  fixture[statusPath]=update;
+                  fixture[planPath]={...oldPlan,action:'update',reason:'Доступен новый релиз',update,updateFresh:true};
+                  await page.reload({waitUntil:'domcontentloaded'});
+                  await visible(action);
+                  await page.route('**'+planPath,r=>r.request().method()==='POST'?r.fulfill({contentType:'application/json',body:'{"accepted":true}'}):r.fallback());
+                  try{
+                    page.once('dialog',dialog=>dialog.accept());
+                    await action.click();
+                    const tracking=page.getByRole('dialog',{name:/Обновление Orchestra/});
+                    await assertModalCentered(tracking,viewport);
+                    assert.equal(await tracking.locator('progress').getAttribute('value'),null,'No fabricated progress while waiting');
+                    fixture[statusPath]={...update,phase:'downloading',lastTarget:'orchestra',progress:{completed:2,total:6,stage:'verify'}};
+                    await tracking.locator('progress[value="2"][max="6"]').waitFor({state:'visible'});
+                    await capture(page,prefix+'-update-modal');
+                    await tracking.getByRole('button',{name:'Прекратить отслеживание (не отменяет установку)'}).click();
+                    await tracking.waitFor({state:'hidden'});
+                  }finally{
+                    await page.unroute('**'+planPath);
+                    await page.route('**'+planPath,handler);
+                    fixture[planPath]=oldPlan;fixture[statusPath]=oldStatus;
+                  }
                   fixture['/api/v1/orchestra/update/plan'].action='repair';
                   fixture['/api/v1/orchestra/update/plan'].reason='Обнаружена неисправность';
                   await page.reload({waitUntil:'domcontentloaded'});
@@ -403,6 +473,14 @@ try{
                     await page.route(route,handler);
                     fixture['/api/v1/orchestra/update/plan'].action='healthy';
                   }
+                }
+                if(section==='metrics'){
+                  await visible(workspace.getByText('Локальная доступность: Готово'));
+                  await visible(workspace.locator('a[href="http://localhost:9090"]'));
+                  await visible(workspace.locator('a[href="http://localhost:3000"]'));
+                  await visible(workspace.getByRole('button',{name:'Открыть внешний доступ'}));
+                  assert(await workspace.getByRole('button',{name:'Открыть внешний доступ'}).isDisabled());
+                  await visible(workspace.getByText('Внешний доступ отключён',{exact:true}));
                 }
                 const selector=workspace.getByLabel('Компонент',{exact:true});
                 await visible(selector);
@@ -427,7 +505,9 @@ try{
                 await capture(page,prefix+'-'+kind+'-graph');
               }
               await page.goto(origin+'/infrastructure/self-tests',{waitUntil:'domcontentloaded'});
-              await visible(page.getByText('database.connectivity · pass'));
+              await visible(page.locator('.runtime-test-check').getByText('database.connectivity',{exact:true}));
+              assert.equal(await page.locator('.runtime-test-summary .runtime-test-tile').count(),4);
+              await noHorizontalOverflow(page);
               await visible(page.getByRole('button',{name:'Отчёт автотестов'}));
               await capture(page,prefix+'-self-tests');
               await page.goto(origin+'/diagnostics',{waitUntil:'domcontentloaded'});
@@ -533,10 +613,13 @@ try{
               assert(image.src.includes(style+'-'+theme+'-hero'));
               assert(Math.abs(image.ratio-21/9)<.08&&image.fit==='contain');
               await page.getByRole('button',{name:'Смотреть сцену',exact:true}).click();
+              await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
               await page.waitForFunction(()=>document.querySelector('.cinematic-live')?.getAttribute('data-running')==='true');
               await page.getByRole('button',{name:'Пауза',exact:true}).click();
               assert.equal(await scene.getAttribute('data-running'),'false');
               await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+              // The scene pauses off-screen. Clicking its controls can scroll the artwork out of view.
+              await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
               await page.waitForFunction(()=>document.querySelector('.cinematic-live')?.getAttribute('data-running')==='true');
               await page.getByRole('button',{name:'Остановить',exact:true}).click();
               assert.equal(await page.locator('.cinematic-effects').count(),0);

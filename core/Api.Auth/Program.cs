@@ -76,6 +76,7 @@ public static class Program
         builder.Services.AddScoped<ExternalOAuthFlows>();
         builder.Services.AddSingleton<TelegramOAuthExchange>();
         builder.Services.AddSingleton<VkIdentityProof>();
+        builder.Services.AddSingleton<PersonalOAuthExchange>();
         builder.Services.AddScoped<ExternalOAuthCallbacks>();
         // The external service uses the existing AuthService issuance implementation.
         builder.Services.AddScoped<AuthService>();

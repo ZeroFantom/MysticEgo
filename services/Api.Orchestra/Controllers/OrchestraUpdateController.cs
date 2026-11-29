@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MysticEgo.Distributed;
@@ -9,7 +12,7 @@ namespace MysticEgo.Api.Orchestra.Controllers;
 /// Displays the update worker's state and queues the exact release confirmed by the managing developer.
 /// </summary>
 [ApiController, Authorize(Policy = "operator"), Route("api/v1/orchestra/update")]
-public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam team, DatabaseMaintenance database, ServerTelemetry telemetry, ServiceLoadMonitor serviceLoads, OptionalDependencyState peers) : ControllerBase
+public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam team, DatabaseMaintenance database, ServerTelemetry telemetry, ServiceLoadMonitor serviceLoads, OptionalDependencyState peers, IConfiguration config, GitHubPanel github) : ControllerBase
 {
     private const string StateDirectory = "/var/lib/mysticego-orchestra-updater";
     private const string Inbox = "/var/lib/mysticego/update-inbox";
@@ -51,7 +54,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
 
     public sealed record MaintenancePlan(string Action,string Reason,UpdateStatus? Update,
         InfrastructureMaintenanceController.Component[] Components,ServerSample? Host,
-        ServiceLoadMonitor.Sample[] Services,DateTimeOffset CheckedAt,bool AutomaticEnabled,bool AutomaticAvailable,ReleaseRecovery? Recovery=null,RecoveryRun? RecoveryProgress=null);
+        ServiceLoadMonitor.Sample[] Services,DateTimeOffset CheckedAt,bool AutomaticEnabled,bool AutomaticAvailable,ReleaseRecovery? Recovery=null,RecoveryRun? RecoveryProgress=null,DateTimeOffset? UpdateCheckedAt=null,bool UpdateFresh=false,bool EventDriven=false,bool WebhookConfigured=false,DateTimeOffset? WorkerCheckedAt=null);
     public sealed record ReleaseRecovery(string? Installed,Dictionary<string,Candidate[]> Options);
     public sealed record RecoveryRun(string Phase,string Mode,string[] Steps,int Completed,string? Message=null);
     private static RecoveryRun? ReadRecoveryRun()
@@ -69,7 +72,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
         try
         {
             var file=new FileInfo(StateDirectory+"/release-options.json");
-            if(!file.Exists||file.Length>32768||DateTime.UtcNow-file.LastWriteTimeUtc>TimeSpan.FromMinutes(3))return null;
+            if(!file.Exists||file.Length>32768||(!System.IO.File.Exists(StateDirectory+"/worker-heartbeat.json")&&DateTime.UtcNow-file.LastWriteTimeUtc>TimeSpan.FromMinutes(3)))return null;
             var options=JsonSerializer.Deserialize<ReleaseRecovery>(System.IO.File.ReadAllText(file.FullName),Json);
             return options?.Installed==update?.Current?options:null;
         }
@@ -82,6 +85,65 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
     public static string Decide(bool busy,bool updateAvailable,bool repairNeeded,bool repairAvailable,bool knownHealthy)
         =>busy?"busy":updateAvailable?"update":repairNeeded?(repairAvailable?"repair":"unavailable"):knownHealthy?"healthy":"unknown";
 
+    private bool WebhookConfigured()=>config["ReleaseWebhook:Secret"] is {Length:>=32 and <=256};
+
+    private static bool QueueReleaseCheck()
+    {
+        if(!Directory.Exists(Inbox))return false;
+        var path=Path.Combine(Inbox,"release-check.json");
+        var temporary=Path.Combine(Inbox,Guid.NewGuid().ToString("N")+".tmp");
+        try
+        {
+            System.IO.File.WriteAllText(temporary,"{}");
+            try{System.IO.File.Move(temporary,path);}
+            catch(IOException) when(System.IO.File.Exists(path)){}
+            return true;
+        }
+        finally{System.IO.File.Delete(temporary);}
+    }
+
+    [AllowAnonymous,HttpPost("release-webhook"),RequestSizeLimit(1048576)]
+    public async Task<IActionResult> ReleaseWebhook(CancellationToken ct)
+    {
+        var secret=config["ReleaseWebhook:Secret"];
+        if(!WebhookConfigured()||secret is null)return NotFound();
+        if(Request.Headers["X-GitHub-Event"]!="release")return NoContent();
+        var signature=Request.Headers["X-Hub-Signature-256"].ToString();
+        if(!Regex.IsMatch(signature,@"\Asha256=[a-fA-F0-9]{64}\z"))return Unauthorized();
+        using var body=new MemoryStream();
+        var buffer=new byte[8192];
+        int count;
+        while((count=await Request.Body.ReadAsync(buffer.AsMemory(),ct))>0)
+        {
+            if(body.Length+count>1048576)return StatusCode(413);
+            body.Write(buffer,0,count);
+        }
+        var bytes=body.ToArray();
+        var expected=HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret),bytes);
+        if(!CryptographicOperations.FixedTimeEquals(expected,Convert.FromHexString(signature[7..])))return Unauthorized();
+        try
+        {
+            using var doc=JsonDocument.Parse(bytes);
+            var root=doc.RootElement;
+            if(root.GetProperty("action").GetString()!="published"||
+               root.GetProperty("repository").GetProperty("full_name").GetString()!="ZeroFantom/MysticEgo")return NoContent();
+            var release=root.GetProperty("release");
+            var tag=release.GetProperty("tag_name").GetString()??"";
+            if(release.GetProperty("draft").GetBoolean()||
+               !Regex.IsMatch(tag,@"\Av[0-9][A-Za-z0-9._-]{0,80}\z"))return BadRequest();
+            await github.NotifyPublication(tag,ct);
+            return QueueReleaseCheck()?Accepted():StatusCode(503);
+        }
+        catch(Exception e) when(e is JsonException or KeyNotFoundException or InvalidOperationException){return BadRequest();}
+    }
+
+    [HttpPost("check"),RequestSizeLimit(1024)]
+    public IActionResult CheckRelease()
+    {
+        if(!team.IsOwner(User))return Forbid();
+        return QueueReleaseCheck()?Accepted():StatusCode(503);
+    }
+
     private async Task<MaintenancePlan> BuildPlan(CancellationToken ct)
     {
         var now=DateTimeOffset.UtcNow;
@@ -89,7 +151,11 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
         var report=await InfrastructureMaintenanceController.ReadAsync(database,ct);
         var recovery=ReadRecovery();
         var maintenance=update?.Maintenance??ReadMaintenance();
-        var updateFresh=now-System.IO.File.GetLastWriteTimeUtc(StateDirectory+"/status.json")<TimeSpan.FromMinutes(3);
+        var updateCheckedAt=update is null?(DateTimeOffset?)null:new DateTimeOffset(System.IO.File.GetLastWriteTimeUtc(StateDirectory+"/status.json"));
+        var heartbeat=new FileInfo(StateDirectory+"/worker-heartbeat.json");
+        var eventDriven=heartbeat.Exists;
+        DateTimeOffset? workerCheckedAt=eventDriven?new DateTimeOffset(heartbeat.LastWriteTimeUtc):null;
+        var updateFresh=update is not null&&(eventDriven?workerCheckedAt is {} workerAt&&now-workerAt<TimeSpan.FromMinutes(5):updateCheckedAt is {} checkedAt&&now-checkedAt<TimeSpan.FromMinutes(3));
         var recoveryRun=ReadRecoveryRun();
         var pending=new[]{"pending.json","maintenance-rescue.json","maintenance-repair.json"}.Any(n=>System.IO.File.Exists(Path.Combine(Inbox,n)));
         var busy=pending||recoveryRun?.Phase=="running"||serviceLoads.Read().Any(s=>s.Unit=="mysticego-infrastructure-reconcile.service"&&s.ActiveState=="activating")||update?.Phase is "switching" or "downloading"||
@@ -108,12 +174,16 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
             "busy"=>"Обслуживание или обновление уже выполняется.",
             "update"=>"Доступен подтверждённый новый релиз Orchestra.",
             "repair"=>"Обнаружена неисправность службы обслуживания или её компонентов."+(maintenance?.Reason is {Length:>0} detail?" "+detail:""),
-            "healthy"=>"Все проверяемые службы готовы, обновление не требуется.",
+            "healthy"=>eventDriven?"Службы готовы. Ожидается уведомление о новом релизе.":"Все проверяемые службы готовы, обновление не требуется.",
             "unavailable"=>"Канал восстановления недоступен. Используйте доверенный CloudDesk.",
-            _=>"Недостаточно актуальных данных. Ожидается проверка."
+            _ when update is null=>"Отчёт updater отсутствует или недоступен. Проверьте системную службу.",
+            _ when !updateFresh=>"Отчёт updater устарел. Проверьте таймер и журнал службы.",
+            _ when update.Phase=="unavailable"=>update.Message??"GitHub недоступен для updater.",
+            _ when !report.Installed=>"Ожидается актуальный отчёт обслуживания инфраструктуры.",
+            _=>"Не все компоненты имеют свежий подтверждённый статус. Проверьте список ниже."
         };
         var components=report.Components.Concat(peers.Snapshot().Where(p=>p.Name!="orchestra").Select(p=>new InfrastructureMaintenanceController.Component(p.Name,p.State,"HTTP health observation",p.CheckedAt,p.Reason))).ToArray();
-        return new(action,reason,update,components,telemetry.History().LastOrDefault(),serviceLoads.Read(),now,AutoEnabled(),Directory.Exists(Inbox),ReadReleaseRecovery(update),recoveryRun);
+        return new(action,reason,update,components,telemetry.History().LastOrDefault(),serviceLoads.Read(),now,AutoEnabled(),Directory.Exists(Inbox),ReadReleaseRecovery(update),recoveryRun,updateCheckedAt,updateFresh,eventDriven,WebhookConfigured(),workerCheckedAt);
     }
 
     private static bool AutoEnabled()=>true;
@@ -268,7 +338,8 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
     private sealed record UpdateRequest(string Target, Candidate Candidate);
     public sealed record Candidate(string Tag, string Digest, string Asset, long Id, long Size);
     public sealed record UpdateStatus(string Phase, string? Current, Candidate? Candidate, string? Message,
-        int Protocol = 0, string? CurrentAudit = null, string[]? Targets = null, string? LastTarget = null, MaintenanceStatus? Maintenance = null);
+        int Protocol = 0, string? CurrentAudit = null, string[]? Targets = null, string? LastTarget = null, MaintenanceStatus? Maintenance = null, OperationProgress? Progress = null);
+    public sealed record OperationProgress(int Completed, int Total, string Stage);
     public sealed record MaintenanceStatus(string State, string? Release, string? Reason, DateTimeOffset CheckedAt, double RetryAfter);
     public sealed record RecoveryStatus(string State, string? Reason, DateTimeOffset CheckedAt);
 }

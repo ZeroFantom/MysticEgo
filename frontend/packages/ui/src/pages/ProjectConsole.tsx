@@ -128,8 +128,8 @@ function ReleaseCard({release,latest=false}:{release:PublishedRelease;latest?:bo
 
 export function ProjectBranches(){
   const {api}=useApp();
-  const releases=useRemote(()=>api.request<{releases:PublishedRelease[];canUpdate:boolean}>('/managed/project-releases'),[api]);
-  const data=useRemote(()=>api.request<{branches:Branch[];truncated:boolean}>('/managed/project-branches'),[api]);
+  const releases=useRemote(()=>api.request<{releases:PublishedRelease[];canUpdate:boolean}>('/managed/project-releases'),[api],0,true);
+  const data=useRemote(()=>api.request<{branches:Branch[];truncated:boolean}>('/managed/project-branches'),[api],0,true);
   const [filter,setFilter]=useState('');
   const branches=data.value?.branches.filter(branch=>branch.name.toLowerCase().includes(filter.toLowerCase().trim()))??[];
   const [latest,...history]=releases.value?.releases??[];
@@ -145,7 +145,9 @@ export function ProjectBranches(){
     {releases.value?.canUpdate&&<Link className="btn secondary" to="/infrastructure/services">Обслуживание Orchestra <ArrowUpRight size={16}/></Link>}
     <section className="github-releases" aria-label="Релизы GitHub">
       <div className="github-section-head"><Tag size={21}/><h2>Релизы</h2></div>
-      <ErrorBanner text={releases.error}/>
+      {releases.error&&<div className="github-recovery"><ErrorBanner text={releases.error}/>
+        <a href={repository+'/releases'} target="_blank" rel="noreferrer">Релизы на GitHub <ArrowUpRight size={14}/></a>
+      </div>}
       {latest&&<ReleaseCard release={latest} latest/>}
       {history.length>0&&<details className="panel github-history"><summary>Предыдущие релизы · {history.length}</summary>
         {history.map(release=><ReleaseCard key={release.tag} release={release}/>)}</details>}
@@ -157,7 +159,9 @@ export function ProjectBranches(){
         <input type="search" aria-label="Найти ветку" value={filter} placeholder="Найти ветку" onChange={event=>setFilter(event.target.value)}/>
         {filter&&<button type="button" aria-label="Очистить поиск" onClick={()=>setFilter('')}><X size={17}/></button>}
       </div>
-      <ErrorBanner text={data.error}/>
+      {data.error&&<div className="github-recovery"><ErrorBanner text={data.error}/>
+        <a href={repository+'/branches'} target="_blank" rel="noreferrer">Ветки на GitHub <ArrowUpRight size={14}/></a>
+      </div>}
       <ul className="github-branch-list">{branches.map(branch=><li key={branch.name}>
         <a href={repository+'/tree/'+encodeURIComponent(branch.name)} target="_blank" rel="noreferrer">
           <GitBranch size={16}/> {branch.name} <ArrowUpRight size={14}/></a>

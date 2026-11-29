@@ -97,6 +97,8 @@ app.Use(async (context,next)=>
         [new System.Security.Claims.Claim("permission", "node.read")]));
     if(path.StartsWithSegments("/api/v1") &&
        !context.Request.Path.StartsWithSegments("/api/v1/public") &&
+       !(HttpMethods.IsPost(context.Request.Method) &&
+         path.Equals("/api/v1/orchestra/update/release-webhook", StringComparison.OrdinalIgnoreCase)) &&
        !context.Request.Path.StartsWithSegments("/api/v1/collective") &&
        !context.Request.Path.StartsWithSegments("/api/v1/faq") &&
        !context.Request.Path.StartsWithSegments("/api/v1/avatars/account") &&

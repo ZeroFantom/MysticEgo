@@ -196,6 +196,140 @@ def monitoring(data):
     say("Для доступа с ноутбука используйте SSH-перенаправление портов.")
 
 
+
+# External monitoring uses the existing HTTPS proxy, never a public raw service port.
+CADDY_CONFIG = Path("/etc/caddy/Caddyfile")
+MONITORING_BEGIN = "# BEGIN MYSTICEGO MONITORING ACCESS"
+MONITORING_END = "# END MYSTICEGO MONITORING ACCESS"
+DOMAIN = re.compile(r"(?=.{1,220}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
+ACCESS_PASSWORD = re.compile(r"[a-f0-9]{32,64}")
+
+
+def monitoring_access_values(domain, address):
+    if not isinstance(domain, str) or not DOMAIN.fullmatch(domain):
+        raise ValueError("Укажите домен для внешнего доступа.")
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        raise ValueError("Укажите один публичный IP клиента.") from None
+    if not ip.is_global or ip.is_multicast:
+        raise ValueError("Укажите один публичный IP клиента.")
+    return domain, str(ip)
+
+
+def split_monitoring_access(config):
+    start, end = config.count(MONITORING_BEGIN), config.count(MONITORING_END)
+    if start == end == 0:
+        return config, ""
+    if start != 1 or end != 1:
+        raise ValueError("Повреждён управляемый блок мониторинга Caddy.")
+    a, b = config.index(MONITORING_BEGIN), config.index(MONITORING_END)
+    if a >= b or (a and config[a-1] != "\n"):
+        raise ValueError("Повреждён управляемый блок мониторинга Caddy.")
+    b += len(MONITORING_END)
+    return config[:a] + config[b:], config[a:b]
+
+
+def monitoring_access_block(domain, address, hashed):
+    domain, address = monitoring_access_values(domain, address)
+    if not re.fullmatch(r"\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}", hashed):
+        raise ValueError("Не удалось создать хеш пароля доступа.")
+    mask = 32 if ipaddress.ip_address(address).version == 4 else 128
+    parts = [MONITORING_BEGIN, f"# access {domain} {address}"]
+    for service, port in (("prometheus", 9090), ("grafana", 3000)):
+        parts.append(f"""https://{service}.{domain} {{
+    route {{
+        @outside {{
+            not remote_ip {address}/{mask}
+        }}
+        respond @outside 403
+        basic_auth {{
+            metrics {hashed}
+        }}
+        reverse_proxy 127.0.0.1:{port} {{
+            header_up -Authorization
+        }}
+    }}
+}}""")
+    return "\n".join(parts + [MONITORING_END]) + "\n"
+
+
+def monitoring_access_status():
+    try:
+        if not CADDY_CONFIG.is_file() or CADDY_CONFIG.is_symlink():
+            return {"state": "unsupported"}
+        _, block = split_monitoring_access(CADDY_CONFIG.read_text())
+        if not block:
+            return {"state": "disabled"}
+        match = re.search(r"^# access ([a-z0-9.-]+) ([0-9a-f:.]+)$", block, re.M)
+        if not match:
+            return {"state": "unknown"}
+        domain, address = monitoring_access_values(*match.groups())
+        hashes = re.findall(r"^\s+metrics (\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53})$", block, re.M)
+        if len(hashes) != 2 or hashes[0] != hashes[1] or monitoring_access_block(domain, address, hashes[0]).rstrip("\n") != block:
+            return {"state": "unknown"}
+        active = subprocess.run(("systemctl", "is-active", "--quiet", "caddy.service"), timeout=5).returncode == 0
+        return {"state": "configured" if active else "inactive", "domain": domain, "clientIp": address}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"state": "unknown"}
+
+
+def monitoring_access(data):
+    if not shutil.which("caddy") or not CADDY_CONFIG.is_file() or CADDY_CONFIG.is_symlink():
+        raise ValueError("Требуется стандартная конфигурация Caddy на VPS.")
+    info = CADDY_CONFIG.stat()
+    if info.st_uid != 0 or info.st_mode & 0o022 or info.st_nlink != 1:
+        raise ValueError("Небезопасные права файла Caddy.")
+    service = subprocess.check_output(("systemctl", "show", "-p", "ExecStart", "--value", "caddy.service"), text=True, timeout=5)
+    reload_command = subprocess.check_output(("systemctl", "show", "-p", "ExecReload", "--value", "caddy.service"), text=True, timeout=5)
+    if str(CADDY_CONFIG) not in service or str(CADDY_CONFIG) not in reload_command:
+        raise ValueError("Требуется стандартная конфигурация Caddy на VPS.")
+    run("systemctl", "is-active", "--quiet", "caddy.service", timeout=5)
+    original = CADDY_CONFIG.read_text()
+    base, old = split_monitoring_access(original)
+    mode = data.get("role")
+    if mode == "disable":
+        if not old:
+            say("Внешний доступ уже отключён.")
+            return
+        updated = base
+    elif mode == "enable":
+        domain, address = monitoring_access_values(data.get("url"), data.get("cidr"))
+        password = data.get("secret") or ""
+        if not ACCESS_PASSWORD.fullmatch(password):
+            raise ValueError("Нужен пароль из 32–64 строчных шестнадцатеричных символов.")
+        wait("http://127.0.0.1:9090/-/ready")
+        wait("http://127.0.0.1:3000/api/health")
+        hashed = subprocess.check_output(("caddy", "hash-password", "--algorithm", "bcrypt"),
+                                         input=password+"\n", text=True, timeout=15).strip()
+        updated = base.rstrip("\n") + "\n\n" + monitoring_access_block(domain, address, hashed)
+    else:
+        raise ValueError("Неизвестный режим доступа к метрикам.")
+    def replace_config(value):
+        fd, name = tempfile.mkstemp(dir=CADDY_CONFIG.parent, prefix=".mysticego-caddy-")
+        try:
+            with os.fdopen(fd, "w") as stream:
+                stream.write(value)
+            os.chown(name, info.st_uid, info.st_gid)
+            os.chmod(name, info.st_mode & 0o777)
+            run("caddy", "validate", "--config", name, "--adapter", "caddyfile", timeout=30,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if CADDY_CONFIG.read_text() != (original if value == updated else updated):
+                raise ValueError("Конфигурация Caddy изменилась. Повторите проверку.")
+            os.replace(name, CADDY_CONFIG)
+        finally:
+            Path(name).unlink(missing_ok=True)
+    say("Проверяем конфигурацию HTTPS.")
+    replace_config(updated)
+    try:
+        run("systemctl", "reload", "caddy.service", timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        replace_config(original)
+        run("systemctl", "reload", "caddy.service", timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        raise ValueError("Caddy не принял изменение. Прежняя конфигурация восстановлена.") from None
+    say("Внешний доступ настроен. Проверьте DNS, HTTPS и доступ с разрешённого IP." if mode == "enable" else "Внешний доступ отключён.")
+
+
 def private_ip(value):
     ip = ipaddress.IPv4Address(value)
     if not ip.is_loopback and not any(ip in net for net in RFC1918):
@@ -503,7 +637,7 @@ def install_runner(_):
 
 def main():
     data = json.loads(Path("request.json").read_text())
-    actions = {"docker": lambda _: docker(), "metrics-source": metrics_source, "monitoring": monitoring,
+    actions = {"docker": lambda _: docker(), "metrics-source": metrics_source, "monitoring": monitoring, "monitoring-access": monitoring_access,
                "postgres": postgres, "postgres-native": postgres, "prepare-postgres": prepare_postgres, "auth-postgres": auth_postgres, "lmstudio": lmstudio, "model-connect": model_connect, "web-runner": install_runner}
     action = actions.get(data.get("component"))
     if not action:

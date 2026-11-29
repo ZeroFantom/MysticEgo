@@ -230,5 +230,41 @@ class VoiceRecoveryTests(unittest.TestCase):
         ])
 
 
+
+class MonitoringAccessTests(unittest.TestCase):
+    def test_access_is_https_ip_restricted_and_authenticated(self):
+        installer = reconcile.install
+        hashed = "$2a$12$" + "a" * 53
+        block = installer.monitoring_access_block("monitoring.example.com", "8.8.8.8", hashed)
+        self.assertIn("https://prometheus.monitoring.example.com", block)
+        self.assertIn("https://grafana.monitoring.example.com", block)
+        self.assertEqual(block.count("not remote_ip 8.8.8.8/32"), 2)
+        self.assertEqual(block.count("respond @outside 403"), 2)
+        self.assertEqual(block.count("basic_auth"), 2)
+        self.assertEqual(block.count("header_up -Authorization"), 2)
+        self.assertIn("reverse_proxy 127.0.0.1:9090", block)
+        self.assertIn("reverse_proxy 127.0.0.1:3000", block)
+        original = "orchestra.example.com {\n    reverse_proxy 127.0.0.1:5500\n}\n"
+        base, removed = installer.split_monitoring_access(original + block)
+        self.assertEqual(base.rstrip(), original.rstrip())
+        self.assertEqual(removed, block.rstrip())
+
+    def test_invalid_inputs_never_enter_caddyfile(self):
+        installer = reconcile.install
+        for domain, address in [("example.com {", "8.8.8.8"), ("*.example.com", "8.8.8.8"),
+                                ("example.com", "0.0.0.0"), ("example.com", "127.0.0.1"),
+                                ("example.com", "8.8.8.0/24"), ("example.com", "224.0.0.1")]:
+            with self.subTest(domain=domain, address=address), self.assertRaises(ValueError):
+                installer.monitoring_access_values(domain, address)
+        with self.assertRaises(ValueError):
+            installer.monitoring_access_block("example.com", "8.8.8.8", "plaintext")
+        with self.assertRaises(ValueError):
+            installer.split_monitoring_access(installer.MONITORING_BEGIN)
+
+    def test_ipv6_is_exact_host(self):
+        block = reconcile.install.monitoring_access_block("example.com", "2606:4700:4700::1111", "$2a$12$" + "a" * 53)
+        self.assertIn("not remote_ip 2606:4700:4700::1111/128", block)
+
+
 if __name__ == "__main__":
     unittest.main()

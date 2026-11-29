@@ -16,13 +16,12 @@ public sealed class ExternalCallbackConfiguration(string provider, string client
 /// service, not a public HTTP action. It stages a verified candidate only; no automatic linking,
 /// account creation, token issuance or provider credentials in the result.
 /// </summary>
-public sealed class ExternalOAuthCallbacks(ExternalOAuthFlows flows, TelegramOAuthExchange telegram, VkIdentityProof vk)
+public sealed class ExternalOAuthCallbacks(ExternalOAuthFlows flows, TelegramOAuthExchange telegram, VkIdentityProof vk, PersonalOAuthExchange? personal=null)
 {
     public async Task<bool> Complete(ExternalCallbackConfiguration configured, string state, string browserBinding,
         string authorizationCode, string? deviceId = null, CancellationToken ct = default)
     {
-        if (configured.Provider is not ("telegram" or "vk") ||
-            !TelegramIdentityProof.PositiveId(configured.ClientId) ||
+        if (!ExternalOAuthFlows.ValidClient(configured.Provider,configured.ClientId) ||
             configured.RedirectUri is not { IsAbsoluteUri: true } ||
             configured.RedirectUri.Scheme != Uri.UriSchemeHttps ||
             string.IsNullOrWhiteSpace(authorizationCode) || authorizationCode.Length > 4096 ||
@@ -34,8 +33,9 @@ public sealed class ExternalOAuthCallbacks(ExternalOAuthFlows flows, TelegramOAu
             return false;
         ExternalIdentityKey? verified = configured.Provider == "telegram"
             ? await telegram.Exchange(claim, configured.ClientSecret ?? "", authorizationCode, ct)
-            : await vk.Exchange(claim.ClientId, claim.RedirectUri, state, state,
-                claim.Verifier, authorizationCode, deviceId ?? "", ct);
+            : configured.Provider=="vk" ? await vk.Exchange(claim.ClientId, claim.RedirectUri, state, state,
+                claim.Verifier, authorizationCode, deviceId ?? "", ct)
+            : personal is null?null:await personal.Exchange(claim,configured.ClientSecret??"",authorizationCode,ct);
         return verified is not null && await flows.StageVerifiedProof(claim, verified, ct);
     }
 }

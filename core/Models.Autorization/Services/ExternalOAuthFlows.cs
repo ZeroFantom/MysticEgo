@@ -39,7 +39,7 @@ public sealed class OAuthLinkClaim(string provider, string clientId, Uri redirec
 /// </summary>
 public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDataProtectionProvider protection)
 {
-    private sealed record Secrets(string Verifier, string Nonce, string LinkCode);
+    private sealed record Secrets(string Verifier, string Nonce, string LinkCode, string? ClientId=null);
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private IDataProtector Protector(string hash) =>
         protection.CreateProtector("MysticEgo.ExternalOAuthLink.v1", hash);
@@ -55,9 +55,9 @@ public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDa
         var linkHash = Hash(linkCode);
         var browserHash = Hash(browserBinding);
         if (account == Guid.Empty || session == Guid.Empty || linkHash is null || browserHash is null ||
-            linkHash == browserHash || !TelegramIdentityProof.PositiveId(clientId) ||
-            !ValidRedirect(redirectUri) || provider is not ("telegram" or "vk")) return null;
-        var realm = (provider == "telegram" ? "oidc:" : "oauth:") + clientId;
+            linkHash == browserHash || !ValidClient(provider,clientId) ||
+            !ValidRedirect(redirectUri)) return null;
+        var realm = Realm(provider,clientId);
         var now = Now;
         var link = await LiveLinks(now).AsNoTracking().SingleOrDefaultAsync(i =>
             i.CodeHash == linkHash && i.UserId == account && i.SessionId == session &&
@@ -70,8 +70,8 @@ public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDa
         db.ExternalOAuthFlows.Add(new ExternalOAuthFlow
         {
             StateHash = hash, BrowserHash = browserHash, LinkHash = linkHash, Provider = provider,
-            ClientId = clientId, RedirectUri = redirectUri.AbsoluteUri, ExpiresUtc = link.ExpiresUtc,
-            ProtectedSecrets = Protector(hash).Protect(JsonSerializer.Serialize(new Secrets(verifier, nonce, linkCode)))
+            ClientId = StoredClient(provider,clientId), RedirectUri = redirectUri.AbsoluteUri, ExpiresUtc = link.ExpiresUtc,
+            ProtectedSecrets = Protector(hash).Protect(JsonSerializer.Serialize(new Secrets(verifier, nonce, linkCode, provider is "google" or "github" ? clientId : null)))
         });
         // Unique LinkHash also rejects concurrent starts. Failed units of work must be discarded.
         await db.SaveChangesAsync(ct);
@@ -87,7 +87,7 @@ public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDa
     {
         var hash = Hash(state);
         var browserHash = Hash(browserBinding);
-        if (hash is null || browserHash is null || provider is not ("telegram" or "vk")) return null;
+        if (hash is null || browserHash is null || provider is not ("telegram" or "vk" or "google" or "github")) return null;
         var now = Now;
         var eligible = db.ExternalOAuthFlows.Where(f => f.StateHash == hash && f.BrowserHash == browserHash &&
             f.Provider == provider && f.ExpiresUtc > now &&
@@ -103,7 +103,9 @@ public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDa
                 Hash(secrets.Verifier) is null || Hash(secrets.Nonce) is null ||
                 !Uri.TryCreate(row.RedirectUri, UriKind.Absolute, out var redirect) || !ValidRedirect(redirect))
                 return null;
-            return new(row.Provider, row.ClientId, redirect, secrets.Verifier, secrets.Nonce, secrets.LinkCode);
+            var clientId=secrets.ClientId??row.ClientId;
+            if(!ValidClient(row.Provider,clientId)||StoredClient(row.Provider,clientId)!=row.ClientId)return null;
+            return new(row.Provider, clientId, redirect, secrets.Verifier, secrets.Nonce, secrets.LinkCode);
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException) { return null; }
     }
@@ -114,13 +116,27 @@ public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDa
     /// </summary>
     public Task<bool> StageVerifiedProof(OAuthLinkClaim claim, ExternalIdentityKey proof, CancellationToken ct = default)
     {
-        var realm = (claim.Provider == "telegram" ? "oidc:" : "oauth:") + claim.ClientId;
+        var realm = Realm(claim.Provider,claim.ClientId);
         if (!proof.Valid || proof.Provider != claim.Provider || proof.Realm != realm) return Task.FromResult(false);
         return new ExternalLinkIntents(db, clock).ObserveVerifiedSubject(claim.LinkCode, proof, ct);
     }
 
     public Task<int> PurgeExpired(CancellationToken ct = default) =>
         db.ExternalOAuthFlows.Where(f => f.ExpiresUtc <= Now).ExecuteDeleteAsync(ct);
+
+    public static bool ValidClient(string provider,string? clientId)=>provider switch
+    {
+        "telegram" or "vk"=>TelegramIdentityProof.PositiveId(clientId),
+        "google"=>clientId is {Length:>25 and <=200} && clientId.EndsWith(".apps.googleusercontent.com",StringComparison.Ordinal) && clientId.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '.'),
+        "github"=>clientId is {Length:>=10 and <=128} && clientId.All(char.IsAsciiLetterOrDigit),
+        _=>false
+    };
+    public static string Realm(string provider,string clientId)=> (provider is "telegram" or "google"?"oidc:":"oauth:")+
+        (provider is "google" or "github"?Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(clientId))).ToLowerInvariant():clientId);
+    // Preserve the existing varchar(20) schema; the exact new-provider client ID is in the
+    // authenticated encrypted state and checked against this stable binding on claim.
+    private static string StoredClient(string provider,string clientId)=>provider is "google" or "github"
+        ?Encode(SHA256.HashData(Encoding.ASCII.GetBytes(clientId)))[..20]:clientId;
 
     private static bool ValidRedirect(Uri? uri) => uri is { IsAbsoluteUri: true } &&
         uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 &&

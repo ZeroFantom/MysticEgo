@@ -17,9 +17,12 @@ public static class TelegramIdentityProof
 
     public static ExternalIdentityKey? Verify(string token, string clientId, string expectedNonce,
         IEnumerable<SecurityKey> trustedKeys)
+        =>VerifyOidc("telegram",token,clientId,expectedNonce,trustedKeys);
+
+    internal static ExternalIdentityKey? VerifyOidc(string provider,string token,string clientId,string expectedNonce,IEnumerable<SecurityKey> trustedKeys)
     {
         if (string.IsNullOrEmpty(token) || token.Length > 16384 ||
-            !PositiveId(clientId) || string.IsNullOrEmpty(expectedNonce) || expectedNonce.Length > 256)
+            !ExternalOAuthFlows.ValidClient(provider,clientId) || string.IsNullOrEmpty(expectedNonce) || expectedNonce.Length > 256)
             return null;
         try
         {
@@ -35,13 +38,13 @@ public static class TelegramIdentityProof
                 return null;
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (iat < now - 300 || iat > now + 30) return null;
-            var result = new ExternalIdentityKey("telegram", "oidc:" + clientId, subject);
+            var result = new ExternalIdentityKey(provider, ExternalOAuthFlows.Realm(provider,clientId), subject);
             if (!result.Valid) return null;
 
             var handler = new JwtSecurityTokenHandler { MapInboundClaims = false, MaximumTokenSizeInBytes = 16384 };
             var principal = handler.ValidateToken(token, new TokenValidationParameters
             {
-                ValidateIssuer = true, ValidIssuer = Issuer,
+                ValidateIssuer = true, ValidIssuers = provider=="google"?["https://accounts.google.com","accounts.google.com"]:[Issuer],
                 ValidateAudience = true, ValidAudience = clientId,
                 IgnoreTrailingSlashWhenValidatingAudience = false,
                 ValidateLifetime = true, RequireExpirationTime = true, ClockSkew = TimeSpan.FromSeconds(30),
@@ -50,7 +53,7 @@ public static class TelegramIdentityProof
             }, out var validated);
             if (principal.Identity?.IsAuthenticated != true || validated is not JwtSecurityToken jwt ||
                 jwt.Audiences.Count() != 1 || jwt.Audiences.Single() != clientId ||
-                jwt.ValidTo <= DateTime.UtcNow)
+                jwt.ValidTo <= DateTime.UtcNow || provider=="google" && claims.TryGetProperty("azp",out _) && Text(claims,"azp")!=clientId)
                 return null;
             return result;
         }

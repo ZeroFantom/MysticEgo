@@ -19,6 +19,10 @@ public sealed class DevelopmentTeamController(DevelopmentTeam team) : Controller
             requests = owner ? await team.All(ct) : [] });
     }
 
+    [HttpGet("identity-eligibility")]
+    public async Task<IActionResult> IdentityEligibility(CancellationToken ct)
+        =>Ok(new {allowed=User.FindFirstValue("token_use")!="device"&&(team.IsOwner(User)||await team.IsMember(User,ct))});
+
     [HttpPost("apply")]
     public async Task<IActionResult> Apply(CancellationToken ct)
     {

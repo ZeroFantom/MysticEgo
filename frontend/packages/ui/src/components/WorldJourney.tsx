@@ -47,9 +47,9 @@ export function WorldJourneyPanel({data,onAction}:{data?:WorldRead|null;onAction
     <header className="journey-header"><Compass size={24}/><div><strong>{j.era??'Текущая эпоха не объявлена'}</strong>
       <small>{data.presence?.area??'Область не опубликована'} · такт {j.tick}</small></div></header>
     <section><h3><ScrollText size={18}/> Мои задания</h3>{j.quests.length===0?<p className="journey-muted">Заданий нет.</p>:
-      j.quests.map((q,i)=><article className="journey-row" key={i}><div><strong>{q.title}</strong><small>{q.kind==='collective'?'Коллективное':'Индивидуальное'} · {states[q.state]}</small>
+      j.quests.map(q=><article className="journey-row journey-quest" data-state={q.state} key={q.questId}><div><strong>{q.title}</strong><small>{q.kind==='collective'?'Коллективное':'Индивидуальное'} · {states[q.state]}</small>
         {data.questActionsAvailable&&onAction&&q.actions.length>0&&<div className="journey-actions">{q.actions.map(action=><button type="button" key={action} className="btn secondary" disabled={busy} onClick={()=>void act(q,action)}>{actionLabels[action]}</button>)}</div>}</div>
-        {q.kind==='collective'&&<div className="journey-contribution"><Users size={16}/><span>{q.contributions}/{q.members}</span><small>{q.contributed?'Вклад учтён':'Вклад не учтён'}</small></div>}</article>)}</section>
+        {q.kind==='collective'&&<div className="journey-contribution"><Users size={16}/><span>{q.contributions}/{q.members}</span><progress max={q.members??1} value={q.contributions??0} aria-label="Вклад участников"/><small>{q.contributed?'Вклад учтён':'Вклад не учтён'}</small></div>}</article>)}</section>
     <section><h3><Compass size={18}/> События мира</h3>{j.events.length===0?<p className="journey-muted">Нет опубликованных событий.</p>:j.events.map((e,i)=><article className="journey-row" key={i}><strong>{e.title}</strong><small>{states[e.phase]}</small></article>)}</section>
     <section><h3><BookOpen size={18}/> Летопись</h3>{j.chronicle.length===0?<p className="journey-muted">Записей пока нет.</p>:j.chronicle.map(e=><article className="journey-row" key={e.sequence}><div><strong>{e.title}</strong><small>{states[e.outcome]}</small></div><small>Такт {e.tick}</small></article>)}</section>
     {error&&<p role="alert" className="journey-muted">{error}</p>}

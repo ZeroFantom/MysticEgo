@@ -8,6 +8,8 @@ import {useApp,useRemote} from '../app/context';
 import {useLocale,usePresentation} from '../app/presentation';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 import {ExternalAccountsPanel} from '../app/ExternalAccountsPanel';
+import {ProfileDialog} from '../components/ProfileDialog';
+import './account-security.css';
 
 type SessionRow={id?:string;current:boolean;createdUtc:string;lastSeenUtc:string;expiresUtc:string;userAgent?:string;device?:SessionDevice;ip?:string;legacy:boolean};
 type Doc={version:string;url:string};
@@ -35,11 +37,11 @@ export function AccountSecurity(){
   try{await action();sessions.reload();consent.reload();setConfirm(null)}
   catch(e){setProblem(String(e))}finally{setBusy(false)}
  }
- return <>
+ return <div className="account-security-page">
   <Header title={t('Безопасность аккаунта')} description={t('Сессии, документы и разрешения устройств')}/>
   <ErrorBanner text={problem}/>
   <QrApprove session={session}/>
-  <p>Связь устройств MCP доступна в раскрываемой панели над содержимым рабочего пространства.</p>
+  <p>{t('Связь устройств MCP доступна в раскрываемой панели над содержимым рабочего пространства.')}</p>
   <MobileAgentPanel/>
   <MobilePcPanel/>
   <LocalMobileLaunchPanel/>
@@ -47,20 +49,20 @@ export function AccountSecurity(){
    <ErrorBanner text={sessions.error}/>
    <p>{t('Тип устройства определяется по данным клиента.')}</p>
    <p>{t('Сессия считается активной до выхода, отзыва или истечения срока. Последняя активность — время обновления токена.')}</p>
-   <div className="stack">
-   {sessions.value?.map((row,index)=>{const device=row.device;const Icon=device?.kind==='mobile'?Smartphone:device?.kind==='tablet'?Tablet:device?.kind==='desktop'?Monitor:HelpCircle;return <article className="panel" key={row.id??'legacy-'+index}>
+   <div className="account-session-grid">
+   {sessions.value?.map((row,index)=>{const device=row.device;const Icon=device?.kind==='mobile'?Smartphone:device?.kind==='tablet'?Tablet:device?.kind==='desktop'?Monitor:HelpCircle;return <article className="account-session-card" data-current={row.current} key={row.id??'legacy-'+index}>
     <strong>{row.current?t('Текущая сессия'):row.legacy?t('Старая сессия'):t('Другая сессия')}</strong>
     <div className="session-device"><Icon size={21} aria-hidden="true"/><span>{deviceLabel(device,row.userAgent,t)}</span></div>
     {row.userAgent&&<details><summary>{t('Сведения о клиенте')}</summary><small className="session-agent">{row.userAgent}</small></details>}
-    <p>{row.ip||'—'} · {t('Последняя активность')}: {date(row.lastSeenUtc)}</p>
-    <small>{t('Создана')}: {date(row.createdUtc)} · {t('Истекает')}: {date(row.expiresUtc)}</small>
-    {!row.current&&row.id&&<div><button className="btn secondary" disabled={busy} onClick={()=>setConfirm(row.id!)}>{t('Завершить сессию')}</button></div>}
+    <dl className="account-session-facts"><div><dt>IP</dt><dd>{row.ip||'—'}</dd></div><div><dt>{t('Последняя активность')}</dt><dd>{date(row.lastSeenUtc)}</dd></div><div><dt>{t('Создана')}</dt><dd>{date(row.createdUtc)}</dd></div><div><dt>{t('Истекает')}</dt><dd>{date(row.expiresUtc)}</dd></div></dl>
+    {!row.current&&row.id&&<div className="account-session-actions"><button className="btn secondary" disabled={busy} onClick={()=>setConfirm(row.id!)}>{t('Завершить сессию')}</button></div>}
    </article>})}
-   <button className="btn secondary" disabled={busy||!sessions.value?.some(x=>!x.current)} onClick={()=>setConfirm('others')}>{t('Завершить все остальные сессии')}</button>
-   {confirm&&<div role="alert" className="panel"><p>{t(confirm==='others'?'Все остальные устройства выйдут из аккаунта. Текущая сессия сохранится.':'Подтвердите завершение выбранной сессии.')}</p><div className="actions"><button className="btn" disabled={busy} onClick={()=>void run(()=>request(confirm==='others'?'sessions/revoke-others':'sessions/'+confirm+'/revoke',{}))}>{t('Подтвердить')}</button><button className="btn secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t('Отмена')}</button></div></div>}
    </div>
+   <div className="account-security-actions"><button className="btn secondary" disabled={busy||!sessions.value?.some(x=>!x.current&&x.id)} onClick={()=>setConfirm('others')}>{t('Завершить все остальные сессии')}</button></div>
+   {confirm&&<ProfileDialog label={t('Завершить сессию')} busy={busy} onClose={()=>setConfirm(null)}><h2>{t('Завершить сессию')}</h2><p>{t(confirm==='others'?'Все остальные устройства выйдут из аккаунта. Текущая сессия сохранится.':'Подтвердите завершение выбранной сессии.')}</p><div className="actions"><button className="btn" disabled={busy} onClick={()=>void run(()=>request(confirm==='others'?'sessions/revoke-others':'sessions/'+confirm+'/revoke',{}))}>{t('Подтвердить')}</button><button className="btn secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t('Отмена')}</button></div></ProfileDialog>}
   </Panel>
   <ExternalAccountsPanel/>
+  <ExternalAccountsPanel developer/>
   <Panel title={t('Документы и разрешения аккаунта')}>
    <ErrorBanner text={consent.error}/>
    {consent.value&&<div className="stack">
@@ -74,8 +76,8 @@ export function AccountSecurity(){
    </div>}
   </Panel>
   <Panel title={t('Разрешения устройств')}>
-   {consent.value?.grants.map(grant=><article className="panel" key={grant.deviceId+grant.scope}><strong>{t('permission.'+grant.scope)}</strong><p>{grant.deviceId}</p><small>{date(grant.grantedUtc)}</small><div><button className="btn secondary" disabled={busy} onClick={()=>void run(()=>request('device-grants/revoke',{deviceId:grant.deviceId,scope:grant.scope}))}>{t('Отозвать разрешение')}</button></div></article>)}
+   <div className="account-session-grid">{consent.value?.grants.map(grant=><article className="account-session-card" key={grant.deviceId+grant.scope}><strong>{t('permission.'+grant.scope)}</strong><p>{grant.deviceId}</p><small>{date(grant.grantedUtc)}</small><div><button className="btn secondary" disabled={busy} onClick={()=>void run(()=>request('device-grants/revoke',{deviceId:grant.deviceId,scope:grant.scope}))}>{t('Отозвать разрешение')}</button></div></article>)}</div>
    {consent.value&&!consent.value.grants.length&&<p>{t('Нет подтверждённых разрешений устройств.')}</p>}
   </Panel>
- </>;
+ </div>;
 }

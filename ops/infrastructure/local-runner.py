@@ -45,7 +45,7 @@ def main():
         connection.settimeout(5)
         try:
             with connection.makefile("rb") as incoming:
-                request = incoming.readline(80)
+                request = incoming.readline(512)
         except OSError:
             return
         # Read-only host report also works for Orchestra inside a container:
@@ -65,7 +65,12 @@ def main():
                 reply = {"ok": False, "message": "Отчёт на хосте ещё не создан."}
             connection.sendall((json.dumps(reply, ensure_ascii=False) + "\n").encode())
             return
+        if request == b"monitoring-access-status\n":
+            from install import monitoring_access_status
+            connection.sendall((json.dumps(monitoring_access_status()) + "\n").encode())
+            return
         jobs = {
+            b"monitoring-access-disable\n": {"component": "monitoring-access", "role": "disable"},
             b"monitoring\n": {"component": "monitoring"},
             b"docker\n": {"component": "docker"},
             b"postgres\n": {"component": "postgres"},
@@ -76,6 +81,9 @@ def main():
         data = jobs.get(request)
         if re.fullmatch(rb'metrics-source [a-f0-9]{64}\n', request):
             data = {"component": "metrics-source", "secret": request[15:-1].decode('ascii')}
+        if re.fullmatch(rb'monitoring-access-enable [a-z0-9.-]{1,220} [0-9a-fA-F:.]{1,45} [a-f0-9]{32,64}\n', request):
+            _, domain, address, password = request.decode("ascii").strip().split()
+            data = {"component": "monitoring-access", "role": "enable", "url": domain, "cidr": address, "secret": password}
         if data is None:
             connection.sendall(b'{"ok":false,"message":"Invalid installation request"}\n')
             return

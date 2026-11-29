@@ -2,11 +2,13 @@ import {ApiError} from '@mysticego/sdk';
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {useApp} from './context';
 import {useNoticeFeed} from './notifications';
+import {OperationProgress,type Milestones} from '../components/OperationProgress';
+import {useLocale,usePresentation} from './presentation';
 
 export type UpdateTarget='orchestra'|'audit'|'both';
 export type MaintenanceUpdate={state:string;release?:string;reason?:string;checkedAt:string;retryAfter?:number};
 export type UpdateState={phase:string;protocol:number;current?:string;currentAudit?:string;maintenance?:MaintenanceUpdate;
-  candidate?:{tag:string;digest:string};targets?:UpdateTarget[];message?:string;lastTarget?:UpdateTarget};
+  candidate?:{tag:string;digest:string};targets?:UpdateTarget[];message?:string;lastTarget?:UpdateTarget;progress?:Milestones|null};
 type Request={tag:string;digest:string;target:UpdateTarget};
 type Pending={tag:string;target:UpdateTarget;startedAt:number;previousFailure?:string};
 export const targetLabel:Record<UpdateTarget,string>={orchestra:'Orchestra',audit:'Audit',both:'Orchestra + Audit'};
@@ -24,6 +26,25 @@ export function transientUpdateError(error:unknown){
 const Context=createContext<{pending:Pending|null;reloading:boolean;statusText:string;stopTracking:()=>void;approve:(request:Request,status:UpdateState,viaPlan?:boolean)=>Promise<void>}|null>(null);
 export const useServerUpdate=()=>useContext(Context);
 
+function UpdateTrackingDialog({pending,statusText,milestones,onClose}:{pending:Pending;statusText:string;milestones:Milestones|null;onClose:()=>void}){
+  const t=useLocale(),{value}=usePresentation();
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const element=dialog.current;
+    if(!element)return;
+    if(!element.open)element.showModal();
+    return()=>{if(element.open)element.close()};
+  },[]);
+  return <dialog ref={dialog} className="browser-consent update-tracking-dialog" aria-labelledby="update-tracking-title"
+    onCancel={event=>{event.preventDefault();onClose()}}>
+    <h2 id="update-tracking-title">{t('Обновление')} {targetLabel[pending.target]} · {pending.tag}</h2>
+    <p role="status" aria-live="polite">{t(statusText)}</p>
+    <OperationProgress running progress={milestones} label={statusText}/>
+    <p>{t('Начато')}: {new Date(pending.startedAt).toLocaleTimeString(value.language)}. {t('Проверка до 20 минут.')}</p>
+    <button className="btn secondary" type="button" onClick={onClose}>{t('Прекратить отслеживание (не отменяет установку)')}</button>
+  </dialog>;
+}
+
 export function ServerUpdateProvider({children}:{children:ReactNode}){
   const {api,mode,preferenceScope}=useApp();
   const notify=useNoticeFeed()?.notify;
@@ -36,10 +57,12 @@ export function ServerUpdateProvider({children}:{children:ReactNode}){
     }catch{return null}
   });
   const [reloading,setReloading]=useState(false);
+  const [milestones,setMilestones]=useState<Milestones|null>(null);
   const [statusText,setStatusText]=useState('Проверяем состояние обновления.');
   const active=useRef(pending);
   function save(value:Pending|null){
     active.current=value;
+    if(!value)setMilestones(null);
     setPending(value);
     try{if(value)sessionStorage.setItem(key,JSON.stringify(value));else sessionStorage.removeItem(key)}catch{}
   }
@@ -47,7 +70,7 @@ export function ServerUpdateProvider({children}:{children:ReactNode}){
     if(active.current)return;
     const order={tag:request.tag,target:request.target,startedAt:Date.now(),
       previousFailure:status.phase==='failed'?status.message??'':undefined};
-    setStatusText('Отправляем подтверждение релиза '+request.tag+'…');save(order);
+    setMilestones(null);setStatusText('Отправляем подтверждение релиза…');save(order);
     try{
       await api.request<void>(viaPlan?updatePath+'/plan':updatePath,{method:'POST',body:JSON.stringify({...request,confirmed:true,...(viaPlan?{action:'update'}:{})})});
       setStatusText('Запрос принят. Ожидаем службу обновления.');
@@ -76,10 +99,11 @@ export function ServerUpdateProvider({children}:{children:ReactNode}){
       try{
         const status=await api.request<UpdateState>(updatePath,{cache:'no-store'});
         if(canceled||active.current!==order)return;
-        setStatusText('Сервер отвечает. Установлено: '+(status.current??'неизвестно')+' · '+status.phase);
+        setMilestones(status.candidate?.tag===order.tag&&status.lastTarget===order.target&&['downloading','switching'].includes(status.phase)?status.progress??null:null);
+        setStatusText(status.phase==='ready'?'Ожидаем службу обновления.':status.phase==='downloading'?'Загрузка и подготовка релиза':status.phase==='switching'?'Переключение версии':'Проверяем состояние обновления.');
         if(status.phase!=='switching'&&status.phase!=='downloading'&&updateInstalled(status,order)&&
           !(order.target!=='audit'&&status.maintenance?.release===order.tag&&status.maintenance.state==='repairing')){
-          setReloading(true);setStatusText('Версия подтверждена. Перезагружаем интерфейс.');
+          setMilestones(status.progress?.completed===status.progress?.total?status.progress??null:null);setReloading(true);setStatusText('Версия подтверждена. Перезагружаем интерфейс.');
           const maintenanceProblem=order.target!=='audit'&&status.maintenance&&['degraded','unavailable'].includes(status.maintenance.state);
           notify?.(`${targetLabel[order.target]} обновлён до ${order.tag}.`+(maintenanceProblem?' Служба обслуживания будет проверена повторно.':' Страница скоро перезагрузится.'),maintenanceProblem?'warning':'success');
           timer=window.setTimeout(()=>{
@@ -110,5 +134,5 @@ export function ServerUpdateProvider({children}:{children:ReactNode}){
     timer=window.setTimeout(()=>void poll(pending),2000);
     return ()=>{canceled=true;window.clearTimeout(timer)};
   },[api,pending,notify,key]);
-  return <Context.Provider value={{pending,reloading,approve,statusText,stopTracking:()=>{setReloading(false);save(null)}}}>{children}{pending&&<aside role="status" className="browser-consent"><strong>Обновление {targetLabel[pending.target]} · {pending.tag}</strong><p>{statusText}</p><p>Начато: {new Date(pending.startedAt).toLocaleTimeString()}. Проверка до 20 минут.</p><button className="btn secondary" onClick={()=>{setReloading(false);save(null)}}>Прекратить отслеживание (не отменяет установку)</button></aside>}</Context.Provider>;
+  return <Context.Provider value={{pending,reloading,approve,statusText,stopTracking:()=>{setReloading(false);save(null)}}}>{children}{pending&&<UpdateTrackingDialog pending={pending} statusText={statusText} milestones={milestones} onClose={()=>{setReloading(false);save(null)}}/>}</Context.Provider>;
 }

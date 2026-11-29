@@ -27,7 +27,9 @@ PANEL_TOKEN = INBOX.parent / "orchestra" / "github-read-token"
 
 
 class GitHubUnavailable(RuntimeError):
-    pass
+    def __init__(self, message, transient=False):
+        super().__init__(message)
+        self.transient = transient
 
 
 def panel_token():
@@ -61,14 +63,44 @@ def github(*args, timeout=60):
         token = panel_token()
         if token:
             env["GH_TOKEN"] = token
+    # Keep cooldown across timer invocations. Never store or log credentials.
+    scope = "authenticated" if env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") else "cli-default"
+    cooldown = STATE / "github-rate-limit.json"
     try:
-        return subprocess.check_output(("gh", *args), timeout=timeout, stderr=subprocess.PIPE, env=env)
-    except (OSError, subprocess.SubprocessError) as error:
-        detail = getattr(error, "stderr", b"") or b""
-        if any(hint in detail.lower() for hint in
-               (b"http 401", b"http 403", b"http 404", b"auth login", b"bad credentials")):
-            raise GitHubUnavailable("Проверьте токен GitHub с правом Contents: Read для ZeroFantom/MysticEgo.") from None
-        raise GitHubUnavailable("Служба обновления не смогла обратиться к GitHub. Проверьте сеть VPS и журнал службы.") from None
+        saved = json.loads(cooldown.read_text())
+        if saved.get("scope") == scope and time.time() < saved.get("until", 0):
+            raise GitHubUnavailable("Лимит GitHub API исчерпан. Ожидается восстановление квоты.", transient=True)
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    deadline = time.monotonic() + timeout
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        try:
+            return subprocess.check_output(("gh", *args), timeout=max(.1, remaining), stderr=subprocess.PIPE, env=env)
+        except (OSError, subprocess.SubprocessError) as error:
+            detail = (getattr(error, "stderr", b"") or b"").lower()
+            limited = b"rate limit" in detail or b"http 429" in detail
+            if limited:
+                # gh stderr does not reliably include reset headers. Conservatively
+                # wait an hour for primary quota, a minute for secondary limits.
+                delay = 60 if b"secondary rate limit" in detail or b"http 429" in detail else 3600
+                write("github-rate-limit.json", {"scope": scope, "until": time.time() + delay})
+                raise GitHubUnavailable("Лимит GitHub API исчерпан. Ожидается восстановление квоты.", transient=True) from None
+            if any(hint in detail for hint in
+                   (b"http 401", b"http 403", b"http 404", b"auth login", b"bad credentials")):
+                raise GitHubUnavailable("Проверьте токен GitHub с правом Contents: Read для ZeroFantom/MysticEgo.") from None
+            transient = isinstance(error, subprocess.TimeoutExpired) or any(hint in detail for hint in
+                (b"http 500", b"http 502", b"http 503", b"http 504", b"i/o timeout", b"context deadline exceeded",
+                 b"connection reset", b"connection refused", b"unexpected eof", b"temporary failure",
+                 b"no such host", b"tls handshake timeout", b"network is unreachable"))
+            delay = 2 * (attempt + 1)
+            if transient and attempt < 2 and deadline - time.monotonic() > delay + .1:
+                print(f"GitHub temporarily unavailable; retry {attempt+2}/3", flush=True)
+                time.sleep(delay)
+                continue
+            message = ("Временно недоступен GitHub. Лимит запросов или сетевая ошибка."
+                       if transient else "Служба обновления не смогла обратиться к GitHub. Проверьте сеть VPS и журнал службы.")
+            raise GitHubUnavailable(message, transient=transient) from None
 
 
 def command(*args, timeout=60):
@@ -100,10 +132,10 @@ def versions():
     return panel_version(APP / WEB / "orchestra"), panel_version(AUDIT)
 
 
-def status(phase, installed, candidate=None, targets=(), message=None, last_target=None):
+def status(phase, installed, candidate=None, targets=(), message=None, last_target=None, progress=None):
     write("status.json", dict(phase=phase, current=installed[0], currentAudit=installed[1],
                              candidate=candidate, protocol=2, targets=list(targets),
-                             message=message, lastTarget=last_target))
+                             message=message, lastTarget=last_target, progress=progress))
 
 
 MAINTENANCE_FILES = ("install.sh", "install.py", "local-runner.py", "reconcile.py", "install-voice.sh", "voice-server.py", "record-oneshot.py")
@@ -344,11 +376,11 @@ def newest(installed):
     return None, []
 
 
-def take_request():
+def take_request(name="pending.json"):
     directory = os.open(INBOX, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         try:
-            fd = os.open("pending.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         except FileNotFoundError:
             return None
         try:
@@ -361,7 +393,7 @@ def take_request():
                 return None
         finally:
             os.close(fd)
-            os.unlink("pending.json", dir_fd=directory)
+            os.unlink(name, dir_fd=directory)
     finally:
         os.close(directory)
 
@@ -453,19 +485,25 @@ def audit_health(expected):
 
 
 def apply(candidate, installed, targets, target, recovery=False, intermediate=False):
-    status("downloading", installed, candidate, last_target=target)
+    def milestone(phase, completed, stage):
+        status(phase, installed, candidate, last_target=target,
+               progress=dict(completed=completed, total=6, stage=stage))
+    milestone("downloading", 0, "preflight")
     expected_node = health()
+    milestone("downloading", 1, "download")
     with tempfile.TemporaryDirectory(prefix=".mysticego-update-", dir=ROOT) as folder:
         stage = Path(folder)
         package = stage / candidate["asset"]
         github("release", "download", candidate["tag"], "--repo", REPO,
-                "--pattern", candidate["asset"], "--dir", folder, timeout=600)
+                "--pattern", candidate["asset"], "--dir", folder, "--clobber", timeout=600)
+        milestone("downloading", 2, "verify")
         with package.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if package.stat().st_size != candidate["size"] or "sha256:" + digest != candidate["digest"]:
             raise ValueError("digest or size mismatch")
         if versions() != installed or (candidate not in verified_candidates(published_releases()) if recovery else newest(installed) != (candidate, targets)):
             raise ValueError("release or installed build changed")
+        milestone("downloading", 3, "prepare")
         app = unpack(package, stage)
         orchestra = app / WEB / "orchestra"
         audit = app / WEB / "audit"
@@ -475,10 +513,11 @@ def apply(candidate, installed, targets, target, recovery=False, intermediate=Fa
             shutil.rmtree(audit)
             shutil.copytree(AUDIT, audit)
         web_assets(audit, APP / WEB / "orchestra" if target == "audit" else orchestra)
-        status("switching", installed, candidate, last_target=target)
+        milestone("switching", 4, "switch")
         if target == "audit":
             AUDIT.rename(PREVIOUS["audit"])
             audit.rename(AUDIT)
+            milestone("switching", 5, "health")
             audit_health(AUDIT / "index.html")
             if health() != expected_node:
                 raise ValueError("unexpected Orchestra ID")
@@ -491,6 +530,7 @@ def apply(candidate, installed, targets, target, recovery=False, intermediate=Fa
                 raise
             app.rename(APP)
             command("systemctl", "start", SERVICE)
+            milestone("switching", 5, "health")
             for _ in range(30):
                 try:
                     if health() == expected_node:
@@ -505,7 +545,7 @@ def apply(candidate, installed, targets, target, recovery=False, intermediate=Fa
         # roll back a healthy app or touch its existing database.
         if target != "audit" and not intermediate:
             maintenance_record("repairing", candidate["tag"], retry_after=time.time()+120)
-        status("current", versions(), last_target=target)
+        status("current", versions(), last_target=target, progress=dict(completed=6, total=6, stage="verified"))
         if target != "audit" and not intermediate:
             ensure_maintenance(versions()[0], force=True)
             ensure_rescue(versions()[0])
@@ -524,6 +564,7 @@ def main():
                 fcntl.flock(deployment, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 fcntl.flock(infrastructure, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                print("Updater deferred: deployment or infrastructure lock is busy", flush=True)
                 return
             run_locked()
     finally:
@@ -538,22 +579,47 @@ def automatic_enabled():
     return True
 
 
-def automatic_target(candidate, targets, last):
+def automatic_block_reason(candidate, targets, last):
     if not candidate or "orchestra" not in targets or not automatic_enabled():
-        return None
+        return "Автоматическая установка этого релиза не предусмотрена."
     if last.get("candidate") == candidate and last.get("phase") in ("downloading", "switching", "failed"):
-        return None
-    # Persistent root-owned guard survives temporary GitHub outages and process restarts.
+        return "Предыдущая установка не завершилась. Требуется проверка."
+    # Persistent root-owned guard survives GitHub outages and process restarts.
     try:
         prior = json.loads((STATE / "automatic-attempt.json").read_text())
         if prior.get("tag") == candidate["tag"]:
-            return None
+            return "Автоматическая повторная установка этого релиза заблокирована."
     except (OSError, ValueError, AttributeError):
         pass
-    # No unattended retries of a failed release. Do not race active dependency provisioning.
     if system_ok("is-active", "--quiet", "mysticego-infrastructure-reconcile.service"):
-        return None
-    return "orchestra"
+        return "Ожидается завершение обслуживания инфраструктуры."
+    return None
+
+
+def automatic_target(candidate, targets, last):
+    return "orchestra" if automatic_block_reason(candidate, targets, last) is None else None
+
+
+def event_check_due():
+    """Prefer durable release events, with a bounded fallback for missed deliveries."""
+    work = STATE / "release-check-work.json"
+    # Persist before consuming the app-owned notification so a restart cannot lose it.
+    if (INBOX / "release-check.json").exists() or (INBOX / "pending.json").exists():
+        if not work.exists():
+            write("release-check-work.json", {"retryAfter": 0})
+        take_request("release-check.json")
+    if not work.exists():
+        try:
+            last = float(json.loads((STATE / "release-event-initialized.json").read_text())["checkedAt"])
+            if 0 <= time.time() - last < 600:
+                return False
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        write("release-check-work.json", {"retryAfter": 0})
+    try:
+        return time.time() >= float(json.loads(work.read_text()).get("retryAfter", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True
 
 
 def run_locked():
@@ -561,6 +627,8 @@ def run_locked():
     last = json.loads(file.read_text()) if file.exists() else {}
     candidate, targets, target = None, [], None
     recovery_run = None
+    event_only = os.environ.get("MYSTICEGO_RELEASE_EVENT_ONLY") == "1"
+    release_checked = False
     try:
         recovery_file = STATE / "recovery-run.json"
         if recovery_file.exists():
@@ -577,7 +645,14 @@ def run_locked():
         # Retry locally before contacting GitHub, even with no newer release or no network.
         ensure_maintenance(installed[0], force=take_maintenance_request())
         ensure_rescue(installed[0])
+        if event_only:
+            write("worker-heartbeat.json", {"mode": "event", "at": time.time()})
+            if not event_check_due():
+                return
         candidate, targets = newest(installed)
+        release_checked = True
+        if event_only:
+            write("release-event-initialized.json", {"checkedAt": time.time()})
         request = take_request()
         if isinstance(request, dict) and request.get("recovery") in ("reinstall", "cycle"):
             mode = request["recovery"]
@@ -614,7 +689,12 @@ def run_locked():
             write("automatic-attempt.json", {"tag": candidate["tag"]})
             apply(candidate, installed, targets, target)
         else:
-            status("ready", installed, candidate, targets)
+            reason = automatic_block_reason(candidate, targets, last)
+            status("ready", installed, candidate, targets, reason)
+            if event_only and reason == "Ожидается завершение обслуживания инфраструктуры.":
+                # Keep the event alive until a safe window opens.
+                release_checked = False
+                write("release-check-work.json", {"retryAfter": time.time()+120})
     except Exception as error:
         print(f"MysticEgo update failed: {type(error).__name__}: {error}", flush=True)
         if recovery_run is not None:
@@ -629,7 +709,16 @@ def run_locked():
             message = str(error) if isinstance(error, GitHubUnavailable) else "Проверьте журнал службы обновления на VPS."
             status("unavailable" if isinstance(error, GitHubUnavailable) else "failed",
                    versions(), candidate, targets, message, target)
+        if event_only and isinstance(error, GitHubUnavailable):
+            # Retry the discovery event, not a potentially failed version switch.
+            release_checked = False
+            write("release-check-work.json", {"retryAfter": time.time()+300})
         raise SystemExit(1)
+    finally:
+        if event_only:
+            if release_checked:
+                (STATE / "release-check-work.json").unlink(missing_ok=True)
+            write("worker-heartbeat.json", {"mode": "event", "at": time.time()})
 
 
 if __name__ == "__main__":
