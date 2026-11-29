@@ -85,7 +85,7 @@ const valid=p=>positive(p.id)&&!!location(p)&&!!p.zone&&['confirmed','catalog'].
 const sort=(a,b)=>hourly(a)-hourly(b)||Number(a.cpu)-Number(b.cpu)||Number(a.ram)-Number(b.ram)||String(a.zone).localeCompare(String(b.zone))||Number(a.id)-Number(b.id);
 export function planLab(id,catalog){
  const preset=presets.find(p=>p.id===id);if(!preset)throw Error('Неизвестный пресет.');
- const requiresVpc=!!preset.networks?.length;
+ const requiresVpc=!preset.distinctLocations||!!preset.networks?.length;
  const all=(catalog?.plans??[]).filter(p=>valid(p)&&(!preset.distinctLocations||String(p.location??'').trim().length>0)&&(!requiresVpc||String(p.availabilityZone??'').trim()!==''&&p.availabilityZone===p.zone)).sort(sort);
  const system=(catalog?.systems??[]).find(s=>positive(s.id)&&/ubuntu/i.test(String(s.name))&&/\b24\.04\b/.test(`${s.name} ${s.version??''}`));
  if(!system)throw Error('Нет Ubuntu 24.04 в актуальном каталоге.');

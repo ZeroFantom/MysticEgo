@@ -20,3 +20,9 @@ test('club cannot treat fallback location label as an availability zone',()=>{as
 
 test('local AI is co-located on each device, never a shared cloud worker',()=>{const q=planLab('full',catalog);const devices=q.nodes.filter(n=>n.deviceRuntime);assert.deepEqual(devices.map(n=>n.id).sort(),['agent-1','agent-2','audit','audit-2']);assert(devices.every(n=>n.deviceRuntime.localInference.includes('loopback')&&n.actualRam>=16384));assert(q.gates.some(g=>g.id==='device-model-readiness'));assert.equal(q.nodes.filter(n=>n.id.startsWith('lm-')).length,2);});
 test('physical identity tests remain not-run, not rented nodes or included cost',()=>{const q=planLab('identity',catalog);assert.equal(q.nodes.length,4);assert(q.physicalChecks.length>0&&q.physicalChecks.every(x=>x.status==='not-run'&&x.cloudCostIncluded===false));assert(q.gates.some(x=>x.id==='identity-protocol'));assert(q.gates.some(x=>x.id==='physical-device-acceptance'));assert(q.checks.some(x=>x.name.includes('только ручная проверка')));assert.equal(q.execution.allowed,false);});
+
+test('all core VPC plans require an explicit availability zone, including smoke and data',()=>{
+ const c={...catalog,plans:catalog.plans.map(p=>({...p,availabilityZone:''}))};
+ for(const id of ['smoke','data','monitoring','identity'])assert.throws(()=>planLab(id,c));
+ assert.equal(planLab('network',c).networks.length,0);
+});
