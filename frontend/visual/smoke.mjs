@@ -83,7 +83,7 @@ async function visible(locator){await locator.waitFor({state:'visible',timeout:8
 async function rootState(page,theme,style){await page.waitForFunction(([t,s])=>document.documentElement.dataset.theme===t&&document.documentElement.dataset.interface===s,[theme,style])}
 async function switchAppearance(page,theme,style){
   const state=await page.locator('html').evaluate(el=>({theme:el.dataset.theme,style:el.dataset.interface}));
-  if(state.theme!==theme)await page.locator('.appearance-quick button').first().click();
+  if(state.theme!==theme)await page.locator('.appearance-quick > button').first().click();
   if(state.style!==style)await page.getByRole('button',{name:'Насыщенный стиль',exact:true}).click();
   await rootState(page,theme,style);
   const toggle=page.getByRole('button',{name:'Насыщенный стиль',exact:true});
@@ -225,19 +225,35 @@ async function assertModalCentered(locator,viewport){
           });
           if(await page.locator('.appearance-style-options').isVisible()){
             await check(page,prefix+'-privacy-and-language',async()=>{
-              const headerLanguage=page.locator('.top-actions .presentation-compact select');
-              const initialWidth=await headerLanguage.locator('..').evaluate(el=>el.getBoundingClientRect().width);
-              const selector=page.locator('.presentation-settings-language select');
-              for(const [lang,heading] of [['en','Settings'],['zh-CN','设置'],['ko','설정'],['ru','Настройки']]){
-                await headerLanguage.selectOption(lang);
+              const headerLanguage=page.locator('.top-actions .presentation-compact .mystic-language-menu');
+              const selector=page.locator('.presentation-settings-language .mystic-language-menu');
+              for(const [lang,heading,label] of [['en','Settings','English'],['zh-CN','设置','简体中文'],['ko','설정','한국어'],['ru','Настройки','Русский']]){
+                const trigger=headerLanguage.locator('summary');
+                await trigger.click();
+                const menu=headerLanguage.locator('.mystic-language-options');
+                await visible(menu);
+                const options=menu.locator('button[lang]');
+                assert.equal(await options.count(),4);
+                const bounds=await menu.evaluate(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,width:innerWidth}});
+                assert(bounds.left>=-1&&bounds.right<=bounds.width+1,'Language menu exceeds viewport '+JSON.stringify(bounds));
+                await menu.locator('button[lang="'+lang+'"]').click();
                 await page.waitForFunction(lang=>document.documentElement.lang===lang,lang);
                 await visible(page.getByRole('heading',{name:heading,exact:true}));
-                assert.equal(await headerLanguage.inputValue(),lang);assert.equal(await selector.inputValue(),lang);
-                const geometry=await headerLanguage.evaluate(el=>{const p=el.parentElement,r=p.getBoundingClientRect(),c=getComputedStyle(p),select=getComputedStyle(el),arrow=p.querySelector('.presentation-chevron').getBoundingClientRect(),sr=el.getBoundingClientRect(),group=p.closest('.appearance-quick').getBoundingClientRect();return {width:r.width,height:r.height,border:c.borderTopWidth,appearance:select.appearance,aligned:Math.abs((r.top+r.bottom-group.top-group.bottom)/2)<2,arrowSeparate:sr.right<=arrow.left+1,within:r.left>=group.left&&r.right<=group.right}});
-                assert(Math.abs(geometry.width-initialWidth)<1&&geometry.aligned&&geometry.arrowSeparate&&geometry.within,JSON.stringify(geometry));
-                assert.equal(geometry.border,'0px');assert.equal(geometry.appearance,'none');
+                await menu.waitFor({state:'hidden'});
+                assert.equal(await headerLanguage.locator('button[aria-pressed=true]').getAttribute('lang'),lang);
+                assert.equal(await selector.locator('button[aria-pressed=true]').getAttribute('lang'),lang);
+                assert.match(await trigger.innerText(),new RegExp(label));
+                assert.match(await selector.locator('summary').innerText(),new RegExp(label));
+                const geometry=await trigger.evaluate(el=>{const r=el.getBoundingClientRect(),g=el.closest('.appearance-quick').getBoundingClientRect();return {aligned:Math.abs((r.top+r.bottom-g.top-g.bottom)/2)<3,within:r.left>=g.left-1&&r.right<=g.right+1}});
+                assert(geometry.aligned&&geometry.within,JSON.stringify(geometry));
                 await noHorizontalOverflow(page);
               }
+              // Keyboard access must not depend on a native select or hidden option.
+              await headerLanguage.locator('summary').focus();
+              await page.keyboard.press('Enter');
+              await visible(headerLanguage.locator('.mystic-language-options'));
+              await page.keyboard.press('Escape');
+              await headerLanguage.locator('.mystic-language-options').waitFor({state:'hidden'});
               assert.equal(await page.locator('.sidebar .browser-privacy-link').count(),1);
               assert.equal(await page.locator('.sidebar .browser-privacy-link').evaluate(el=>getComputedStyle(el).position),'static');
               if(viewport.width<=850)await page.getByRole('button',{name:'Открыть меню'}).click();
@@ -278,6 +294,9 @@ async function assertModalCentered(locator,viewport){
               await page.waitForFunction(()=>!document.querySelector('.main')?.inert);
             });
             await check(page,prefix+'-appearance-persistence',async()=>{
+              // Explicitly exercise both settings before asserting persistence; prior visual checks must not be prerequisites.
+              await switchAppearance(page,'dark','immersive');
+              await switchAppearance(page,'light','simplified');
               // Observe the server patch, not only the optimistic browser state.
               for(let n=0;n<50&&(serverAppearance.theme!=='light'||serverAppearance.interfaceStyle!=='simplified');n++)await page.waitForTimeout(100);
               assert.equal(serverAppearance.theme,'light');
@@ -310,12 +329,12 @@ async function assertModalCentered(locator,viewport){
                   return original(...args);
                 };
               });
-              await page.locator('.appearance-quick button').first().click();
+              await page.locator('.appearance-quick > button').first().click();
               await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark' &&
                  Number(document.documentElement.dataset.testAppearanceTransitions)>0);
               const transitions=await page.locator('html').getAttribute('data-test-appearance-transitions');
               await page.emulateMedia({reducedMotion:'reduce'});
-              await page.locator('.appearance-quick button').first().click();
+              await page.locator('.appearance-quick > button').first().click();
               await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
               assert.equal(await page.locator('html').getAttribute('data-test-appearance-transitions'),transitions);
 
@@ -426,9 +445,10 @@ async function assertModalCentered(locator,viewport){
                 const workspace=page.locator('.infra-workspace');
                 await visible(workspace);
                 if(section==='services'){
-                  const action=workspace.getByRole('button',{name:'Обновить / восстановить'});
+                  const action=workspace.locator('.maintenance-action').getByRole('button',{name:'Обновить',exact:true});
                   await visible(action);
-                  assert(await action.isDisabled(),'Healthy service must not allow repair');
+                  assert(!(await action.isDisabled()),'Healthy service may check the release');
+                  assert.equal(await workspace.locator('.maintenance-confirm').count(),0,'Healthy service must not show repair approval');
                   assert.equal(await workspace.getByRole('checkbox',{name:'Автоматическое обновление Orchestra'}).count(),0);
                   const planPath='/api/v1/orchestra/update/plan',statusPath='/api/v1/orchestra/update';
                   const oldPlan=fixture[planPath],oldStatus=fixture[statusPath];
@@ -440,8 +460,14 @@ async function assertModalCentered(locator,viewport){
                   await visible(action);
                   await page.route('**'+planPath,r=>r.request().method()==='POST'?r.fulfill({contentType:'application/json',body:'{"accepted":true}'}):r.fallback());
                   try{
-                    page.once('dialog',dialog=>dialog.accept());
+                    let posted=0;const observe=r=>{if(r.url().endsWith('/orchestra/update/plan')&&r.method()==='POST')posted++};page.on('request',observe);
                     await action.click();
+                    const approval=workspace.locator('.maintenance-confirm');await visible(approval);
+                    assert.equal(posted,0,'Opening update approval must not send an operation');
+                    await approval.getByRole('button',{name:'Отмена',exact:true}).click();
+                    await approval.waitFor({state:'hidden'});assert.equal(posted,0,'Cancelling update must not send an operation');
+                    await action.click();await visible(approval);
+                    await approval.getByRole('button',{name:'Подтвердить',exact:true}).click();page.off('request',observe);
                     const tracking=page.getByRole('dialog',{name:/Обновление Orchestra/});
                     await assertModalCentered(tracking,viewport);
                     assert.equal(await tracking.locator('progress').getAttribute('value'),null,'No fabricated progress while waiting');
@@ -463,10 +489,11 @@ async function assertModalCentered(locator,viewport){
                   const route='**/api/v1/orchestra/update/plan';
                   await page.route(route,r=>r.request().method()==='POST'?r.fulfill({contentType:'application/json',body:'{"accepted":true}'}):r.fallback());
                   try{
-                    const sent=page.waitForRequest(r=>r.url().endsWith('/orchestra/update/plan')&&r.method()==='POST');
-                    page.once('dialog',dialog=>dialog.accept());
                     await action.click();
-                    await sent;
+                    const approval=workspace.locator('.maintenance-confirm');await visible(approval);
+                    const sent=page.waitForRequest(r=>r.url().endsWith('/orchestra/update/plan')&&r.method()==='POST');
+                    await approval.getByRole('button',{name:'Подтвердить',exact:true}).click();
+                    const request=await sent;assert.equal(request.postDataJSON().action,'repair');assert.equal(request.postDataJSON().confirmed,true);
                     await visible(workspace.getByText('Запрос принят. Проверяем результат.'));
                   }finally{
                     await page.unroute(route);
