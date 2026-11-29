@@ -1373,5 +1373,12 @@ export const catalog:Record<string,readonly [string,string,string,string?]>={
   "Последняя проверка GitHub": ["Last GitHub check","最近一次 GitHub 检查","최근 GitHub 확인"],
   "Проверка релизов поставлена в очередь.": ["Release check queued.","版本检查已排队。","릴리스 검사 대기열에 추가됨"],
   "Службы готовы. Ожидается уведомление о новом релизе.": ["Services ready. Waiting for a release notification.","服务已就绪，等待新版本通知。","서비스 준비 완료. 새 릴리스 알림 대기 중입니다."],
-  "Лимит GitHub API исчерпан. Ожидается восстановление квоты.": ["GitHub API quota exhausted. Waiting for reset.","GitHub API 配额已用尽，等待重置。","GitHub API 할당량 소진. 재설정 대기 중입니다."]
+  "Лимит GitHub API исчерпан. Ожидается восстановление квоты.": ["GitHub API quota exhausted. Waiting for reset.","GitHub API 配额已用尽，等待重置。","GitHub API 할당량 소진. 재설정 대기 중입니다."],
+  "Аккаунт разработчика GitHub": ["GitHub developer account","GitHub 开发者账号","GitHub 개발자 계정"],
+  "Личный GitHub не заменяет серверный токен репозитория и не выдаёт права разработчика.": ["Your personal GitHub account does not replace the server repository token or grant developer privileges.","个人 GitHub 账号不会替代服务器仓库令牌，也不会授予开发者权限。","개인 GitHub 계정은 서버 저장소 토큰을 대체하거나 개발자 권한을 부여하지 않습니다."],
+  "Подключён": ["Connected","已连接","연결됨"],
+  "Не подключён": ["Not connected","未连接","연결되지 않음"],
+  "Привязка доступна через защищённую веб-панель HTTPS.": ["Linking is available through the secure HTTPS web panel.","可通过安全的 HTTPS 网页面板绑定。","보안 HTTPS 웹 패널에서 연결할 수 있습니다."],
+  "Не удалось получить состояние подключённых аккаунтов.": ["Could not retrieve linked account status.","无法获取已绑定账号状态。","연결된 계정 상태를 가져오지 못했습니다."],
+  "Подключить": ["Connect","连接","연결"]
 };
