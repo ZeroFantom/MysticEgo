@@ -90,7 +90,7 @@ sealed partial class CloudDesk
         return new {target,port,name,sha256=hash,state,exitCode=unknown?(int?)null:code,
             stdout=output.Text,stderr=errors.Text,truncated=output.Truncated||errors.Truncated};
     }
-    static object RemoteScriptSelftest()
+    async Task<object> RemoteScriptSelftest()
     {
         if(RemoteQuote("a'b")!="'a'\"'\"'b'"||ScriptInterpreter("test.py")!="python3"||ScriptInterpreter("test.SH")!="bash")
             throw new Exception("Remote script quoting or interpreter regression.");
@@ -98,7 +98,16 @@ sealed partial class CloudDesk
         if(!cmd.Contains("'$(touch /tmp/unsafe)'")||!cmd.Contains("'one two'")||!cmd.Contains("sha256sum -c --status")||!cmd.Contains("timeout --signal=TERM"))
             throw new Exception("Remote script command safety regression.");
         try{ScriptArguments(new JsonObject{["arguments"]=new JsonArray(JsonValue.Create("bad\narg"))});}
-        catch(Exception){return new {passed=true};}
+        catch(Exception){if(!OperatingSystem.IsLinux())return new {passed=true,localWrapper=false};
+            var fixture=Encoding.UTF8.GetBytes("printf '%s\\n' \"$1\"\n");
+            var digest=Convert.ToHexString(SHA256.HashData(fixture)).ToLowerInvariant();
+            var literal="$(printf INJECTED)";
+            var result=await Exec("bash",["-c",ScriptCommand("bash",digest,[literal],30)],input:Convert.ToBase64String(fixture),minutes:1);
+            if(result!=literal)throw new Exception("Remote wrapper altered an argument.");
+            try{await Exec("bash",["-c",ScriptCommand("bash",new string('0',64),[literal],30)],input:Convert.ToBase64String(fixture),minutes:1);}
+            catch(Exception e) when(e.Message.StartsWith("bash: код 1",StringComparison.Ordinal)){return new {passed=true,localWrapper=true};}
+            throw new Exception("Remote wrapper accepted an incorrect digest.");
+        }
         throw new Exception("Control characters in arguments accepted.");
     }
 }
