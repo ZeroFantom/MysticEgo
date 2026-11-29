@@ -273,7 +273,8 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
     private sealed record UpdateRequest(string Target, Candidate Candidate);
     public sealed record Candidate(string Tag, string Digest, string Asset, long Id, long Size);
     public sealed record UpdateStatus(string Phase, string? Current, Candidate? Candidate, string? Message,
-        int Protocol = 0, string? CurrentAudit = null, string[]? Targets = null, string? LastTarget = null, MaintenanceStatus? Maintenance = null);
+        int Protocol = 0, string? CurrentAudit = null, string[]? Targets = null, string? LastTarget = null, MaintenanceStatus? Maintenance = null, OperationProgress? Progress = null);
+    public sealed record OperationProgress(int Completed, int Total, string Stage);
     public sealed record MaintenanceStatus(string State, string? Release, string? Reason, DateTimeOffset CheckedAt, double RetryAfter);
     public sealed record RecoveryStatus(string State, string? Reason, DateTimeOffset CheckedAt);
 }
