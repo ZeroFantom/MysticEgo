@@ -15,7 +15,6 @@
 .agent-desktop-entry .panel {max-width:43rem;padding:1.2rem}
 .agent-desktop-entry li {margin-block:.35rem}
 @media (max-width:480px) {
-  .panel-directory-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,7.1rem),1fr))}
   .panel-login-card {align-items:flex-start;gap:6px;padding:10px 8px}
   .panel-login-card span {min-width:0;overflow-wrap:anywhere}
   .panel-login-card svg {margin-top:2px}

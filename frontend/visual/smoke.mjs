@@ -200,6 +200,18 @@ try{
             await page.getByRole('button',{name:'Скрыть пароль',exact:true}).click();
             assert.equal(await page.locator('#auth-password').getAttribute('type'),'password');
           });
+          if(role==='orchestra'&&viewport.width===390)await check(page,prefix+'-panel-choice-grid',async()=>{
+            try {
+              for(const width of [320,360,480]){
+                await page.setViewportSize({width,height:700});
+                const cards=await page.locator('.panel-login-picker .panel-login-card').evaluateAll(items=>
+                  items.map(item=>{const box=item.getBoundingClientRect();return {top:Math.round(box.top),left:box.left,right:box.right};}));
+                assert.equal(cards.length,4);
+                assert.deepEqual(cards.map(card=>card.top),[cards[0].top,cards[0].top,cards[2].top,cards[2].top]);
+                assert(cards.every(card=>card.left>=0&&card.right<=width));
+              }
+            } finally {await page.setViewportSize(viewport)}
+          });
           await check(page,prefix+'-authenticated',async()=>{
             await page.locator('#auth-login').fill('visual-user');await page.locator('#auth-password').fill('fixture-password');
             await page.locator('.auth-submit').click();await visible(page.locator('.mystic-workspace'));
