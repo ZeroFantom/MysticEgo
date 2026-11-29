@@ -349,7 +349,7 @@ async function assertModalCentered(locator,viewport){
               '/api/v1/orchestra/update/maintenance':{available:true,automatic:true,independent:{state:'ready',checkedAt:now}},
               '/api/v1/orchestra/update/plan':{action:'healthy',reason:'Все проверяемые службы готовы',checkedAt:now,update:{current:'v1.0.0-beta.7-r3.2.38'},components:[],services:[]},
               '/api/v1/orchestra/update/automatic':{enabled:false,available:true},
-              '/api/v1/managed/infrastructure-setup/monitoring-status':{access:'loopback',components:[{name:'prometheus',state:'available',checkedAt:now},{name:'grafana',state:'unavailable',checkedAt:now}]},
+              '/api/v1/managed/infrastructure-setup/monitoring-status':{access:'loopback',external:{state:'disabled'},components:[{name:'prometheus',state:'available',checkedAt:now},{name:'grafana',state:'unavailable',checkedAt:now}]},
               '/api/v1/orchestra/self-tests':{latest:{at:now,checks:[{name:'database.connectivity',category:'storage',result:'pass',reason:'Read-only probe',at:now}]},history:[]}
             };
             const handler=route=>route.fulfill({contentType:'application/json',body:JSON.stringify(fixture[new URL(route.request().url()).pathname])});
@@ -413,6 +413,9 @@ async function assertModalCentered(locator,viewport){
                   await visible(workspace.getByText('Локальная доступность: Готово'));
                   await visible(workspace.locator('a[href="http://localhost:9090"]'));
                   await visible(workspace.locator('a[href="http://localhost:3000"]'));
+                  await visible(workspace.getByRole('button',{name:'Открыть внешний доступ'}));
+                  assert(await workspace.getByRole('button',{name:'Открыть внешний доступ'}).isDisabled());
+                  await visible(workspace.getByText('Внешний доступ отключён',{exact:true}));
                 }
                 const selector=workspace.getByLabel('Компонент',{exact:true});
                 await visible(selector);
