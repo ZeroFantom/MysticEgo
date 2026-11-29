@@ -1,5 +1,16 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Поиск узла": ["Find node","搜索节点","노드 검색"],
+  "Имя или идентификатор": ["Name or ID","名称或 ID","이름 또는 ID"],
+  "Контрольные графы": ["Control graphs","控制图","제어 그래프"],
+  "Карточки": ["Cards","卡片","카드"],
+  "Таблица": ["Table","表格","표"],
+  "Служба": ["Service","服务","서비스"],
+  "Задачи": ["Tasks","任务","작업"],
+  "Последний замер": ["Last measurement","最后测量","최근 측정"],
+  "Отчёт": ["Report","报告","보고서"],
+  "Копировать": ["Copy","复制","복사"],
+  "Скопировано": ["Copied","已复制","복사됨"],
   "Мой QR друга": ["My friend QR","我的好友二维码","내 친구 QR"],
   "Добавление друга по QR": ["Add a friend by QR","扫码添加好友","QR로 친구 추가"],
   "QR содержит ссылку на публичный ID. Друг должен открыть профиль и отправить запрос; контакт появится после принятия.": ["The QR links to a public ID. Your friend must send a request, and the contact appears after acceptance.","二维码指向公开 ID。好友须发送请求，接受后建立联系。","QR에는 공개 ID 링크가 포함됩니다. 친구가 요청을 보내고 수락하면 연락처가 추가됩니다."],

@@ -263,3 +263,5 @@ button.studio-button { background: transparent; color: inherit; }
 .studio-landing .studio-actions{flex-wrap:wrap;min-width:0}
 .studio-landing .studio-button{max-width:100%;white-space:normal;text-align:start}
 .studio-landing .landing-experience .studio-card{min-width:0;overflow-wrap:anywhere}
+
+.studio-landing .landing-experience .studio-card{display:grid;align-content:start;gap:12px;padding:clamp(18px,3vw,32px)}

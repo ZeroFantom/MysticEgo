@@ -320,6 +320,15 @@ export function DeveloperPage({scope=''}:{scope?:string}={}) {
           </article>
         </div>
       </section>
+      <section className="studio-section landing-band" aria-labelledby="developer-architecture-title">
+        <p className="landing-kicker">Инженерный фокус</p><h2 id="developer-architecture-title">Проектирование экосистем</h2>
+        <div className="studio-grid landing-identity-grid">
+          <article className="studio-card"><Workflow size={24}/><h3>Распределённые системы</h3><p>Разделение локального, организационного и центрального управления; API, SignalR, диагностика и отказоустойчивость.</p></article>
+          <article className="studio-card"><ShieldCheck size={24}/><h3>Идентификация и мобильный клиент</h3><p>Проектирую модель доверенных устройств, NFC-ключей, восстановления личности и разрешений. Это целевая архитектура, а не готовый механизм авторизации.</p></article>
+          <article className="studio-card"><Bot size={24}/><h3>Персональный интеллект</h3><p>Локальные модели и MCP-инструменты, изолированные контексты, VRM и связь между личными устройствами.</p></article>
+        </div>
+        <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>Инженерная архитектура <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/blob/main/docs/architecture-examples.md'}>Сценарии проверок</a></div>
+      </section>
       <section className="studio-section studio-ideas">
         <h2>{t("Идеи, которые хочу развивать")}</h2>
         <p>Инфраструктура с прозрачными правами доступа, персональный ИИ как параллельный помощник пользователя и живые цифровые персонажи. В играх — самостоятельные жители, локальные события и последствия, которые сохраняются после выхода игрока.</p>
