@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Models.Autorization.Data;
 using Models.Autorization.Configuration;
 using Models.Autorization.Domain.Entities;
@@ -103,6 +104,19 @@ await using(var db=new AuthDbContext(dbOptions))
     if(DarkIdentityProof.CanonicalKey(Convert.ToBase64String(nonP256.ExportSubjectPublicKeyInfo()),out _)||
        DarkIdentityProof.CanonicalKey(publicIdentity+"\n",out _))
         throw new Exception("Invalid candidate key accepted");
+    if(await identity.Begin(other.Id,unrelated,"test-auth","mobile",publicIdentity,identityNow,default)!=null)
+        throw new Exception("Candidate public key reused across accounts");
+    var pilot=new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
+        ["DarkIdentity:CandidateEnrollmentEnabled"]="true",["DarkIdentity:Realm"]="isolated-test",
+        ["DarkIdentity:ManagementOrigin"]="https://test.example.invalid",["DarkIdentity:PilotAccounts:0"]=owner.Id.ToString()
+    }).Build();
+    if(!Api.Auth.Controllers.DarkIdentityController.PilotAllowed(pilot,owner.Id)||
+        Api.Auth.Controllers.DarkIdentityController.PilotAllowed(pilot,other.Id)||
+        Api.Auth.Controllers.DarkIdentityController.ValidOrigin("http://test.example.invalid")||
+        Api.Auth.Controllers.DarkIdentityController.ValidOrigin("https://test.example.invalid/path"))
+        throw new Exception("DarkIdentity pilot configuration boundary");
+    pilot["DarkIdentity:CandidateEnrollmentEnabled"]="false";
+    if(Api.Auth.Controllers.DarkIdentityController.PilotAllowed(pilot,owner.Id))throw new Exception("DarkIdentity pilot default disabled");
     Console.WriteLine("DarkIdentity candidate proof, durable registry and revocation smoke passed");
     var enrolled=new AccountMobileAgent{Id=Guid.NewGuid(),UserId=owner.Id,Name="Test Android",Os="Android 15",SecretHash=new string('A',64),CreatedUtc=DateTime.UtcNow};
     db.AccountMobileAgents.Add(enrolled);await db.SaveChangesAsync();
