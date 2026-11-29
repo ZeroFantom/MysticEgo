@@ -199,5 +199,38 @@ class MaintenanceTests(unittest.TestCase):
         result=json.loads((self.state/"recovery-run.json").read_text())
         self.assertEqual((result["phase"],result["completed"]),("success",3))
 
+class GitHubRetryTests(unittest.TestCase):
+    @patch.object(updater, "panel_token", return_value=None)
+    @patch.object(updater.time, "sleep")
+    @patch.object(updater.subprocess, "check_output")
+    def test_temporary_error_recovers(self, output, sleep, token):
+        output.side_effect = [subprocess.CalledProcessError(1, "gh", stderr=b"HTTP 503"), b"[]"]
+        self.assertEqual(updater.github("api", "repos/test/releases"), b"[]")
+        self.assertEqual(output.call_count, 2)
+        sleep.assert_called_once_with(2)
+
+    @patch.object(updater, "panel_token", return_value=None)
+    @patch.object(updater.time, "sleep")
+    @patch.object(updater.subprocess, "check_output")
+    def test_auth_failure_not_retried(self, output, sleep, token):
+        output.side_effect = subprocess.CalledProcessError(1, "gh", stderr=b"HTTP 401")
+        with self.assertRaises(updater.GitHubUnavailable) as raised:
+            updater.github("api", "repos/test/releases")
+        self.assertFalse(raised.exception.transient)
+        output.assert_called_once()
+        sleep.assert_not_called()
+
+    @patch.object(updater, "panel_token", return_value=None)
+    @patch.object(updater.time, "sleep")
+    @patch.object(updater.subprocess, "check_output")
+    def test_transient_retries_are_bounded(self, output, sleep, token):
+        output.side_effect = subprocess.CalledProcessError(1, "gh", stderr=b"connection reset")
+        with self.assertRaises(updater.GitHubUnavailable) as raised:
+            updater.github("api", "repos/test/releases")
+        self.assertTrue(raised.exception.transient)
+        self.assertEqual(output.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
