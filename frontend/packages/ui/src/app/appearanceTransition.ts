@@ -8,6 +8,8 @@ function themeOf(style:Style){
   return style.theme==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):style.theme;
 }
 
+export function finishAppearanceTransition(){running?.skipTransition();}
+
 export function applyAppearanceTransition(style:Style,apply:()=>void,animate:boolean){
   const generation=++requested;
   const root=document.documentElement;
@@ -16,7 +18,7 @@ export function applyAppearanceTransition(style:Style,apply:()=>void,animate:boo
   const newPalette=newArtwork||root.dataset.palette!==style.palette;
   running?.skipTransition();
   if(!animate||style.uiMotion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches||
-    !document.startViewTransition||!newPalette){
+    !document.startViewTransition||document.querySelector("dialog:modal")||!newPalette){
     apply();
     return;
   }
@@ -35,6 +37,10 @@ export function applyAppearanceTransition(style:Style,apply:()=>void,animate:boo
     new Promise(resolve=>window.setTimeout(resolve,900))
   ]).then(()=>{
     if(generation!==requested)return;
+    if(document.querySelector('dialog:modal')){
+      apply();
+      return;
+    }
     const transition=document.startViewTransition(()=>{
       if(generation===requested)apply();
     });

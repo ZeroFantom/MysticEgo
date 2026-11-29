@@ -3,6 +3,7 @@ import {Download,Smartphone,X} from 'lucide-react';
 import {useLocale} from './presentation';
 import {androidLaunch,ANDROID_FALLBACK,ANDROID_ORIGIN,isAndroidBrowser,shouldOfferAndroid} from './androidLaunch';
 import './mobile-app-offer.css';
+import {DownloadDialog} from './DownloadDialog';
 
 const dismissalKey='mysticego.android-offer.dismissed.v1';
 function platform(){return (navigator as Navigator&{userAgentData?:{platform?:string}}).userAgentData?.platform??'';}
@@ -41,5 +42,9 @@ export function AndroidDownloadCard({asset,loading=false,unavailable=false}:{ass
   {asset&&<a className="btn" href={asset.url} rel="noreferrer"><Download size={16} aria-hidden="true"/> {t('Скачать APK')}</a>}
   {canOpen&&<a className="btn secondary" href={androidLaunch('/audit-portal/')}>{t('Открыть приложение')}</a>}
   <a className="btn secondary" href="https://github.com/ZeroFantom/MysticEgo/releases" rel="noreferrer">{t('Официальные релизы')}</a>
+  <DownloadDialog name="MysticEgo Mobile">
+    <p>Откройте подписанный APK из раздела официальных релизов. Для обновления используется та же подпись, что и у установленной версии.</p>
+    <p>Страница скачивания показывает ссылку после публикации проверенного установщика.</p>
+  </DownloadDialog>
  </article>;
 }

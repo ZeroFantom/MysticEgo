@@ -3,7 +3,7 @@ import {useEffect} from 'react';
 import ReactMarkdown from 'react-markdown';
 import {ArrowUpRight, BookOpen, Download, Github, Scale, ShieldCheck} from 'lucide-react';
 import license from '../../../../../LICENSE?raw';
-import {ThemeToggle} from './Settings';
+import {PublicNavigation} from '../app/PublicNavigation';
 import './studio.css';
 import './license.css';
 
@@ -16,22 +16,11 @@ const summary=[
  {title:'Изменение и распространение',text:'Разрешено в пределах условий лицензии. При распространении необходимо сохранить текст условий или ссылку на него и обязательные уведомления.'},
  {title:'Коммерческое применение',text:'Если предполагаемое применение не покрывается лицензией, требуется отдельное письменное разрешение правообладателя.'},
 ];
-function downloadLicense(){
- const url=URL.createObjectURL(new Blob([license],{type:'text/plain;charset=utf-8'}));
- const link=document.createElement('a');link.href=url;link.download='MysticEgo-LICENSE.txt';link.click();
- window.setTimeout(()=>URL.revokeObjectURL(url),1000);
-}
 export function LicensePage({scope=''}:{scope?:string}){
  const t=useLocale();
  useEffect(()=>{const old=document.title;document.title='Лицензия · MysticEgo';return()=>{document.title=old}},[]);
  return <div className="studio-site studio-landing license-site" data-landing="license">
-  <header className="studio-nav">
-   <a className="studio-brand" href="/studio"><Scale size={21} aria-hidden="true"/>MysticEgo</a>
-   <nav aria-label="Страницы MysticEgo">
-    <a href="/studio">{t("Студия")}</a><a href="/developer">{t("Разработчик")}</a><a href="/license" aria-current="page">{t("Лицензия")}</a>
-    <a href="/">{t("Вход в панель")} <ArrowUpRight size={15} aria-hidden="true"/></a><ThemeToggle scope={scope}/>
-   </nav>
-  </header>
+  <PublicNavigation current="/license" scope={scope}/>
   <main className="studio-content license-content">
    <section className="license-hero" aria-labelledby="license-title">
     <div className="license-hero-copy">
@@ -41,7 +30,7 @@ export function LicensePage({scope=''}:{scope?:string}){
      <p>Условия использования исходного кода текущей редакции MysticEgo, принадлежащего DarkLie:Zero. Исходный код доступен, но не все способы коммерческого использования разрешены автоматически.</p>
      <div className="studio-actions">
       <a className="studio-button primary" href="#license-text"><BookOpen size={17} aria-hidden="true"/>{t("Читать лицензию")}</a>
-      <button type="button" className="studio-button" onClick={downloadLicense}><Download size={17} aria-hidden="true"/>{t("Скачать текст")}</button>
+      <a className="studio-button" href="/license.txt" download="MysticEgo-LICENSE.txt"><Download size={17} aria-hidden="true"/>{t("Скачать текст")}</a>
       <a className="studio-button" href={repository+'/blob/main/LICENSE'} target="_blank" rel="noreferrer"><Github size={17} aria-hidden="true"/>GitHub</a>
      </div>
     </div>
@@ -61,6 +50,9 @@ export function LicensePage({scope=''}:{scope?:string}){
    <section id="license-text" className="studio-section" aria-labelledby="license-text-title">
     <h2 id="license-text-title">{t("Полный оригинальный текст")}</h2>
     <p>Английский текст из файла LICENSE этой сборки. <a href={official} target="_blank" rel="noreferrer">Официальная публикация PolyForm <ArrowUpRight size={14} aria-hidden="true"/></a></p>
+    <div className="license-document-links">
+      <a className="studio-button" href={repository+'/blob/main/docs/legal/LICENSE-APACHE-2.0.txt'} target="_blank" rel="noreferrer">Архив Apache 2.0 <ArrowUpRight size={15} aria-hidden="true"/></a>
+    </div>
     <div className="license-document-layout">
      <nav className="license-toc" aria-label="Содержание оригинальной лицензии">
       <strong>{t("Содержание")}</strong>{sections.map(item=><a key={item.id} href={'#'+item.id}>{item.title}</a>)}

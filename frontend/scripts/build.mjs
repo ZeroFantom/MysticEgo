@@ -20,6 +20,7 @@ try{
   await cp(join(root,'faq'),join(temp,'faq'),{recursive:true});
   const template=await readFile(join(temp,'index.html'),'utf8');
   await writeSocialAssets(temp);
+  await cp(join(root,'..','LICENSE'),join(temp,'license.txt'));
   for(const role of Object.keys(roles)){
     const app=join(root,'apps',role);
     const dist=join(app,'dist');

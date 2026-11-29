@@ -1,3 +1,4 @@
+import {finishAppearanceTransition} from './appearanceTransition';
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ShieldCheck} from 'lucide-react';
 import {browserKind,browserLabels,readConsent,saveConsent} from './browserPolicy';
@@ -14,7 +15,7 @@ export function BrowserPreferences({children,publicPage=false}:{children:ReactNo
  useEffect(()=>{document.documentElement.dataset.browser=kind;const sync=()=>setConsent(readConsent());window.addEventListener('mystic-browser-consent',sync);window.addEventListener('storage',sync);return()=>{window.removeEventListener('mystic-browser-consent',sync);window.removeEventListener('storage',sync)}},[kind]);
  const desktopApp=kind==='desktop'||kind==='android',blocked=kind==='unsupported'&&!publicPage;
  const enabled=!desktopApp&&!blocked,show=enabled&&(!consent||editing);
- useEffect(()=>{const el=dialog.current;if(show&&el&&!el.open)el.showModal();else if(!show&&el?.open)el.close()},[show]);
+ useEffect(()=>{const el=dialog.current;if(show&&el&&!el.open){finishAppearanceTransition();el.showModal();}else if(!show&&el?.open)el.close()},[show]);
  function save(value:boolean){setConsent(saveConsent(value));setEditing(false)}
  return <PrivacyContext.Provider value={{ready:!show,enabled:enabled&&!!consent,open:()=>{setDesktop(consent?.desktopDiscovery??false);setEditing(true)}}}>
  {(!show||blocked)&&<MobileAppOffer/>}

@@ -1,3 +1,4 @@
+import {finishAppearanceTransition} from './appearanceTransition';
 import {useEffect,useRef,useState} from 'react';
 import {Sparkles, X, ArrowUpRight} from 'lucide-react';
 import {useLocale,usePresentation} from './presentation';
@@ -37,7 +38,7 @@ export function ReleaseHighlights({mode,portal}:{mode:NodeMode;portal:boolean}){
   return()=>{active=false;controller.abort();window.clearInterval(timer);window.removeEventListener('focus',check);window.removeEventListener('storage',sync);document.removeEventListener('visibilitychange',check)};
  },[key,portal]);
  const showNotes=!!build&&seen!==build.tag&&!!build.notes.trim()&&!available&&ready;
- useEffect(()=>{const el=dialog.current;if(showNotes&&el&&!el.open)el.showModal();else if(!showNotes&&el?.open)el.close()},[showNotes]);
+ useEffect(()=>{const el=dialog.current;if(showNotes&&el&&!el.open){finishAppearanceTransition();el.showModal();}else if(!showNotes&&el?.open)el.close()},[showNotes]);
  if(!build)return null;
  function dismiss(){if(!build)return;try{localStorage.setItem(key,build.tag)}catch{}setSeen(build.tag)}
  return <>

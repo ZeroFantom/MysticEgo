@@ -10,7 +10,7 @@
 
 Организации · Площадки · Рабочие станции · Личное пространство · Интерактивный VRM
 
-[**Скачать приложения**](https://github.com/ZeroFantom/MysticEgo/releases) · [Открыть Orchestra](https://orchestra.isdarkline.ru/) · [Студия](https://orchestra.isdarkline.ru/studio) · [Разработчик](https://orchestra.isdarkline.ru/developer)
+[**Скачать приложения**](https://orchestra.isdarkline.ru/desktop-downloads) · [Релизы GitHub](https://github.com/ZeroFantom/MysticEgo/releases) · [Открыть Orchestra](https://orchestra.isdarkline.ru/) · [Студия](https://orchestra.isdarkline.ru/studio) · [Разработчик](https://orchestra.isdarkline.ru/developer)
 
 <sub>C# / .NET 10 &nbsp; • &nbsp; TypeScript / React &nbsp; • &nbsp; Electron &nbsp; • &nbsp; Windows / Linux / Android Preview</sub>
 
@@ -33,7 +33,7 @@ MysticEgo связывает инфраструктуру компьютерны
 | **CloudDesk** | Развёртывание и обслуживание Orchestra, журнал этапов, запуск подтверждённых локальных скриптов через SSH и локальный режим разработки. |
 | **MysticEgo Mobile и Telegram Mini App** | Android Preview использует HTTPS-панели. Mini App открывает профиль души и состояние мира при настроенной интеграции. |
 
-В боковом меню разделы раскрываются по одному. На мобильном экране меню открывается кнопкой в заголовке. Тема, палитра, анимации, язык и шрифт доступны в «Настройках».
+В боковом меню разделы раскрываются по одному. В узких окнах действия переносятся на новую строку. Тема, палитра, язык и шрифт доступны в «Настройках». Интерфейс учитывает системное уменьшение движения.
 
 Игровая симуляция охватывает NPC с памятью и расписаниями, задания, события, летопись и эпохи. Для включения игровых сценариев настройте провайдеров, топологию и разрешения. [Ether and Chaos](docs/spiritual-connection.md) · [Мессенджеры](docs/messenger-experiences.md) · [Привязка GitHub, Google, Telegram и VK](docs/external-identity.md) · [Мобильный клиент](mobile/android/README.md)
 
@@ -50,6 +50,8 @@ MCP открывает действия согласно роли и текущ�
 1. Откройте [GitHub Releases](https://github.com/ZeroFantom/MysticEgo/releases) и скачайте установщик нужного приложения для Windows или Linux.
 2. Для существующей площадки подключитесь к Global, настройте LocalDesktop и выдайте приглашение станции через Local. Для личного профиля используйте панель Audit или AuditDesktop.
 3. Для своего сервера используйте CloudDesk или руководство по инфраструктуре. [Развёртывание](ops/infrastructure/README.md) · [Обслуживание Orchestra](docs/server-maintenance-recovery.md) · [Удалённые скрипты CloudDesk](docs/clouddesk-remote-scripts.md)
+
+На странице скачивания у каждого клиента есть инструкция по установке. Подписанный Android APK появляется в списке после публикации отдельного пакета. [Приложения](https://orchestra.isdarkline.ru/desktop-downloads) · [Новости версий](docs/releases/beta7-r3.2.48.md)
 
 ### Обновления
 
@@ -87,7 +89,7 @@ python3 scripts/project-map.py --check
 
 ## Лицензия
 
-[**Лицензия MysticEgo на сайте**](https://orchestra.isdarkline.ru/license) — краткое пояснение, полный оригинальный текст, скачивание и контакт для коммерческого разрешения.
+[**Лицензия MysticEgo на сайте**](https://orchestra.isdarkline.ru/license) содержит краткое пояснение и контакт для коммерческого разрешения. [Скачать оригинал из текущей сборки](https://orchestra.isdarkline.ru/license.txt).
 
 
 Код текущей редакции, принадлежащий DarkLie:Zero, доступен по [PolyForm Noncommercial 1.0.0](LICENSE). Для коммерческого использования, которое не покрывает эта лицензия, требуется [отдельное письменное разрешение](docs/legal/commercial.md). У прежних версий под Apache 2.0 и сторонних компонентов сохраняются их лицензии.
