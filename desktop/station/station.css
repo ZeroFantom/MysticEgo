@@ -9,7 +9,7 @@ body[data-product=agent] .desktop-columns:has(>.account-card){grid-template-colu
 button,input,select{border-radius:9px}
 @media(max-width:760px){body[data-product=agent] .desktop-columns:has(>.account-card){grid-template-columns:1fr}}
 
-#join-form textarea{width:100%;resize:vertical;background:#101a27;color:inherit;border:1px solid #34465c;border-radius:9px;padding:10px;font:inherit}
+#join-form textarea{width:100%;resize:vertical;background:var(--input);color:var(--ink);border:1px solid var(--border);border-radius:9px;padding:10px;font:inherit}
 body:has(#provision) main{display:grid;gap:14px}
 
 :root[data-interface] body{background:var(--body);color:var(--ink)}
@@ -17,3 +17,17 @@ body:has(#provision) main{display:grid;gap:14px}
 :root[data-interface] .desktop-card{border-color:var(--border)}
 
 .release-highlights pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.55;max-height:260px;overflow:auto;margin:12px 0 0}.release-highlights .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+
+/* Shared by Audit, Agent and Local. */
+@media (max-width:600px) {
+  :root[data-interface][data-theme] .desktop-header {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr);
+    row-gap:8px;
+    align-items:center;
+  }
+  .desktop-header .status {grid-column:2;justify-self:start;overflow-wrap:anywhere}
+  .desktop-card :is(input,select,textarea), .desktop-card .actions > * {min-width:0;max-width:100%}
+  .desktop-card .actions > button {min-height:44px;white-space:normal}
+  .desktop-card :is(#address,#message,.message) {overflow-wrap:anywhere}
+}

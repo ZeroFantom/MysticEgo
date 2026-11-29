@@ -269,6 +269,21 @@ try{
               await page.waitForFunction(()=>document.documentElement.dataset.uiMotion==='normal');
               await page.emulateMedia({reducedMotion:'reduce'});
             });
+            if(viewport.width===390)await check(page,prefix+'-narrow-toolbar',async()=>{
+              try {
+                for(const width of [320,360]){
+                  await page.setViewportSize({width,height:700});
+                  const controls=page.locator('.orchestral-topbar').locator('button:visible,select:visible');
+                  assert(await controls.count()>0,'missing toolbar controls');
+                  const clipped=await controls.evaluateAll(items=>items.filter(item=>{
+                    const box=item.getBoundingClientRect();
+                    return box.left < -1 || box.right > document.documentElement.clientWidth + 1;
+                  }).map(item=>item.getAttribute('aria-label')||item.textContent));
+                  assert.deepEqual(clipped,[],'header controls outside '+width+'px');
+                  await checkHeaderNotifications(page,'.top-actions');
+                }
+              } finally {await page.setViewportSize(viewport)}
+            });
             await check(page,prefix+'-workspace-notifications',async()=>{
               await checkHeaderNotifications(page,'.top-actions');
             });
