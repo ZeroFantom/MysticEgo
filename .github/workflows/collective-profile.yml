@@ -5,6 +5,9 @@ on:
       - 'services/Api.Orchestra/**'
       - 'services/MysticEgo.Distributed/**'
       - 'services/MysticEgo.Soul/**'
+      - 'services/MysticEgo.Avatar/**'
+      - 'services/Api.AuditOrchestra/**'
+      - 'tests/AvatarSmoke/**'
       - 'services/MysticEgo.WorldAI/**'
       - 'tests/WorldAiQueueSmoke/**'
       - 'core/Models.Data/**'
@@ -25,3 +28,4 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet run --project tests/CollectiveHttpSmoke/CollectiveHttpSmoke.csproj -c Release
       - run: dotnet run --project tests/WorldAiQueueSmoke/WorldAiQueueSmoke.csproj -c Release
+      - run: dotnet run --project tests/AvatarSmoke/AvatarSmoke.csproj -c Release
