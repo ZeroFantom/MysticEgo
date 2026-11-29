@@ -613,10 +613,13 @@ async function assertModalCentered(locator,viewport){
               assert(image.src.includes(style+'-'+theme+'-hero'));
               assert(Math.abs(image.ratio-21/9)<.08&&image.fit==='contain');
               await page.getByRole('button',{name:'Смотреть сцену',exact:true}).click();
+              await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
               await page.waitForFunction(()=>document.querySelector('.cinematic-live')?.getAttribute('data-running')==='true');
               await page.getByRole('button',{name:'Пауза',exact:true}).click();
               assert.equal(await scene.getAttribute('data-running'),'false');
               await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+              // The scene pauses off-screen. Clicking its controls can scroll the artwork out of view.
+              await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
               await page.waitForFunction(()=>document.querySelector('.cinematic-live')?.getAttribute('data-running')==='true');
               await page.getByRole('button',{name:'Остановить',exact:true}).click();
               assert.equal(await page.locator('.cinematic-effects').count(),0);
