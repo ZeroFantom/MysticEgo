@@ -24,7 +24,7 @@ export function ServiceMaintenance(){
  const [serviceView,setServiceView]=useState<'cards'|'table'>('cards');
  const p=remote.value,action=p?.action;
  const recovery=p?.recovery,progress=p?.recoveryProgress;
- const recoveryBusy=busy||!!tracker?.pending||!!remote.error||action==='busy';
+ const recoveryBusy=busy||remote.loading||!!tracker?.pending||!!remote.error||action==='busy';
  async function checkRelease(){
   setBusy(true);setMessage('');
   try{await api.request('/orchestra/update/check',{method:'POST',body:'{}'});setMessage('Проверка релизов поставлена в очередь.');remote.reload()}
@@ -42,11 +42,12 @@ export function ServiceMaintenance(){
   try{await api.request('/orchestra/update/recovery-cycle',{method:'POST',body:JSON.stringify({mode,installed:recovery.installed,releases,confirmed:true,backupConfirmed:mode==='cycle'})});setMessage('Запрос восстановления принят. Проверяйте состояние всех шагов.');remote.reload()}
   catch(e){setMessage(String(e))}finally{setBusy(false)}
  }
- async function execute(){if(!p||!['update','repair'].includes(p.action)||!window.confirm(p.action==='update'?'Установить '+p.update?.candidate?.tag+'?':'Восстановить неисправные службы?'))return;
+ async function execute(){if(remote.loading||remote.error||busy||!p||!['update','repair'].includes(p.action)||!window.confirm(p.action==='update'?'Установить '+p.update?.candidate?.tag+'?':'Восстановить неисправные службы?'))return;
  setBusy(true);setMessage('');try{if(p.action==='update'&&p.update?.candidate&&tracker){await tracker.approve({...p.update.candidate,target:'orchestra'},p.update,true);remote.reload();return;}await api.request('/orchestra/update/plan',{method:'POST',body:JSON.stringify({action:p.action,confirmed:true,tag:p.update?.candidate?.tag,digest:p.update?.candidate?.digest})});setMessage('Запрос принят. Проверяем результат.');remote.reload()}catch(e){setMessage(String(e))}finally{setBusy(false)}}
  return <section className="infra-service-center" aria-label="Обновление и восстановление">
  <Panel title={t("Обновление и восстановление")}>
  <ErrorBanner text={remote.error||''}/>
+ <div className="infra-connection-status" role="status">{remote.error?t(remote.stale?'Связь прервана. Показаны последние полученные данные.':'Сервер недоступен. Повторяем проверку.'):t(remote.loading?'Проверяем…':'Связь с сервером установлена')}{remote.stale&&remote.lastSuccess!==null&&<small> · {new Date(remote.lastSuccess).toLocaleTimeString()}</small>}</div>
  <div className="update-overview" data-phase={remote.error?'unavailable':p?.update?.phase??'unknown'}>
  <div className="update-overview-heading"><div><small>{t("Orchestra · центр обновлений")}</small><h3 role="status">{t(remote.error?'Связь с сервером прервана':p?.reason??'Ожидаем данные сервера')}</h3></div><button className="btn secondary" onClick={remote.reload} disabled={remote.loading}>{t(remote.loading?'Проверяем…':'Обновить данные')}</button></div>
  <dl className="update-metrics"><div><dt>{t("Установлено")}</dt><dd>{p?.update?.current??'—'}</dd></div><div><dt>{t("Доступный релиз")}</dt><dd>{p?.update?.candidate?.tag??t(p?.updateFresh&&p.update?.phase==='current'?'Нет новой версии':'Не подтверждён')}</dd></div><div><dt>{t("Отчёт updater")}</dt><dd>{p?.updateCheckedAt?new Date(p.updateCheckedAt).toLocaleString(value.language) :t('Нет отчёта')}</dd><small>{t(p?.eventDriven?'Последняя проверка GitHub':p?.updateFresh===true?'Актуальный':p?.updateFresh===false?'Устарел или отсутствует':'Не подтверждён')}</small></div><div><dt>{t("Служба обновлений")}</dt><dd>{p?.services.find(s=>s.unit==='mysticego-orchestra-updater.timer')?.activeState??'Нет данных'}</dd><small>{t(p?.automaticAvailable===false?'Канал обновления недоступен':'Проверка панели каждые 5 с')}</small></div></dl>
@@ -54,15 +55,15 @@ export function ServiceMaintenance(){
  {p?.update&&['downloading','switching'].includes(p.update.phase)&&<OperationProgress running progress={p.update.progress} label={p.update.phase==='downloading'?'Загрузка и подготовка релиза':'Переключение версии'}/>}
  {p?.action==='busy'&&!['downloading','switching'].includes(p.update?.phase??'')&&<OperationProgress running label="Обслуживание или обновление уже выполняется."/>}
  {p?.update?.phase==='failed'&&<p>{t("Автоповтор этой версии заблокирован после ошибки. Проверьте отчёт и повторите установку вручную.")}</p>}
- {p?.eventDriven&&<div className="infra-last-run"><strong>{t('Проверка по событию публикации')}</strong><p>{t(p.webhookConfigured?'Webhook настроен. Доставка уведомлений проверяется в GitHub.':'Webhook не настроен. Автоматическое получение уведомлений недоступно.')}</p><p>{t('Последняя активность updater')}: {p.workerCheckedAt?new Date(p.workerCheckedAt).toLocaleString(value.language):'—'}</p><button className="btn secondary" disabled={busy||action==='busy'} onClick={()=>void checkRelease()}>{t('Проверить GitHub сейчас')}</button></div>}
+ {p?.eventDriven&&<div className="infra-last-run"><strong>{t('Проверка по событию публикации')}</strong><p>{t(p.webhookConfigured?'Webhook настроен. Доставка уведомлений проверяется в GitHub.':'Webhook не настроен. Автоматическое получение уведомлений недоступно.')}</p><p>{t('Последняя активность updater')}: {p.workerCheckedAt?new Date(p.workerCheckedAt).toLocaleString(value.language):'—'}</p><button className="btn secondary" disabled={busy||remote.loading||!!remote.error||action==='busy'} onClick={()=>void checkRelease()}>{t('Проверить GitHub сейчас')}</button></div>}
  <small>{t("Обновление данных панели не запускает установку или системную службу.")}</small>
  </div>
- <button className="btn" disabled={busy||!!tracker?.pending||!!remote.error||!['update','repair'].includes(action??'')} onClick={()=>void execute()}>{t("Обновить / восстановить")}</button>
+ <button className="btn" disabled={busy||remote.loading||!!tracker?.pending||!!remote.error||!['update','repair'].includes(action??'')} onClick={()=>void execute()}>{t("Обновить / восстановить")}</button>
  <div className="infra-report-actions">
   <button className="btn secondary" disabled={recoveryBusy||!recovery?.options.reinstall?.length} onClick={()=>void recover('reinstall')}>{t("Принудительно переустановить")}</button>
-  <button className="btn secondary" disabled={recoveryBusy||!recovery?.options.cycle?.length} onClick={()=>void recover('cycle')}>{t("Откат → два шага вперёд")}</button>
+
  </div>
- {recovery?.options.cycle&&<p>План восстановления: {recovery.options.cycle.map(r=>r.tag).join(' → ')}. Если новый релиз отсутствует, последний шаг повторно устанавливает текущую версию. Данные БД не откатываются.</p>}
+
  {progress&&<div role="status"><OperationProgress running={progress.phase==='running'} progress={{completed:progress.completed,total:progress.steps.length,stage:progress.phase}} label="Восстановление"/><strong>Последний цикл: {({running:'выполняется',success:'завершён',failed:'ошибка',interrupted:'прерван'} as Record<string,string>)[progress.phase]??progress.phase} · {progress.completed}/{progress.steps.length}</strong><p>{progress.steps.join(' → ')}</p>{progress.message&&<p>{progress.message}</p>}</div>}
  <p className="infra-auto-policy">{t("Автоматическое обновление включено политикой Orchestra · доступность службы указана выше")}</p>
  {message&&<p role="status">{t(message)}</p>}

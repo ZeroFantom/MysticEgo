@@ -1,5 +1,5 @@
 import interfaceMcp from '../interface-mcp.cjs';
-import {app,BrowserWindow,WebContentsView,dialog,ipcMain,Menu,shell} from 'electron';
+import {app,BrowserWindow,WebContentsView,dialog,ipcMain,Menu,shell,Tray} from 'electron';
 import pairing from '../browser-pairing.cjs';
 import updater from '../desktop-updates.cjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -50,6 +50,7 @@ async function refreshTeam(force=false){
   }).finally(()=>{teamRefresh=null;});
   return teamRefresh;
 }
+let tray,quitRequested=false,agentPaused=false;
 let window,embedded,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
 let personalProfile, personalFile, personalRunner, openingAudit;
 let embeddedRole='';
@@ -275,12 +276,12 @@ async function followClub(){
   discovering=true;
   try{
     if(current()?.kind==='agent'){
-      if(!runner&&!await health())await start({},true);
+      if(!agentPaused&&!runner&&!await health())await start({},true);
       try{
         const status=await json(current().url+'/api/v1/guest/availability',{signal:AbortSignal.timeout(2000)});
         clubAvailable=status.available===true;
         beacon=clubAvailable?'Подключён к клубу':'Local или Global временно недоступен';
-      }catch{clubAvailable=false;beacon=runner?'Запускает Agent':'Ожидает клубную сеть'}
+      }catch{clubAvailable=false;beacon=agentPaused?'Agent приостановлен':runner?'Запускает Agent':'Ожидает клубную сеть'}
       return;
     }
     if(!assignment||current()||runner)return;
@@ -299,7 +300,7 @@ async function followClub(){
     await fs.rm(path.join(home,'club-assignment.json'),{force:true}).catch(()=>{});
     await start({},true);log('Agent зарегистрирован · '+info.name);
   }catch(error){clubAvailable=false;beacon='Local: '+error.message;}
-  finally{discovering=false}
+  finally{discovering=false;tray?.setToolTip((product+' · '+(beacon||'Ожидает подключения')).slice(0,120))}
 }
 function parseInvitation(text){
   if(typeof text!=='string'||Buffer.byteLength(text)>65536)throw Error('Приглашение Local должно быть меньше 64 КиБ.');
@@ -440,6 +441,27 @@ function handle(name,action){
     activeOperations++;try{return await action(...args)}finally{activeOperations--}
   });
 }
+function showStation(){
+  if(!window||window.isDestroyed())return;
+  if(window.isMinimized())window.restore();
+  window.show();window.focus();
+}
+function setupAgentTray(){
+  if(!isAgent||process.platform!=='win32')return;
+  tray=new Tray(path.join(here,'agent-icon.png'));
+  tray.setToolTip('MysticEgo · AgentDesktop');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {label:'MysticEgo Agent',enabled:false},
+    {label:'Открыть панель',click:showStation},
+    {label:'Свернуть в трей',click:()=>window?.hide()},
+    {type:'separator'},
+    {label:'Завершить AgentDesktop…',click:async()=>{
+      const result=await dialog.showMessageBox({type:'warning',title:product,message:'Завершить AgentDesktop?',detail:'Будет остановлен агент, запущенный этим приложением. Отдельная системная служба не останавливается.',buttons:['Отмена','Завершить'],defaultId:0,cancelId:0});
+      if(result.response===1)app.quit();
+    }}
+  ]));
+  tray.on('double-click',showStation);
+}
 async function open(){
   Menu.setApplicationMenu(null);
   await highlights.load();
@@ -459,6 +481,7 @@ async function open(){
   }catch(error){if(error.code!=='ENOENT')log(error.message)}
   window=new BrowserWindow({title:product+' · MysticEgo',icon:path.join(here,isAgent?'agent-icon.png':'audit-icon.png'),width:1090,height:795,minWidth:670,minHeight:620,backgroundColor:'#15131e',
     webPreferences:{preload:path.join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  setupAgentTray();
   window.on('resize',fitPanel);
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());
@@ -466,10 +489,12 @@ async function open(){
   const handoffs=setInterval(()=>void pollAvatarHandoff(),2500);
   const accountChecks=setInterval(()=>void checkAccountSecurity(),10000);
   window.on('close',async event=>{
-    if(closing)return;event.preventDefault();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);closePanel();
+    if(closing)return;
+    if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
+    event.preventDefault();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);closePanel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
-    await Promise.all([stop(),stopRunner(personalRunner)]);window.close();
+    await Promise.all([stop(),stopRunner(personalRunner)]);tray?.destroy();tray=null;window.close();
   });
   handle('release-highlights-dismiss',tag=>highlights.dismiss(tag));
   handle('snapshot',async()=>{
@@ -515,8 +540,8 @@ async function open(){
     return acceptInvitation(await fs.readFile(file,'utf8'));
   });
   handle('club-join',acceptInvitation);
-  handle('start',options=>start(options));
-  handle('stop',async()=>{await authorized();return stop()});
+  handle('start',async options=>{await authorized();agentPaused=false;return start(options)});
+  handle('stop',async()=>{await authorized();if(isAgent)agentPaused=true;return stop()});
   handle('panel',async()=>{
     const node=current();if(!node||!await health())throw Error('Дождитесь запуска выбранной роли.');
     if(node.kind!=='agent')await authorized();
@@ -601,7 +626,8 @@ async function open(){
 }
 if(!app.requestSingleInstanceLock())app.quit();
 else{
-  app.on('second-instance',()=>window?.focus());
+  app.on('second-instance',showStation);
+  app.on('before-quit',()=>{quitRequested=true});
   app.whenReady().then(async()=>{
     // Keep the launcher and updates available on all supported desktop environments.
     // The separate native executor enforces its own Windows/X11 restriction.

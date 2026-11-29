@@ -40,6 +40,7 @@ builder.Services.AddSingleton<WorkspaceThreads>();
 builder.Services.AddSingleton<WorkspaceSyncSignal>();
 builder.Services.AddScoped<WorkspaceMcpService>();
 builder.Services.AddHostedService<WorkspaceSyncWorker>();
+builder.Services.AddHostedService<GitHubWebhookRegistration>();
 builder.Services.AddHttpClient("development-github",client=>{
     client.Timeout=TimeSpan.FromSeconds(12);
     client.MaxResponseContentBufferSize=4*1024*1024;
@@ -63,6 +64,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<ServiceLoadMonitor
 builder.Services.AddSingleton<CapacityMonitor>();
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<CapacityMonitor>());
 builder.Services.AddSingleton<TimewebApiClient>();
+builder.Services.AddSingleton<ProviderDeploymentPolicy>();
 builder.Services.AddSingleton<CapacityReserve>();
 builder.Services.AddOrchestraProxy();
 builder.Services.AddSingleton<GitHubPanel>();

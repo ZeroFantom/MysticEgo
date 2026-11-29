@@ -1,0 +1,111 @@
+name: Android signed release candidate
+on:
+  workflow_call:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      release_tag:
+        required: true
+        type: string
+      android_version_code:
+        required: true
+        type: number
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed main commit (40 hexadecimal characters)
+        required: true
+        type: string
+      release_tag:
+        description: Candidate ecosystem release tag
+        required: true
+        type: string
+      android_version_code:
+        description: Approved version code greater than any distributed APK
+        required: true
+        type: number
+permissions:
+  contents: read
+concurrency:
+  group: android-signed-candidate
+  cancel-in-progress: false
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: android-release
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      TAG: ${{ inputs.release_tag }}
+      CODE: ${{ inputs.android_version_code }}
+    steps:
+      - name: Reject unexpected revision or version
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+-r[0-9]+(\.[0-9]+)+$ ]]
+          [[ "$CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          (( CODE >= 2 && CODE <= 2100000000 ))
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-read-only: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Test and build exact candidate
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          gradle --no-daemon -PmysticegoReleaseTag="$TAG" -PmysticegoReleaseCode="$CODE" :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - name: Sign and verify protected candidate
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EXPECTED_CERT: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$KEYSTORE_BASE64" && test -n "$KS_PASS" && test -n "$KEY_PASS" && test -n "$KEY_ALIAS"
+          [[ "$EXPECTED_CERT" =~ ^[a-fA-F0-9]{64}$ ]]
+          ks=$(mktemp)
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          output="$RUNNER_TEMP/android-candidate"
+          mkdir -p "$output"
+          "$tools/zipalign" -P 16 -f 4 mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$output/MysticEgo-Mobile-Android.apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$output/MysticEgo-Mobile-Android.apk" > "$RUNNER_TEMP/cert.txt"
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert.txt")
+          test "${actual,,}" = "${EXPECTED_CERT,,}"
+          "$tools/aapt" dump badging "$output/MysticEgo-Mobile-Android.apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='ru.isdarkline.mysticego' versionCode='$CODE' versionName='$TAG'" "$RUNNER_TEMP/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then echo 'Debuggable APK rejected'; exit 1; fi
+          cd "$output"
+          sha256sum MysticEgo-Mobile-Android.apk > SHA256SUMS-android.txt
+          sha256sum -c SHA256SUMS-android.txt
+          printf '%s\n' "$EXPECTED_SHA" > COMMIT.txt
+          printf '%s\n' "$TAG" > VERSION.txt
+          printf '%s\n' "$CODE" > ANDROID-VERSION-CODE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-android-${{ inputs.expected_sha }}
+          path: ${{ runner.temp }}/android-candidate
+          if-no-files-found: error
+          retention-days: 14

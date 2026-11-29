@@ -32,3 +32,12 @@
 
 - [LM Studio llmster](https://lmstudio.ai/docs/developer/core/headless)
 - [Qwen GGUF](https://github.com/QwenLM/Qwen3/blob/main/docs/source/run_locally/llama.cpp.md)
+
+
+## Почему появляются ERR_CONNECTION_REFUSED и HTTP 502?
+
+Порты 19471–19474 на 127.0.0.1 относятся к входу через AuditDesktop, AgentDesktop, LocalDesktop и CloudDesk. Проверка выполняется по кнопке на странице входа, только с разрешения пользователя. Отсутствие приложения не является ошибкой Orchestra. При явной проверке браузер всё ещё может записать отказ соединения в консоль.
+
+HTTP 502 при запросе `/api/v1/orchestra/update/plan` или `/api/v1/managed/infrastructure-setup` означает, что шлюз не получил корректный ответ от upstream. Панель сохраняет последний успешный снимок, отмечает потерю связи и увеличивает интервал опроса (до минуты для обычных коротких интервалов). Операции обслуживания блокируются при ошибке получения их состояния; POST-запросы автоматически не повторяются.
+
+Если 502 повторяются, сопоставьте время ошибки с журналами Orchestra и Caddy на VPS: `sudo journalctl -u mysticego-orchestra.service -u caddy.service --since "30 minutes ago" --no-pager`. Не публикуйте токены, пароли и другие секреты из журналов.

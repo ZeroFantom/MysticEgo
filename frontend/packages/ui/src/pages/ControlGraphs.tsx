@@ -89,9 +89,10 @@ export function ControlGraphs({kind}:{kind:'macro'|'micro'}){
  const plan=useRemote(()=>kind==='micro'?api.request<Plan>('/orchestra/update/plan'):Promise.resolve(null),[api,kind],5000,true);
  const [zoom,setZoom]=usePanelPreference('control.'+kind+'.zoom',100,(v):v is number=>typeof v==='number'&&v>=50&&v<=160);
  const [selected,setSelected]=useState(''),[query,setQuery]=useState('');
+ const heading=t('Контрольные графы');
  const graph=useMemo(()=>context.value&&topology.value?kind==='macro'?hostGraph(context.value.rootId,context.value.rootName,topology.error?topology.value.map(r=>({...r,report:undefined})):topology.value,!topology.error):microGraph(context.value.rootId,topology.error?topology.value.map(r=>({...r,report:undefined})):topology.value,plan.error?null:plan.value):null,[kind,context.value,topology.value,topology.error,plan.value,plan.error]);
  const node=graph?.nodes.find(n=>n.id===selected);
- return <div className="control-graph-page"><Header title={t('Контрольные графы')} description={kind==='macro'?'Связи зарегистрированных серверов и актуальные отчёты связи':'Службы Orchestra, веб-панели и подключённые удалённые API на одной схеме'}/>
+ return <div className="control-graph-page"><Header title={heading} description={kind==='macro'?'Связи зарегистрированных серверов и актуальные отчёты связи':'Службы Orchestra, веб-панели и подключённые удалённые API на одной схеме'}/>
  <nav className="control-graph-nav"><NavLink className="btn secondary" to="/infrastructure/graphs/macro">{t('Макро контроль')}</NavLink><NavLink className="btn secondary" to="/infrastructure/graphs/micro">{t('Микро контроль')}</NavLink><Link className="btn secondary" to="/nodes">Бизнес-логика</Link><Link className="btn secondary" to="/infrastructure/services">Службы и нагрузка</Link></nav>
  <ErrorBanner text={context.error||topology.error||plan.error}/>
  <div className="control-graph-legend"><span>Сплошная зелёная линия — свежий отчёт узла</span><span>Пунктир — архитектурная связь, не измерение трафика</span><span>Серый / жёлтый — отключён / нет подтверждения</span></div>

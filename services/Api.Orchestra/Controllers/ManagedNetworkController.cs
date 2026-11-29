@@ -7,7 +7,7 @@ using MysticEgo.Distributed;
 namespace MysticEgo.Api.Orchestra.Controllers;
 
 [ApiController, Authorize(Policy = "operator"), Route("api/v1/managed")]
-public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDeployment deployment, NodeState state, ParentAuthorization peers, DevelopmentTeam team) : ControllerBase
+public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDeployment deployment, NodeState state, ParentAuthorization peers, DevelopmentTeam team,ProviderDeploymentPolicy provider) : ControllerBase
 {
     private Guid Actor() => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private string Login => User.Identity?.Name ?? "operator";
@@ -79,6 +79,10 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
         return PhysicalFile(network.ProfilePath(id), "application/json", $"mysticego-{node.Kind}-{id:N}.json");
     }
 
+    [HttpGet("nodes/{id:guid}/deployment-target")]
+    [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+    public Task<IActionResult> DeploymentTarget(Guid id,CancellationToken ct)=>WithNode(id,node=>provider.Resolve(node,ct));
+
     [HttpPost("nodes/{id:guid}/preflight")]
     [ApiCapability("managed.deployment.check", "Проверить SSH и Docker на выбранном целевом компьютере", "management")]
     public Task<IActionResult> Preflight(Guid id, SshTarget target, CancellationToken ct) => WithNode(id,
@@ -86,8 +90,8 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
 
     [HttpPost("nodes/{id:guid}/deploy")]
     [ApiCapability("managed.deployment.run", "Передать пакет и запустить узел", "management", RequiresConfirmation = true)]
-    public Task<IActionResult> Deploy(Guid id, SshTarget target, CancellationToken ct) => WithNode(id,
-        node => Task.FromResult(deployment.Enqueue(node, target, Developer, Login)));
+    public Task<IActionResult> Deploy(Guid id, SshTarget target,CancellationToken ct) => WithNode(id,
+        node => deployment.Enqueue(node, target, Developer, Login,ct));
 
     [HttpGet("jobs")]
     public IActionResult Jobs() => Ok(deployment.Jobs().Where(x =>

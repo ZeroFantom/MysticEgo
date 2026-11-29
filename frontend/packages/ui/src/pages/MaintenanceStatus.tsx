@@ -6,7 +6,7 @@ export type Maintenance={installed:boolean;workerState?:string;source?:string;so
 const endpoint='/managed/infrastructure-maintenance';
 export const names:Record<string,string>={worker:'Служба обслуживания Orchestra',orchestra:'Orchestra',docker:'Docker / Compose',lmstudio:'LM Studio',voice:'Распознавание речи','postgres-service':'Служба PostgreSQL',database:'Текущая база'};
 export const labels:Record<string,string>={checking:'Проверяется',available:'Готово',repairing:'Восстановление',degraded:'Требует внимания',external:'Заданная конфигурация',disabled:'Отключено'};
-export const useMaintenance=()=>{const {api}=useApp();return useRemote(()=>api.request<Maintenance>(endpoint),[api],10000)};
+export const useMaintenance=()=>{const {api}=useApp();return useRemote(()=>api.request<Maintenance>(endpoint),[api],10000,true)};
 export function workerMessage(value:Maintenance){
   if(value.workerState==='missing')return 'Служба обслуживания не обнаружена. Обновление Orchestra устанавливает её автоматически.';
   if(value.workerState==='unreachable')return 'Локальный сокет занят или недоступен. Проверка будет повторена.';

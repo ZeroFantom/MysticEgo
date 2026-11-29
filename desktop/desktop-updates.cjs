@@ -128,14 +128,18 @@ function installation(root,product,platform){
  if(!version(installed)||path.basename(parent)!==product)return null;
  return {installed,parent};
 }
-function launchAfterExit(app,target){
+function launchAfterExit(app,target,product){
  const env={...process.env};
  for(const key of ['CLOUDDESK_BUNDLE_ROOT','CLOUDDESK_DOTNET','CLOUDDESK_ELECTRON','CLOUDDESK_RUNTIME_DIR','MYSTICEGO_DOTNET','ELECTRON_RUN_AS_NODE'])delete env[key];
  const start=()=>{
   let child;
   if(process.platform==='win32'){
    const quote=s=>"'"+s.replaceAll("'","''")+"'";
-   const script='Wait-Process -Id '+process.pid+' -ErrorAction SilentlyContinue; Start-Process -FilePath '+quote(path.join(target,'launch.cmd'));
+   const stationArgs={AuditDesktop:'',AgentDesktop:'--agent-desktop',LocalDesktop:'--local-desktop'};
+   const gui=Object.hasOwn(stationArgs,product)&&require('node:fs').existsSync(path.join(target,'launch-gui-v1'));
+   const launcher=path.join(target,gui?'AuditDesktop.exe':'launch.cmd');
+   const args=gui&&stationArgs[product]?' -ArgumentList '+quote(stationArgs[product]):'';
+   const script='Wait-Process -Id '+process.pid+' -ErrorAction SilentlyContinue; Start-Process -FilePath '+quote(launcher)+' -WorkingDirectory '+quote(target)+args;
    child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{detached:true,stdio:'ignore',windowsHide:true,env});
   }else{
    child=spawn('/bin/bash',['-c','for i in {1..100}; do kill -0 "$1" 2>/dev/null || break; sleep 0.2; done; kill -0 "$1" 2>/dev/null && exit 1; exec "$2"','update',String(process.pid),path.join(target,'launch.sh')],{detached:true,stdio:'ignore',env});
@@ -212,7 +216,7 @@ function createUpdateController({app,root,product,platform=process.platform,arch
    if(!(await fs.lstat(launcher)).isFile())throw Error('New installation launcher missing');
    if(!safe())return status();
    restarting=true;phase='restarting';error='';
-   cancelLaunch=relaunch(app,target);
+   cancelLaunch=relaunch(app,target,product);
    app.quit();
   }catch(e){cancelRestart(e);}
   return status();

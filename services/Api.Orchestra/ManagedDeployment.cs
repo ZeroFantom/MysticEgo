@@ -13,7 +13,7 @@ public sealed record SshTarget(string Host, string User, int Port = 22, string O
 public sealed record SshPreflight(bool Ssh, bool Docker, string Detail, DateTimeOffset CheckedAt);
 public sealed record DeploymentJob(Guid Id, Guid NodeId, string Name, string Status, string Stage, DateTimeOffset At);
 
-public sealed class ManagedDeployment(ManagedNetwork network, NodeState state, IConfiguration config, ILogger<ManagedDeployment> logger) : BackgroundService
+public sealed class ManagedDeployment(ManagedNetwork network, NodeState state, IConfiguration config, ProviderDeploymentPolicy provider, ILogger<ManagedDeployment> logger) : BackgroundService
 {
     private readonly Channel<(ManagedNode Node, SshTarget Target, Guid Id, string Actor)> queue =
         Channel.CreateBounded<(ManagedNode, SshTarget, Guid, string)>(8);
@@ -27,6 +27,7 @@ public sealed class ManagedDeployment(ManagedNetwork network, NodeState state, I
     public async Task<SshPreflight> Preflight(ManagedNode node, SshTarget target, bool developer, CancellationToken ct)
     {
         Validate(node, target, developer);
+        await provider.Require(node,target,ct);
         var script = target.Os == "windows"
             ? "if (Get-Command docker -ErrorAction SilentlyContinue) { docker info --format '{{.ServerVersion}}' 2>$null; if ($LASTEXITCODE -eq 0) { Write-Output 'MYSTIC_DOCKER_READY' } }; Write-Output 'MYSTIC_SSH_READY'"
             : "if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then echo MYSTIC_DOCKER_READY; fi; echo MYSTIC_SSH_READY";
@@ -45,11 +46,12 @@ public sealed class ManagedDeployment(ManagedNetwork network, NodeState state, I
         }
     }
 
-    public DeploymentJob Enqueue(ManagedNode node, SshTarget target, bool developer, string actor)
+    public async Task<DeploymentJob> Enqueue(ManagedNode node, SshTarget target, bool developer, string actor,CancellationToken ct)
     {
         Validate(node, target, developer);
         if (node.Kind != "global" || !developer) throw new NodeApiException(403, "Оркестр развёртывает только Global.");
         if (!node.Enabled) throw new NodeApiException(409, "Узел отключён.");
+        await provider.Require(node,target,ct);
         if (node.Kind is "local" or "agent" && network.Parent(node) is { } parent && network.Report(parent.Id) is null)
             throw new NodeApiException(409, "Дождитесь подключения родительского узла.");
         if (node.Mode == "docker" && target.Os != "linux")
@@ -91,6 +93,7 @@ public sealed class ManagedDeployment(ManagedNetwork network, NodeState state, I
                 var check = await Preflight(node, target, true, ct);
                 if (!check.Ssh || node.Mode == "docker" && !check.Docker)
                     throw new NodeApiException(409, check.Ssh ? "Docker Engine не отвечает на целевом узле." : check.Detail);
+                await provider.Require(node,target,ct);
                 await Push(node, target, id, ct);
                 Set(id, "succeeded", "Узел отправил отчёт о готовности");
                 state.Log(actor, "deployment.run", node.Id.ToString(), true, $"{node.Kind} · {node.Mode}");
@@ -192,10 +195,7 @@ public sealed class ManagedDeployment(ManagedNetwork network, NodeState state, I
             !Regex.IsMatch(target.User, "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$") ||
             !Regex.IsMatch(target.Host, "^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$"))
             throw new NodeApiException(400, "Введите имя или IPv4-адрес сервера, имя SSH-пользователя и порт.");
-        var allowed = config.GetSection("Managed:SshTargets").Get<string[]>() ?? [];
-        if (!developer && !allowed.Contains(Endpoint(target), StringComparer.OrdinalIgnoreCase) ||
-            !new Uri(node.PublicUrl).Host.Equals(target.Host, StringComparison.OrdinalIgnoreCase) && !allowed.Contains(Endpoint(target), StringComparer.OrdinalIgnoreCase))
-            throw new NodeApiException(403, "Укажите SSH-адрес узла из профиля или разрешённый адрес из настроек Оркестра.");
+        if(!developer)throw new NodeApiException(403,"Требуется доступ разработчика.");
     }
 
     private static string Endpoint(SshTarget target) => $"{target.User}@{target.Host}";

@@ -24,6 +24,7 @@ export class NodeApi {
       if(!response.ok){
         const text=await response.text(); let description=text.slice(0,300);
         try{const parsed=JSON.parse(text);description=parsed.error||parsed.detail||parsed.message||parsed.title||description}catch{}
+        if([502,503,504].includes(response.status)&&(!description||/^\s*</.test(description)))description='Сервер временно недоступен (HTTP '+response.status+').';
         throw new ApiError(response.status,description||('HTTP '+response.status));
       }
       if(response.status===204)return undefined as T;

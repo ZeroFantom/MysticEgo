@@ -1,7 +1,7 @@
 import {DashboardHero} from '../components/DashboardHero';
 import {useEffect,useState,type FormEvent} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
-import {ArrowRight,Check,Cloud,Download,HardDrive,House,Server,Terminal} from 'lucide-react';
+import {ArrowRight,Check,Cloud,Download,HardDrive,House,Server} from 'lucide-react';
 import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner,Badge} from '../components/primitives';
 import {useNetwork,kindNames,online,type Kind,type NodeStatus,type NetworkContext} from './Network';
@@ -10,6 +10,7 @@ type Application={id:string;name:string;applicant:string;description:string;stat
 type Job={id:string;nodeId:string;name:string;status:string;stage:string;at:string};
 type Preflight={ssh:boolean;docker:boolean;detail:string;checkedAt:string};
 type Target={host:string;user:string;port:number;os:'linux'|'windows'};
+type ProviderTarget=Target&{provider:string;serverId:number};
 const ports={global:5100,local:5200,agent:5300,audit:5350,orchestra:5500};
 const roleNames={global:'Тестовый клуб',local:'Основная площадка',agent:'Игровой ПК',audit:'Личный ПК',orchestra:'Оркестр'};
 const jobNames:Record<string,string>={queued:'В очереди',running:'В процессе',succeeded:'Готово',failed:'Ошибка',interrupted:'Прервано'};
@@ -62,14 +63,15 @@ export function OrganizationRequests({overview=false}:{overview?:boolean}){
 function RemoteLaunch({selected,refresh}:{selected:NodeStatus;refresh:()=>void}){
   const {api,session}=useApp();
   const {node}=selected;
-  const [target,setTarget]=useState<Target>({host:node.publicUrl?new URL(node.publicUrl).hostname:'',user:'',port:22,os:'linux'});
+  const verified=useRemote(()=>node.kind==='global'?api.request<ProviderTarget>(`/managed/nodes/${node.id}/deployment-target`):Promise.resolve(null),[api,node.id,node.kind]);
+  const target=verified.value;
   const [monitor,setMonitor]=useState(false);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [error,setError]=useState('');
-  const isComplete=Boolean(target.host&&target.user&&target.port>0);
+  const isComplete=Boolean(target&&!verified.error&&target.host&&target.user&&target.port>0);
   const check=useRemote(()=>monitor&&isComplete?api.request<Preflight>(`/managed/nodes/${node.id}/preflight`,{method:'POST',body:JSON.stringify(target)}):Promise.resolve(null),
-    [api,node.id,target,monitor,isComplete],monitor?8000:0);
+    [api,node.id,target,monitor,isComplete]);
   async function download(){
     setError('');setBusy(true);
     try{
@@ -81,13 +83,10 @@ function RemoteLaunch({selected,refresh}:{selected:NodeStatus;refresh:()=>void})
     finally{setBusy(false)}
   }
   async function deploy(event:FormEvent){
-    event.preventDefault();setError('');setBusy(true);
+    event.preventDefault();if(!target||verified.error)return;setError('');setBusy(true);
     try{await api.request(`/managed/nodes/${node.id}/deploy`,{method:'POST',body:JSON.stringify(target)});setMessage('Задание принято. Ход запуска отображается ниже.');refresh()}
     catch(error){setError(String(error))}
     finally{setBusy(false)}
-  }
-  function update<K extends keyof Target>(key:K,value:Target[K]){
-    setTarget(current=>({...current,[key]:value}));setMonitor(false);setMessage('');
   }
   return <Panel title={'Запуск · '+node.name} aside={<Badge ok={online(selected)} text={online(selected)?'В сети':'Ожидает отчёта'}/>}>
     <ErrorBanner text={error||check.error}/>
@@ -99,16 +98,14 @@ function RemoteLaunch({selected,refresh}:{selected:NodeStatus;refresh:()=>void})
         <button className="btn secondary" disabled={busy} onClick={()=>void download()}><Download size={17}/> Скачать конфигурацию узла</button>
       </div>}
       {node.kind==='global'&&<form className="stack install-option" onSubmit={deploy}>
-        <h3><Terminal size={17}/> Через SSH</h3>
-        <div className="form-pair"><label>Хост<input value={target.host} required onChange={event=>update('host',event.target.value)}/></label>
-          <label>Порт<input type="number" min={1} max={65535} required value={target.port||''} onChange={event=>update('port',Number(event.target.value))}/></label></div>
-        <div className="form-pair"><label>Пользователь<input value={target.user} required onChange={event=>update('user',event.target.value)}/></label>
-          <label>Система<select value={target.os} onChange={event=>update('os',event.target.value as Target['os'])}>
-            <option value="linux">Linux x64</option>{node.mode==='native'&&<option value="windows">Windows x64</option>}</select></label></div>
+        <h3><Cloud size={17}/> Сервер подключённого провайдера</h3>
+        <ErrorBanner text={verified.error}/>
+        {target&&!verified.error?<div className="stack"><strong>Timeweb · VPS #{target.serverId}</strong><span>{target.host} · {target.os} · SSH {target.user}:{target.port}</span><Badge ok={true} text="Подтверждён провайдером"/></div>:<p className="footnote">{verified.loading?'Проверяем VPS…':'Привяжите Global к доступному серверу через настройки провайдера. Внешние SSH-адреса не принимаются.'}</p>}
+        <button type="button" className="btn secondary" disabled={verified.loading} onClick={()=>{setMonitor(false);verified.reload()}}>Проверить сервер провайдера</button>
         <small className="footnote">Используются SSH-ключ Оркестра и отпечаток сервера из known_hosts.</small>
         <div className="row-actions"><button type="button" className="btn secondary" disabled={!isComplete} onClick={()=>setMonitor(value=>!value)}>
-          {monitor?'Остановить проверку':'Проверять SSH и Docker'}</button>
-          <button className="btn" disabled={busy||!check.value?.ssh||node.mode==='docker'&&!check.value?.docker}>Развернуть</button>
+          {monitor?'Сбросить проверку':'Проверить SSH и Docker'}</button>
+          <button className="btn" disabled={busy||!isComplete||!check.value?.ssh||node.mode==='docker'&&!check.value?.docker}>Развернуть</button>
         </div>
         {monitor&&isComplete&&<div className="row-actions" role="status">
           <Badge ok={check.value?.ssh===true} text={check.loading?'Проверяем SSH…':check.value?.ssh?'SSH отвечает':'SSH недоступен'}/>

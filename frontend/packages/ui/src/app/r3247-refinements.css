@@ -1,4 +1,4 @@
-/* R3.2.47: shared appearance tokens, no second theme. */
+/* R3.2.47: use existing appearance palette, not a second theme. */
 .mystic-language-menu{position:relative;min-width:0;color:var(--mystic-ink,var(--ink))}
 .mystic-language-menu summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:8px 11px;border:1px solid var(--mystic-line,var(--line));border-radius:10px;background:var(--mystic-surface,var(--surface));white-space:nowrap}
 .mystic-language-menu summary::-webkit-details-marker{display:none}
@@ -9,19 +9,22 @@
 .friend-qr-dialog{width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;background:var(--mystic-surface,var(--surface));color:var(--mystic-ink,var(--ink));border:1px solid var(--mystic-line,var(--line));border-radius:18px}
 .friend-qr-dialog .qr-paper{width:max-content;max-width:100%;margin:16px auto;padding:8px;background:white;border-radius:14px}
 .friend-qr-dialog input{width:100%;min-width:0}.friend-qr-dialog .row-actions{margin-top:16px}
-.friend-qr-dialog::backdrop{background:#100d19b3;backdrop-filter:blur(5px)}
 .infra-status-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))!important;align-items:stretch}
 .infra-status-grid .infra-status-card{min-width:0;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
-.infra-status-card>.infra-report-actions,.infra-status-card>small{margin-top:auto}
+.infra-status-card>.infra-report-actions{margin-top:auto}.infra-status-card>small{margin-top:auto}
 .infra-service-table{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:12px}
 .infra-service-table table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .infra-service-table :is(td,th){padding:12px;text-align:start;border-bottom:1px solid var(--line);white-space:nowrap}
 .infra-service-table tbody tr:last-child td{border-bottom:0}
-.runtime-test-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
-.graph-node-search{display:grid;gap:8px;margin:12px 0;max-width:440px}.graph-node-results{display:flex;flex-wrap:wrap;gap:6px}.control-graph-nav .active{border-color:var(--mystic-primary);color:var(--mystic-primary)}
 @media(max-width:520px){.presentation-compact .mystic-language-menu summary span{max-width:64px;overflow:hidden;text-overflow:ellipsis}.runtime-test-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Ambient motion only in the immersive mode; never animate layout or intercept input. */
 @keyframes r3247-surface-light{from{background-position:0% 50%}to{background-position:100% 50%}}
 @media(prefers-reduced-motion:no-preference){
  :root[data-interface=immersive][data-ui-motion=normal] .mystic-workspace :is(.infra-status-card,.runtime-test-tile){background-image:linear-gradient(115deg,transparent 15%,color-mix(in srgb,var(--mystic-primary) 7%,transparent) 48%,transparent 80%);background-size:220% 100%;animation:r3247-surface-light 18s ease-in-out infinite alternate}
 }
 :root[data-ui-motion=off] .mystic-workspace :is(.infra-status-card,.runtime-test-tile){animation:none!important}
+.runtime-test-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+.friend-qr-dialog::backdrop{background:#100d19b3;backdrop-filter:blur(5px)}
+
+.graph-node-search{display:grid;gap:8px;margin:12px 0;max-width:440px}.graph-node-results{display:flex;flex-wrap:wrap;gap:6px}.control-graph-nav .active{border-color:var(--mystic-primary);color:var(--mystic-primary)}

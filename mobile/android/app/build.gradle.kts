@@ -1,5 +1,15 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 kotlin { jvmToolchain(17) }
+// Release candidates carry the exact ecosystem tag and an explicitly approved
+// monotonically increasing Android version code. Local/debug defaults are unchanged.
+val candidateTag = providers.gradleProperty("mysticegoReleaseTag").orNull
+val candidateCodeRaw = providers.gradleProperty("mysticegoReleaseCode").orNull
+val candidateCode = candidateCodeRaw?.toIntOrNull()
+require((candidateTag == null) == (candidateCodeRaw == null)) { "Provide both Android release tag and code" }
+if (candidateTag != null) {
+    require(Regex("^v[0-9]+\\.[0-9]+\\.[0-9]+-beta\\.[0-9]+-r[0-9]+(\\.[0-9]+)+$").matches(candidateTag)) { "Invalid MysticEgo release tag" }
+    require(candidateCode != null && candidateCode in 2..2100000000) { "Invalid Android release code" }
+}
 android {
     namespace = "ru.isdarkline.mysticego"
     compileSdk = 36
@@ -7,8 +17,8 @@ android {
         applicationId = "ru.isdarkline.mysticego"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-alpha.1"
+        versionCode = candidateCode ?: 1
+        versionName = candidateTag ?: "0.1.0-alpha.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

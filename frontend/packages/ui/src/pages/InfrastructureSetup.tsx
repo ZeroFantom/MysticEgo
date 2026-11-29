@@ -35,7 +35,7 @@ export function InfrastructureSetup({initial='monitoring',allowed,title='Раз�
     event.preventDefault();
     if(selected==='@local'&&['postgres','postgres-native'].includes(component)&&(bind!=='127.0.0.1'||cidr!=='127.0.0.1/32'||secret)){setError('Локальный установщик использует loopback и автоматически генерирует пароли. Для другой сети используйте доверенный SSH.');return;}
     if(selected==='@local'&&component==='monitoring'&&url.trim()){setError('Для локального мониторинга оставьте адрес пустым. Внешний источник настраивается через доверенный SSH.');return;}
-    if(!selected||busy||!window.confirm(`Установить «${items.find(([id])=>id===component)?.[1]}» на ${targetName(selected)}?`))return;
+    if(!selected||busy||state.loading||state.error||!window.confirm(`Установить «${items.find(([id])=>id===component)?.[1]}» на ${targetName(selected)}?`))return;
     setBusy(true);setError('');
     try {
       await api.request(endpoint,{method:'POST',body:JSON.stringify({
@@ -46,11 +46,8 @@ export function InfrastructureSetup({initial='monitoring',allowed,title='Раз�
     finally {setBusy(false);}
   }
 
-  if(!state.value)return state.error?<Panel title={t("Развёртывание инфраструктуры")}>
-    <p>{t("Развёртывание доступно главному разработчику.")}</p><ErrorBanner text={state.error}/>
-  </Panel>:null;
-
   return <Panel title={t(title)}>
+    <div className="infra-connection-status" role="status">{state.error?t(state.stale?'Связь прервана. Показаны последние полученные данные.':'Сервер недоступен. Повторяем проверку.') : t(state.loading?'Проверяем…':'Связь с сервером установлена')}{state.stale&&state.lastSuccess!==null&&<small> · {new Date(state.lastSuccess).toLocaleTimeString()}</small>}</div>
     <form className="stack" onSubmit={install}>
       <label>{t("Компонент")}<select aria-label={t("Компонент")} value={component} onChange={e=>{setComponent(e.target.value);setSecret('');setUrl('');setRole(e.target.value==='prepare-postgres'?'orchestra':'panel-data')}}>
         {options.map(([id,label])=><option key={id} value={id}>{t(label)}</option>)}</select></label>
@@ -77,9 +74,9 @@ export function InfrastructureSetup({initial='monitoring',allowed,title='Раз�
         <input type="password" autoComplete="off" pattern="[a-f0-9]{64}" placeholder="64 строчных hex-символа"
           required={needsSecret} value={secret} onChange={e=>setSecret(e.target.value)}/>
       </label>}
-      <button className="btn" disabled={!selected||busy||state.loading||state.value.run?.status==='running'}>{t('Подтвердить установку')}</button>
+      <button className="btn" disabled={!selected||busy||state.loading||!!state.error||state.value?.run?.status==='running'}>{t('Подтвердить установку')}</button>
     </form>
-    {state.value.run&&(!allowed||allowed.includes(state.value.run.component))&&<div role="status"><p>{state.value.run.target} · {t({running:'Установка выполняется',done:'Установлено',failed:'Ошибка установки'}[state.value.run.status])}</p><OperationProgress running={state.value.run.status==='running'} label={state.value.run.message}/><pre className="output">{t(state.value.run.message)}</pre></div>}
+    {state.value?.run&&(!allowed||allowed.includes(state.value.run.component))&&<div role="status"><p>{state.value.run.target} · {t({running:'Установка выполняется',done:'Установлено',failed:'Ошибка установки'}[state.value.run.status])}</p><OperationProgress running={state.value.run.status==='running'} label={state.value.run.message}/><pre className="output">{t(state.value.run.message)}</pre></div>}
     <ErrorBanner text={error||state.error}/>
   </Panel>;
 }

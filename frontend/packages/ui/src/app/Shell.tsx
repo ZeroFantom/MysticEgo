@@ -318,8 +318,11 @@ function MysticAppContent({mode,defaultApi}:{mode:NodeMode;title:string;defaultA
     authUrl:runtime.authUrl||(import.meta.env.DEV?(import.meta.env.VITE_AUTH_URL||'http://127.0.0.1:5400'):location.origin)
   });
   const [guestToken,setGuestToken]=useState('');
-  const api=useMemo(()=>new NodeApi(session.url,()=>session.token),[session.url,session.token]);
   const scope=accountScope(session,mode,portal);
+  // Keep polling subscriptions stable across token rotation, but never share an API client between accounts.
+  const connection=useMemo(()=>{const credentials={token:session.token};return {credentials,api:new NodeApi(session.url,()=>credentials.token)}},[session.url,session.authUrl,scope||session.token]);
+  connection.credentials.token=session.token;
+  const api=connection.api;
   const profile=useRemote(async()=>session.token?{scope,account:await api.request<PersonalAccount>('/collective/me')}:null,[api,scope]);
   useLayoutEffect(()=>initPalette(scope),[scope]);
   useAccountPresentation(session.authUrl,session.token,scope,value=>applyAccountAppearance(scope,value));
