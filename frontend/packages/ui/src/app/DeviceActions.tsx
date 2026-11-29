@@ -7,7 +7,7 @@ import {useLocale} from './presentation';
 import {browserKind} from './browserPolicy';
 import {advertisedActions,actionLabels,isAction,navigationActions,nativeActionLink,type DeviceAction} from './deviceActionPolicy';
 import './device-actions.css';
-import {stageAvatar,validSnapshot,type Snapshot,type Destination} from '../avatar/avatarTransferState';
+import {stageAvatar,clearPendingAvatar,validSnapshot,type Snapshot,type Destination} from '../avatar/avatarTransferState';
 import {isAndroidBrowser} from './androidLaunch';
 
 type SessionRow={id:string|null;current?:boolean;ready?:boolean;device?:SessionDevice;userAgent?:string;actions?:string[]};
@@ -33,6 +33,7 @@ export function DeviceActions(){
  }
  function stop(){epoch.current++;setEnabled(false);setLocal(null);setItems([]);setSessions([]);setTarget('');setBusy(false);void audio.current?.close().catch(()=>{});audio.current=null}
  useEffect(()=>{stop()},[preferenceScope,session.token,eligible]);
+ useEffect(()=>()=>clearPendingAvatar(preferenceScope),[preferenceScope]);
  useEffect(()=>{
   if(!eligible||!enabled)return;const controller=new AbortController();let timer:number|undefined;
   async function poll(){try{if(document.hidden)return;await call('device-actions/presence',{enabled:true,actions:advertised},controller.signal);const [s,a]=await Promise.all([mcp('device.list',{},controller.signal),call('device-actions',undefined,controller.signal)]);if(!controller.signal.aborted){setSessions(s);setItems(a)}}catch{if(!controller.signal.aborted)setMessage('Не удалось обновить список запросов.')}finally{if(!controller.signal.aborted)timer=window.setTimeout(poll,12000)}}
