@@ -44,6 +44,7 @@ internal static class RecoveryPostgresSmoke
                 new RefreshToken{UserId=outsider.Id,SessionId=otherSession,Token="fixture-outsider",ExpiresAt=now.AddDays(3)});
             await db.SaveChangesAsync();
             // Reproduce the preceding schema only in the verified empty, dedicated fixture database.
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE dark_identity_recovery_proofs");
             await db.Database.ExecuteSqlRawAsync("DROP TABLE dark_identity_recovery_reviews");
             await AccountSecuritySchema.UpgradeAsync(db,default);
             await AccountSecuritySchema.UpgradeAsync(db,default);
@@ -71,6 +72,23 @@ internal static class RecoveryPostgresSmoke
                 a.Decide(reviewer.Id,session,owner.Id,id,"ci-realm",pub,true,now.AddSeconds(1),default),
                 b.Decide(reviewer.Id,session,owner.Id,id,"ci-realm",pub,true,now.AddSeconds(1),default));
             if(decisions.Count(x=>x)!=1)throw new Exception("Concurrent review must record exactly one decision");
+        }
+        DarkIdentityRecoveryReviewLedger.ProofTicket ticket;
+        await using(var db=new AuthDbContext(options))
+        {
+            var ledger=new DarkIdentityRecoveryReviewLedger(db,reviewers);
+            ticket=await ledger.BeginProof(reviewer.Id,session,owner.Id,id,"ci-realm",pub,now.AddSeconds(2),default)??throw new Exception("Recovery proof fixture");
+        }
+        var signature=Convert.ToBase64String(key.SignData(Convert.FromBase64String(ticket.PayloadBase64),HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+        await using(var first=new AuthDbContext(options))
+        await using(var second=new AuthDbContext(options))
+        {
+            var a=new DarkIdentityRecoveryReviewLedger(first,reviewers);
+            var b=new DarkIdentityRecoveryReviewLedger(second,reviewers);
+            var consumed=await Task.WhenAll(
+                a.CompleteProof(reviewer.Id,session,owner.Id,id,"ci-realm",pub,signature,now.AddSeconds(3),default),
+                b.CompleteProof(reviewer.Id,session,owner.Id,id,"ci-realm",pub,signature,now.AddSeconds(3),default));
+            if(consumed.Count(x=>x)!=1)throw new Exception("Concurrent recovery proof must be consumed once");
         }
         await using(var db=new AuthDbContext(options))
         {
