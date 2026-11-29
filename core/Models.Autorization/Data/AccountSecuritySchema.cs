@@ -223,6 +223,7 @@ public static class AccountSecuritySchema
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_keys_UserId_Fingerprint" ON dark_identity_keys ("UserId","Fingerprint");
             CREATE TABLE IF NOT EXISTS dark_identity_challenges (
                 "Id" {guid} NOT NULL PRIMARY KEY,
+                "TargetMobileAgentId" {guid} NULL,
                 "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
                 "SessionId" {guid} NOT NULL,
                 "Kind" varchar(16) NOT NULL,
@@ -271,6 +272,25 @@ public static class AccountSecuritySchema
             );
             """;
         await db.Database.ExecuteSqlRawAsync(sql,ct);
+        if(db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE dark_identity_challenges ADD COLUMN IF NOT EXISTS \"TargetMobileAgentId\" uuid NULL",ct);
+        else
+        {
+            var connection=db.Database.GetDbConnection();var opened=connection.State!=ConnectionState.Open;
+            if(opened)await connection.OpenAsync(ct);
+            try
+            {
+                var found=false;
+                await using(var command=connection.CreateCommand())
+                {
+                    command.CommandText="PRAGMA table_info(dark_identity_challenges)";
+                    await using var reader=await command.ExecuteReaderAsync(ct);
+                    while(await reader.ReadAsync(ct))if(reader.GetString(1)=="TargetMobileAgentId")found=true;
+                }
+                if(!found)await db.Database.ExecuteSqlRawAsync("ALTER TABLE dark_identity_challenges ADD COLUMN \"TargetMobileAgentId\" TEXT NULL",ct);
+            }
+            finally{if(opened)await connection.CloseAsync();}
+        }
         // Older pilot keys lack a proven realm. Leave them unbound; never silently promote.
         if(db.Database.IsNpgsql())
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE dark_identity_keys ADD COLUMN IF NOT EXISTS \"Realm\" varchar(128) NULL",ct);

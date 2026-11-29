@@ -17,6 +17,7 @@ public sealed class DarkIdentityChallenge
     public Guid Id {get;set;}
     public Guid UserId {get;set;}
     public Guid SessionId {get;set;}
+    public Guid? TargetMobileAgentId {get;set;}
     public string Kind {get;set;}="";
     public string Fingerprint {get;set;}="";
     public string PublicKey {get;set;}="";

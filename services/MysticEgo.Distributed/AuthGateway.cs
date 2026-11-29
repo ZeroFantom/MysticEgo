@@ -22,7 +22,7 @@ internal static class AuthGateway
         foreach (var action in new[] { "sessions", "sessions/current", "consents", "device-actions", "mobile-agent/devices", "mobile-agent/history", "dark-identity" })
             app.MapGet("/api/auth/" + action, (HttpContext context, IHttpClientFactory clients) =>
                 Forward(context, clients, node.AuthUrl, action)).RequireAuthorization();
-        foreach (var action in new[] { "sessions/revoke-others", "consents", "device-grants/revoke", "device-grants/approve", "qr/inspect", "qr/approve", "device-actions/mcp", "device-actions/decide", "device-actions/presence", "device-actions/cancel", "mobile-agent/ticket", "mobile-agent/revoke", "mobile-agent/mcp", "dark-identity/begin", "dark-identity/complete", "dark-identity/revoke", "dark-identity/presence/begin", "dark-identity/presence/complete" })
+        foreach (var action in new[] { "sessions/revoke-others", "consents", "device-grants/revoke", "device-grants/approve", "qr/inspect", "qr/approve", "device-actions/mcp", "device-actions/decide", "device-actions/presence", "device-actions/cancel", "mobile-agent/ticket", "mobile-agent/revoke", "mobile-agent/mcp", "dark-identity/begin", "dark-identity/complete", "dark-identity/revoke", "dark-identity/presence/begin", "dark-identity/presence/complete", "dark-identity/presence/status" })
             app.MapPost("/api/auth/" + action, (HttpContext context, IHttpClientFactory clients) =>
                 Forward(context, clients, node.AuthUrl, action)).RequireAuthorization();
         app.MapPost("/api/auth/sessions/{id:guid}/revoke", (Guid id, HttpContext context, IHttpClientFactory clients) =>

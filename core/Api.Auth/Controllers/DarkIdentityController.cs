@@ -14,7 +14,8 @@ namespace Api.Auth.Controllers;
 public sealed class DarkIdentityController(AuthDbContext db,DarkIdentityRegistry registry,IPasswordHasher passwords,IConfiguration configuration):BaseApiController
 {
     public sealed record BeginInput(string PublicKey,string Password);
-    public sealed record PresenceInput(Guid KeyId,string Password);
+    public sealed record PresenceInput(Guid KeyId,string Password,Guid? TargetId=null);
+    public sealed record DeliveryStatusInput(Guid Id);
     public sealed record CompleteInput(Guid Id,string Signature,string Password);
     public sealed record RevokeInput(Guid Id,string Password);
     // Explicit isolated pilot. A client-supplied kind, role, realm or attestation is never accepted.
@@ -39,8 +40,10 @@ public sealed class DarkIdentityController(AuthDbContext db,DarkIdentityRegistry
     {
         var account=await Account(ct);if(account is not {} a)return Unauthorized();
         var enabled=PilotAllowed(configuration,a.Owner);
+        var now=DateTime.UtcNow;
+        var devices=enabled?await db.AccountMobileAgents.AsNoTracking().Where(x=>x.UserId==a.Owner&&x.RevokedUtc==null).OrderByDescending(x=>x.LastSeenUtc).Take(40).Select(x=>new{x.Id,x.Name,ready=x.LastSeenUtc>now.AddSeconds(-35)}).ToListAsync(ct):null;
         return Ok(new {enrollmentEnabled=enabled,presenceTestEnabled=enabled,loginEnabled=false,recoveryEnabled=false,authorityEnabled=false,
-            pilotOwner=enabled?(Guid?)a.Owner:null,pilotRealm=enabled?configuration["DarkIdentity:Realm"]:null,managementOrigin=ValidOrigin(configuration["DarkIdentity:ManagementOrigin"])?configuration["DarkIdentity:ManagementOrigin"]:null,keys=await registry.List(a.Owner,ct)});
+            pilotOwner=enabled?(Guid?)a.Owner:null,pilotRealm=enabled?configuration["DarkIdentity:Realm"]:null,managementOrigin=ValidOrigin(configuration["DarkIdentity:ManagementOrigin"])?configuration["DarkIdentity:ManagementOrigin"]:null,deliveryDevices=devices,keys=await registry.List(a.Owner,ct)});
     }
     [HttpPost("begin"),EnableRateLimiting("dark-identity-pilot"),RequestSizeLimit(4096)]
     public async Task<IActionResult> Begin(BeginInput input,CancellationToken ct)
@@ -66,8 +69,19 @@ public sealed class DarkIdentityController(AuthDbContext db,DarkIdentityRegistry
         if(CurrentUserId is not Guid owner||!PilotAllowed(configuration,owner))return NotFound();
         if(!ManagementOrigin())return Forbid();
         var account=await Account(ct,input.Password,true);if(account is not {} a)return Unauthorized();
-        var ticket=await registry.BeginPresence(a.Owner,a.Session,input.KeyId,configuration["DarkIdentity:Realm"]!,DateTime.UtcNow,ct);
-        return ticket is null?Conflict():Ok(ticket);
+        var ticket=await registry.BeginPresence(a.Owner,a.Session,input.KeyId,configuration["DarkIdentity:Realm"]!,DateTime.UtcNow,ct,input.TargetId);
+        if(ticket is null)return Conflict();
+        if(input.TargetId.HasValue)return Ok(new {ticket.Id,ticket.ExpiresUtc,delivery=true});
+        return Ok(ticket);
+    }
+    [HttpPost("presence/status"),RequestSizeLimit(1024)]
+    public async Task<IActionResult> DeliveryStatus(DeliveryStatusInput input,CancellationToken ct)
+    {
+        if(CurrentUserId is not Guid owner||!PilotAllowed(configuration,owner))return NotFound();
+        if(!ManagementOrigin())return Forbid();
+        var account=await Account(ct);if(account is not {} a)return Unauthorized();
+        var state=await registry.DeliveryState(a.Owner,a.Session,input.Id,configuration["DarkIdentity:Realm"]!,DateTime.UtcNow,ct);
+        return state is null?NotFound():Ok(new {input.Id,state,authorityGranted=false});
     }
     [HttpPost("presence/complete"),EnableRateLimiting("dark-identity-pilot"),RequestSizeLimit(4096)]
     public async Task<IActionResult> CompletePresence(CompleteInput input,CancellationToken ct)

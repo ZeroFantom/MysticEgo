@@ -17,7 +17,7 @@ public sealed class DarkIdentityRegistry(AuthDbContext db)
     public Task<List<Candidate>> List(Guid owner,CancellationToken ct)
         =>db.DarkIdentityKeys.AsNoTracking().Where(x=>x.UserId==owner).OrderByDescending(x=>x.CreatedUtc).Take(100)
             .Select(x=>new Candidate(x.Id,x.Kind,x.Fingerprint,x.CreatedUtc,x.RevokedUtc,x.Realm)).ToListAsync(ct);
-    private static byte[] Payload(DarkIdentityChallenge row)=>DarkIdentityProof.Payload(row.Realm,row.UserId,row.SessionId,row.Id,row.Kind,row.Fingerprint,row.Nonce,DateTime.SpecifyKind(row.ExpiresUtc,DateTimeKind.Utc));
+    private static byte[] Payload(DarkIdentityChallenge row)=>DarkIdentityProof.Payload(row.Realm,row.UserId,row.SessionId,row.Id,row.Kind,row.Fingerprint,row.Nonce,DateTime.SpecifyKind(row.ExpiresUtc,DateTimeKind.Utc),row.TargetMobileAgentId);
     public async Task<Ticket?> Begin(Guid owner,Guid session,string realm,string kind,string publicKey,DateTime now,CancellationToken ct)
     {
         if(now.Kind!=DateTimeKind.Utc||owner==Guid.Empty||session==Guid.Empty||!DarkIdentityProof.ValidRealm(realm)||kind!="mobile"||!DarkIdentityProof.CanonicalKey(publicKey,out var fingerprint)||!await Active(owner,session,now,ct))return null;
@@ -45,30 +45,55 @@ public sealed class DarkIdentityRegistry(AuthDbContext db)
     }
     // Presence receipt is a test result only, not an authentication grant or reusable capability.
     public sealed record PresenceReceipt(Guid ChallengeId,string Fingerprint,DateTime VerifiedUtc);
-    public async Task<Ticket?> BeginPresence(Guid owner,Guid session,Guid keyId,string realm,DateTime now,CancellationToken ct)
+    public async Task<Ticket?> BeginPresence(Guid owner,Guid session,Guid keyId,string realm,DateTime now,CancellationToken ct,Guid? target=null)
     {
         if(now.Kind!=DateTimeKind.Utc||!DarkIdentityProof.ValidRealm(realm)||!await Active(owner,session,now,ct))return null;
         await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
         var key=await db.DarkIdentityKeys.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==keyId&&x.UserId==owner&&x.Kind=="mobile"&&x.Realm==realm&&x.RevokedUtc==null,ct);
-        if(key is null)return null;
+        if(key is null||target.HasValue&&!await db.AccountMobileAgents.AnyAsync(a=>a.Id==target.Value&&a.UserId==owner&&a.RevokedUtc==null&&a.LastSeenUtc>now.AddSeconds(-35),ct))return null;
         await db.DarkIdentityChallenges.Where(x=>x.UserId==owner&&x.ExpiresUtc<=now).ExecuteDeleteAsync(ct);
         if(await db.DarkIdentityChallenges.CountAsync(x=>x.UserId==owner&&x.ExpiresUtc>now,ct)>=10)return null;
-        var row=new DarkIdentityChallenge{Id=Guid.NewGuid(),UserId=owner,SessionId=session,Realm=realm,Kind=DarkIdentityProof.PresenceKind,PublicKey=key.PublicKey,Fingerprint=key.Fingerprint,Nonce=Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),ExpiresUtc=now.AddMinutes(2)};
+        var row=new DarkIdentityChallenge{Id=Guid.NewGuid(),UserId=owner,SessionId=session,Realm=realm,Kind=target.HasValue?DarkIdentityProof.DeliveryKind:DarkIdentityProof.PresenceKind,TargetMobileAgentId=target,PublicKey=key.PublicKey,Fingerprint=key.Fingerprint,Nonce=Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),ExpiresUtc=now.AddMinutes(2)};
         db.DarkIdentityChallenges.Add(row);await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
         return new(row.Id,Convert.ToBase64String(Payload(row)),row.ExpiresUtc);
     }
-    public async Task<PresenceReceipt?> CompletePresence(Guid owner,Guid session,Guid id,string realm,string signature,DateTime now,CancellationToken ct)
+    public async Task<PresenceReceipt?> CompletePresence(Guid owner,Guid session,Guid id,string realm,string signature,DateTime now,CancellationToken ct,Guid? target=null)
     {
         if(now.Kind!=DateTimeKind.Utc||!DarkIdentityProof.ValidRealm(realm)||!await Active(owner,session,now,ct))return null;
         await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
-        var pending=db.DarkIdentityChallenges.Where(x=>x.Id==id&&x.Kind==DarkIdentityProof.PresenceKind&&x.UserId==owner&&x.SessionId==session&&x.Realm==realm&&x.ExpiresUtc>now&&x.ConsumedUtc==null);
+        var kind=target.HasValue?DarkIdentityProof.DeliveryKind:DarkIdentityProof.PresenceKind;
+        var pending=db.DarkIdentityChallenges.Where(x=>x.Id==id&&x.Kind==kind&&x.TargetMobileAgentId==target&&x.UserId==owner&&x.SessionId==session&&x.Realm==realm&&x.ExpiresUtc>now&&x.ConsumedUtc==null);
         var row=await pending.AsNoTracking().SingleOrDefaultAsync(ct);
         if(row is null||!DarkIdentityProof.Verify(row.PublicKey,Payload(row),signature))return null;
         if(await pending.Where(x=>db.DarkIdentityKeys.Any(k=>k.UserId==owner&&k.Kind=="mobile"&&k.Realm==realm&&k.Fingerprint==x.Fingerprint&&k.PublicKey==x.PublicKey&&k.RevokedUtc==null)&&
-            db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>now&&t.User!.IsActive))
+            db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>now&&t.User!.IsActive)&&
+            (!target.HasValue||db.AccountMobileAgents.Any(a=>a.Id==target.Value&&a.UserId==owner&&a.RevokedUtc==null)))
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ConsumedUtc,now),ct)!=1)return null;
         await tx.CommitAsync(ct);
         return new(row.Id,row.Fingerprint,now);
+    }
+    private IQueryable<DarkIdentityChallenge> Deliverable(Guid owner,Guid target,string realm,DateTime now)
+        =>db.DarkIdentityChallenges.Where(x=>x.UserId==owner&&x.TargetMobileAgentId==target&&x.Realm==realm&&x.Kind==DarkIdentityProof.DeliveryKind&&x.ExpiresUtc>now&&x.ConsumedUtc==null&&
+            db.AccountMobileAgents.Any(a=>a.Id==target&&a.UserId==owner&&a.RevokedUtc==null)&&
+            db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==x.SessionId&&t.ExpiresAt>now&&t.User!.IsActive)&&
+            db.DarkIdentityKeys.Any(k=>k.UserId==owner&&k.Realm==realm&&k.Kind=="mobile"&&k.Fingerprint==x.Fingerprint&&k.RevokedUtc==null));
+    public sealed record Delivery(Guid Id,string Action,string PayloadBase64,Guid Owner,string Realm,DateTime Expires);
+    public async Task<Delivery[]> PendingDelivery(Guid owner,Guid target,string realm,DateTime now,CancellationToken ct)
+        =>(await Deliverable(owner,target,realm,now).AsNoTracking().OrderBy(x=>x.ExpiresUtc).Take(10).ToListAsync(ct))
+            .Select(x=>new Delivery(x.Id,"darkidentity-presence",Convert.ToBase64String(Payload(x)),owner,realm,x.ExpiresUtc)).ToArray();
+    public async Task<PresenceReceipt?> CompleteDelivery(Guid owner,Guid target,Guid id,string realm,string signature,DateTime now,CancellationToken ct)
+    {
+        var session=await Deliverable(owner,target,realm,now).Where(x=>x.Id==id).Select(x=>(Guid?)x.SessionId).SingleOrDefaultAsync(ct);
+        return session.HasValue?await CompletePresence(owner,session.Value,id,realm,signature,now,ct,target):null;
+    }
+    public async Task<string?> DeliveryState(Guid owner,Guid session,Guid id,string realm,DateTime now,CancellationToken ct)
+    {
+        if(!await Active(owner,session,now,ct))return null;
+        var row=await db.DarkIdentityChallenges.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id&&x.UserId==owner&&x.SessionId==session&&x.Realm==realm&&x.Kind==DarkIdentityProof.DeliveryKind,ct);
+        if(row is null||!row.TargetMobileAgentId.HasValue)return null;
+        if(row.ConsumedUtc.HasValue)return "verified";
+        if(row.ExpiresUtc<=now)return "expired";
+        return await Deliverable(owner,row.TargetMobileAgentId.Value,realm,now).AnyAsync(x=>x.Id==id,ct)?"pending":"unavailable";
     }
     public async Task<bool> Revoke(Guid owner,Guid session,Guid id,DateTime now,CancellationToken ct)
     {
