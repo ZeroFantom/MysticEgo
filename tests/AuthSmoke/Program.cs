@@ -301,16 +301,16 @@ if(avatarQueue.ReportAvatarFrame(Guid.NewGuid(),deviceTarget,avatarOffer.Id,devi
 var avatarReceipt=avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarOffer.Id,deviceNow);
 if(avatarReceipt?.RenderReportedAt!=deviceNow||
    avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarOffer.Id,deviceNow.AddSeconds(1))?.RenderReportedAt!=deviceNow||
-   avatarQueue.List(deviceOwner,deviceSource,deviceNow).Single(x=>x.Id==avatarOffer.Id).RenderReportedAt!=deviceNow||
-   avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarOffer.Id,deviceNow.AddMinutes(3))!=null)
+   avatarQueue.List(deviceOwner,deviceSource,deviceNow.AddSeconds(1)).Single(x=>x.Id==avatarOffer.Id).RenderReportedAt!=deviceNow)
     throw new Exception("Avatar frame receipt lifecycle");
 if(deviceQueue.ReportAvatarFrame(deviceOwner,deviceTarget,deviceRequest.Id,deviceNow)!=null)
     throw new Exception("Non-avatar frame receipt");
-var avatarStale=avatarQueue.Handoff(deviceOwner,deviceSource,deviceTarget,avatarState,deviceNow)!;
-if(avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarStale.Id,deviceNow)!=null)
+var avatarStale=avatarQueue.Handoff(deviceOwner,deviceSource,deviceTarget,avatarState,deviceNow.AddSeconds(1))??throw new Exception("Avatar readiness fixture missing");
+if(avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarStale.Id,deviceNow.AddSeconds(1))!=null)
     throw new Exception("Unapproved avatar frame receipt");
-avatarQueue.Presence(deviceOwner,deviceTarget,false,deviceNow);
-if(avatarQueue.Decide(deviceOwner,deviceTarget,avatarStale.Id,true,deviceNow)!=null)throw new Exception("Avatar readiness revoked");
+avatarQueue.Presence(deviceOwner,deviceTarget,false,deviceNow.AddSeconds(1));
+if(avatarQueue.Decide(deviceOwner,deviceTarget,avatarStale.Id,true,deviceNow.AddSeconds(1))!=null)throw new Exception("Avatar readiness revoked");
+if(avatarQueue.ReportAvatarFrame(deviceOwner,deviceTarget,avatarOffer.Id,deviceNow.AddMinutes(3))!=null)throw new Exception("Expired avatar frame accepted");
 
 var capabilityQueue=new Models.Autorization.Services.DeviceActionQueue();
 if(capabilityQueue.Request(deviceOwner,deviceSource,deviceTarget,"signal-device",deviceNow)!=null)throw new Exception("Offline request accepted");
