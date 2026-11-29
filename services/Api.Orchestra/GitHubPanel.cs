@@ -17,6 +17,21 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
     private readonly Dictionary<string,(DateTimeOffset Until,JsonArray Data)> cache=new();
     private readonly Dictionary<bool,DateTimeOffset> rateCooldown=new();
 
+    private string lastPublication = "";
+
+    /// <summary>Refresh metadata after a verified publication. Repeated deliveries reuse the cache.</summary>
+    public async Task NotifyPublication(string tag, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (lastPublication == tag) return;
+            lastPublication = tag;
+            cache.Remove("releases");
+        }
+        finally { gate.Release(); }
+    }
+
     private string TokenFile => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(state.Options.DataPath))!, "github-read-token");
     private string? EnvironmentToken => config["PanelGitHub:Token"];
 

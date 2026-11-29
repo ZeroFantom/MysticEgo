@@ -1,3 +1,4 @@
+import time
 import importlib.util
 import json
 from pathlib import Path
@@ -158,7 +159,7 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_event_queue_bootstrap_and_idle(self):
         self.assertTrue(updater.event_check_due())
-        (self.state/"release-event-initialized.json").write_text("{}")
+        (self.state/"release-event-initialized.json").write_text(json.dumps({"checkedAt": time.time()}))
         (self.state/"release-check-work.json").unlink()
         self.assertFalse(updater.event_check_due())
         (self.inbox/"release-check.json").write_text("{}")
@@ -166,13 +167,20 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse((self.inbox/"release-check.json").exists())
         self.assertTrue((self.state/"release-check-work.json").exists())
 
+    def test_event_queue_recovers_after_missed_delivery(self):
+        marker = self.state / "release-event-initialized.json"
+        marker.write_text(json.dumps({"checkedAt": time.time() - 601}))
+        self.assertTrue(updater.event_check_due())
+        (self.state / "release-check-work.json").write_text(json.dumps({"retryAfter": time.time() + 60}))
+        self.assertFalse(updater.event_check_due())
+
     @patch.dict(updater.os.environ, {"MYSTICEGO_RELEASE_EVENT_ONLY":"1"})
     @patch.object(updater,"ensure_maintenance")
     @patch.object(updater,"ensure_rescue")
     @patch.object(updater,"versions",return_value=("v1.0.0-beta.7-r3.2.37",None))
     @patch.object(updater,"newest",return_value=(None,[]))
     def test_event_idle_does_not_call_github(self,newest,versions,rescue,maintenance):
-        (self.state/"release-event-initialized.json").write_text("{}")
+        (self.state/"release-event-initialized.json").write_text(json.dumps({"checkedAt": time.time()}))
         updater.run_locked()
         newest.assert_not_called()
         self.assertTrue((self.state/"worker-heartbeat.json").exists())

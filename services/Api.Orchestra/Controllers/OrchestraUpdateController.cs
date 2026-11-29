@@ -12,7 +12,7 @@ namespace MysticEgo.Api.Orchestra.Controllers;
 /// Displays the update worker's state and queues the exact release confirmed by the managing developer.
 /// </summary>
 [ApiController, Authorize(Policy = "operator"), Route("api/v1/orchestra/update")]
-public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam team, DatabaseMaintenance database, ServerTelemetry telemetry, ServiceLoadMonitor serviceLoads, OptionalDependencyState peers, IConfiguration config) : ControllerBase
+public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam team, DatabaseMaintenance database, ServerTelemetry telemetry, ServiceLoadMonitor serviceLoads, OptionalDependencyState peers, IConfiguration config, GitHubPanel github) : ControllerBase
 {
     private const string StateDirectory = "/var/lib/mysticego-orchestra-updater";
     private const string Inbox = "/var/lib/mysticego/update-inbox";
@@ -128,8 +128,10 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
             if(root.GetProperty("action").GetString()!="published"||
                root.GetProperty("repository").GetProperty("full_name").GetString()!="ZeroFantom/MysticEgo")return NoContent();
             var release=root.GetProperty("release");
+            var tag=release.GetProperty("tag_name").GetString()??"";
             if(release.GetProperty("draft").GetBoolean()||
-               !Regex.IsMatch(release.GetProperty("tag_name").GetString()??"",@"\Av[0-9][A-Za-z0-9._-]{0,80}\z"))return BadRequest();
+               !Regex.IsMatch(tag,@"\Av[0-9][A-Za-z0-9._-]{0,80}\z"))return BadRequest();
+            await github.NotifyPublication(tag,ct);
             return QueueReleaseCheck()?Accepted():StatusCode(503);
         }
         catch(Exception e) when(e is JsonException or KeyNotFoundException or InvalidOperationException){return BadRequest();}

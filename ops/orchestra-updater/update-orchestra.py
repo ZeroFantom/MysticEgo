@@ -601,17 +601,21 @@ def automatic_target(candidate, targets, last):
 
 
 def event_check_due():
-    """The timer checks local state only; remote discovery needs a durable event."""
+    """Prefer durable release events, with a bounded fallback for missed deliveries."""
     work = STATE / "release-check-work.json"
     # Persist before consuming the app-owned notification so a restart cannot lose it.
     if (INBOX / "release-check.json").exists() or (INBOX / "pending.json").exists():
         if not work.exists():
             write("release-check-work.json", {"retryAfter": 0})
         take_request("release-check.json")
-    if not (STATE / "release-event-initialized.json").exists() and not work.exists():
-        write("release-check-work.json", {"retryAfter": 0})
     if not work.exists():
-        return False
+        try:
+            last = float(json.loads((STATE / "release-event-initialized.json").read_text())["checkedAt"])
+            if 0 <= time.time() - last < 600:
+                return False
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        write("release-check-work.json", {"retryAfter": 0})
     try:
         return time.time() >= float(json.loads(work.read_text()).get("retryAfter", 0))
     except (OSError, ValueError, TypeError, AttributeError):
