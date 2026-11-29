@@ -27,8 +27,11 @@ try
     var soul=new SoulEngine(cfg);
     var user=await soul.Register("verified-user-A",ct);
     Check(!user.CanManifest&&user.State=="EgoShard","7-day weaving rule");
-    var questionnaire=SoulEngine.Survey.Keys.ToDictionary(x=>x,x=>3);
+    var questionnaire=PersonalitySurvey.Items.ToDictionary(item => item.Id, _ => 3);
     await soul.SurveyAnswers("verified-user-A",questionnaire,ct);
+    var surveyed = await soul.Get("verified-user-A", ct);
+    Check(surveyed?.SurveyVersion == SoulEngine.QuestionnaireVersion &&
+        surveyed.PersonalityScores?.Count == SoulEngine.Survey.Count, "current survey persists all axes");
     await soul.ApplyCard("verified-user-A",new CardAnswers("Светлячок","friendly","balanced",3,"art",true,true),ct);
     var attempt=await soul.Quest("verified-user-A",new QuestAnswers("water","Надо проверить воду в колодце"),ct);
     var retry=await soul.Quest("verified-user-A",new QuestAnswers("water","другой ответ"),ct);
@@ -37,7 +40,7 @@ try
     Check(persistent!.Stats["knowledge"]==12,"stat granted only once");
     await soul.Remember("verified-user-A",new MemoryInput("personal","Работаю программистом"),ct);
     Check((await soul.Get("verified-user-A",ct))?.Memories.Count==1,"memory persisted");
-    Console.WriteLine("PASS 12 C# Avatar/Soul smoke assertions");
+    Console.WriteLine("PASS C# Avatar/Soul smoke assertions");
 }
 finally{if(Directory.Exists(root))Directory.Delete(root,true);}
 static void Check(bool ok,string message){if(!ok)throw new Exception("FAILED: "+message);}
