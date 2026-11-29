@@ -143,6 +143,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.expected_sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
@@ -173,6 +174,9 @@ jobs:
           gh release download "$previous" --pattern "$asset"
           printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -
           unzip -q "$asset" -d bundle
+          # Fetch the verified predecessor's tree without persisting credentials.
+          # Checkout for this job needs history for the source deletion inventory.
+          python3 ops/desktop-releases/candidate-overlay.py --root bundle/MysticEgo --previous 9bbaadce97dd3dbd1420975f38e3e406fe147951 --report "$RUNNER_TEMP/inherited-bundle.json"
           git archive --format=tar HEAD | tar -xf - -C bundle/MysticEgo
       - name: Build CloudDesk and web panels
         run: |
@@ -383,6 +387,7 @@ jobs:
           printf '%s\n' "$TAG" > "$RUNNER_TEMP/candidate-manifest/VERSION.txt"
           printf '%s\n' "$ANDROID_CODE" > "$RUNNER_TEMP/candidate-manifest/ANDROID-VERSION-CODE.txt"
           cp "${assets[@]}" "$RUNNER_TEMP/candidate-manifest/"
+          cp "$RUNNER_TEMP/inherited-bundle.json" "$RUNNER_TEMP/candidate-manifest/INHERITED-BEFORE-OVERLAY.json"
           (cd "$RUNNER_TEMP/candidate-manifest" && sha256sum -c SHA256SUMS-candidate.txt)
           test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
       - uses: actions/upload-artifact@v4

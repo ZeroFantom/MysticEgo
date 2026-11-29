@@ -11,7 +11,7 @@ This is a candidate notes file, not a release announcement. The final published 
 ## Required before candidate build
 
 - Final scope and all mandatory CI checks, including exact reviewed source, browser and security verification.
-- All five source panel release-info.json files must explicitly carry this version. They deliberately remain R3.2.46 until the final version alignment commit; the new candidate workflow rejects them in their current state.
+- All five source panel release-info.json files now identify this candidate version; the source check rejects mixed versions. This is not a published release. The predecessor overlay prunes deleted tracked source paths, rejects symlinks and path conflicts, and exports an inventory of inherited files before the overlay. That inventory still needs review: it is not a final package allowlist or proof that all inherited binaries were rebuilt.
 - Independently confirm the previous published R3.2.46 full bundle SHA-256 and the approved monotonically increasing Android version code. Use the protected android-release signing environment; do not change secrets or distribute a debug/unsigned APK.
 - Dispatch the R3.2.47 signed candidate workflow from main with its exact approved SHA. It verifies the previous bundle and builds the complete package with signed Android artifact and checksums. It uploads candidate artifacts only, without release write permission, tag creation, publication or deployment.
 
