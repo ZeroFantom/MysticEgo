@@ -29,3 +29,13 @@ class UnifiedRecoveryTests(unittest.TestCase):
             updater.verify_pending_recovery({"phase":"verification-pending","verifyAfter":1,"operationId":"a"*32})
             import json
             self.assertEqual(json.loads((Path(tmp)/"recovery-run.json").read_text())["phase"],"failed")
+
+    def test_fresh_components_complete_without_reinstall(self):
+        import json
+        from datetime import datetime,timezone
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"status.json"
+            path.write_text(json.dumps({"components":[{"name":n,"state":"available","checkedAt":datetime.now(timezone.utc).isoformat()} for n in ("orchestra","docker","lmstudio","voice","postgres-service")]}))
+            with patch.object(updater,"STATE",Path(tmp)),patch.object(updater,"MAINTENANCE_STATUS",path),patch.object(updater,"versions",return_value=("v1.0.0",None)):
+                updater.verify_pending_recovery({"phase":"verification-pending","verifyAfter":path.stat().st_mtime-1,"operationId":"a"*32})
+                self.assertEqual(json.loads((Path(tmp)/"recovery-run.json").read_text())["phase"],"success")

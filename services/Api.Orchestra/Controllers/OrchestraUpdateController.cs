@@ -175,7 +175,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
             recovery?.State=="repairing"&&now-recovery.CheckedAt<TimeSpan.FromMinutes(10)||
             report.Components.Any(c=>c.State=="repairing"&&now-c.CheckedAt<TimeSpan.FromMinutes(55));
         var failed=report.Components.Any(c=>c.Name is ("docker" or "lmstudio" or "voice" or "postgres-service" or "worker")&&c.State=="degraded"&&now-c.CheckedAt<TimeSpan.FromMinutes(55));
-        var repairNeeded=OperatingSystem.IsLinux()&&(!report.SocketAvailable||failed||maintenance?.State is "degraded" or "unavailable");
+        var repairNeeded=OperatingSystem.IsLinux()&&(!report.SocketAvailable||failed||maintenance is not null&&now-maintenance.CheckedAt<TimeSpan.FromMinutes(5)&&maintenance.State is ("degraded" or "unavailable"));
         var repairAvailable=Directory.Exists(Inbox)&&(recovery is not null||maintenance is not null&&now-maintenance.CheckedAt<TimeSpan.FromMinutes(5));
         var available=updateFresh&&Directory.Exists(Inbox)&&update is {Phase:"ready" or "failed",Protocol:2,Candidate:{ } candidate}&&
             update.Targets?.Contains("orchestra")==true&&candidate.Tag!=update.Current;
@@ -184,7 +184,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
         var action=Decide(busy,available,repairNeeded,repairAvailable,healthy);
         var options=ReadReleaseRecovery(update);
         // Combined recovery needs a compatible root worker and a fresh, exact same-version package.
-        if(action=="repair"&&updateFresh&&update?.UnifiedRecovery==true&&maintenance is not null&&now-maintenance.CheckedAt<TimeSpan.FromMinutes(5)&&options?.Options.TryGetValue("reinstall",out var same)==true&&same.Length==1&&same[0].Tag==update.Current)action="repair-reinstall";
+        if(action=="repair"&&updateFresh&&update?.UnifiedRecovery==true&&maintenance is not null&&now-maintenance.CheckedAt<TimeSpan.FromMinutes(5)&&options is not null&&options.Options is not null&&options.Options.TryGetValue("reinstall",out var same)&&same.Length==1&&same[0].Tag==update.Current)action="repair-reinstall";
         var reason=action switch
         {
             "busy"=>"Обслуживание или обновление уже выполняется.",
@@ -230,7 +230,7 @@ public sealed class OrchestraUpdateController(NodeState state, DevelopmentTeam t
         {
             "update" when request.Tag is not null&&request.Digest is not null=>Approve(new(request.Tag,request.Digest,true,"orchestra")),
             "repair"=>QueueRepair(),
-            "repair-reinstall" when plan.Recovery is {} recovery&&recovery.Options.TryGetValue("reinstall",out var same)&&same.Length==1&&request.Tag==same[0].Tag&&request.Digest==same[0].Digest=>QueueRecovery("repair-reinstall",recovery.Installed!,same,false),
+            "repair-reinstall" when plan.Recovery is {} recovery&&recovery.Options is not null&&recovery.Options.TryGetValue("reinstall",out var same)&&same.Length==1&&request.Tag==same[0].Tag&&request.Digest==same[0].Digest=>QueueRecovery("repair-reinstall",recovery.Installed!,same,false),
             _=>Conflict(new{error="Обновление или восстановление не требуется либо уже выполняется."})
         };
     }

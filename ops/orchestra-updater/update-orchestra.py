@@ -663,7 +663,7 @@ def verify_pending_recovery(run):
             report=json.loads(MAINTENANCE_STATUS.read_text())
             components={c["name"]:c for c in report["components"]}
             # Each expected local service must have a fresh, explicit observation.
-            required=("docker","lmstudio","voice","postgres-service")
+            required=("orchestra","docker","lmstudio","voice","postgres-service")
             healthy=all(name in components and components[name].get("state") in ("available","external","disabled")
                         and datetime.fromisoformat(components[name]["checkedAt"]).timestamp()>=after
                         for name in required)
@@ -684,11 +684,13 @@ def run_locked():
     recovery_run = None
     event_only = os.environ.get("MYSTICEGO_RELEASE_EVENT_ONLY") == "1"
     release_checked = False
+    verification_pending = False
     try:
         recovery_file = STATE / "recovery-run.json"
         if recovery_file.exists():
             old = json.loads(recovery_file.read_text())
             verify_pending_recovery(old)
+            verification_pending = json.loads(recovery_file.read_text()).get("phase")=="verification-pending"
             if old.get("phase") == "running":
                 write("recovery-run.json", {**old, "phase": "interrupted", "message": "Процесс прерван. Проверьте установленную версию и журнал."})
         for component, previous in PREVIOUS.items():
@@ -703,6 +705,9 @@ def run_locked():
         ensure_rescue(installed[0])
         if event_only:
             write("worker-heartbeat.json", {"mode": "event", "at": time.time()})
+        if verification_pending:
+            return
+        if event_only:
             if not event_check_due():
                 return
         candidate, targets = newest(installed)
