@@ -212,6 +212,7 @@ public static class AccountSecuritySchema
             );
             CREATE TABLE IF NOT EXISTS dark_identity_keys (
                 "Id" {guid} NOT NULL PRIMARY KEY,
+                "Realm" varchar(128) NULL,
                 "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
                 "Kind" varchar(16) NOT NULL,
                 "Fingerprint" varchar(64) NOT NULL,
@@ -270,5 +271,25 @@ public static class AccountSecuritySchema
             );
             """;
         await db.Database.ExecuteSqlRawAsync(sql,ct);
+        // Older pilot keys lack a proven realm. Leave them unbound; never silently promote.
+        if(db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE dark_identity_keys ADD COLUMN IF NOT EXISTS \"Realm\" varchar(128) NULL",ct);
+        else
+        {
+            var connection=db.Database.GetDbConnection();var opened=connection.State!=ConnectionState.Open;
+            if(opened)await connection.OpenAsync(ct);
+            try
+            {
+                var hasRealm=false;
+                await using(var command=connection.CreateCommand())
+                {
+                    command.CommandText="PRAGMA table_info(dark_identity_keys)";
+                    await using var reader=await command.ExecuteReaderAsync(ct);
+                    while(await reader.ReadAsync(ct))if(reader.GetString(1)=="Realm")hasRealm=true;
+                }
+                if(!hasRealm)await db.Database.ExecuteSqlRawAsync("ALTER TABLE dark_identity_keys ADD COLUMN \"Realm\" TEXT NULL",ct);
+            }
+            finally{if(opened)await connection.CloseAsync();}
+        }
     }
 }

@@ -238,6 +238,7 @@ namespace Models.Autorization.Data
             mb.Entity<DarkIdentityKey>(e =>
             {
                 e.ToTable("dark_identity_keys");e.HasKey(x=>x.Id);
+                e.Property(x=>x.Realm).HasMaxLength(128);
                 e.Property(x=>x.Kind).HasMaxLength(16).IsRequired();
                 e.Property(x=>x.Fingerprint).HasMaxLength(64).IsRequired();
                 e.Property(x=>x.PublicKey).HasMaxLength(256).IsRequired();

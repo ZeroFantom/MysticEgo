@@ -8,6 +8,8 @@ namespace Models.Autorization.Security;
 public static class DarkIdentityProof
 {
     public const string Protocol="mysticego.darkidentity.candidate.v1";
+    public const string PresenceProtocol="mysticego.darkidentity.presence.v1";
+    public const string PresenceKind="mobile-presence";
     public static bool ValidKind(string? kind)=>kind is "mobile" or "darkcard" or "darkring";
     public static bool ValidRealm(string? realm)=>realm is not null&&Regex.IsMatch(realm,@"\A[A-Za-z0-9._:-]{1,128}\z");
     public static bool CanonicalKey(string? encoded,out string fingerprint)
@@ -27,7 +29,7 @@ public static class DarkIdentityProof
         catch(Exception e) when(e is CryptographicException or FormatException or ArgumentException){return false;}
     }
     public static byte[] Payload(string realm,Guid owner,Guid session,Guid id,string kind,string fingerprint,string nonce,DateTime expires)
-        =>Encoding.UTF8.GetBytes(string.Join("\n",Protocol,realm,owner.ToString("D"),session.ToString("D"),id.ToString("D"),kind,fingerprint,nonce,new DateTimeOffset(expires,TimeSpan.Zero).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        =>Encoding.UTF8.GetBytes(string.Join("\n",kind==PresenceKind?PresenceProtocol:Protocol,realm,owner.ToString("D"),session.ToString("D"),id.ToString("D"),kind,fingerprint,nonce,new DateTimeOffset(expires,TimeSpan.Zero).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
     public static bool Verify(string publicKey,byte[] payload,string? signature)
     {
         if(!CanonicalKey(publicKey,out _)||string.IsNullOrEmpty(signature)||signature.Length>128)return false;

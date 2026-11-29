@@ -92,6 +92,20 @@ await using(var db=new AuthDbContext(dbOptions))
        await identity.Complete(owner.Id,current,ticket.Id,"test-auth",proof,identityNow.AddMinutes(3),default)!=null)
         throw new Exception("Candidate binding or signature validation");
     var candidate=await identity.Complete(owner.Id,current,ticket.Id,"test-auth",proof,identityNow,default)??throw new Exception("Candidate proof rejected");
+    var presence=await identity.BeginPresence(owner.Id,current,candidate.Id,"test-auth",identityNow,default)??throw new Exception("Presence challenge");
+    var presenceSignature=SignCandidate(identityPrivate,presence);
+    if(await identity.BeginPresence(owner.Id,current,candidate.Id,"other-auth",identityNow,default)!=null||
+       await identity.BeginPresence(other.Id,unrelated,candidate.Id,"test-auth",identityNow,default)!=null||
+       await identity.Complete(owner.Id,current,presence.Id,"test-auth",presenceSignature,identityNow,default)!=null||
+       await identity.CompletePresence(owner.Id,current,ticket.Id,"test-auth",proof,identityNow,default)!=null||
+       await identity.CompletePresence(owner.Id,secondIdentitySession,presence.Id,"test-auth",presenceSignature,identityNow,default)!=null||
+       await identity.CompletePresence(owner.Id,current,presence.Id,"test-auth",proof,identityNow,default)!=null||
+       await identity.CompletePresence(owner.Id,current,presence.Id,"test-auth",presenceSignature,identityNow.AddMinutes(3),default)!=null)
+        throw new Exception("Presence separation or binding failed");
+    if(await identity.CompletePresence(owner.Id,current,presence.Id,"test-auth",presenceSignature,identityNow,default)==null||
+       await identity.CompletePresence(owner.Id,current,presence.Id,"test-auth",presenceSignature,identityNow,default)!=null)
+        throw new Exception("Presence replay or valid proof failed");
+    var beforeRevoke=await identity.BeginPresence(owner.Id,current,candidate.Id,"test-auth",identityNow,default)??throw new Exception("Presence before revoke");
     if(await identity.Complete(owner.Id,current,ticket.Id,"test-auth",proof,identityNow,default)!=null||
        (await identity.List(other.Id,default)).Count!=0||
        await identity.Revoke(other.Id,unrelated,candidate.Id,identityNow,default)||
@@ -100,6 +114,7 @@ await using(var db=new AuthDbContext(dbOptions))
        await identity.Begin(owner.Id,current,"test-auth","darkring",publicIdentity,identityNow,default)!=null||
        (await identity.List(owner.Id,default)).Single().RevokedUtc is null)
         throw new Exception("Candidate replay, isolation or revoke");
+    if(await identity.CompletePresence(owner.Id,current,beforeRevoke.Id,"test-auth",SignCandidate(identityPrivate,beforeRevoke),identityNow,default)!=null||await identity.BeginPresence(owner.Id,current,candidate.Id,"test-auth",identityNow,default)!=null)throw new Exception("Revoked candidate confirmed presence");
     using var nonP256=ECDsa.Create(ECCurve.NamedCurves.nistP384);
     if(DarkIdentityProof.CanonicalKey(Convert.ToBase64String(nonP256.ExportSubjectPublicKeyInfo()),out _)||
        DarkIdentityProof.CanonicalKey(publicIdentity+"\n",out _))

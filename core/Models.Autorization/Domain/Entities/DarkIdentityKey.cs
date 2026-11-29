@@ -6,6 +6,7 @@ public sealed class DarkIdentityKey
     public Guid Id {get;set;}
     public Guid UserId {get;set;}
     public string Kind {get;set;}="";
+    public string? Realm {get;set;}
     public string Fingerprint {get;set;}="";
     public string PublicKey {get;set;}="";
     public DateTime CreatedUtc {get;set;}
