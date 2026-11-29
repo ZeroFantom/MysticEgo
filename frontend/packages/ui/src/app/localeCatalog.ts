@@ -1364,5 +1364,14 @@ export const catalog:Record<string,readonly [string,string,string,string?]>={
   "Внешний доступ уже отключён.": ["External access is already disabled.","外部访问已关闭。","외부 접근이 이미 비활성화되어 있습니다."],
   "Требуется стандартная конфигурация Caddy на VPS.": ["Standard Caddy configuration is required on the VPS.","VPS 需要标准 Caddy 配置。","VPS에 표준 Caddy 구성이 필요합니다."],
   "Укажите один публичный IP клиента.": ["Enter one public client IP.","请输入一个客户端公网 IP。","공인 클라이언트 IP 하나를 입력하세요."],
-  "Укажите домен для внешнего доступа.": ["Enter a domain for external access.","请输入外部访问域名。","외부 접근 도메인을 입력하세요."]
+  "Укажите домен для внешнего доступа.": ["Enter a domain for external access.","请输入外部访问域名。","외부 접근 도메인을 입력하세요."],
+  "Проверка по событию публикации": ["Release publication event checks","按发布事件检查","릴리스 게시 이벤트 검사"],
+  "Webhook настроен. Доставка уведомлений проверяется в GitHub.": ["Webhook configured. Verify delivery in GitHub.","Webhook 已配置。请在 GitHub 中验证通知投递。","웹훅 구성 완료. GitHub에서 전달을 확인하세요."],
+  "Webhook не настроен. Автоматическое получение уведомлений недоступно.": ["Webhook not configured. Automatic notifications are unavailable.","Webhook 未配置，无法自动接收通知。","웹훅 미구성. 자동 알림을 받을 수 없습니다."],
+  "Последняя активность updater": ["Last updater activity","更新服务最近活动","업데이트 서비스 최근 활동"],
+  "Проверить GitHub сейчас": ["Check GitHub now","立即检查 GitHub","지금 GitHub 확인"],
+  "Последняя проверка GitHub": ["Last GitHub check","最近一次 GitHub 检查","최근 GitHub 확인"],
+  "Проверка релизов поставлена в очередь.": ["Release check queued.","版本检查已排队。","릴리스 검사 대기열에 추가됨"],
+  "Службы готовы. Ожидается уведомление о новом релизе.": ["Services ready. Waiting for a release notification.","服务已就绪，等待新版本通知。","서비스 준비 완료. 새 릴리스 알림 대기 중입니다."],
+  "Лимит GitHub API исчерпан. Ожидается восстановление квоты.": ["GitHub API quota exhausted. Waiting for reset.","GitHub API 配额已用尽，等待重置。","GitHub API 할당량 소진. 재설정 대기 중입니다."]
 };
