@@ -4,12 +4,13 @@ import {browserAuthRequest} from './browserSession';
 import {useLocale} from './presentation';
 
 export type ExternalProvider='telegram'|'vk';
+export type LinkProvider=ExternalProvider|'google'|'github';
 const path=(provider:ExternalProvider)=>'/api/auth/browser/external/'+provider+'/';
 const marker='mysticego-external-login-pending';
 const eligibleOrigin=(session:Session,authUrl:string)=>location.protocol==='https:'&&authUrl.replace(/\/$/,'')===location.origin&&session.url.replace(/\/$/,'')===location.origin;
-export function providerAuthorization(provider:ExternalProvider,value:unknown):string|null{
+export function providerAuthorization(provider:LinkProvider,value:unknown):string|null{
  if(typeof value!=='string')return null;
- try{const u=new URL(value);return u.origin===(provider==='vk'?'https://id.vk.com':'https://oauth.telegram.org')&&u.pathname===(provider==='vk'?'/authorize':'/auth')&&!u.username&&!u.password&&!u.hash?u.href:null}catch{return null}
+ try{const u=new URL(value);const targets={vk:['https://id.vk.com','/authorize'],telegram:['https://oauth.telegram.org','/auth'],google:['https://accounts.google.com','/o/oauth2/v2/auth'],github:['https://github.com','/login/oauth/authorize']} as const;return u.origin===targets[provider][0]&&u.pathname===targets[provider][1]&&!u.username&&!u.password&&!u.hash?u.href:null}catch{return null}
 }
 function takeReturn(){
  const u=new URL(location.href);
