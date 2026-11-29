@@ -349,6 +349,7 @@ async function assertModalCentered(locator,viewport){
               '/api/v1/orchestra/update/maintenance':{available:true,automatic:true,independent:{state:'ready',checkedAt:now}},
               '/api/v1/orchestra/update/plan':{action:'healthy',reason:'Все проверяемые службы готовы',checkedAt:now,update:{current:'v1.0.0-beta.7-r3.2.38'},components:[],services:[]},
               '/api/v1/orchestra/update/automatic':{enabled:false,available:true},
+              '/api/v1/managed/infrastructure-setup/monitoring-status':{access:'loopback',components:[{name:'prometheus',state:'available',checkedAt:now},{name:'grafana',state:'unavailable',checkedAt:now}]},
               '/api/v1/orchestra/self-tests':{latest:{at:now,checks:[{name:'database.connectivity',category:'storage',result:'pass',reason:'Read-only probe',at:now}]},history:[]}
             };
             const handler=route=>route.fulfill({contentType:'application/json',body:JSON.stringify(fixture[new URL(route.request().url()).pathname])});
@@ -378,6 +379,9 @@ async function assertModalCentered(locator,viewport){
                     await action.click();
                     const tracking=page.getByRole('dialog',{name:/Обновление Orchestra/});
                     await assertModalCentered(tracking,viewport);
+                    assert.equal(await tracking.locator('progress').getAttribute('value'),null,'No fabricated progress while waiting');
+                    fixture[statusPath]={...update,phase:'downloading',lastTarget:'orchestra',progress:{completed:2,total:6,stage:'verify'}};
+                    await tracking.locator('progress[value="2"][max="6"]').waitFor({state:'visible'});
                     await capture(page,prefix+'-update-modal');
                     await tracking.getByRole('button',{name:'Прекратить отслеживание (не отменяет установку)'}).click();
                     await tracking.waitFor({state:'hidden'});
@@ -405,6 +409,11 @@ async function assertModalCentered(locator,viewport){
                     fixture['/api/v1/orchestra/update/plan'].action='healthy';
                   }
                 }
+                if(section==='metrics'){
+                  await visible(workspace.getByText('Локальная доступность: Готово'));
+                  await visible(workspace.locator('a[href="http://localhost:9090"]'));
+                  await visible(workspace.locator('a[href="http://localhost:3000"]'));
+                }
                 const selector=workspace.getByLabel('Компонент',{exact:true});
                 await visible(selector);
                 assert.deepEqual(await selector.locator('option').evaluateAll(options=>options.map(o=>o.value)),actions);
@@ -428,7 +437,9 @@ async function assertModalCentered(locator,viewport){
                 await capture(page,prefix+'-'+kind+'-graph');
               }
               await page.goto(origin+'/infrastructure/self-tests',{waitUntil:'domcontentloaded'});
-              await visible(page.getByText('database.connectivity · pass'));
+              await visible(page.locator('.runtime-test-check').getByText('database.connectivity',{exact:true}));
+              assert.equal(await page.locator('.runtime-test-summary .runtime-test-tile').count(),4);
+              await noHorizontalOverflow(page);
               await visible(page.getByRole('button',{name:'Отчёт автотестов'}));
               await capture(page,prefix+'-self-tests');
               await page.goto(origin+'/diagnostics',{waitUntil:'domcontentloaded'});
