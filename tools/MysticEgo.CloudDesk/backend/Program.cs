@@ -301,7 +301,7 @@ sealed partial class CloudDesk {
             case "ssh.test": return await SSH(a,"uname -a; id; uptime",1);
             case "ssh.command": return await SSH(a,S(a,"command"),5);
             case "ssh.script": return await ExecuteRemoteScript(a,progress??(_=>{}));
-            case "ssh.script.selftest": return RemoteScriptSelftest();
+            case "ssh.script.selftest": return await RemoteScriptSelftest();
             case "topology.developerPassword": return await RevealDeveloperPassword(a);
             case "deploy.maintenanceReport": return await MaintenanceReportDownload(a);
             case "deploy.maintenanceAuto": return await ConfigureMaintenanceAuto(a);
