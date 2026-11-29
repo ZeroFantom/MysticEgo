@@ -1,6 +1,7 @@
-# Browser visual smoke checks
+# Визуальные проверки в браузере
 
-Run from the repository root (Node 24):
+Запустите команды из корня репозитория с Node.js 24.
+
 ```sh
 npm --prefix frontend ci --ignore-scripts
 npm --prefix frontend run build
@@ -9,10 +10,13 @@ npm --prefix frontend/visual exec -- playwright install --with-deps chromium
 npm --prefix frontend/visual test
 ```
 
-The independent, pinned Playwright dependency does not change the production frontend lockfile. The test starts ephemeral loopback servers for each built role; replaces runtime configuration with loopback URLs, intercepts all API traffic with synthetic responses and blocks external resources. Credentials, profile, nodes and telemetry are fixtures, not live data. No real server or cloud writes are made.
+Playwright закреплён отдельной зависимостью и не меняет lock-файл основного фронтенда. Тесты запускают временные локальные серверы для пяти ролей, подменяют конфигурацию адресами loopback и отвечают на запросы API синтетическими данными. Внешние ресурсы блокируются.
 
-Coverage: Orchestra, Global, Local, Agent, Audit; 390/768/1440px; dark/light × simplified/immersive sign-in and settings, circular style control, aspect ratios, horizontal document overflow, appearance persistence, drawer and account controls, profile dialog, topology, telemetry curves and gaps, and chat composer. The smoke checks use reduced motion for stable screenshots; a separate check toggles motion off.
+## Покрытие
 
-GitHub Actions uploads PNG screenshots and results.json even on failures. Locally see artifacts/ or set VISUAL_OUTPUT. This is a smoke suite, not pixel-diff baselines or an assertion that the original design boards are faithfully reproduced. Review actual screenshots before approving new baselines. Real API integration and native Electron rendering remain separate tests.
+- Orchestra, Global, Local, Agent и Audit на ширинах 390, 768 и 1440 px.
+- Светлая и тёмная темы, упрощённое и иммерсивное оформление, сохранение настроек, пропорции изображений и горизонтальное переполнение.
+- Боковое меню, профиль, топология, телеметрия, чат, кнопка показа пароля, колокольчик уведомлений и закрытие панели по Escape.
+- Уменьшенное движение для стабильных снимков и отдельная проверка переключения анимаций.
 
-The notification regression checks verify the header bell position, drawer bounds and Escape behavior across all roles and viewports, plus access to the password visibility control. The workflow also publishes the original PNG design boards as a separate short-lived review artifact; these references are not deployed or treated as pixel-identical baselines.
+GitHub Actions сохраняет PNG и `results.json` даже при ошибках. Локально смотрите папку `artifacts/` или задайте `VISUAL_OUTPUT`. Проверка оценивает основные сценарии и геометрию интерфейса. Сравнение снимков с эталоном, реальный API и запуск в Electron проверяются отдельно. Исходные дизайн-макеты Actions прикладывает отдельным временным артефактом.
