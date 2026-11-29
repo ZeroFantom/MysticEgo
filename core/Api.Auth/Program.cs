@@ -80,6 +80,7 @@ public static class Program
         builder.Services.AddScoped<ExternalOAuthCallbacks>();
         // The external service uses the existing AuthService issuance implementation.
         builder.Services.AddScoped<AuthService>();
+        builder.Services.AddScoped<Models.Autorization.Services.DarkIdentityRegistry>();
         builder.Services.AddScoped<ExternalLoginService>();
         builder.Services.AddScoped<MessengerIdentityService>();
         builder.Services.AddScoped<TelegramMiniSessions>();

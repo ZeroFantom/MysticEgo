@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {Smartphone,Monitor,Tablet,HelpCircle} from 'lucide-react';
+import {Smartphone,Monitor,Tablet,HelpCircle,KeyRound,ShieldCheck,Watch} from 'lucide-react';
 import {QrApprove,deviceLabel,type SessionDevice} from '../app/QrSignIn';
 import {MobileAgentPanel} from '../app/MobileAgentPanel';
 import {MobilePcPanel} from '../app/MobilePcPanel';
@@ -11,6 +11,7 @@ import {ExternalAccountsPanel} from '../app/ExternalAccountsPanel';
 import {ProfileDialog} from '../components/ProfileDialog';
 import './account-security.css';
 
+type DarkIdentityStatus={enrollmentEnabled:boolean;loginEnabled:boolean;recoveryEnabled:boolean;authorityEnabled:boolean;keys:{id:string;kind:string;fingerprint:string;createdUtc:string;revokedUtc?:string|null}[]};
 type SessionRow={id?:string;current:boolean;createdUtc:string;lastSeenUtc:string;expiresUtc:string;userAgent?:string;device?:SessionDevice;ip?:string;legacy:boolean};
 type Doc={version:string;url:string};
 type Grant={deviceId:string;grantId:string;scope:string;policyVersion:string;grantedUtc:string};
@@ -27,6 +28,7 @@ export function AccountSecurity(){
   if(!res.ok)throw Error('HTTP '+res.status);
   return res.status===204?undefined as T:await res.json() as T;
  }
+ const identity=useRemote(()=>request<DarkIdentityStatus>('dark-identity'),[preferenceScope,session.token],0,true);
  const sessions=useRemote(()=>request<SessionRow[]>('sessions'),[preferenceScope,session.token],30000,true);
  const consent=useRemote(()=>request<Consents>('consents'),[preferenceScope,session.token]);
  useEffect(()=>{setEnabled(consent.value?.enabledScopes??[]);setAccepted(consent.value?.accepted??false)},[consent.value]);
@@ -40,6 +42,12 @@ export function AccountSecurity(){
  return <div className="account-security-page">
   <Header title={t('Безопасность аккаунта')} description={t('Сессии, документы и разрешения устройств')}/>
   <ErrorBanner text={problem}/>
+  <Panel title="DarkIdentity" aside={<button type="button" className="btn secondary" onClick={identity.reload} disabled={identity.loading}>{t('Обновить')}</button>}>
+   <ErrorBanner text={identity.error}/><p>{t('Целевая система доверенных ключей. Регистрация и вход по ключам пока закрыты.')}</p>
+   <div className="account-session-grid">{[{name:'MysticEgo Mobile',icon:Smartphone,detail:'Главное доверенное устройство'},{name:'DarkCard',icon:KeyRound,detail:'Физический ключ восстановления'},{name:'DarkRing',icon:Watch,detail:'Делегированный ключ входа'}].map(item=><article className="account-session-card" key={item.name}><div className="session-device"><item.icon size={22}/><strong>{item.name}</strong></div><p>{t(item.detail)}</p><small>{t('Требует аппаратной проверки')}</small></article>)}</div>
+   {identity.value&&<div className="stack"><p><ShieldCheck size={16}/> {t('Кандидатные ключи не дают прав авторизации.')}</p>{identity.value.keys.map(key=><article className="account-session-card" key={key.id}><strong>{key.kind}</strong><code className="session-agent">{key.fingerprint}</code><small>{date(key.createdUtc)} · {t(key.revokedUtc?'Отозван':'Кандидат')}</small></article>)}{!identity.value.keys.length&&<p>{t('Нет зарегистрированных кандидатных ключей.')}</p>}</div>}
+   <p className="footnote">{t('При потере телефона и DarkCard — только ручное подтверждение личности через почту разработчиков. Автоматического восстановления по почте нет.')}</p>
+  </Panel>
   <QrApprove session={session}/>
   <p>{t('Связь устройств MCP доступна в раскрываемой панели над содержимым рабочего пространства.')}</p>
   <MobileAgentPanel/>

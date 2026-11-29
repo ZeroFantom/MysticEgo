@@ -19,7 +19,7 @@ internal static class AuthGateway
             Forward(context, clients, node.AuthUrl, "presentation")).RequireAuthorization();
         app.MapPost("/api/auth/presentation", (HttpContext context, IHttpClientFactory clients) =>
             Forward(context, clients, node.AuthUrl, "presentation")).RequireAuthorization();
-        foreach (var action in new[] { "sessions", "sessions/current", "consents", "device-actions", "mobile-agent/devices", "mobile-agent/history" })
+        foreach (var action in new[] { "sessions", "sessions/current", "consents", "device-actions", "mobile-agent/devices", "mobile-agent/history", "dark-identity" })
             app.MapGet("/api/auth/" + action, (HttpContext context, IHttpClientFactory clients) =>
                 Forward(context, clients, node.AuthUrl, action)).RequireAuthorization();
         foreach (var action in new[] { "sessions/revoke-others", "consents", "device-grants/revoke", "device-grants/approve", "qr/inspect", "qr/approve", "device-actions/mcp", "device-actions/decide", "device-actions/presence", "device-actions/cancel", "mobile-agent/ticket", "mobile-agent/revoke", "mobile-agent/mcp" })
@@ -46,7 +46,7 @@ internal static class AuthGateway
             request.Headers.TryAddWithoutValidation("User-Agent", agent.Length > 500 ? agent[..500] : agent);
         if (context.Connection.RemoteIpAddress is { } caller)
             request.Headers.TryAddWithoutValidation("X-Forwarded-For", caller.ToString());
-        if ((action == "presentation" || action.StartsWith("sessions",StringComparison.Ordinal) || action == "consents" || action.StartsWith("device-grants/",StringComparison.Ordinal) || action.StartsWith("device-actions",StringComparison.Ordinal) || action.StartsWith("mobile-agent/",StringComparison.Ordinal) || action is "qr/inspect" or "qr/approve") && AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization.ToString(),out var authorization) && authorization.Scheme == "Bearer")
+        if ((action == "dark-identity" || action == "presentation" || action.StartsWith("sessions",StringComparison.Ordinal) || action == "consents" || action.StartsWith("device-grants/",StringComparison.Ordinal) || action.StartsWith("device-actions",StringComparison.Ordinal) || action.StartsWith("mobile-agent/",StringComparison.Ordinal) || action is "qr/inspect" or "qr/approve") && AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization.ToString(),out var authorization) && authorization.Scheme == "Bearer")
             request.Headers.Authorization = authorization;
         if (action is "mobile-agent/poll" or "mobile-agent/decide" or "mobile-agent/complete")
         {

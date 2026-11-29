@@ -1,5 +1,15 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Целевая система доверенных ключей. Регистрация и вход по ключам пока закрыты.": ["Target trusted-key system. Enrollment and key sign-in are not enabled.","目标可信密钥系统。尚未启用注册和密钥登录。","목표 신뢰 키 시스템입니다. 등록 및 키 로그인이 아직 비활성화되어 있습니다."],
+  "Главное доверенное устройство": ["Primary trusted device","主要可信设备","기본 신뢰 기기"],
+  "Физический ключ восстановления": ["Physical recovery key","物理恢复密钥","물리 복구 키"],
+  "Делегированный ключ входа": ["Delegated sign-in key","委托登录密钥","위임 로그인 키"],
+  "Требует аппаратной проверки": ["Hardware verification required","需要硬件验证","하드웨어 검증 필요"],
+  "Кандидатные ключи не дают прав авторизации.": ["Candidate keys do not grant authorization.","候选密钥不授予授权。","후보 키는 권한을 부여하지 않습니다."],
+  "Кандидат": ["Candidate","候选","후보"],
+  "Отозван": ["Revoked","已撤销","폐기됨"],
+  "Нет зарегистрированных кандидатных ключей.": ["No registered candidate keys.","没有已注册的候选密钥。","등록된 후보 키가 없습니다."],
+  "При потере телефона и DarkCard — только ручное подтверждение личности через почту разработчиков. Автоматического восстановления по почте нет.": ["If both phone and DarkCard are lost, recovery requires manual identity verification via developer email. There is no automatic email recovery.","手机和 DarkCard 均丢失时，只能通过开发者邮件人工验证身份。不支持邮件自动恢复。","휴대전화와 DarkCard를 모두 분실하면 개발자 이메일을 통한 수동 신원 확인만 가능합니다. 자동 이메일 복구는 없습니다."],
   "Здесь отображается состояние текущего узла. Неизвестный статус не означает успешную проверку.": ["This page shows the current node status. Unknown does not mean a successful check.","此页显示当前节点状态。未知状态不代表检查成功。","현재 노드 상태를 표시합니다. 알 수 없는 상태는 검사 성공을 의미하지 않습니다."],
   "Контакты и сообщения относятся к вашей личности; приглашения не дают административных прав.": ["Contacts and messages belong to your identity; invitations do not grant administrator rights.","联系人和消息属于您的身份；邀请不授予管理权限。","연락처와 메시지는 개인 ID에 속하며 초대는 관리자 권한을 부여하지 않습니다."],
   "Здесь меняются язык, оформление и разрешения. Обучение не изменяет настройки.": ["Change language, appearance and permissions here. Tutorials do not change settings.","在此更改语言、外观和权限。教程不会修改设置。","언어, 외관 및 권한을 변경합니다. 튜토리얼은 설정을 변경하지 않습니다."],

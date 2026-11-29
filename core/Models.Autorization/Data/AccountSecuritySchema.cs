@@ -210,6 +210,29 @@ public static class AccountSecuritySchema
                 "UpdatedUtc" {timestamp} NOT NULL,
                 PRIMARY KEY ("UserId","Scope")
             );
+            CREATE TABLE IF NOT EXISTS dark_identity_keys (
+                "Id" {guid} NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "Kind" varchar(16) NOT NULL,
+                "Fingerprint" varchar(64) NOT NULL,
+                "PublicKey" varchar(256) NOT NULL,
+                "CreatedUtc" {timestamp} NOT NULL,
+                "RevokedUtc" {timestamp} NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_keys_UserId_Fingerprint" ON dark_identity_keys ("UserId","Fingerprint");
+            CREATE TABLE IF NOT EXISTS dark_identity_challenges (
+                "Id" {guid} NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "SessionId" {guid} NOT NULL,
+                "Kind" varchar(16) NOT NULL,
+                "Fingerprint" varchar(64) NOT NULL,
+                "PublicKey" varchar(256) NOT NULL,
+                "Realm" varchar(128) NOT NULL,
+                "Nonce" varchar(64) NOT NULL,
+                "ExpiresUtc" {timestamp} NOT NULL,
+                "ConsumedUtc" {timestamp} NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_dark_identity_challenges_UserId_ExpiresUtc" ON dark_identity_challenges ("UserId","ExpiresUtc");
             CREATE TABLE IF NOT EXISTS account_mobile_agents (
                 "Id" {guid} NOT NULL PRIMARY KEY,
                 "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,

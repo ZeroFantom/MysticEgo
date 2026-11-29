@@ -72,6 +72,35 @@ await using(var db=new AuthDbContext(dbOptions))
     var count=await db.RefreshTokens.Where(x=>x.UserId==owner.Id&&(x.SessionId==null||x.SessionId!=current)).ExecuteDeleteAsync();
     if(count!=1||!await db.RefreshTokens.AnyAsync(x=>x.SessionId==current)||!await db.RefreshTokens.AnyAsync(x=>x.SessionId==unrelated))
         throw new Exception("Revoking other sessions did not preserve current/unrelated sessions");
+    // Internal candidate registry: verify possession, replay, expiry, account/session/realm isolation.
+    var identity=new Models.Autorization.Services.DarkIdentityRegistry(db);
+    var identityNow=DateTime.UtcNow;
+    using var identityPrivate=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    using var wrongPrivate=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    var publicIdentity=Convert.ToBase64String(identityPrivate.ExportSubjectPublicKeyInfo());
+    var ticket=await identity.Begin(owner.Id,current,"test-auth","mobile",publicIdentity,identityNow,default)??throw new Exception("Candidate challenge");
+    string SignCandidate(ECDsa key,Models.Autorization.Services.DarkIdentityRegistry.Ticket challenge)=>Convert.ToBase64String(key.SignData(Convert.FromBase64String(challenge.PayloadBase64),HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+    var proof=SignCandidate(identityPrivate,ticket);
+    if(await identity.Complete(other.Id,unrelated,ticket.Id,"test-auth",proof,identityNow,default)!=null||
+       await identity.Complete(owner.Id,remote,ticket.Id,"test-auth",proof,identityNow,default)!=null||
+       await identity.Complete(owner.Id,current,ticket.Id,"other-auth",proof,identityNow,default)!=null||
+       await identity.Complete(owner.Id,current,ticket.Id,"test-auth",SignCandidate(wrongPrivate,ticket),identityNow,default)!=null||
+       await identity.Complete(owner.Id,current,ticket.Id,"test-auth",proof,identityNow.AddMinutes(3),default)!=null)
+        throw new Exception("Candidate binding or signature validation");
+    var candidate=await identity.Complete(owner.Id,current,ticket.Id,"test-auth",proof,identityNow,default)??throw new Exception("Candidate proof rejected");
+    if(await identity.Complete(owner.Id,current,ticket.Id,"test-auth",proof,identityNow,default)!=null||
+       (await identity.List(other.Id,default)).Count!=0||
+       await identity.Revoke(other.Id,unrelated,candidate.Id,identityNow,default)||
+       !await identity.Revoke(owner.Id,current,candidate.Id,identityNow,default)||
+       await identity.Revoke(owner.Id,current,candidate.Id,identityNow,default)||
+       await identity.Begin(owner.Id,current,"test-auth","darkring",publicIdentity,identityNow,default)!=null||
+       (await identity.List(owner.Id,default)).Single().RevokedUtc is null)
+        throw new Exception("Candidate replay, isolation or revoke");
+    using var nonP256=ECDsa.Create(ECCurve.NamedCurves.nistP384);
+    if(DarkIdentityProof.CanonicalKey(Convert.ToBase64String(nonP256.ExportSubjectPublicKeyInfo()),out _)||
+       DarkIdentityProof.CanonicalKey(publicIdentity+"\n",out _))
+        throw new Exception("Invalid candidate key accepted");
+    Console.WriteLine("DarkIdentity candidate proof, durable registry and revocation smoke passed");
     var enrolled=new AccountMobileAgent{Id=Guid.NewGuid(),UserId=owner.Id,Name="Test Android",Os="Android 15",SecretHash=new string('A',64),CreatedUtc=DateTime.UtcNow};
     db.AccountMobileAgents.Add(enrolled);await db.SaveChangesAsync();
     if(await db.AccountMobileAgents.CountAsync(x=>x.UserId==other.Id)!=0)throw new Exception("Mobile Agent account isolation");
