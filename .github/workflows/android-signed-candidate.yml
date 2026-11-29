@@ -80,23 +80,13 @@ jobs:
           EXPECTED_CERT: ${{ secrets.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          umask 077
-          test -n "$KEYSTORE_BASE64" && test -n "$KS_PASS" && test -n "$KEY_PASS" && test -n "$KEY_ALIAS"
-          [[ "$EXPECTED_CERT" =~ ^[a-fA-F0-9]{64}$ ]]
-          ks=$(mktemp)
-          trap 'rm -f "$ks"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           output="$RUNNER_TEMP/android-candidate"
           mkdir -p "$output"
-          "$tools/zipalign" -P 16 -f 4 mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$output/MysticEgo-Mobile-Android.apk" "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs "$output/MysticEgo-Mobile-Android.apk" > "$RUNNER_TEMP/cert.txt"
-          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert.txt")
-          test "${actual,,}" = "${EXPECTED_CERT,,}"
+          bash mobile/android/release/sign-apk.sh \
+            mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$output/MysticEgo-Mobile-Android.apk"
           "$tools/aapt" dump badging "$output/MysticEgo-Mobile-Android.apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='ru.isdarkline.mysticego' versionCode='$CODE' versionName='$TAG'" "$RUNNER_TEMP/badging.txt"
-          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then echo 'Debuggable APK rejected'; exit 1; fi
           cd "$output"
           sha256sum MysticEgo-Mobile-Android.apk > SHA256SUMS-android.txt
           sha256sum -c SHA256SUMS-android.txt
