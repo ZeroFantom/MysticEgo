@@ -97,6 +97,24 @@ function GitHubConnection({onChange}:{onChange:()=>void}){
 const repository='https://github.com/ZeroFantom/MysticEgo';
 const formatDate=(value:string)=>new Date(value).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
 type Branch={name:string;sha:string;isProtected:boolean};
+type BranchDetail={sha:string;message:string;author?:string;committedAt?:string;baseSha?:string;status?:string;ahead?:number;behind?:number;commits?:number;changedFiles?:number;filesTruncated:boolean;additions?:number;deletions?:number;modules:string[];fetchedAt:string};
+function BranchDetails({branch}:{branch:Branch}){
+ const {api}=useApp(),t=useLocale();
+ const remote=useRemote(()=>api.request<BranchDetail>('/managed/project-branch-detail?sha='+encodeURIComponent(branch.sha)),[api,branch.sha],0,true);
+ const detail=remote.value;
+ const number=(n?:number)=>n==null?'—':n.toLocaleString();
+ return <div className="branch-detail">
+  {remote.error&&<ErrorBanner text={remote.error}/>}
+  {!detail&&<p role="status">{t(remote.loading?'Загрузка сведений о ветке…':'Нет сведений о ветке')}</p>}
+  {detail&&<><p className="branch-message">{detail.message||t('Нет описания коммита')}</p><small>{detail.author||'—'} · {detail.committedAt?new Date(detail.committedAt).toLocaleString():'—'}</small>
+   <div className="branch-metrics">{[[t('Впереди main'),number(detail.ahead)],[t('Позади main'),number(detail.behind)],[t('Коммиты в сравнении'),number(detail.commits)],[t('Изменённые файлы'),(detail.filesTruncated?'≥ ':'')+number(detail.changedFiles)],[t('Добавлено строк'),(detail.filesTruncated?'≥ ':'')+number(detail.additions)],[t('Удалено строк'),(detail.filesTruncated?'≥ ':'')+number(detail.deletions)]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
+   {detail.filesTruncated&&<p className="footnote">{t('GitHub ограничивает список файлов; значения относятся к доступной части сравнения.')}</p>}
+   {detail.modules.length>0&&<div className="branch-modules"><small>{t('Затронутые модули')}</small><div>{detail.modules.map(module=><code key={module}>{module}</code>)}</div></div>}
+   <small>{t('База сравнения')}: <code>{detail.baseSha?.slice(0,8)||'—'}</code> · {t('Получено')}: {new Date(detail.fetchedAt).toLocaleString()}</small>
+  </>}
+  <div className="row-actions"><button type="button" className="btn secondary" disabled={remote.loading} onClick={remote.reload}><RefreshCw size={14}/>{t('Обновить')}</button><a href={repository+'/compare/main...'+encodeURIComponent(branch.sha)} target="_blank" rel="noreferrer">{t('Полное сравнение на GitHub')} <ArrowUpRight size={14}/></a></div>
+ </div>;
+}
 const phases:Record<string,string>={ready:'Доступно обновление',current:'Установлены актуальные версии',
   downloading:'Скачиваем и проверяем релиз',switching:'Применяем обновление и проверяем панели',
   unavailable:'Связь службы обновления с GitHub недоступна',failed:'Обновление прервано'};
@@ -127,11 +145,11 @@ function ReleaseCard({release,latest=false}:{release:PublishedRelease;latest?:bo
 }
 
 export function ProjectBranches(){
-  const {api}=useApp();
+  const {api}=useApp(),t=useLocale();
   const releases=useRemote(()=>api.request<{releases:PublishedRelease[];canUpdate:boolean}>('/managed/project-releases'),[api],0,true);
   const data=useRemote(()=>api.request<{branches:Branch[];truncated:boolean}>('/managed/project-branches'),[api],0,true);
-  const [filter,setFilter]=useState('');
-  const branches=data.value?.branches.filter(branch=>branch.name.toLowerCase().includes(filter.toLowerCase().trim()))??[];
+  const [filter,setFilter]=useState(''),[selected,setSelected]=useState('');
+  const branches=data.value?.branches.filter(branch=>[branch.name,branch.sha].join(' ').toLowerCase().includes(filter.toLowerCase().trim()))??[];
   const [latest,...history]=releases.value?.releases??[];
   const refresh=()=>{releases.reload();data.reload();window.dispatchEvent(new Event('project-github-changed'));};
   return <div className="github-console">
@@ -162,12 +180,12 @@ export function ProjectBranches(){
       {data.error&&<div className="github-recovery"><ErrorBanner text={data.error}/>
         <a href={repository+'/branches'} target="_blank" rel="noreferrer">Ветки на GitHub <ArrowUpRight size={14}/></a>
       </div>}
-      <ul className="github-branch-list">{branches.map(branch=><li key={branch.name}>
+      <p className="footnote">{t("Подробности загружаются только для выбранной ветки и кэшируются на сервере.")}</p><ul className="github-branch-list branch-explorer">{branches.map(branch=><li key={branch.name}><div className="branch-row">
         <a href={repository+'/tree/'+encodeURIComponent(branch.name)} target="_blank" rel="noreferrer">
           <GitBranch size={16}/> {branch.name} <ArrowUpRight size={14}/></a>
         <a className="github-commit" href={repository+'/commit/'+encodeURIComponent(branch.sha)} target="_blank" rel="noreferrer">
           <Braces size={14}/><code>{branch.sha.slice(0,8)}</code></a>
-        {branch.isProtected&&<span><ShieldCheck size={15}/> Защищена</span>}
+        {branch.isProtected&&<span><ShieldCheck size={15}/> {t("Защищена")}</span>}<button type="button" className="btn secondary" aria-expanded={selected===branch.name} onClick={()=>setSelected(selected===branch.name?'':branch.name)}>{t(selected===branch.name?'Свернуть':'Подробнее')}</button></div>{selected===branch.name&&<BranchDetails key={branch.sha} branch={branch}/>}
       </li>)}</ul>
       {data.value?.truncated&&<p>Показаны первые 100 веток.</p>}
       {data.value&&!branches.length&&<p>Ветки не найдены.</p>}
