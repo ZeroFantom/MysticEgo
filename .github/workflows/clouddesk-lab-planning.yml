@@ -6,6 +6,8 @@ on:
       - 'tools/MysticEgo.CloudDesk/src/lab-lifecycle*'
       - 'tools/MysticEgo.CloudDesk/src/lab-journal*'
       - 'tools/MysticEgo.CloudDesk/src/lab-sweep.mjs'
+      - 'tools/MysticEgo.CloudDesk/src/lab-checkpoint*'
+      - 'tools/MysticEgo.CloudDesk/src/lab-watchdog.mjs'
       - 'tools/MysticEgo.CloudDesk/src/LabPresets.jsx'
       - '.github/workflows/clouddesk-lab-planning.yml'
   workflow_dispatch:
@@ -21,4 +23,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tools/MysticEgo.CloudDesk/src/lab-presets.test.mjs tools/MysticEgo.CloudDesk/src/lab-lifecycle.test.mjs tools/MysticEgo.CloudDesk/src/lab-journal.test.mjs
+      - run: node --test tools/MysticEgo.CloudDesk/src/lab-presets.test.mjs tools/MysticEgo.CloudDesk/src/lab-lifecycle.test.mjs tools/MysticEgo.CloudDesk/src/lab-journal.test.mjs tools/MysticEgo.CloudDesk/src/lab-checkpoint.test.mjs

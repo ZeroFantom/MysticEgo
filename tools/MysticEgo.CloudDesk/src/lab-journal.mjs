@@ -1,7 +1,7 @@
 // Linux local-filesystem simulation journal. Never connect this module to a paid provider.
 // Immutable records, no overwrite, one committed revision per event. No provider secrets.
-import {openSync,closeSync,fsyncSync,writeFileSync,readFileSync,linkSync,unlinkSync,readdirSync,lstatSync,fstatSync,constants} from 'node:fs';
-import {join} from 'node:path';
+import {openSync,closeSync,fsyncSync,writeFileSync,readFileSync,linkSync,unlinkSync,readdirSync,lstatSync,fstatSync,realpathSync,constants} from 'node:fs';
+import {join,sep} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {newRun,advance} from './lab-lifecycle.mjs';
 const MAX=512,MAX_BYTES=1024*1024;
@@ -58,7 +58,7 @@ export function readJournal(dir){
  insist(entries.every(n=>/^\d{6}\.json$/.test(n)||/^\.pending-[a-f0-9-]{36}$/.test(n)),'Unexpected journal entry');
  const names=entries.filter(n=>/^\d{6}\.json$/.test(n)).sort();
  insist(names.length>0&&names.length<=MAX+1&&names.every((n,i)=>n===filename(i)),'Invalid journal sequence');
- let previous=null,state;
+ let previous=null,state;const chain=[];
  for(let revision=0;revision<names.length;revision++){
   const record=readRecord(dir,names[revision]),body=record.body;
   exact(body,['revision','previous',revision===0?'header':'event']);
@@ -67,9 +67,9 @@ export function readJournal(dir){
    exact(body.header,['mode','run','account','roles']);insist(body.header.mode==='simulation-only','Not a simulation journal');
    state=newRun(body.header.run,body.header.account,body.header.roles);
   }else{insist(state.phase!=='cleaned','Event after terminal state');state=advance(state,validateEvent(body.event))}
-  previous=record.checksum;
+  previous=record.checksum;chain.push(previous);
  }
- return {revision:names.length-1,checksum:previous,state};
+ return {revision:names.length-1,checksum:previous,state,chain};
 }
 export function appendJournal(dir,expectedRevision,event){
  const current=readJournal(dir);
@@ -87,5 +87,50 @@ export function sweepJournal(dir,now=Date.now()){
  if(s.deadline===null||s.phase==='cleaned'||s.phase==='cleanup-pending')return j;
  if(s.phase==='running'&&now>=s.cleanupAt||s.phase==='cleanup'&&now>=s.deadline)
   return appendJournal(dir,j.revision,{type:'tick',at:now});
+ return j;
+}
+
+// Separate witness directory; protects against journal-only rollback, not joint rollback.
+function separate(dir,anchor){
+ checkDirectory(dir);checkDirectory(anchor);
+ const a=realpathSync(dir),b=realpathSync(anchor);
+ insist(a!==b&&!a.startsWith(b+sep)&&!b.startsWith(a+sep),'Separate checkpoint directory required');
+}
+export function initializeCheckpoint(dir,anchor){
+ separate(dir,anchor);
+ const j=readJournal(dir);
+ insist(j.revision===0,'Checkpoint initialization requires revision zero');
+ insist(readdirSync(anchor).length===0,'Checkpoint already exists or needs inspection');
+ publish(anchor,0,{revision:0,previous:null,journalRevision:0,journalChecksum:j.checksum});
+ return verifyCheckpoint(dir,anchor);
+}
+export function verifyCheckpoint(dir,anchor){
+ separate(dir,anchor);
+ const j=readJournal(dir),entries=readdirSync(anchor);
+ insist(entries.every(n=>/^\d{6}\.json$/.test(n)||/^\.pending-[a-f0-9-]{36}$/.test(n)),'Unexpected checkpoint entry');
+ const names=entries.filter(n=>/^\d{6}\.json$/.test(n)).sort();
+ insist(names.length>0&&names.length<=MAX+1&&names.every((n,i)=>n===filename(i)),'Invalid checkpoint sequence');
+ let last=-1,previous=null;
+ for(let i=0;i<names.length;i++){
+  const {body,checksum}=readRecord(anchor,names[i]);exact(body,['revision','previous','journalRevision','journalChecksum']);
+  insist(body.revision===i&&body.previous===previous&&Number.isSafeInteger(body.journalRevision)&&body.journalRevision>last&&(i!==0||body.journalRevision===0),'Invalid checkpoint chain');
+  insist(body.journalRevision<=j.revision&&j.chain[body.journalRevision]===body.journalChecksum,'Journal rollback or checkpoint mismatch');
+  last=body.journalRevision;previous=checksum;
+ }
+ return {...j,anchoredRevision:last,checkpointRevision:names.length-1,checkpointChecksum:previous};
+}
+function witness(dir,anchor){
+ const j=verifyCheckpoint(dir,anchor);
+ if(j.anchoredRevision===j.revision)return j;
+ publish(anchor,j.checkpointRevision+1,{revision:j.checkpointRevision+1,previous:j.checkpointChecksum,journalRevision:j.revision,journalChecksum:j.checksum});
+ return verifyCheckpoint(dir,anchor);
+}
+export function watchdogSweep(dir,anchor,now=Date.now()){
+ let j=witness(dir,anchor);const s=j.state;
+ insist(Number.isSafeInteger(now)&&now>=0&&(s.lastAt===null||now>=s.lastAt),'Invalid watchdog clock');
+ if(s.deadline!==null&&(s.phase==='running'&&now>=s.cleanupAt||s.phase==='cleanup'&&now>=s.deadline)){
+  appendJournal(dir,j.revision,{type:'tick',at:now});
+  j=witness(dir,anchor);
+ }
  return j;
 }
