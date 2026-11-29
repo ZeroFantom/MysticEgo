@@ -45,18 +45,40 @@ public sealed class InfrastructureSetupController(IConfiguration config, Develop
             catch(Exception e) when(e is HttpRequestException || e is OperationCanceledException && !ct.IsCancellationRequested)
             { return new { name, state="unavailable", checkedAt=at }; }
         }
-        return Ok(new { access="loopback", components=await Task.WhenAll(
+        var external=await ReadMonitoringAccess(ct);
+        return Ok(new { access="loopback", external, components=await Task.WhenAll(
             Probe("prometheus","http://127.0.0.1:9090/-/ready"),
             Probe("grafana","http://127.0.0.1:3000/api/health")) });
     }
+
+    private static async Task<MonitoringAccess> ReadMonitoringAccess(CancellationToken ct)
+    {
+        try
+        {
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(4));
+            using var socket=new Socket(AddressFamily.Unix,SocketType.Stream,ProtocolType.Unspecified);
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(LocalSocket),deadline.Token);
+            using var stream=new NetworkStream(socket);
+            await stream.WriteAsync(Encoding.UTF8.GetBytes("monitoring-access-status\n"),deadline.Token);
+            using var reader=new StreamReader(stream);
+            var reply=await reader.ReadLineAsync(deadline.Token);
+            if(reply is {Length:<=2048} && JsonSerializer.Deserialize<MonitoringAccess>(reply,Json) is {} value)
+                return value;
+        }
+        catch(Exception e) when(e is SocketException or IOException or JsonException || e is OperationCanceledException && !ct.IsCancellationRequested){}
+        return new("unknown");
+    }
+    private sealed record MonitoringAccess(string State,string? Domain=null,string? ClientIp=null);
 
     [HttpPost, RequestSizeLimit(4096)]
     public IActionResult Start(SetupInput input)
     {
         if (!team.IsOwner(User)) return Forbid();
-        if (!input.Confirmed || input.Component is not ("monitoring" or "metrics-source" or "docker" or "postgres" or "postgres-native" or "prepare-postgres" or "auth-postgres" or "lmstudio" or "model-connect"))
+        if (!input.Confirmed || input.Component is not ("monitoring" or "metrics-source" or "monitoring-access" or "docker" or "postgres" or "postgres-native" or "prepare-postgres" or "auth-postgres" or "lmstudio" or "model-connect"))
             return BadRequest(new { error = "Выберите компонент и подтвердите установку." });
         if (input.Target == "@local") return StartLocal(input);
+        if(input.Component=="monitoring-access")return BadRequest(new {error="Внешний доступ настраивается только на локальном VPS Orchestra."});
         var target = Targets.GetChildren().FirstOrDefault(t => t.Key == input.Target);
         var host = target?["Host"] ?? "";
         var key = config["InfrastructureSetup:IdentityFile"];
@@ -78,6 +100,12 @@ public sealed class InfrastructureSetupController(IConfiguration config, Develop
     {
         var request = input.Component switch
         {
+            "monitoring-access" when input.Role=="disable" => "monitoring-access-disable\n",
+            "monitoring-access" when input.Role=="enable" && input.Url is {} domain &&
+                Regex.IsMatch(domain,@"\A[a-z0-9.-]{1,220}\z") && input.Cidr is {} address &&
+                Regex.IsMatch(address,@"\A[0-9a-fA-F:.]{1,45}\z") && System.Net.IPAddress.TryParse(address,out _) &&
+                input.Secret is {} password && Regex.IsMatch(password,@"\A[a-f0-9]{32,64}\z")
+                => $"monitoring-access-enable {domain} {address} {password}\n",
             "docker" => "docker\n",
             "monitoring" when string.IsNullOrEmpty(input.Url) && string.IsNullOrEmpty(input.Secret) => "monitoring\n",
             "metrics-source" when input.Secret is { } secret && Regex.IsMatch(secret, @"\A[a-f0-9]{64}\z") => "metrics-source " + secret + "\n",
@@ -109,6 +137,7 @@ public sealed class InfrastructureSetupController(IConfiguration config, Develop
                 var result = await reader.ReadLineAsync(deadline.Token);
                 if (result is { Length: <= 16000 } && JsonSerializer.Deserialize<LocalResult>(result, Json) is { } reply)
                 { success = reply.Ok; message = reply.Message; }
+                if(!string.IsNullOrEmpty(input.Secret))message=message.Replace(input.Secret,"[REDACTED]",StringComparison.Ordinal);
             }
             catch (Exception e) when (e is SocketException or IOException or JsonException or OperationCanceledException)
             { if (e is OperationCanceledException) message = "Истёк тайм-аут локальной установки."; }
