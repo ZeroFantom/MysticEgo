@@ -138,7 +138,7 @@ jobs:
       - name: Download and verify previous full bundle
         run: |
           previous=v1.0.0-beta.7-r3.2.46
-          asset=MysticEgo_BETA7_R3.2.45.zip
+          asset=MysticEgo_BETA7_R3.2.46.zip
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$previous" > "$RUNNER_TEMP/previous-release.json"
           digest=$(python3 - "$RUNNER_TEMP/previous-release.json" "$previous" "$asset" <<'PY'
           import json,re,sys
@@ -151,7 +151,7 @@ jobs:
           print(digest.split(":")[1])
           PY
           )
-          test "$digest" = fac78ac8a19824ff5260c69b84364d4de4deed12bd18fe259ebe8244e2ab36a9
+          test "$digest" = 980c3bb0b9fbf881c8d698a1f97f9278b368c485c21dbae196738beac3cee788
           gh release download "$previous" --pattern "$asset"
           printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -
           unzip -q "$asset" -d bundle
