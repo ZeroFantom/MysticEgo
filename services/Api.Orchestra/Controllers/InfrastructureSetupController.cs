@@ -28,6 +28,28 @@ public sealed class InfrastructureSetupController(IConfiguration config, Develop
             run = Volatile.Read(ref current) });
     }
 
+    [HttpGet("monitoring-status"), ResponseCache(NoStore=true, Location=ResponseCacheLocation.None)]
+    public async Task<IActionResult> MonitoringStatus(CancellationToken ct)
+    {
+        if (!team.IsOwner(User)) return Forbid();
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect=false, UseProxy=false }) { Timeout=TimeSpan.FromSeconds(3) };
+        async Task<object> Probe(string name,string url)
+        {
+            var at=DateTimeOffset.UtcNow;
+            if (!OperatingSystem.IsLinux()) return new { name, state="unknown", checkedAt=at };
+            try
+            {
+                using var response=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,ct);
+                return new { name, state=response.IsSuccessStatusCode?"available":"degraded", checkedAt=at };
+            }
+            catch(Exception e) when(e is HttpRequestException || e is OperationCanceledException && !ct.IsCancellationRequested)
+            { return new { name, state="unavailable", checkedAt=at }; }
+        }
+        return Ok(new { access="loopback", components=await Task.WhenAll(
+            Probe("prometheus","http://127.0.0.1:9090/-/ready"),
+            Probe("grafana","http://127.0.0.1:3000/api/health")) });
+    }
+
     [HttpPost, RequestSizeLimit(4096)]
     public IActionResult Start(SetupInput input)
     {
