@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'mobile/android/**'
+      - '.github/workflows/android-distribution.yml'
       - 'frontend/packages/ui/src/app/MobileAppOffer.tsx'
       - 'frontend/packages/ui/src/app/androidLaunch.ts'
       - 'frontend/packages/ui/src/app/browserPolicy.ts'
@@ -53,7 +54,28 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Build preview and test routes
         working-directory: mobile/android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+      - name: Check release APK signing with a disposable CI key
+        run: |
+          set -euo pipefail
+          umask 077
+          folder=$(mktemp -d)
+          trap 'rm -rf -- "$folder"' EXIT
+          export KS_PASS=preview-only KEY_PASS=preview-only KEY_ALIAS=preview
+          keytool -genkeypair -storetype PKCS12 -keystore "$folder/key.p12" -storepass:env KS_PASS \
+            -keypass:env KEY_PASS -alias "$KEY_ALIAS" -dname CN=CI-preview -keyalg RSA -keysize 2048 -validity 1
+          export KEYSTORE_BASE64=$(base64 -w0 "$folder/key.p12")
+          EXPECTED_CERT=$(keytool -exportcert -keystore "$folder/key.p12" -storepass:env KS_PASS -alias "$KEY_ALIAS" |
+            sha256sum | cut -d' ' -f1)
+          apk=mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          export EXPECTED_CERT
+          bash mobile/android/release/sign-apk.sh "$apk" "$folder/test.apk"
+          test -s "$folder/test.apk"
+          if EXPECTED_CERT="$(printf '%064d' 0)" bash mobile/android/release/sign-apk.sh "$apk" "$folder/invalid.apk"; then
+            echo 'A mismatched certificate was accepted'
+            exit 1
+          fi
+          test ! -e "$folder/invalid.apk"
       - name: Report Android lint details
         if: always()
         run: |
