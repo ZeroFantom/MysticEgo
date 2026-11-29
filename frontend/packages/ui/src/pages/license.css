@@ -23,3 +23,8 @@
 .license-document code{font-size:.86em;overflow-wrap:anywhere}
 .license-document strong{color:inherit}
 @media(max-width:760px){.license-hero,.license-document-layout{grid-template-columns:minmax(0,1fr)}.license-emblem{display:none}.license-toc{position:static;max-height:none}.license-document{font-size:.94rem}.license-site .studio-actions{gap:10px}}
+
+.license-document-links {display:flex;flex-wrap:wrap;gap:8px;margin-block:16px}
+.license-document-links a {min-height:44px;white-space:normal}
+.license-document :is(h3,h4) {scroll-margin-block-start:16px}
+.license-document {min-width:0;overflow-wrap:anywhere}

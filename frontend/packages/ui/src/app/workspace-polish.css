@@ -99,3 +99,12 @@
 @media(prefers-reduced-motion:reduce){
   :root[data-interface] .mystic-workspace :is(.sidebar,.workspace-shade,.quick-action){animation:none!important;transition:none!important;translate:none!important}
 }
+
+/* Match card and header spacing across panels without squeezing their action rows. */
+.mystic-workspace :is(.panel-title,.page-header) {min-width:0;flex-wrap:wrap}
+.mystic-workspace :is(.panel-title,.page-header) > * {min-width:0;max-width:100%}
+.mystic-workspace :is(.panel-title,.page-header) :is(button,a).btn {white-space:normal}
+.mystic-workspace :is(.panel-title,.page-header) :is(h1,h2) {overflow-wrap:anywhere}
+@media (max-width:480px) {
+  .mystic-workspace .panel-title {gap:8px}
+}

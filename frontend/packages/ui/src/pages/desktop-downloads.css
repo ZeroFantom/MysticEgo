@@ -58,3 +58,31 @@
 .download-recovery div {min-width:0}
 .download-recovery p {margin:4px 0 0;overflow-wrap:anywhere;color:var(--subtle)}
 .download-recovery .row-actions {display:flex;gap:8px;flex-wrap:wrap}
+
+.download-guide-trigger {align-self:flex-start;min-height:44px}
+dialog.download-guide:modal {
+  position:fixed;inset:0;margin:auto;
+  width:min(34rem,calc(100% - 24px));
+  max-height:calc(100dvh - 24px);
+  padding:clamp(14px,4vw,24px);
+  border:1px solid var(--line);border-radius:16px;
+  background:var(--mystic-surface,var(--surface));color:var(--ink);
+  box-shadow:0 18px 70px #08061280;
+  overscroll-behavior:contain;
+  overflow:auto;
+}
+.download-guide::backdrop {background:#080612a6}
+.download-guide header {display:flex;justify-content:space-between;align-items:center;gap:12px}
+.download-guide header h2 {font-size:clamp(1.1rem,4vw,1.5rem);margin:0;overflow-wrap:anywhere}
+.download-guide form button {min-height:44px;min-width:44px}
+.download-guide-body {display:grid;gap:12px;margin-top:16px;overflow-wrap:anywhere}
+.download-guide-body :is(p,code) {margin:0}
+.download-guide-body a {justify-self:start;white-space:normal}
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-ui-motion=normal] .download-guide:modal {animation:download-guide-in 180ms ease-out backwards}
+}
+@keyframes download-guide-in {from{opacity:.4;translate:0 5px}to{opacity:1;translate:0 0}}
+
+.desktop-download-card .desktop-download-platforms {min-width:0}
+.desktop-download-platforms > div {min-width:0}
+.desktop-download-platforms code {overflow-wrap:anywhere;white-space:normal}
