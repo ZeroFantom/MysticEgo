@@ -63,6 +63,15 @@ def github(*args, timeout=60):
         token = panel_token()
         if token:
             env["GH_TOKEN"] = token
+    # Keep cooldown across timer invocations. Never store or log credentials.
+    scope = "authenticated" if env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") else "cli-default"
+    cooldown = STATE / "github-rate-limit.json"
+    try:
+        saved = json.loads(cooldown.read_text())
+        if saved.get("scope") == scope and time.time() < saved.get("until", 0):
+            raise GitHubUnavailable("Лимит GitHub API исчерпан. Ожидается восстановление квоты.", transient=True)
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
     deadline = time.monotonic() + timeout
     for attempt in range(3):
         remaining = deadline - time.monotonic()
@@ -71,10 +80,16 @@ def github(*args, timeout=60):
         except (OSError, subprocess.SubprocessError) as error:
             detail = (getattr(error, "stderr", b"") or b"").lower()
             limited = b"rate limit" in detail or b"http 429" in detail
-            if not limited and any(hint in detail for hint in
+            if limited:
+                # gh stderr does not reliably include reset headers. Conservatively
+                # wait an hour for primary quota, a minute for secondary limits.
+                delay = 60 if b"secondary rate limit" in detail or b"http 429" in detail else 3600
+                write("github-rate-limit.json", {"scope": scope, "until": time.time() + delay})
+                raise GitHubUnavailable("Лимит GitHub API исчерпан. Ожидается восстановление квоты.", transient=True) from None
+            if any(hint in detail for hint in
                    (b"http 401", b"http 403", b"http 404", b"auth login", b"bad credentials")):
                 raise GitHubUnavailable("Проверьте токен GitHub с правом Contents: Read для ZeroFantom/MysticEgo.") from None
-            transient = limited or isinstance(error, subprocess.TimeoutExpired) or any(hint in detail for hint in
+            transient = isinstance(error, subprocess.TimeoutExpired) or any(hint in detail for hint in
                 (b"http 500", b"http 502", b"http 503", b"http 504", b"i/o timeout", b"context deadline exceeded",
                  b"connection reset", b"connection refused", b"unexpected eof", b"temporary failure",
                  b"no such host", b"tls handshake timeout", b"network is unreachable"))
