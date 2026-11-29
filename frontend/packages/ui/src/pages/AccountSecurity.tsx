@@ -62,6 +62,7 @@ export function AccountSecurity(){
    {confirm&&<ProfileDialog label={t('Завершить сессию')} busy={busy} onClose={()=>setConfirm(null)}><h2>{t('Завершить сессию')}</h2><p>{t(confirm==='others'?'Все остальные устройства выйдут из аккаунта. Текущая сессия сохранится.':'Подтвердите завершение выбранной сессии.')}</p><div className="actions"><button className="btn" disabled={busy} onClick={()=>void run(()=>request(confirm==='others'?'sessions/revoke-others':'sessions/'+confirm+'/revoke',{}))}>{t('Подтвердить')}</button><button className="btn secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t('Отмена')}</button></div></ProfileDialog>}
   </Panel>
   <ExternalAccountsPanel/>
+  <ExternalAccountsPanel developer/>
   <Panel title={t('Документы и разрешения аккаунта')}>
    <ErrorBanner text={consent.error}/>
    {consent.value&&<div className="stack">
