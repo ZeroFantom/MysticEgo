@@ -123,6 +123,7 @@ public sealed class InfrastructureSetupController(IConfiguration config, Develop
             {
                 await process.StandardInput.WriteAsync(JsonSerializer.Serialize(input, Json).AsMemory(), deadline.Token);
                 process.StandardInput.Close();
+                Volatile.Write(ref current, new SetupRun(input.Target, input.Component, "running", "Ожидаем завершения установки на сервере.", "remote-execution"));
                 await process.WaitForExitAsync(deadline.Token);
                 ok = process.ExitCode == 0;
                 var output = await stdout;
@@ -160,6 +161,6 @@ public sealed class InfrastructureSetupController(IConfiguration config, Develop
     public sealed record SetupInput(string Target, string Component, bool Confirmed,
         string? Url, string? Bind, string? Cidr, string? Role, string? Secret);
     internal static (string Component, string Status)? DiagnosticRun() => Volatile.Read(ref current) is { } run ? (run.Component, run.Status) : null;
-    private sealed record SetupRun(string Target, string Component, string Status, string Message);
+    private sealed record SetupRun(string Target, string Component, string Status, string Message, string? Stage=null);
 }
 
