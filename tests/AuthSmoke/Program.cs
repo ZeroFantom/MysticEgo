@@ -155,6 +155,57 @@ await using(var db=new AuthDbContext(dbOptions))
     pilot["DarkIdentity:CandidateEnrollmentEnabled"]="false";
     if(Api.Auth.Controllers.DarkIdentityController.PilotAllowed(pilot,owner.Id))throw new Exception("DarkIdentity pilot default disabled");
     Console.WriteLine("DarkIdentity candidate proof, durable registry and revocation smoke passed");
+    // Recovery review has no public route or capability: test only the internal persisted ledger.
+    var recoveryOperator=new User{Login="recovery-operator",PasswordHash="test"};
+    var recoveryRole=new Role{Code="system.developer",DisplayName="Test developer"};
+    db.Users.Add(recoveryOperator);db.Roles.Add(recoveryRole);await db.SaveChangesAsync();
+    db.UserRoles.Add(new UserRole{UserId=recoveryOperator.Id,RoleId=recoveryRole.Id});
+    var recoverySession=Guid.NewGuid();
+    db.RefreshTokens.Add(new RefreshToken{UserId=recoveryOperator.Id,SessionId=recoverySession,Token="recovery-test-session",ExpiresAt=identityNow.AddDays(3)});
+    await db.SaveChangesAsync();
+    var recoveryReviewers=new HashSet<Guid>{recoveryOperator.Id,other.Id,owner.Id};
+    var recovery=new Models.Autorization.Services.DarkIdentityRecoveryReviewLedger(db,recoveryReviewers);
+    using var replacementKey=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    var replacementPublic=Convert.ToBase64String(replacementKey.ExportSubjectPublicKeyInfo());
+    var recoveryCase=Guid.NewGuid();
+    var keysBefore=await db.DarkIdentityKeys.CountAsync();
+    var sessionsBefore=await db.RefreshTokens.CountAsync();
+    if(await recovery.Open(other.Id,unrelated,owner.Id,recoveryCase,"test-auth",replacementPublic,true,identityNow,default)!=null||
+       await recovery.Open(owner.Id,current,owner.Id,recoveryCase,"test-auth",replacementPublic,true,identityNow,default)!=null||
+       await recovery.Open(recoveryOperator.Id,recoverySession,owner.Id,recoveryCase,"test-auth",replacementPublic,false,identityNow,default)!=null||
+       await recovery.Open(recoveryOperator.Id,recoverySession,owner.Id,recoveryCase,"test-auth",publicIdentity,true,identityNow,default)!=null)
+        throw new Exception("Recovery intake boundary failed");
+    var reviewId=await recovery.Open(recoveryOperator.Id,recoverySession,owner.Id,recoveryCase,"test-auth",replacementPublic,true,identityNow,default)??throw new Exception("Recovery case not stored");
+    if(await recovery.Open(recoveryOperator.Id,recoverySession,owner.Id,Guid.NewGuid(),"test-auth",replacementPublic,true,identityNow,default)!=null||
+       await recovery.Decide(recoveryOperator.Id,recoverySession,other.Id,reviewId,"test-auth",replacementPublic,true,identityNow,default)||
+       await recovery.Decide(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"other-auth",replacementPublic,true,identityNow,default)||
+       await recovery.Decide(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",Convert.ToBase64String(wrongPrivate.ExportSubjectPublicKeyInfo()),true,identityNow,default)||
+       await recovery.Decide(other.Id,unrelated,owner.Id,reviewId,"test-auth",replacementPublic,true,identityNow,default)||
+       await recovery.Read(other.Id,unrelated,owner.Id,reviewId,"test-auth",identityNow,default)!=null)
+        throw new Exception("Recovery review binding failed");
+    // A fresh ledger instance reads the database record; no process-local authorization state.
+    var recoveredLedger=new Models.Autorization.Services.DarkIdentityRecoveryReviewLedger(db,new HashSet<Guid>{recoveryOperator.Id});
+    if(!await recoveredLedger.Decide(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,true,identityNow.AddMinutes(1),default)||
+       await recoveredLedger.Decide(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,false,identityNow.AddMinutes(2),default)||
+       (await recoveredLedger.Read(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",identityNow.AddMinutes(2),default))?.State!="identity-reviewed")
+        throw new Exception("Recovery review decision or replay failed");
+    if(await recovery.Open(recoveryOperator.Id,recoverySession,owner.Id,recoveryCase,"test-auth",replacementPublic,true,identityNow.AddMinutes(2),default)!=null)
+        throw new Exception("External case replay");
+    var expiredReview=await recovery.Open(recoveryOperator.Id,recoverySession,owner.Id,Guid.NewGuid(),"test-auth",replacementPublic,true,identityNow.AddMinutes(2),default)??throw new Exception("Recovery expiry fixture");
+    if(await recovery.Decide(recoveryOperator.Id,recoverySession,owner.Id,expiredReview,"test-auth",replacementPublic,true,identityNow.AddHours(25),default)||
+       (await recovery.Read(recoveryOperator.Id,recoverySession,owner.Id,expiredReview,"test-auth",identityNow.AddHours(25),default))?.State!="expired")
+        throw new Exception("Recovery review expiration failed");
+    await db.UserRoles.Where(x=>x.UserId==recoveryOperator.Id).ExecuteDeleteAsync();
+    if(await recovery.Read(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",identityNow.AddMinutes(3),default)!=null||
+       await recovery.Decide(recoveryOperator.Id,recoverySession,owner.Id,expiredReview,"test-auth",replacementPublic,true,identityNow.AddMinutes(3),default)||
+       await db.DarkIdentityKeys.CountAsync()!=keysBefore||await db.RefreshTokens.CountAsync()!=sessionsBefore||
+       await db.Users.Where(x=>x.Id==owner.Id).Select(x=>x.PasswordHash).SingleAsync()!="test")
+        throw new Exception("Recovery role revocation or authority boundary failed");
+    // Remove synthetic operator and case fixtures, not any user's real data.
+    await db.DarkIdentityRecoveryReviews.Where(x=>x.UserId==owner.Id).ExecuteDeleteAsync();
+    await db.Users.Where(x=>x.Id==recoveryOperator.Id).ExecuteDeleteAsync();
+    await db.Roles.Where(x=>x.Id==recoveryRole.Id).ExecuteDeleteAsync();
+    Console.WriteLine("DarkIdentity recovery review metadata and no-authority boundary smoke passed");
     var enrolled=new AccountMobileAgent{Id=Guid.NewGuid(),UserId=owner.Id,Name="Test Android",Os="Android 15",SecretHash=new string('A',64),CreatedUtc=DateTime.UtcNow};
     db.AccountMobileAgents.Add(enrolled);await db.SaveChangesAsync();
     if(await db.AccountMobileAgents.CountAsync(x=>x.UserId==other.Id)!=0)throw new Exception("Mobile Agent account isolation");

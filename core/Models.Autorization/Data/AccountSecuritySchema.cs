@@ -221,6 +221,21 @@ public static class AccountSecuritySchema
                 "RevokedUtc" {timestamp} NULL
             );
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_keys_UserId_Fingerprint" ON dark_identity_keys ("UserId","Fingerprint");
+            CREATE TABLE IF NOT EXISTS dark_identity_recovery_reviews (
+                "Id" {guid} NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "ExternalCaseId" {guid} NOT NULL,
+                "OpenedBy" {guid} NOT NULL,
+                "ReviewedBy" {guid} NULL,
+                "Realm" varchar(128) NOT NULL,
+                "ReplacementFingerprint" varchar(64) NOT NULL,
+                "State" varchar(24) NOT NULL,
+                "CreatedUtc" {timestamp} NOT NULL,
+                "ExpiresUtc" {timestamp} NOT NULL,
+                "ReviewedUtc" {timestamp} NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_recovery_reviews_ExternalCaseId" ON dark_identity_recovery_reviews ("ExternalCaseId");
+            CREATE INDEX IF NOT EXISTS "IX_dark_identity_recovery_reviews_UserId_Realm_ExpiresUtc" ON dark_identity_recovery_reviews ("UserId","Realm","ExpiresUtc");
             CREATE TABLE IF NOT EXISTS dark_identity_challenges (
                 "Id" {guid} NOT NULL PRIMARY KEY,
                 "TargetMobileAgentId" {guid} NULL,
