@@ -115,6 +115,13 @@ var seen=interfaceGuide.Poll("tutorial-owner",tutorialSession.Id,tutorialFrame w
 Check(seen.Last?.State=="done"&&seen.Pending is null,"Tutorial verifies observed route");
 bool denied=false;try{interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"infrastructure",0);}catch(Exception){denied=true;}
 Check(denied,"Tutorial cannot expose hidden routes");
+denied=false;try{interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"first-steps",-1);}catch(Exception){denied=true;}
+Check(denied,"Tutorial rejects invalid index");
+var pendingLesson=interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"first-steps",0).Pending!;
+denied=false;try{interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"first-steps",1);}catch(Exception){denied=true;}
+Check(denied,"Tutorial rejects concurrent action");
+var wrongView=interfaceGuide.Poll("tutorial-owner",tutorialSession.Id,tutorialFrame with {Path="/collective"},new(pendingLesson.Id,"done","/"));
+Check(wrongView.Last?.State=="failed","Tutorial cannot report success on wrong route");
 denied=false;try{interfaceGuide.TutorialStep("another-owner",tutorialSession.Id,"first-steps",0);}catch(Exception){denied=true;}
 Check(denied,"Tutorial session owner isolation");
 interfaceGuide.Close("tutorial-owner",tutorialSession.Id);

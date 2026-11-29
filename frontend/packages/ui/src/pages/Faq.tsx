@@ -1,4 +1,4 @@
-import {useMemo,useState,type FormEvent} from 'react';
+import {useState,type FormEvent} from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {BookOpen,Pencil,Search,Sparkles,GraduationCap,RefreshCw} from 'lucide-react';
@@ -21,7 +21,7 @@ export function Faq(){
   const [saving,setSaving]=useState(false);
   const terms=query.trim().toLowerCase();
   const matches=(text:string)=>text.toLowerCase().includes(terms);
-  const visible=useMemo(()=>data.value?.articles.filter(x=>[x.title,t(x.title),x.category,t(x.category),x.markdown].some(value=>value.toLowerCase().includes(terms)))??[],[data.value,terms,t]);
+  const visible=data.value?.articles.filter(x=>[x.title,t(x.title),x.category,t(x.category),x.markdown].some(value=>value.toLowerCase().includes(terms)))??[];
   const categories=[...new Set(visible.map(x=>x.category))];
   const article=visible.find(x=>x.slug===selected)??visible[0];
   async function save(event:FormEvent){
@@ -42,13 +42,13 @@ export function Faq(){
         <button type="button" aria-pressed={selected==='catalog'} className={'faq-choice '+(selected==='catalog'?'selected':'')} onClick={()=>{setSelected('catalog');setEditing(null)}}><Sparkles size={17}/><strong>{t("Команды и методы")}</strong></button>
       </Panel>
       {selected==='catalog'?<Panel title="Команды и методы">
-        <div className="faq-catalog">{data.value?.commands.filter(command=>matches([command.id,command.displayName,command.description].join(' '))).map(command=>
+        <div className="faq-catalog">{data.value?.commands.filter(command=>matches([command.id,command.displayName,t(command.displayName),command.description,t(command.description)].join(' '))).map(command=>
           <details key={command.id}><summary>{t(command.displayName)} <code>{command.id}</code></summary><p>{t(command.description)}</p>
             {command.parameters.map(parameter=><div key={parameter.name} className="line"><strong>{parameter.name}</strong>
               <span>{t(parameter.description)} {parameter.values?.length?'· '+parameter.values.join(', '):''}</span></div>)}
           </details>)}</div>
         <h3>{t("Методы текущего сервиса")}</h3><ErrorBanner text={methods.error}/>
-        <div className="faq-catalog">{methods.value?.filter(method=>matches(method.id+' '+method.description)).map((method,index)=>
+        <div className="faq-catalog">{methods.value?.filter(method=>matches(method.id+' '+method.description+' '+t(method.description))).map((method,index)=>
           <details key={method.id+index}><summary>{t(method.description)}</summary><p><code>{method.path||method.id}</code></p>
             {method.requiresConfirmation&&<p className="footnote">{t("Действие требует подтверждения.")}</p>}</details>)}</div>
       </Panel>:article?<Panel title={article.title} aside={data.value?.canEdit&&<button className="btn secondary" onClick={()=>setEditing(article)}><Pencil size={15}/> {t("Редактировать")}</button>}>
@@ -56,7 +56,7 @@ export function Faq(){
           <label>{t("Заголовок")}<input required value={editing.title} maxLength={100} onChange={event=>setEditing({...editing,title:event.target.value})}/></label>
           <label>{t("Текст Markdown")}<textarea required rows={18} maxLength={50000} value={editing.markdown} onChange={event=>setEditing({...editing,markdown:event.target.value})}/></label>
           <div className="row-actions"><button className="btn" disabled={saving||!data.value?.canEdit||!!data.error}>{t("Сохранить")}</button><button className="btn secondary" type="button" onClick={()=>setEditing(null)}>{t("Отмена")}</button></div>
-        </form>:<article className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{article.markdown}</ReactMarkdown></article>}
+        </form>:<article className="markdown" lang="ru"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{article.markdown}</ReactMarkdown></article>}
       </Panel>:<Panel title="Справка"><p className="footnote">{t(data.loading?'Загружаем справку…':'По вашему запросу статьи не найдены.')}</p></Panel>}
     </div>
   </>;

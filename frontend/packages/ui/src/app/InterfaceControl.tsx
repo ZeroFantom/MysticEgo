@@ -128,10 +128,11 @@ export function InterfaceControl(){
             const pending=data.pending;
             setGuide(null);setChooser(false);
             const allowed=()=>!!active.current&&version===epoch.current&&Date.now()<Math.min(Date.parse(pending.expiresAt),Date.parse(active.current.expiresAt))&&document.visibilityState==='visible';
-            const clicked=allowed()&&(current.current===pending.path||await visibleNavigation(pending.path,allowed));
+            const clicked=allowed()&&readFrame(current.current).targets.some(target=>target.path===pending.path)&&(current.current===pending.path||await visibleNavigation(pending.path,allowed));
             if(stopped||!active.current||version!==epoch.current)return;
             result={id:pending.id,state:allowed()&&clicked&&current.current===pending.path?'done':'failed',path:current.current};
             if(result.state==='done'&&pending.tutorial?.step.path===current.current)setGuide(pending.tutorial);
+            else if(pending.tutorial)setChooser(true);
             requested.current=false;setRequesting(false);
             setMessage(result.state==='done'?'Переход выполнен: '+pending.path:'Переход не выполнен.');
           }finally{running.current=false}
