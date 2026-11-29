@@ -103,3 +103,7 @@ KEY → Candidate enrollment creates/reads a persistent P-256 key in Android Key
 ### Presence test
 
 After registering a realm-bound candidate in an isolated pilot, choose Phone presence test in Account Security. Copy the challenge to KEY → Candidate enrollment, choose Sign presence test (no authority), confirm Android screen-lock credentials and return the signature. Enrollment and presence use different protocols and cannot substitute for each other. No login, recovery or device command is authorized. Legacy candidate keys without a stored server realm must be revoked and replaced for this test.
+
+### Delivered presence pilot
+
+Select a registered Mobile Agent with a recent heartbeat in the web presence form. Open MCP on Android and enable reception. Tap the DarkIdentity presence request, confirm device credentials, and send the signed response. The app checks the exact request and target IDs, realm, account, fingerprint and expiry; no signature copy is required. The web page polls the result. Requires an existing candidate key on that phone; no background delivery, NFC or authority grants. Closing the request locally does not cancel the server record; it expires in two minutes.

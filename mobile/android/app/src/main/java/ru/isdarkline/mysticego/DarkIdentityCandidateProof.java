@@ -21,11 +21,17 @@ final class DarkIdentityCandidateProof {
         return validate(encoded,realm,owner,fingerprint,now,false);
     }
     static byte[] validate(String encoded,String realm,String owner,String fingerprint,long now,boolean presence){
+        return validate(encoded,realm,owner,fingerprint,now,presence,null,null);
+    }
+    static byte[] validate(String encoded,String realm,String owner,String fingerprint,long now,boolean presence,String target,String requestId){
+        boolean delivery=target!=null;
+        if(delivery&&(!presence||!validOwner(target)||!validOwner(requestId)))throw new IllegalArgumentException("Invalid delivery binding");
         if(encoded==null||encoded.length()>2048||!validOwner(owner)||!validRealm(realm)||fingerprint==null||!fingerprint.matches("[a-f0-9]{64}"))throw new IllegalArgumentException("Invalid challenge");
         byte[] bytes=Base64.getDecoder().decode(encoded);
         if(!Base64.getEncoder().encodeToString(bytes).equals(encoded))throw new IllegalArgumentException("Invalid encoding");
         String[] fields=new String(bytes,StandardCharsets.UTF_8).split("\n",-1);
-        if(fields.length!=9||!(presence?PRESENCE_PROTOCOL:PROTOCOL).equals(fields[0])||!realm.equals(fields[1])||!owner.equals(fields[2])||!validOwner(fields[3])||!validOwner(fields[4])||!(presence?"mobile-presence":"mobile").equals(fields[5])||!fingerprint.equals(fields[6])||!fields[7].matches("[a-f0-9]{64}")||!fields[8].matches("[0-9]{1,12}"))throw new IllegalArgumentException("Challenge mismatch");
+        if(fields.length!=(delivery?10:9)||!(delivery?"mysticego.darkidentity.delivery.v1":presence?PRESENCE_PROTOCOL:PROTOCOL).equals(fields[0])||!realm.equals(fields[1])||!owner.equals(fields[2])||!validOwner(fields[3])||!validOwner(fields[4])||!(delivery?"mobile-delivery":presence?"mobile-presence":"mobile").equals(fields[5])||!fingerprint.equals(fields[6])||!fields[7].matches("[a-f0-9]{64}")||!fields[8].matches("[0-9]{1,12}"))throw new IllegalArgumentException("Challenge mismatch");
+        if(delivery&&(!target.equals(fields[9])||!requestId.equals(fields[4])))throw new IllegalArgumentException("Wrong delivery target or request");
         long expiry=Long.parseLong(fields[8]);if(expiry<=now||expiry-now>120)throw new IllegalArgumentException("Expired or invalid time");
         return bytes;
     }

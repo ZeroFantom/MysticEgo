@@ -105,6 +105,24 @@ await using(var db=new AuthDbContext(dbOptions))
     if(await identity.CompletePresence(owner.Id,current,presence.Id,"test-auth",presenceSignature,identityNow,default)==null||
        await identity.CompletePresence(owner.Id,current,presence.Id,"test-auth",presenceSignature,identityNow,default)!=null)
         throw new Exception("Presence replay or valid proof failed");
+    var deliveryAgent=new AccountMobileAgent{Id=Guid.NewGuid(),UserId=owner.Id,Name="Identity test",Os="Android",CreatedUtc=identityNow,LastSeenUtc=identityNow,SecretHash=new string('a',64)};
+    var foreignDeliveryAgent=new AccountMobileAgent{Id=Guid.NewGuid(),UserId=other.Id,Name="Other test",Os="Android",CreatedUtc=identityNow,LastSeenUtc=identityNow,SecretHash=new string('b',64)};
+    db.AccountMobileAgents.AddRange(deliveryAgent,foreignDeliveryAgent);await db.SaveChangesAsync();
+    if(await identity.BeginPresence(owner.Id,current,candidate.Id,"test-auth",identityNow,default,foreignDeliveryAgent.Id)!=null)throw new Exception("Cross-owner delivery target");
+    var delivery=await identity.BeginPresence(owner.Id,current,candidate.Id,"test-auth",identityNow,default,deliveryAgent.Id)??throw new Exception("Delivery challenge");
+    var deliverySig=SignCandidate(identityPrivate,delivery);
+    if((await identity.PendingDelivery(owner.Id,deliveryAgent.Id,"test-auth",identityNow,default)).Single().Id!=delivery.Id||
+       (await identity.PendingDelivery(other.Id,foreignDeliveryAgent.Id,"test-auth",identityNow,default)).Length!=0||
+       await identity.CompletePresence(owner.Id,current,delivery.Id,"test-auth",deliverySig,identityNow,default)!=null||
+       await identity.CompleteDelivery(owner.Id,foreignDeliveryAgent.Id,delivery.Id,"test-auth",deliverySig,identityNow,default)!=null||
+       await identity.DeliveryState(owner.Id,secondIdentitySession,delivery.Id,"test-auth",identityNow,default)!=null)throw new Exception("Delivery isolation");
+    if(await identity.CompleteDelivery(owner.Id,deliveryAgent.Id,delivery.Id,"test-auth",deliverySig,identityNow,default)==null||
+       await identity.CompleteDelivery(owner.Id,deliveryAgent.Id,delivery.Id,"test-auth",deliverySig,identityNow,default)!=null||
+       await identity.DeliveryState(owner.Id,current,delivery.Id,"test-auth",identityNow,default)!="verified")throw new Exception("Delivery receipt or replay");
+    var revokedDelivery=await identity.BeginPresence(owner.Id,current,candidate.Id,"test-auth",identityNow,default,deliveryAgent.Id)??throw new Exception("Second delivery");
+    await db.AccountMobileAgents.Where(x=>x.Id==deliveryAgent.Id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,identityNow),default);
+    if(await identity.CompleteDelivery(owner.Id,deliveryAgent.Id,revokedDelivery.Id,"test-auth",SignCandidate(identityPrivate,revokedDelivery),identityNow,default)!=null)throw new Exception("Revoked device delivered proof");
+    db.AccountMobileAgents.RemoveRange(deliveryAgent,foreignDeliveryAgent);await db.SaveChangesAsync();
     var beforeRevoke=await identity.BeginPresence(owner.Id,current,candidate.Id,"test-auth",identityNow,default)??throw new Exception("Presence before revoke");
     if(await identity.Complete(owner.Id,current,ticket.Id,"test-auth",proof,identityNow,default)!=null||
        (await identity.List(other.Id,default)).Count!=0||

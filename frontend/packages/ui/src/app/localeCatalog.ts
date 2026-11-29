@@ -1,5 +1,13 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Запрос отправлен в очередь телефона": ["Request queued for phone","请求已进入手机队列","휴대전화 요청 대기열 등록"],
+  "Ожидает подтверждения на телефоне": ["Waiting for phone confirmation","等待手机确认","휴대전화 확인 대기"],
+  "Запрос недоступен": ["Request unavailable","请求不可用","요청 사용 불가"],
+  "Результат пока неизвестен": ["Result unknown","结果暂时未知","결과를 아직 알 수 없음"],
+  "Откройте MCP на телефоне и включите приём. Запрос действует две минуты.": ["Open MCP on the phone and enable reception. The request expires in two minutes.","在手机上打开 MCP 并启用接收。请求两分钟后过期。","휴대전화에서 MCP를 열고 수신을 활성화하세요. 요청은 2분 후 만료됩니다."],
+  "Закрыть просмотр": ["Close view","关闭视图","보기 닫기"],
+  "Доставка запроса": ["Request delivery","请求传递","요청 전달"],
+  "Ручной обмен подписью": ["Manual signature transfer","手动传递签名","수동 서명 전달"],
   "Проверка присутствия телефона": ["Phone presence test","手机在场验证测试","휴대전화 보유 확인 테스트"],
   "Одноразовый запрос присутствия": ["One-time presence challenge","一次性在场验证挑战","일회용 보유 확인 챌린지"],
   "Подпись присутствия проверена. Права не выданы.": ["Presence signature verified. No authority granted.","在场签名已验证。未授予权限。","보유 확인 서명을 검증했습니다. 권한은 부여되지 않았습니다."],
