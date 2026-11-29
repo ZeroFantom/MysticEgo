@@ -56,6 +56,23 @@ internal static class ExternalOAuthSmoke
         Check(await new ExternalIdentityStore(db).ResolveLinkedAccount(proof) is null, "no automatic linking");
         Check(await links.Candidate(account.Id, session, code) == proof, "candidate available to original session");
         Check(await links.Confirm(account.Id, session, code, proof) == ExternalIdentityLinkResult.Linked, "explicit confirmation");
+        foreach(var provider in new[]{"google","github"})
+        {
+            var client=provider=="google"?"1234567890-fixture.apps.googleusercontent.com":"Iv1Fixture1234567890";
+            var realm=ExternalOAuthFlows.Realm(provider,client);
+            var link=(await links.Start(account.Id,session,provider,realm))!;
+            var start=(await flows.Start(account.Id,session,link,browser,provider,client,redirect))!;
+            var url=PersonalOAuthExchange.AuthorizationUri(provider,client,redirect,start)!;
+            Check(url.Host==(provider=="google"?"accounts.google.com":"github.com")&&url.Query.Contains("code_challenge_method=S256")&&!url.Query.Contains("repo"),"fixed endpoint and minimum scope");
+            Check(await flows.Claim(start.State,browser,provider=="google"?"github":"google") is null,"cross provider denied");
+            var verified=(await flows.Claim(start.State,browser,provider))!;
+            Check(verified.ClientId==client,"full client binding survives storage");
+            var key=new ExternalIdentityKey(provider,realm,"12345");
+            Check(!await flows.StageVerifiedProof(verified,key with {Realm="wrong"}),"realm check");
+            Check(await flows.StageVerifiedProof(verified,key),"candidate staged");
+            Check(await new ExternalIdentityStore(db).ResolveLinkedAccount(key) is null,"no implicit link");
+            Check(await links.Confirm(account.Id,session,link,key)==ExternalIdentityLinkResult.Linked,"explicit new provider link");
+        }
         var second = (await links.Start(account.Id, session, "vk", "oauth:123"))!;
         var expired = (await flows.Start(account.Id, session, second, browser, "vk", "123", redirect))!;
         clock.Current += ExternalLinkIntents.Lifetime;
