@@ -6,6 +6,13 @@ using Models.Autorization.Configuration;
 using Models.Autorization.Domain.Entities;
 using Models.Autorization.Security;
 
+if(args.Length!=0)
+{
+    if(args.Length!=1||args[0]!="--recovery-postgres")throw new ArgumentException("Unknown AuthSmoke mode");
+    await RecoveryPostgresSmoke.Run();
+    return;
+}
+
 // Minimal runnable signing/verification regression smoke test; independent of Auth HTTP server.
 var dir=Path.Combine(Path.GetTempPath(),"mysticego-test-"+Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(dir);
