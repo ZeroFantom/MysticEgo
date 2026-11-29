@@ -34,3 +34,20 @@
   .mystic-public-navigation .public-brand {font-size:.93rem}
   .mystic-public-navigation .public-brand svg {width:16px;flex:none}
 }
+
+/* Keep the language and appearance controls clear of the brand at high zoom. */
+@media (max-width: 360px) {
+  .mystic-public-navigation { grid-template-columns: minmax(0, 1fr); }
+  .mystic-public-navigation .public-preferences {
+    grid-row: 2;
+    grid-column: 1;
+    justify-self: start;
+  }
+  .mystic-public-navigation nav { grid-row: 3; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-ui-motion="normal"] .mystic-public-navigation nav a {
+    transition: background-color 160ms ease, border-color 160ms ease;
+  }
+}
