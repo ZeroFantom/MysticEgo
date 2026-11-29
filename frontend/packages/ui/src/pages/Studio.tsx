@@ -1,6 +1,6 @@
 import {useLocale} from '../app/presentation';
 import {useEffect} from 'react';
-import {ThemeToggle} from './Settings';
+import {PublicNavigation as SiteNavigation} from '../app/PublicNavigation';
 import {CinematicPreview} from '../app/CinematicPreview';
 import {
   ArrowDownRight, ArrowUpRight, Box, Building2, Compass, Github, Send, Users,
@@ -104,15 +104,7 @@ function PublicNavigation({page,scope}: {page: 'studio' | 'developer';scope:stri
     };
   }, [page]);
 
-  return <header className="studio-nav">
-    <a className="studio-brand" href="/studio"><Box size={21} aria-hidden="true"/>MysticEgo</a>
-    <nav aria-label="Страницы MysticEgo">
-      <a href="/studio" aria-current={page === 'studio' ? 'page' : undefined}>{t("Студия")}</a>
-      <a href="/developer" aria-current={page === 'developer' ? 'page' : undefined}>{t("Разработчик")}</a>
-      <a href="/license">{t("Лицензия")}</a>
-      <a href="/">{t("Вход в панель")} <ArrowUpRight size={15} aria-hidden="true"/></a><ThemeToggle scope={scope}/>
-    </nav>
-  </header>;
+  return <SiteNavigation current={'/'+page} scope={scope}/>;
 }
 
 function PublicFooter() {
@@ -143,6 +135,12 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
         <span className="landing-index" aria-hidden="true">01 / 04</span>
       </section>
 
+      <nav className="studio-section landing-section-nav" aria-label="На этой странице">
+        <a className="studio-button" href="#projects">Проекты</a>
+        <a className="studio-button" href="#spaces">Пространства</a>
+        <a className="studio-button" href="#architecture">Архитектура</a>
+        <a className="studio-button" href="/developer">Автор проекта</a>
+      </nav>
       <section id="projects" className="studio-section landing-projects" aria-labelledby="studio-direction">
         <h2 id="studio-direction">{t("Над чем работаем")}</h2>
         <div className="studio-grid two landing-project-grid">
@@ -280,6 +278,11 @@ export function DeveloperPage({scope=''}:{scope?:string}={}) {
         </div>
         <span className="landing-index" aria-hidden="true">Zero / Developer</span>
       </section>
+      <nav className="studio-section landing-section-nav" aria-label="На этой странице">
+        <a className="studio-button" href="#experience">Проекты и опыт</a>
+        <a className="studio-button" href="#developer-contact">Контакты и стек</a>
+        <a className="studio-button" href="https://github.com/ZeroFantom" rel="noreferrer">GitHub</a>
+      </nav>
       <section id="developer-contact" className="studio-section landing-contact" aria-labelledby="contact-title">
         <div className="studio-section-heading">
           <p className="landing-kicker">Контакты / Стек</p>

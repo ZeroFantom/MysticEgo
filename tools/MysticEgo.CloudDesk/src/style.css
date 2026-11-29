@@ -207,3 +207,8 @@ aside .desk-art-preview{width:100%;max-height:none}
   .layout :is(.actions,.header-right) {gap:8px;flex-wrap:wrap;min-width:0}
   .layout :is(.actions,.header-right)>button {min-width:0;max-width:100%;white-space:normal}
 }
+
+@media (max-width:560px) {
+  .layout .actions > button {flex:1 1 9rem;min-block-size:44px;overflow-wrap:anywhere}
+  .layout :is(.sectiontop,.fields) > * {min-inline-size:0;max-inline-size:100%}
+}

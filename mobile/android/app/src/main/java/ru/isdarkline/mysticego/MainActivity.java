@@ -30,6 +30,7 @@ import android.os.StatFs;
 import android.util.DisplayMetrics;
 import java.util.Locale;
 import android.widget.LinearLayout;
+import android.widget.GridLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.google.zxing.integration.android.IntentIntegrator;
@@ -121,25 +122,39 @@ public final class MainActivity extends ComponentActivity {
             return insets;
         });
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
+        GridLayout bar = new GridLayout(this);
+        android.content.res.Configuration layout = getResources().getConfiguration();
+        int columns = MobileLayout.actionColumns(layout.screenWidthDp, layout.fontScale);
+        bar.setColumnCount(columns);
+        bar.setPadding(dp(8), dp(2), dp(8), dp(6));
         TextView title = new TextView(this);
         title.setText("MysticEgo");
         title.setTextColor(Color.WHITE);
         title.setTextSize(18);
         title.setPadding(dp(12), 0, dp(4), 0);
-        root.addView(title, new LinearLayout.LayoutParams(-1, dp(36)));
+        title.setMinHeight(dp(36));
+        root.addView(title, new LinearLayout.LayoutParams(-1, -2));
         title.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(button("←", "Back", () -> { if (web.canGoBack()) web.goBack(); else web.loadUrl(MobileRoutes.HOME); }));
-        bar.addView(button("⌂", "Home", () -> web.loadUrl(MobileRoutes.HOME)));
-        bar.addView(button("QR", "Scan sign-in or friend QR", this::scanQr));
-        bar.addView(button("AI", "Выбор вычислений ИИ", this::chooseInference));
-        bar.addView(button("MCP", "Mobile Agent", () -> startActivity(new Intent(this,MobileAgentActivity.class))));
-        bar.addView(button("KEY", "DarkIdentity: local security check", () -> startActivity(new Intent(this,DarkIdentityActivity.class))));
-        bar.addView(button("↻", "Reload", () -> web.reload()));
-        android.widget.HorizontalScrollView actionScroll=new android.widget.HorizontalScrollView(this);
-        actionScroll.setHorizontalScrollBarEnabled(false);actionScroll.setFillViewport(false);
-        actionScroll.addView(bar);root.addView(actionScroll,new LinearLayout.LayoutParams(-1,-2));
+        Button[] actions = {
+            button("←", "Назад", () -> { if (web.canGoBack()) web.goBack(); else web.loadUrl(MobileRoutes.HOME); }),
+            button("⌂", "Главная", () -> web.loadUrl(MobileRoutes.HOME)),
+            button("QR", "Сканировать QR входа или контакта", this::scanQr),
+            button("AI", "Выбор вычислений ИИ", this::chooseInference),
+            button("MCP", "Mobile Agent", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
+            button("KEY", "DarkIdentity: проверка ключа", () -> startActivity(new Intent(this, DarkIdentityActivity.class))),
+            button("↻", "Обновить страницу", () -> web.reload())
+        };
+        for (int index = 0; index < actions.length; index++) {
+            Button action = actions[index];
+            action.setMinimumHeight(dp(48));
+            GridLayout.LayoutParams cell = new GridLayout.LayoutParams(
+                GridLayout.spec(index / columns), GridLayout.spec(index % columns, 1f));
+            cell.width = 0;
+            cell.height = -2;
+            cell.setMargins(dp(2), 0, dp(2), 0);
+            bar.addView(action, cell);
+        }
+        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
 
         web = new WebView(this);
         WebView.setWebContentsDebuggingEnabled(false);

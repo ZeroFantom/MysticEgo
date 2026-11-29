@@ -1294,6 +1294,8 @@ export const catalog:Record<string,readonly [string,string,string,string?]>={
   "Разрешить проверку подключённых приложений MysticEgo на этом устройстве. Возможен системный запрос доступа к локальной сети.": ["Allow discovery of MysticEgo apps on this device. Your system may request local network access.","允许发现此设备上的 MysticEgo 应用。系统可能请求访问本地网络。","이 기기에서 MysticEgo 앱을 검색하도록 허용합니다. 시스템이 로컬 네트워크 접근 권한을 요청할 수 있습니다."],
   "Только необходимые": ["Essential only","仅必要项","필수 항목만"],
   "Сохранить настройки": ["Save preferences","保存设置","설정 저장"],
+  "Как установить": ["Installation guide","安装指南","설치 안내"],
+  "Установка": ["Installation","安装","설치"],
   "Браузер не поддерживается": ["Unsupported browser","浏览器不受支持","지원하지 않는 브라우저"],
   "Вход доступен в Mozilla Firefox, Яндекс Браузере, Microsoft Edge и Google Chrome.": ["Sign-in is supported in Firefox, Yandex Browser, Edge and Chrome.","支持使用 Firefox、Yandex Browser、Edge 和 Chrome 登录。","Firefox, Yandex Browser, Edge, Chrome에서 로그인할 수 있습니다."],
   "Откройте этот адрес в одном из поддерживаемых браузеров.": ["Open this address in a supported browser.","请使用受支持的浏览器打开此地址。","지원하는 브라우저에서 이 주소를 열어 주세요."],

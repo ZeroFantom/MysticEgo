@@ -576,17 +576,53 @@ async function assertModalCentered(locator,viewport){
             await visible(screen.locator('.desktop-download-card[data-product="android"]'));
             await visible(screen.getByRole('heading',{name:'MysticEgo Mobile · Android'}));
             assert.equal(await screen.locator('.desktop-download-platforms a').count(),6);
+            const guide=screen.locator('[data-product="audit"]').getByRole('button',{name:'Как установить',exact:true});
+            await guide.click();
+            const dialog=page.getByRole('dialog',{name:'Установка · AuditDesktop'});
+            await visible(dialog);
+            assert.equal(await dialog.evaluate(node=>node.matches(':modal')),true);
+            const modalBounds=await dialog.boundingBox();
+            assert(modalBounds.x>=0&&modalBounds.y>=0);
+            assert(modalBounds.x+modalBounds.width<=viewport.width+1);
+            const close=dialog.getByRole('button',{name:'Закрыть',exact:true});
+            await close.focus();
+            await page.keyboard.press('Tab');
+            assert(await dialog.evaluate(node=>node.contains(document.activeElement)),'modal must retain keyboard focus');
+            const preferences=screen.locator('.public-preferences');
+            assert.equal(await preferences.evaluate(node=>{
+              const rect=node.getBoundingClientRect();
+              const target=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+              return node.contains(target);
+            }),false,'preferences must remain behind the modal');
+            await page.keyboard.press('Escape');
+            await dialog.waitFor({state:'hidden'});
+            assert.equal(await guide.evaluate(node=>document.activeElement===node),true);
+
             await screen.locator('a[href="#applications"]').click();
             assert.equal(new URL(page.url()).hash,'#applications');
           });
+          if(role==='orchestra')await check(page,prefix+'-public-license',async()=>{
+            await page.goto(origin+'/license',{waitUntil:'domcontentloaded'});
+            await visible(page.locator('.license-document'));
+            await noHorizontalOverflow(page);
+            await page.reload({waitUntil:'domcontentloaded'});
+            await visible(page.locator('.license-document'));
+            const document=await page.request.get(origin+'/license.txt');
+            assert(document.ok());
+            assert.match(await document.text(),/^# PolyForm Noncommercial License 1\.0\.0/);
+            assert.match(await page.locator('.license-document').innerText(),/Copyright License/);
+            const toc=page.locator('.license-toc');
+            await toc.getByRole('link',{name:'Copyright License',exact:true}).click();
+            assert.equal(new URL(page.url()).hash,'#copyright-license');
+          });
           if(role==='orchestra')for(const route of ['studio','developer'])await check(page,prefix+'-landing-'+route,async()=>{
             await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
-            const hero=page.locator('.landing-hero'),nav=page.locator('.studio-nav');
+            const hero=page.locator('.landing-hero'),nav=page.locator('.mystic-public-navigation');
             await visible(hero);
             for(const [theme,style] of combinations){
               await switchAppearance(page,theme,style);
               await checkArtwork(page,theme,style,'.landing-hero',route==='studio'?'overview':'profile');
-              const size=await hero.evaluate(el=>{const r=el.getBoundingClientRect(),n=document.querySelector('.studio-nav').getBoundingClientRect(),copy=getComputedStyle(el.querySelector('.landing-hero-copy'));return {width:r.width,height:r.height,navHeight:n.height,viewportWidth:document.documentElement.clientWidth,viewportHeight:innerHeight,copyBg:copy.backgroundColor,copyBorder:copy.borderTopWidth}});
+              const size=await hero.evaluate(el=>{const r=el.getBoundingClientRect(),n=document.querySelector('.mystic-public-navigation').getBoundingClientRect(),copy=getComputedStyle(el.querySelector('.landing-hero-copy'));return {width:r.width,height:r.height,navHeight:n.height,viewportWidth:document.documentElement.clientWidth,viewportHeight:innerHeight,copyBg:copy.backgroundColor,copyBorder:copy.borderTopWidth}});
               assert(Math.abs(size.width-size.viewportWidth)<=2,'Landing must span viewport width');
               assert(size.height+size.navHeight>=size.viewportHeight-45,'First screen must fill viewport');
               assert.equal(size.copyBg,'rgba(0, 0, 0, 0)');assert.equal(size.copyBorder,'0px');

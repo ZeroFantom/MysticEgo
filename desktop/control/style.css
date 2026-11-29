@@ -146,3 +146,13 @@ button.plain{color:var(--ink)}
     transition:background-color 200ms ease,border-color 200ms ease,color 180ms ease;
   }
 }
+
+/* Let action groups fit narrow windows and long system labels. */
+.desktop-card :is(.row,.actions) > * {min-inline-size:0;max-inline-size:100%}
+.desktop-card :is(.row,.actions) :is(button,a) {white-space:normal;overflow-wrap:anywhere}
+.desktop-card pre {overflow-wrap:anywhere}
+@media (max-width:560px) {
+  .desktop-card .actions {gap:8px}
+  .desktop-card .actions > button {flex:1 1 9rem;min-block-size:44px}
+  .desktop-card .row > :is(h2,h3) {flex:1 1 12rem}
+}

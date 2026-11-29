@@ -17,7 +17,7 @@ class CandidateChecks(unittest.TestCase):
                 p = root / "frontend/apps" / role / "public/release-info.json"
                 p.parent.mkdir(parents=True)
                 p.write_text(json.dumps({"installed": candidate.TAG}))
-            notes = root / "docs/releases/beta7-r3.2.47.md"
+            notes = root / "docs/releases/beta7-r3.2.49.md"
             notes.parent.mkdir(parents=True)
             with self.assertRaises(ValueError):
                 candidate.source(root, candidate.TAG)

@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-TAG = "v1.0.0-beta.7-r3.2.47"
+TAG = "v1.0.0-beta.7-r3.2.49"
 ROLES = ("orchestra", "global", "local", "agent", "audit")
 APK = "MysticEgo-Mobile-Android.apk"
 
@@ -19,7 +19,7 @@ def source(root, tag):
     for role in ROLES:
         info = json.loads((root / "frontend/apps" / role / "public/release-info.json").read_text(encoding="utf-8"))
         require(info.get("installed") == tag, f"Version mismatch: {role}")
-    require((root / "docs/releases/beta7-r3.2.47.md").is_file(), "Missing candidate notes")
+    require((root / "docs/releases/beta7-r3.2.49.md").is_file(), "Missing candidate notes")
 
 def android(root, tag, sha, code):
     require(tag == TAG and re.fullmatch(r"[0-9a-f]{40}", sha), "Unexpected candidate identity")

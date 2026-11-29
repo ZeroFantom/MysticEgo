@@ -1,4 +1,4 @@
-name: MysticEgo R3.2.47 signed candidate
+name: MysticEgo R3.2.49 signed candidate
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       previous_bundle_sha256:
-        description: Independently confirmed SHA-256 of the published R3.2.46 full bundle
+        description: Independently confirmed SHA-256 of the published R3.2.48 full bundle
         required: true
         type: string
       android_version_code:
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mysticego-release-r3247-candidate
+  group: mysticego-release-r3249-candidate
   cancel-in-progress: false
 
 jobs:
@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          python3 ops/desktop-releases/verify-candidate.py source --root . --tag v1.0.0-beta.7-r3.2.47
+          python3 ops/desktop-releases/verify-candidate.py source --root . --tag v1.0.0-beta.7-r3.2.49
   platform:
     needs: preflight
     strategy:
@@ -123,7 +123,7 @@ jobs:
     uses: ./.github/workflows/android-signed-candidate.yml
     with:
       expected_sha: ${{ inputs.expected_sha }}
-      release_tag: v1.0.0-beta.7-r3.2.47
+      release_tag: v1.0.0-beta.7-r3.2.49
       android_version_code: ${{ inputs.android_version_code }}
     secrets: inherit
   package:
@@ -134,8 +134,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: v1.0.0-beta.7-r3.2.47
-      ASSET: MysticEgo_BETA7_R3.2.47.zip
+      TAG: v1.0.0-beta.7-r3.2.49
+      ASSET: MysticEgo_BETA7_R3.2.49.zip
       EXPECTED_SHA: ${{ inputs.expected_sha }}
       PREVIOUS_DIGEST: ${{ inputs.previous_bundle_sha256 }}
       ANDROID_CODE: ${{ inputs.android_version_code }}
@@ -155,8 +155,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          previous=v1.0.0-beta.7-r3.2.46
-          asset=MysticEgo_BETA7_R3.2.46.zip
+          previous=v1.0.0-beta.7-r3.2.48
+          asset=MysticEgo_BETA7_R3.2.48.zip
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$previous" > "$RUNNER_TEMP/previous-release.json"
           digest=$(python3 - "$RUNNER_TEMP/previous-release.json" "$previous" "$asset" <<'PY'
           import json,re,sys
@@ -301,7 +301,7 @@ jobs:
           import json, sys
           from pathlib import Path
           root = Path("frontend/apps") / sys.argv[1] / "dist"
-          assert json.loads((root / "release-info.json").read_text())["installed"] == "v1.0.0-beta.7-r3.2.47"
+          assert json.loads((root / "release-info.json").read_text())["installed"] == "v1.0.0-beta.7-r3.2.49"
           for style in ("immersive", "simplified"):
               for theme in ("dark", "light"):
                   for kind in ("hero", "entry", "header", "sidebar", "overview"):
@@ -348,7 +348,7 @@ jobs:
                       assert (app / "runtime/app/bin" / f"{host}.{extension}").is_file()
               assert (app / worker["WEB"] / "orchestra" / "telegram-mini" / "index.html").is_file()
               for component in ("orchestra", "audit", "global", "local", "agent"):
-                  assert worker["panel_version"](app / worker["WEB"] / component) == "v1.0.0-beta.7-r3.2.47"
+                  assert worker["panel_version"](app / worker["WEB"] / component) == "v1.0.0-beta.7-r3.2.49"
           PY
       - name: Package desktop downloads
         run: bash ops/desktop-releases/package.sh "$PWD/bundle/MysticEgo" "$PWD"
@@ -392,7 +392,7 @@ jobs:
           test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
       - uses: actions/upload-artifact@v4
         with:
-          name: mysticego-r3247-signed-candidate-${{ inputs.expected_sha }}
+          name: mysticego-r3249-signed-candidate-${{ inputs.expected_sha }}
           path: ${{ runner.temp }}/candidate-manifest
           if-no-files-found: error
           retention-days: 14

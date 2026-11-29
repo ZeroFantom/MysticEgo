@@ -1,7 +1,8 @@
-import {ThemeToggle} from './Settings';
+import {PublicNavigation} from '../app/PublicNavigation';
+import {DownloadDialog} from '../app/DownloadDialog';
 import {LicenseLink} from './Studio';
 import {useEffect,useState} from 'react';
-import {ArrowLeft,CloudCog,Download,Laptop,Monitor,Server,ShieldCheck} from 'lucide-react';
+import {CloudCog,Download,Laptop,Monitor,Server,ShieldCheck} from 'lucide-react';
 import {useApp,useRemote} from '../app/context';
 import './desktop-downloads.css';
 import {AndroidDownloadCard} from '../app/MobileAppOffer';
@@ -45,6 +46,13 @@ function AppCard({app,downloads,loading}:{app:typeof cloudDesk;downloads?:Downlo
         </div>;
       })}
     </div>
+    <DownloadDialog name={app.name}>
+      <p><strong>Windows x64.</strong> Запустите скачанный установщик EXE.</p>
+      <p><strong>Linux x64.</strong> В папке загрузки выполните <code>bash ./MysticEgo-{app.name}-linux-x64.run</code>.</p>
+      <p><strong>Архив ZIP.</strong> Распакуйте его и запустите команду для своей системы.</p>
+      <p>Файлы релиза и контрольные суммы доступны на GitHub.</p>
+      <a className="btn secondary" href={releasePage}>Открыть GitHub Releases</a>
+    </DownloadDialog>
   </article>;
 }
 
@@ -65,11 +73,7 @@ export function PublicDesktopDownloads({scope=''}:{scope?:string}={}){
     return ()=>controller.abort();
   },[revision]);
   return <main className="desktop-downloads desktop-downloads-public">
-    <nav className="desktop-download-nav" aria-label="Скачивание приложений">
-      <a className="desktop-download-back" href="/"><ArrowLeft size={17} aria-hidden="true"/> К авторизации</a>
-      <span className="desktop-download-brand">MysticEgo</span>
-      <div className="appearance-public-bar"><ThemeToggle scope={scope}/></div>
-    </nav>
+    <PublicNavigation current="/desktop-downloads" scope={scope}/>
     <header className="desktop-download-hero">
       <div className="desktop-download-hero-copy">
         <p className="desktop-download-kicker"><Laptop size={22} aria-hidden="true"/> MysticEgo / Apps</p>
