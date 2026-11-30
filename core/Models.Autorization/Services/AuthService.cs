@@ -146,6 +146,48 @@ public sealed class AuthService : IAuthService
         return response;
     }
 
+    // Internal named-account pilot. No public routes or account enumeration API.
+    public async Task<PasskeyLedger.Ticket?> BeginPasskeyLoginAsync(string login,string realm,string origin,
+        IReadOnlySet<Guid> pilotAccounts,DateTimeOffset now,CancellationToken ct)
+    {
+        if(string.IsNullOrWhiteSpace(login)||login.Length>160||!DarkIdentityProof.ValidRealm(realm)||
+            !PasskeyLedger.ValidOrigin(origin)||pilotAccounts.Count is <1 or >20)return null;
+        var owner=await _db.Users.AsNoTracking().Where(x=>x.Login==login).Select(x=>(Guid?)x.Id).SingleOrDefaultAsync(ct);
+        if(owner is null||!pilotAccounts.Contains(owner.Value))return null;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return null;
+        var user=await _db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==owner.Value&&x.Login==login&&x.IsActive,ct);
+        if(user is null)return null;
+        var ticket=await new PasskeyLedger(_db,_hasher,realm,origin).BeginLoginLockedAsync(user,now,ct);
+        if(ticket is not null)await tx.CommitAsync(ct);
+        return ticket;
+    }
+
+    public async Task<AuthResponse?> CompletePasskeyLoginAsync(Guid challenge,string responseJson,string? code,
+        string realm,string origin,IReadOnlySet<Guid> pilotAccounts,
+        Microsoft.AspNetCore.DataProtection.IDataProtectionProvider protection,DateTimeOffset now,
+        string? ip,string? userAgent,CancellationToken ct)
+    {
+        if(challenge==Guid.Empty||responseJson is not {Length:>0 and <=65536}||
+            !DarkIdentityProof.ValidRealm(realm)||!PasskeyLedger.ValidOrigin(origin)||pilotAccounts.Count is <1 or >20)return null;
+        var owner=await _db.Set<PasskeyCeremony>().AsNoTracking().Where(x=>x.Id==challenge&&x.Purpose=="login")
+            .Select(x=>(Guid?)x.UserId).SingleOrDefaultAsync(ct);
+        if(owner is null||!pilotAccounts.Contains(owner.Value))return null;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return null;
+        var user=await _db.Users.Include(u=>u.UserRoles).ThenInclude(ur=>ur.Role)
+            .SingleOrDefaultAsync(x=>x.Id==owner.Value&&x.IsActive,ct);
+        if(user is null)return null;
+        var proof=await new PasskeyLedger(_db,_hasher,realm,origin).CompleteLoginLockedAsync(user,challenge,responseJson,code,protection,now,ct);
+        if(proof is not { } verified){await tx.CommitAsync(ct);return null;}
+        user.LastLoginAt=now.UtcDateTime;
+        var response=await BuildAuthResponseAsync(user,ip,userAgent,ct,verifiedFactor:verified.Factor,verifiedPasskey:verified.Hash);
+        if(response is null)return null;
+        await tx.CommitAsync(ct);
+        _log.LogInformation("auth.passkey.login.succeeded");
+        return response;
+    }
+
     public async Task<AuthResponse?> RefreshAsync(
         string refreshToken, string? ip, string? userAgent, CancellationToken ct)
     {
@@ -169,7 +211,8 @@ public sealed class AuthService : IAuthService
         }
         if (stored.ExpiresAt <= DateTime.UtcNow || stored.User is null || !stored.User.IsActive)
             return null;
-        if(!await MfaSessionPolicy.AllowsAsync(_db,stored.UserId,stored.MfaFactorId,ct))return null;
+        if(!await MfaSessionPolicy.AllowsAsync(_db,stored.UserId,stored.MfaFactorId,ct)||
+            !await MfaSessionPolicy.PasskeyActiveAsync(_db,stored.UserId,stored.PasskeyCredentialHash,ct))return null;
 
         if (_opt.Session.DetectRefreshReplay)
         {
@@ -251,7 +294,7 @@ public sealed class AuthService : IAuthService
         var hash=HashRefreshToken(refreshToken);
         var stored=await _db.RefreshTokens.AsNoTracking().Include(t=>t.User).FirstOrDefaultAsync(t=>t.Token==hash,ct);
         if(stored is null||stored.ExpiresAt<=DateTime.UtcNow||stored.User?.IsActive!=true)return null;
-        if(await MfaSessionPolicy.HasFactorHistoryAsync(_db,stored.UserId,ct))return null;
+        if(stored.PasskeyCredentialHash is not null||await MfaSessionPolicy.HasFactorHistoryAsync(_db,stored.UserId,ct))return null;
         return _pairing.Create(stored.UserId,hash,challenge,DateTimeOffset.UtcNow);
     }
 
@@ -264,7 +307,7 @@ public sealed class AuthService : IAuthService
         var stored=await _db.RefreshTokens.Include(t=>t.User).ThenInclude(u=>u!.UserRoles).ThenInclude(ur=>ur.Role)
             .FirstOrDefaultAsync(t=>t.Token==g.SourceHash&&t.UserId==g.UserId,ct);
         if(stored is null||stored.ExpiresAt<=DateTime.UtcNow||stored.User?.IsActive!=true)return null;
-        if(await MfaSessionPolicy.HasFactorHistoryAsync(_db,stored.UserId,ct))return null;
+        if(stored.PasskeyCredentialHash is not null||await MfaSessionPolicy.HasFactorHistoryAsync(_db,stored.UserId,ct))return null;
         _log.LogInformation("Desktop browser pairing redeemed: {UserId}",g.UserId);
         var response=await BuildAuthResponseAsync(stored.User,ip,userAgent,ct);
         if(response is null)return null;
@@ -296,9 +339,10 @@ public sealed class AuthService : IAuthService
     }
 
     private async Task<AuthResponse?> BuildAuthResponseAsync(
-        User user, string? ip, string? userAgent, CancellationToken ct, RefreshToken? existing = null, ExternalIdentityKey? externalProof = null, Guid? verifiedFactor = null)
+        User user, string? ip, string? userAgent, CancellationToken ct, RefreshToken? existing = null, ExternalIdentityKey? externalProof = null, Guid? verifiedFactor = null, string? verifiedPasskey = null)
     {
-        if(!await MfaSessionPolicy.AllowsAsync(_db,user.Id,existing?.MfaFactorId??verifiedFactor,ct))return null;
+        if(!await MfaSessionPolicy.AllowsAsync(_db,user.Id,existing?.MfaFactorId??verifiedFactor,ct)||
+            !await MfaSessionPolicy.PasskeyActiveAsync(_db,user.Id,existing?.PasskeyCredentialHash??verifiedPasskey,ct))return null;
         var roleCodes = user.UserRoles.Select(ur => ur.Role.Code).ToList();
 
         var roleIds = user.UserRoles.Select(x=>x.RoleId).ToArray();
@@ -307,7 +351,7 @@ public sealed class AuthService : IAuthService
         var refresh = _jwt.GenerateRefreshToken();
 
         var now = DateTime.UtcNow;
-        var session = existing ?? new RefreshToken { UserId = user.Id, CreatedAt = now, MfaFactorId = verifiedFactor };
+        var session = existing ?? new RefreshToken { UserId = user.Id, CreatedAt = now, MfaFactorId = verifiedFactor, PasskeyCredentialHash = verifiedPasskey };
         session.SessionId ??= Guid.NewGuid();
         if (existing is not null && _opt.Session.DetectRefreshReplay)
         {
