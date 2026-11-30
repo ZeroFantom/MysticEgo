@@ -6,6 +6,7 @@ import {VRMLoaderPlugin, VRMUtils, type VRM} from '@pixiv/three-vrm';
 import type {FaceMotion} from './faceTracking';
 import {avatarClip,type ClipAsset} from './AvatarClips';
 import type {AvatarAppearance} from './PersonalAvatar';
+import {avatarResourceUrl} from './avatarResourceUrl';
 
 export type AvatarMood='neutral'|'happy'|'sad'|'angry'|'surprised';
 export type AvatarMotion='idle'|'wave'|'nod'|'dance'|'talk'|'sit'|'walk'|'lean'|'perch'|'bump'|'listen';
@@ -63,9 +64,11 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    if(dead){VRMUtils.deepDispose(object);return}
    subject=object;pivot.add(object);fit(object);setPhase('ready');
   };
-  if((mime||'').includes('obj')||url.toLowerCase().split('?')[0].endsWith('.obj'))new OBJLoader().load(url,loaded,undefined,failed);
+  const manager=new THREE.LoadingManager();
+  manager.setURLModifier(requested=>avatarResourceUrl(url,requested));
+  if((mime||'').includes('obj')||url.toLowerCase().split('?')[0].endsWith('.obj'))new OBJLoader(manager).load(url,loaded,undefined,failed);
    else {
-    const loader=new GLTFLoader();loader.register(parser=>new VRMLoaderPlugin(parser));
+    const loader=new GLTFLoader(manager);loader.register(parser=>new VRMLoaderPlugin(parser));
     loader.load(url,gltf=>{
      if(dead){VRMUtils.deepDispose(gltf.scene);return}
      vrm=gltf.userData.vrm as VRM|undefined;
@@ -77,7 +80,6 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
       const model=vrm;
       for(const [name,clip] of Object.entries(animations??{})){
        if(!clip)continue;
-       loadingClips++;
        void avatarClip(clip,model).then(animation=>{
         if(dead||!mixer)return;
         if(animation){
@@ -85,7 +87,7 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
          trackedBones.set(action,new Set(animation.tracks.map(track=>THREE.PropertyBinding.parseTrackName(track.name).nodeName)));
         }
         else setNotice('Для одного из клипов используется встроенное движение. Проверьте кости и формат анимации.');
-       }).catch(()=>{if(!dead)setNotice('Для одного из клипов используется встроенное движение. Проверьте кости и формат анимации.')}).finally(()=>{loadingClips--});
+       }).catch(()=>{if(!dead)setNotice('Для одного из клипов используется встроенное движение. Проверьте кости и формат анимации.')});
       }
      }else if(Object.keys(animations??{}).length){
       setNotice('Назначенные движения требуют модели VRM с гуманоидным скелетом.');
@@ -100,10 +102,9 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
   }
   let frame=0,t=0,previous=performance.now(),lastPlay=-1,lastMotion:AvatarMotion|undefined;
   let readyReported=false;
-  let loadingClips=0;
   const tick=(now=performance.now())=>{if(dead)return;const s=state.current;
    const dt=Math.min((now-previous)/1000,.05);previous=now;
-   if(!subject||loadingClips>0){frame=requestAnimationFrame(tick);return;}
+   if(!subject){frame=requestAnimationFrame(tick);return;}
    if(s.motion!==lastMotion||s.play!==lastPlay)t=lastMotion===undefined?Math.max(0,s.initialPhase):0;
    t+=dt*(s.appearance?.speed??1);
    const center=.84+(s.appearance?.vertical??0);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMotionVrma,createWaveVrma} from '../packages/ui/src/avatar/createWaveVrma.ts';
 
-const motions=['wave','nod','walk','sit','perch','idle','dance'];
+const motions=['wave','nod','walk','sit','perch','idle','dance','talk','lean','bump','listen'];
 for(const motion of motions)test('VRMA binary structure: '+motion,async()=>{
  const file=createMotionVrma(motion,1.25);
  const bytes=await file.arrayBuffer(),view=new DataView(bytes);
@@ -16,6 +16,10 @@ for(const motion of motions)test('VRMA binary structure: '+motion,async()=>{
  assert.equal(view.getUint32(bin-8,true),bytes.byteLength-bin);
  assert.equal(json.extensions.VRMC_vrm_animation.specVersion,'1.0');
  const animation=json.animations[0];
+ assert.ok(animation.channels.length>0);
+ const time=json.accessors[0],timeOffset=bin+json.bufferViews[time.bufferView].byteOffset;
+ assert.equal(view.getFloat32(timeOffset,true),0);
+ for(let i=1;i<time.count;i++)assert.ok(view.getFloat32(timeOffset+i*4,true)>view.getFloat32(timeOffset+(i-1)*4,true));
  for(const channel of animation.channels){
   const sampler=animation.samplers[channel.sampler],input=json.accessors[sampler.input],output=json.accessors[sampler.output];
   assert.equal(input.count,output.count);

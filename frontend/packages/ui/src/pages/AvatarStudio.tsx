@@ -5,7 +5,7 @@ import {Panel,Header,ErrorBanner} from '../components/primitives';
 import {useApp,useRemote} from '../app/context';
 import {AvatarStage,type AvatarMotion} from '../avatar/AvatarStage';
 import {createMotionVrma,type GeneratedMotion} from '../avatar/createWaveVrma';
-const generatedMotions:GeneratedMotion[]=['wave','nod','walk','sit','perch','idle','dance'];
+const generatedMotions:GeneratedMotion[]=['wave','nod','walk','sit','perch','idle','dance','talk','lean','bump','listen'];
 import {createStarterVrm} from '../avatar/createStarterVrm';
 import {inferVisualMood,useAvatarVoice,useMusicBeat} from '../avatar/avatarAudio';
 import {startVoiceInput} from '../avatar/avatarSpeechInput';
