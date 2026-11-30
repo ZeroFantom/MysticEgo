@@ -39,6 +39,8 @@ import com.google.zxing.integration.android.IntentResult;
 /** Minimal Android client. Auth remains inside the trusted first-party web application. */
 public final class MainActivity extends ComponentActivity {
     private WebView web;
+    private TextView workspaceTitle;
+    private String workspace=MobileWorkspace.AUDIT;
     private static final String INIT_VERSION = "mobile-init-1";
     private static final int CAMERA_REQUEST = 310;
     private CheckBox initAcceptance;
@@ -128,7 +130,9 @@ public final class MainActivity extends ComponentActivity {
         bar.setColumnCount(columns);
         bar.setPadding(dp(8), dp(2), dp(8), dp(6));
         TextView title = new TextView(this);
-        title.setText("MysticEgo");
+        workspaceTitle=title;
+        workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
+        title.setText("MysticEgo · "+workspace);
         title.setTextColor(Color.WHITE);
         title.setTextSize(18);
         title.setPadding(dp(12), 0, dp(4), 0);
@@ -136,11 +140,13 @@ public final class MainActivity extends ComponentActivity {
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
         title.setGravity(Gravity.CENTER_VERTICAL);
         Button[] actions = {
-            button("←", "Назад", () -> { if (web.canGoBack()) web.goBack(); else web.loadUrl(MobileRoutes.HOME); }),
-            button("⌂", "Главная", () -> web.loadUrl(MobileRoutes.HOME)),
+            button("←", "Назад", () -> { if (web.canGoBack()) web.goBack(); else web.loadUrl(MobileWorkspace.home(workspace)); }),
+            button("⌂", "Главная", () -> web.loadUrl(MobileWorkspace.home(workspace))),
+            button("MODE", "Выбрать Audit или Orchestra", this::chooseWorkspace),
+            button("SIM", "Сведения о связи и SIM", this::showNetwork),
             button("QR", "Сканировать QR входа или контакта", this::scanQr),
             button("AI", "Выбор вычислений ИИ", this::chooseInference),
-            button("MCP", "Mobile Agent", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
+            button("MCP", "Mobile Agent (сопряжение телефона)", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
             button("KEY", "DarkIdentity: проверка ключа", () -> startActivity(new Intent(this, DarkIdentityActivity.class))),
             button("↻", "Обновить страницу", () -> web.reload())
         };
@@ -336,9 +342,51 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
+    private void chooseWorkspace(){
+        new android.app.AlertDialog.Builder(this).setTitle("Пространство MysticEgo")
+            .setItems(new String[]{"Audit — игра и общение","Orchestra — управление студией","Agent — локальная сеть (подготовка)"},(d,i)->{
+                if(i==2){
+                    new android.app.AlertDialog.Builder(this).setTitle("Agent · Local")
+                        .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
+                        .setPositiveButton("Закрыть",null).show();return;
+                }
+                workspace=i==1?MobileWorkspace.ORCHESTRA:MobileWorkspace.AUDIT;
+                getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace).apply();
+                workspaceTitle.setText("MysticEgo · "+workspace);
+                web.loadUrl(MobileWorkspace.home(workspace));
+            }).setNegativeButton("Отмена",null).show();
+    }
+    private boolean wifiConnected(){
+        android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+        if(manager==null)return false;
+        android.net.Network network=manager.getActiveNetwork();
+        android.net.NetworkCapabilities caps=network==null?null:manager.getNetworkCapabilities(network);
+        return caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)&&!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+    }
+    private String operatorText(String value){
+        if(value==null||value.isBlank())return "Неизвестно";
+        String clean=value.replaceAll("\\p{Cntrl}","");return clean.substring(0,Math.min(100,clean.length()));
+    }
+    private void showNetwork(){
+        android.telephony.TelephonyManager tm=getSystemService(android.telephony.TelephonyManager.class);
+        String report="Активная сеть: "+(wifiConnected()?"Wi-Fi":"Другая или недоступна");
+        if(tm!=null)try{
+            report+="\nОператор SIM: "+operatorText(tm.getSimOperatorName())+
+                "\nТекущий оператор: "+operatorText(tm.getNetworkOperatorName())+
+                "\nСтрана SIM: "+operatorText(tm.getSimCountryIso())+
+                "\nСтрана сети: "+operatorText(tm.getNetworkCountryIso());
+        }catch(SecurityException|UnsupportedOperationException ignored){report+="\nСведения об операторе недоступны.";}
+        new android.app.AlertDialog.Builder(this).setTitle("Сведения о связи").setMessage(report+"\n\nДанные только на экране. Они не подтверждают владение номером. Привязка номера требует отдельной проверки.")
+            .setPositiveButton("Закрыть",null).show();
+    }
+
     private void openIntent(Intent intent) {
         String data = intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.getDataString() : null;
-        web.loadUrl(MobileRoutes.resolve(data));
+        if(data==null){web.loadUrl(MobileWorkspace.home(workspace));return;}
+        String target=MobileRoutes.resolve(data);
+        workspace=MobileWorkspace.fromPage(target);
+        workspaceTitle.setText("MysticEgo · "+workspace);
+        web.loadUrl(target);
     }
 
     @Override protected void onNewIntent(Intent intent) {
