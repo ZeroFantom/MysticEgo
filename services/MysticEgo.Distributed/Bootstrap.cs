@@ -4,6 +4,7 @@ using Models.Commands.Mcp;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,7 +51,12 @@ public static class Bootstrap
         if(builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission"))
             builder.Services.AddSingleton<IExecutionAdmission,ScopedExecutionAdmission>();
         builder.Services.AddSingleton<PeerAdmission>();
-        builder.Services.AddSignalR().AddJsonProtocol(p=>p.PayloadSerializerOptions=Models.Commands.SignalR.ContractsJsonOptions.Create());
+        var signalr=builder.Services.AddSignalR().AddJsonProtocol(p=>p.PayloadSerializerOptions=Models.Commands.SignalR.ContractsJsonOptions.Create());
+        if(builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission"))
+        {
+            builder.Services.AddSingleton<ScopedPeerHubFilter>();
+            signalr.AddHubOptions<ClusterAgentHub>(o=>o.AddFilter<ScopedPeerHubFilter>());
+        }
         
         builder.Services.AddCommandServerCore().AddExecutionDispatcherFor<ClusterAgentHub>();
         builder.Services.AddTrafficProtection(builder.Configuration);

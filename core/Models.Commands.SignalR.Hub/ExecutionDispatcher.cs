@@ -18,7 +18,13 @@ public interface IExecutionAdmission
     Task<bool> AllowAsync(Guid clientId,CancellationToken ct);
 }
 
-public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
+// Server-side result invalidation only: does not promise that remote side effects have stopped.
+public interface IExecutionRevocation
+{
+    int RevokeConnection(string connectionId);
+}
+
+public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionRevocation
     where THub : Hub<IAgentClient>
 {
     private readonly IHubContext<THub, IAgentClient> _hub;
@@ -133,6 +139,22 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
 
         return await DispatchAsync(client.ClientId, request, timeout, progress, ct)
             .ConfigureAwait(false);
+    }
+
+    public int RevokeConnection(string connectionId)
+    {
+        var count=0;
+        foreach(var entry in _pending)
+        {
+            if(entry.Value.ConnectionId!=connectionId)continue;
+            // Atomic key AND value removal prevents a replacement execution from being removed.
+            if(!((ICollection<KeyValuePair<Guid,(Guid ClientId,string ConnectionId,CommandId CommandId,
+                TaskCompletionSource<CommandExecutionResult> Tcs,IProgress<CommandProgress>? Progress)>>)_pending).Remove(entry))continue;
+            entry.Value.Tcs.TrySetResult(CommandExecutionResult.Fail(entry.Key,entry.Value.CommandId,
+                "peer_connection_revoked","Peer connection no longer authorized; execution outcome unknown.",TimeSpan.Zero));
+            count++;
+        }
+        return count;
     }
 
     public bool CompleteFrom(Guid clientId, string connectionId, CommandExecutionResult result)
