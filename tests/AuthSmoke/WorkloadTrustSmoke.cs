@@ -138,6 +138,7 @@ internal static class WorkloadTrustSmoke
                 await db.ManagedIdentities.Where(x=>x.Id==id).ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false));
             Require(await With(recovered,Proof(recovery))==null,"Revoked workload identity issued a token");
             Require(!await Active(recovered,recoveredToken),"Disabled identity token remained live");
+            await IdentityOperationsSmoke.RunProvider(options);
             Console.WriteLine("Workload trust smoke passed (proof, replay, audience/scope separation, key revisions, rotation and revocation)");
         }
         finally{try{dir.Delete(true);}catch{}}

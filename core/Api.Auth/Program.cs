@@ -140,11 +140,15 @@ public static class Program
         app.MapGet("/api/auth/credential-policy", (Models.Autorization.Configuration.AuthorizationOptions options) =>
             Results.Ok(Models.Autorization.Security.CredentialPolicy.Describe(options.PasswordPolicy))).AllowAnonymous();
 
+        if(app.Configuration.GetValue<bool>("Authorization:IdentityOperationsPilot:Enabled")&&
+            !app.Configuration.GetValue<bool>("Authorization:WorkloadTrust:Enabled"))
+            throw new InvalidOperationException("Identity operations pilot requires workload trust");
         if(app.Configuration.GetValue<bool>("Authorization:WorkloadTrust:Enabled"))
         {
             var jwt=app.Services.GetRequiredService<Models.Autorization.Configuration.JwtOptions>();
             var grants=app.Configuration.GetSection("Authorization:WorkloadTrust:Grants").Get<WorkloadGrant[]>()??[];
             var trust=new WorkloadTrust(jwt,grants);
+            IdentityOperationsPilotApi.Map(app,trust);
             // Explicit provisioning flag; ordinary replicas must not mutate key revisions at startup.
             if(app.Configuration.GetValue<bool>("Authorization:WorkloadTrust:ApplyKeyRevisions"))
             {
