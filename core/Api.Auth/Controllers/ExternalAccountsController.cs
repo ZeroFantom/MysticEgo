@@ -32,9 +32,9 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     private ExternalCallbackConfiguration? Provider(string provider)
     {
         if (provider == "telegram") return Telegram();
-        if(provider is "google" or "github")
+        if(provider is "google" or "github" or "twitch" or "youtube")
         {
-            var key="ExternalIdentity:"+(provider=="google"?"Google":"Github")+":";
+            var key="ExternalIdentity:"+(provider switch {"google"=>"Google","github"=>"Github","twitch"=>"Twitch",_=>"Youtube"})+":";
             var client=configuration[key+"ClientId"];
             var secret=configuration[key+"ClientSecret"];
             if(!configuration.GetValue<bool>(key+"Enabled")||!ExternalOAuthFlows.ValidClient(provider,client)||
@@ -111,7 +111,7 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     private bool ManagementOrigin()
     {
         var configured = configuration["ExternalIdentity:ManagementOrigin"] ??
-            configuration["ExternalIdentity:Telegram:RedirectUri"] ?? configuration["ExternalIdentity:Vk:RedirectUri"] ?? configuration["ExternalIdentity:Google:RedirectUri"] ?? configuration["ExternalIdentity:Github:RedirectUri"];
+            configuration["ExternalIdentity:Telegram:RedirectUri"] ?? configuration["ExternalIdentity:Vk:RedirectUri"] ?? configuration["ExternalIdentity:Google:RedirectUri"] ?? configuration["ExternalIdentity:Github:RedirectUri"] ?? configuration["ExternalIdentity:Twitch:RedirectUri"] ?? configuration["ExternalIdentity:Youtube:RedirectUri"];
         return Uri.TryCreate(configured, UriKind.Absolute, out var uri) &&
             uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 &&
             Request.Headers.Origin.Count == 1 &&
@@ -141,7 +141,7 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
             .Select(x => new { x.Provider, x.Realm, x.Subject, x.LinkedUtc }).ToListAsync(ct);
         var github=Provider("github");
         var githubAllowed=github is not null&&await GithubAllowed(github,ct);
-        return Ok(new { telegramLinkEnabled = Telegram() is not null, vkLinkEnabled = Provider("vk") is not null, googleLinkEnabled=Provider("google") is not null, githubLinkEnabled=githubAllowed,
+        return Ok(new { telegramLinkEnabled = Telegram() is not null, vkLinkEnabled = Provider("vk") is not null, googleLinkEnabled=Provider("google") is not null, githubLinkEnabled=githubAllowed, twitchLinkEnabled=Provider("twitch") is not null, youtubeLinkEnabled=Provider("youtube") is not null,
             messengerLinks = new[] { "telegram", "vk" }.Select(p => MessengerConfiguration.Read(configuration,p))
                 .Where(x => x.HasValue).Select(x => new { provider = x!.Value.Realm.Provider, realm = "bot:" + x.Value.Realm.BotId }).ToArray(), identities = rows });
     }
@@ -156,6 +156,11 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     public Task<IActionResult> GoogleStart(StartRequest input,CancellationToken ct)=>StartFor("google",input,ct);
     [HttpPost("github/start"),RequestSizeLimit(4096)]
     public Task<IActionResult> GithubStart(StartRequest input,CancellationToken ct)=>StartFor("github",input,ct);
+
+    [HttpPost("twitch/start"),RequestSizeLimit(4096)]
+    public Task<IActionResult> TwitchStart(StartRequest input, CancellationToken ct)=>StartFor("twitch",input,ct);
+    [HttpPost("youtube/start"),RequestSizeLimit(4096)]
+    public Task<IActionResult> YoutubeStart(StartRequest input, CancellationToken ct)=>StartFor("youtube",input,ct);
 
     private async Task<IActionResult> StartFor(string provider, StartRequest input, CancellationToken ct)
     {
@@ -193,6 +198,11 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     [HttpGet("github/callback"),AllowAnonymous]
     public Task<IActionResult> GithubCallback(CancellationToken ct)=>CallbackFor("github",ct);
 
+    [HttpGet("twitch/callback"),AllowAnonymous]
+    public Task<IActionResult> TwitchCallback(CancellationToken ct)=>CallbackFor("twitch",ct);
+    [HttpGet("youtube/callback"),AllowAnonymous]
+    public Task<IActionResult> YoutubeCallback(CancellationToken ct)=>CallbackFor("youtube",ct);
+
     private async Task<IActionResult> CallbackFor(string provider, CancellationToken ct)
     {
         PrivateResponse();
@@ -224,6 +234,11 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     [HttpPost("github/candidate"),RequestSizeLimit(4096)]
     public Task<IActionResult> GithubCandidate(CandidateRequest input,CancellationToken ct)=>CandidateFor("github",input,ct);
 
+    [HttpPost("twitch/candidate"),RequestSizeLimit(4096)]
+    public Task<IActionResult> TwitchCandidate(CandidateRequest input, CancellationToken ct)=>CandidateFor("twitch",input,ct);
+    [HttpPost("youtube/candidate"),RequestSizeLimit(4096)]
+    public Task<IActionResult> YoutubeCandidate(CandidateRequest input, CancellationToken ct)=>CandidateFor("youtube",input,ct);
+
     private async Task<IActionResult> CandidateFor(string provider, CandidateRequest input, CancellationToken ct)
     {
         PrivateResponse();
@@ -249,6 +264,11 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
     public Task<IActionResult> GoogleConfirm(ConfirmRequest input,CancellationToken ct)=>ConfirmFor("google",input,ct);
     [HttpPost("github/confirm"),RequestSizeLimit(8192)]
     public Task<IActionResult> GithubConfirm(ConfirmRequest input,CancellationToken ct)=>ConfirmFor("github",input,ct);
+
+    [HttpPost("twitch/confirm"),RequestSizeLimit(8192)]
+    public Task<IActionResult> TwitchConfirm(ConfirmRequest input, CancellationToken ct)=>ConfirmFor("twitch",input,ct);
+    [HttpPost("youtube/confirm"),RequestSizeLimit(8192)]
+    public Task<IActionResult> YoutubeConfirm(ConfirmRequest input, CancellationToken ct)=>ConfirmFor("youtube",input,ct);
 
     private async Task<IActionResult> ConfirmFor(string provider, ConfirmRequest input, CancellationToken ct)
     {
@@ -324,6 +344,8 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         Response.Cookies.Delete(LinkCookie("vk"), CookieSettings());
         Response.Cookies.Delete(LinkCookie("google"), CookieSettings());
         Response.Cookies.Delete(LinkCookie("github"), CookieSettings());
+        Response.Cookies.Delete(LinkCookie("twitch"), CookieSettings());
+        Response.Cookies.Delete(LinkCookie("youtube"), CookieSettings());
         return Ok(new { reauthenticate = true, revokedSessions = result.RevokedSessions });
     }
 
