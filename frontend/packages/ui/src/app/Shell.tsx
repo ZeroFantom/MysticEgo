@@ -37,6 +37,7 @@ import {NodeApi,type NodeMode} from '@mysticego/sdk';
 import {CTX,useApp,useRemote,type PersonalAccount} from './context';
 import {ProfilePage,ProfileAvatar} from '../pages/Profile';
 import {Collective} from '../pages/Collective';
+import {Nearby} from '../pages/Nearby';
 import {AuditCalls} from '../pages/AuditCalls';
 import {AuditCallNotice} from './AuditCallNotice';
 import {StreamDirectory} from '../pages/StreamDirectory';
@@ -99,6 +100,7 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
     ]},
     {name:'Личное пространство',items:[
       {to:'/collective',label:'Коллектив',icon:UsersRound},
+      ...(mode==='audit'?[{to:'/nearby',label:'Рядом',icon:UsersRound}]:[]),
       ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:UsersRound},{to:'/streams',label:'Трансляции',icon:Radio}]:[]),
       ...(device?[{to:'/system',label:'Мой компьютер',icon:HardDrive}]:[]),
       ...(device||mode==='audit'?[
@@ -279,6 +281,7 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="/account-security" element={<AccountSecurity/>}/>
         {mode==='orchestra'&&<Route path="/orchestra-update" element={<ProjectBranches/>}/>}
         <Route path="/collective" element={<Collective/>}/>
+        {mode==='audit'&&<Route path="/nearby" element={<Nearby key={preferenceScope}/>}/>}
         {mode==='audit'&&<Route path="/calls" element={<AuditCalls/>}/>}
         {mode==='audit'&&<Route path="/streams" element={<StreamDirectory/>}/>}
         {mode==='audit'&&<Route path="/organizations" element={<OrganizationRequests/>}/>}
