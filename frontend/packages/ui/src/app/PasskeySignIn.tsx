@@ -8,13 +8,13 @@ export function passkeyPilotSupported(){
  return location.protocol==='https:'&&location.hostname==='localhost'&&window.isSecureContext&&
   typeof PublicKeyCredential!=='undefined'&&typeof navigator.credentials?.get==='function';
 }
-function decode(value:unknown,max:number):Uint8Array<ArrayBuffer>{
+export function decode(value:unknown,max:number):Uint8Array<ArrayBuffer>{
  if(typeof value!=='string'||!value||value.length>max*2||!/^[A-Za-z0-9_-]+$/.test(value))throw Error('Passkey: invalid options');
  const raw=atob(value.replace(/-/g,'+').replace(/_/g,'/'));
  if(raw.length>max)throw Error('Passkey: invalid options');
  return Uint8Array.from(raw,c=>c.charCodeAt(0));
 }
-function encode(value:ArrayBuffer){
+export function encode(value:ArrayBuffer){
  return btoa(String.fromCharCode(...new Uint8Array(value))).replace(/=+$/,'').replace(/\+/g,'-').replace(/\//g,'_');
 }
 export function assertionOptions(value:unknown):PublicKeyCredentialRequestOptions{
