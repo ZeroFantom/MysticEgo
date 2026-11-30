@@ -41,6 +41,14 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<WorkloadKeyState>(e =>
+            {
+                e.ToTable("workload_key_states");
+                e.HasKey(x=>x.IdentityId);
+                e.Property(x=>x.KeyId).HasMaxLength(43).IsRequired();
+                e.HasIndex(x=>x.KeyId).IsUnique();
+                e.HasOne<ManagedIdentity>().WithMany().HasForeignKey(x=>x.IdentityId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<WorkloadProofReceipt>(e =>
             {
                 e.ToTable("workload_proof_receipts");
