@@ -1,0 +1,107 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Models.Autorization.Configuration;
+using Models.Autorization.Data;
+using Models.Autorization.Domain.Entities;
+using Models.Autorization.Extensions;
+using Models.Autorization.Security;
+using Models.Autorization.Services;
+
+internal static class MfaHttpSmoke
+{
+    public static async Task Run()
+    {
+        var dir=Directory.CreateTempSubdirectory("mfa-http-fixture-");
+        try
+        {
+            var owner=new User{Login="mfa-http-owner"};
+            var limited=new User{Login="mfa-http-limited"};
+            var excluded=new User{Login="mfa-http-excluded"};
+            const string password="fixture-only-password",realm="mfa-http-fixture";
+            var seed=Encoding.ASCII.GetBytes("12345678901234567890");
+            var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{
+                ["Authorization:MfaPilot:Enabled"]="true",
+                ["Authorization:DataProtection:Enabled"]="true",
+                ["Authorization:MfaPilot:Realm"]=realm,
+                ["Authorization:MfaPilot:Accounts:0"]=owner.Id.ToString(),
+                ["Authorization:MfaPilot:Accounts:1"]=limited.Id.ToString()});
+            var opt=new AuthorizationOptions{ConnectionString="Data Source="+Path.Combine(dir.FullName,"auth.db"),
+                Jwt=new JwtOptions{SecretKey=new string('h',64)}};
+            builder.Services.AddAuthorizationFramework(opt);
+            builder.Services.AddScoped<AuthService>();
+            // Disposable fixture only; encrypted disk ring is tested separately in AuthKeyRingSmoke.
+            builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+            builder.Services.AddRateLimiter(o=>o.AddFixedWindowLimiter("auth-sensitive",x=>{
+                x.PermitLimit=100;x.Window=TimeSpan.FromMinutes(1);x.QueueLimit=0;}));
+            await using var app=builder.Build();
+            app.UseRateLimiter();
+            if(!Api.Auth.MfaPilotApi.Map(app))throw new Exception("MFA pilot was not mapped");
+            string excludedChallenge;
+            await using(var scope=app.Services.CreateAsyncScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+                await db.Database.EnsureCreatedAsync();
+                await AccountSecuritySchema.UpgradeAsync(db,default);
+                var hasher=scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+                var ledger=new TotpFactorLedger(db,scope.ServiceProvider.GetRequiredService<IDataProtectionProvider>(),realm);
+                foreach(var user in new[]{owner,limited,excluded})
+                {
+                    user.PasswordHash=hasher.Hash(password);
+                    db.Users.Add(user);
+                    var id=Guid.NewGuid();
+                    db.Set<AccountTotpFactor>().Add(new AccountTotpFactor{UserId=user.Id,FactorId=id,Enabled=true,
+                        ProtectedSeed=ledger.ProtectSeed(user.Id,id,seed)});
+                }
+                await db.SaveChangesAsync();
+                excludedChallenge=await scope.ServiceProvider.GetRequiredService<AuthService>()
+                    .BeginMfaLoginAsync(excluded.Login,password,realm,DateTimeOffset.UtcNow,default)
+                    ??throw new Exception("Excluded account fixture challenge missing");
+            }
+            await app.StartAsync();
+            using var client=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};
+            Task<HttpResponseMessage> Begin(string login,string pwd)=>client.PostAsJsonAsync("/api/auth/mfa/login/begin",new{login,password=pwd});
+            Task<HttpResponseMessage> Complete(string challenge,string code)=>client.PostAsJsonAsync("/api/auth/mfa/login/complete",new{challenge,code});
+            void Require(bool ok,string message){if(!ok)throw new Exception(message);}
+            string Code()=>Totp.Compute(seed,DateTimeOffset.UtcNow.ToUnixTimeSeconds()/30).ToString("D6",CultureInfo.InvariantCulture);
+            using(var rejected=await Begin(excluded.Login,password))Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Excluded account began MFA");
+            using(var rejected=await Complete(excludedChallenge,Code()))Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Excluded account completed MFA");
+            for(var i=0;i<5;i++)
+                using(var rejected=await Begin(limited.Login,"wrong"))Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Wrong password accepted");
+            using(var rejected=await Begin(limited.Login,password))Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Password attempt budget bypassed");
+            using(var request=new HttpRequestMessage(HttpMethod.Post,"/api/auth/mfa/login/begin"))
+            {
+                request.Content=JsonContent.Create(new{login=owner.Login,password});
+                request.Headers.Add("Origin","https://foreign.invalid");
+                using var rejected=await client.SendAsync(request);
+                Require(rejected.StatusCode==HttpStatusCode.NotFound,"Browser request accepted by local pilot");
+            }
+            using var begin=await Begin(owner.Login,password);
+            Require(begin.IsSuccessStatusCode&&begin.Headers.CacheControl?.NoStore==true,"MFA begin response invalid");
+            using var json=JsonDocument.Parse(await begin.Content.ReadAsStringAsync());
+            var challenge=json.RootElement.GetProperty("challenge").GetString()!;
+            Require(challenge.Length==64&&!json.RootElement.TryGetProperty("accessToken",out _)&&!json.RootElement.TryGetProperty("refreshToken",out _),"Early session issued");
+            using(var rejected=await Complete(challenge,"invalid"))Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Invalid TOTP accepted");
+            using var complete=await Complete(challenge,Code());
+            Require(complete.IsSuccessStatusCode&&complete.Headers.CacheControl?.NoStore==true,"MFA complete response invalid");
+            using var session=JsonDocument.Parse(await complete.Content.ReadAsStringAsync());
+            Require(!string.IsNullOrEmpty(session.RootElement.GetProperty("accessToken").GetString())&&
+                !string.IsNullOrEmpty(session.RootElement.GetProperty("refreshToken").GetString()),"MFA tokens missing");
+            using(var replay=await Complete(challenge,Code()))Require(replay.StatusCode==HttpStatusCode.Unauthorized,"MFA challenge replay accepted");
+            await app.StopAsync();
+            Console.WriteLine("MFA HTTP smoke passed (local gate, account allowlist, password budget, no early tokens, completion and replay)");
+        }
+        finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();try{dir.Delete(true);}catch{}}
+    }
+}
