@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {identityLabels,localIdentitySupported,parseIdentityStatus,readIdentityStatus} from '../packages/ui/src/app/identityStatus.ts';
+
+test('local HTTPS exact origin and token required',()=>{
+ for(const origin of ['https://localhost:7443','https://127.0.0.1:7443'])assert.equal(localIdentitySupported(origin+'/',origin,true,'fixture'),true);
+ for(const origin of ['http://localhost:7443','https://evil.invalid','https://localhost.evil.invalid','invalid'])
+  assert.equal(localIdentitySupported(origin,origin,true,'fixture'),false);
+ assert.equal(localIdentitySupported('https://localhost:7444','https://localhost:7443',true,'fixture'),false);
+ assert.equal(localIdentitySupported('https://localhost','https://localhost',false,'fixture'),false);
+ assert.equal(localIdentitySupported('https://localhost','https://localhost',true,''),false);
+});
+test('exact read-only response; no unknown or privileged state',()=>{
+ for(const state of Object.keys(identityLabels))assert.equal(parseIdentityStatus({state,verificationAvailable:false}),state);
+ for(const input of [null,[],{state:'verified',verificationAvailable:false},{state:'pending',verificationAvailable:true},
+  {state:'pending',verificationAvailable:false,personId:'secret'},{state:'__proto__',verificationAvailable:false}])
+  assert.equal(parseIdentityStatus(input),null);
+});
+test('discovery has no credentials; status fetch uses fixed bearer-only route',async()=>{
+ const calls=[];let loading=0;
+ const fetcher=async(path,options)=>{calls.push([path,options]);return Response.json(path.endsWith('/browser/status')?
+  {kycStatusPilot:true}:{state:'pending',verificationAvailable:false})};
+ const signal=new AbortController().signal;
+ assert.deepEqual(await readIdentityStatus(fetcher,'fixture',signal,()=>loading++),{kind:'status',state:'pending'});
+ assert.equal(loading,1);assert.equal(calls.length,2);
+ assert.equal(calls[0][0],'/api/auth/browser/status');assert.equal(calls[0][1].headers,undefined);
+ assert.equal(calls[1][0],'/api/auth/browser/kyc/status');
+ assert.deepEqual(calls[1][1].headers,{Authorization:'Bearer fixture','X-Mystic-Browser':'1'});
+ for(const [,o] of calls){assert.equal(o.credentials,'omit');assert.equal(o.redirect,'error');assert.equal(o.cache,'no-store')}
+});
+test('disabled, malformed, outage and canceled requests never show verified',async()=>{
+ let calls=0;const signal=new AbortController().signal;
+ assert.deepEqual(await readIdentityStatus(async()=>{calls++;return Response.json({kycStatusPilot:false})},'fixture',signal,()=>assert.fail()),{kind:'hidden'});
+ assert.equal(calls,1);
+ for(const response of [new Response('private',{status:401}),Response.json({state:'verified',verificationAvailable:false})]){
+  calls=0;assert.deepEqual(await readIdentityStatus(async()=>++calls===1?Response.json({kycStatusPilot:true}):response,'fixture',signal,()=>{}),{kind:'unavailable'});
+ }
+ calls=0;assert.deepEqual(await readIdentityStatus(async()=>{if(++calls===1)return Response.json({kycStatusPilot:true});throw Error('offline')},'fixture',signal,()=>{}),{kind:'unavailable'});
+ const controller=new AbortController();
+ calls=0;assert.deepEqual(await readIdentityStatus(async()=>{calls++;controller.abort();return Response.json({kycStatusPilot:true})},'fixture',controller.signal,()=>assert.fail()),{kind:'hidden'});
+ assert.equal(calls,1);
+});
+test('native handoffs keep fixed account-security paths without opening KYC itself',async()=>{
+ const read=path=>readFile(new URL('../../'+path,import.meta.url),'utf8');
+ const android=await read('mobile/android/app/src/main/java/ru/isdarkline/mysticego/MobileRoutes.java');
+ assert.ok(android.includes('routes.put("audit-security", "/audit-portal/account-security")'));
+ assert.ok(android.includes('routes.put("orchestra-security", "/account-security")'));
+ const station=await read('desktop/station/main.mjs');
+ assert.ok(station.includes("base+(isAgent?'/account-security':'/audit-portal/account-security')"));
+ const local=await read('desktop/local/main.mjs');assert.ok(local.includes("origin(value,true)+'/account-security'"));
+ for(const [id,path] of [['audit','/audit-portal/account-security'],['orchestra','/account-security']]){
+  const qml=await read('desktop/plasma/ru.isdarkline.mysticego.'+id+'/contents/ui/main.qml');
+  assert.ok(qml.includes('https://orchestra.isdarkline.ru'+path+'"'));
+ }
+ const cloud=await read('tools/MysticEgo.CloudDesk/desktop/main.cjs');
+ assert.ok(cloud.includes("shell.openExternal('https://orchestra.isdarkline.ru/account-security')"));
+});

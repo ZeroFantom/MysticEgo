@@ -2,63 +2,27 @@ import {useEffect,useState} from 'react';
 import {useApp} from './context';
 import {useLocale} from './presentation';
 import {Panel} from '../components/primitives';
+import {identityLabels,localIdentitySupported,readIdentityStatus,type IdentityView} from './identityStatus';
 
-const labels={
- 'not-started':'Проверка не начата',
- 'pending':'Ожидает проверки',
- 'needs-review':'Требуется рассмотрение',
- 'recorded-verified':'Подтверждение записано',
- 'rejected':'Проверка отклонена',
- 'expired':'Срок проверки истёк',
- 'revoked':'Подтверждение отозвано',
-} as const;
-type State=keyof typeof labels;
-type View={kind:'hidden'|'loading'|'unavailable'}|{kind:'status';state:State};
-
-function parseStatus(data:unknown):State|null{
- if(!data||typeof data!=='object'||Array.isArray(data))return null;
- const value=data as Record<string,unknown>;
- if(Object.keys(value).length!==2||value.verificationAvailable!==false||typeof value.state!=='string'||
-  !Object.prototype.hasOwnProperty.call(labels,value.state))return null;
- return value.state as State;
-}
-
-// No provider URL, identity data, age evidence, eligibility or mutation controls.
-// Same-origin local pilot only; never send account tokens to a configured external origin.
+// Remount on token or endpoint change: never paint the previous session's status.
 export function IdentityCenter(){
- const {session}=useApp(),t=useLocale();
- const [view,setView]=useState<View>({kind:'hidden'});
- const [retry,setRetry]=useState(0);
- const supported=!!session.token&&window.isSecureContext&&location.protocol==='https:'&&
-  ['localhost','127.0.0.1'].includes(location.hostname)&&session.authUrl.replace(/\/$/,'')===location.origin;
+ const {session}=useApp();
+ if(!localIdentitySupported(session.authUrl,location.origin,window.isSecureContext,session.token))return null;
+ return <IdentityStatus key={JSON.stringify([session.authUrl,session.token])} token={session.token}/>;
+}
+function IdentityStatus({token}:{token:string}){
+ const t=useLocale(),[view,setView]=useState<IdentityView>({kind:'hidden'}),[retry,setRetry]=useState(0);
  useEffect(()=>{
-  setView({kind:'hidden'});
-  if(!supported)return;
   const controller=new AbortController();
-  const options={cache:'no-store',credentials:'omit',redirect:'error'} as const;
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]);
-  let discovered=false;
-  async function load(){
-   try{
-    const capability=await fetch('/api/auth/browser/status',{...options,signal});
-    if(!capability.ok||(await capability.json()).kycStatusPilot!==true)return;
-    if(controller.signal.aborted)return;
-    discovered=true;setView({kind:'loading'});
-    const response=await fetch('/api/auth/browser/kyc/status',{...options,signal,
-     headers:{Authorization:'Bearer '+session.token,'X-Mystic-Browser':'1'}});
-    if(!response.ok)throw Error('Status unavailable');
-    const state=parseStatus(await response.json());
-    if(!state)throw Error('Status unavailable');
-    if(!controller.signal.aborted)setView({kind:'status',state});
-   }catch{if(discovered&&!controller.signal.aborted)setView({kind:'unavailable'})}
-  }
-  void load();
+  void readIdentityStatus(fetch,token,signal,()=>{if(!controller.signal.aborted)setView({kind:'loading'})})
+   .then(next=>{if(!controller.signal.aborted)setView(next)});
   return()=>controller.abort();
- },[supported,session.token,retry]);
- if(!supported||view.kind==='hidden')return null;
+ },[token,retry]);
+ if(view.kind==='hidden')return null;
  return <Panel title={t('Identity Center · Личность')} aside={<button type="button" className="btn secondary"
   disabled={view.kind==='loading'} onClick={()=>{setView({kind:'loading'});setRetry(n=>n+1)}}>{t('Обновить')}</button>}>
-  <p role="status">{t(view.kind==='status'?labels[view.state]:view.kind==='loading'?'Подождите…':'Статус недоступен')}</p>
+  <p role="status" aria-live="polite">{t(view.kind==='status'?identityLabels[view.state]:view.kind==='loading'?'Подождите…':'Статус недоступен')}</p>
   <p className="footnote">{t('Локальный тестовый режим. Статус не подтверждает текущий допуск к игре или финансовым операциям.')}</p>
   <p className="footnote">{t('Начать проверку личности пока нельзя.')}</p>
  </Panel>;

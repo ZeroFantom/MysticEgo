@@ -1,5 +1,16 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Проверка не начата": ["Verification not started","尚未开始验证","인증을 시작하지 않음"],
+  "Ожидает проверки": ["Verification pending","等待验证","인증 대기 중"],
+  "Требуется рассмотрение": ["Review required","需要审核","검토 필요"],
+  "Подтверждение записано": ["Verification recorded","已记录验证结果","인증 결과 기록됨"],
+  "Проверка отклонена": ["Verification rejected","验证未通过","인증 거부됨"],
+  "Срок проверки истёк": ["Verification expired","验证已过期","인증 만료됨"],
+  "Подтверждение отозвано": ["Verification revoked","验证已撤销","인증 철회됨"],
+  "Identity Center · Личность": ["Identity Center","身份中心","신원 센터"],
+  "Локальный тестовый режим. Статус не подтверждает текущий допуск к игре или финансовым операциям.": ["Local test mode. This status does not establish current eligibility for games or financial operations.","本地测试模式。此状态不代表当前具备游戏或金融操作资格。","로컬 테스트 모드입니다. 이 상태는 현재 게임 또는 금융 거래 자격을 증명하지 않습니다."],
+  "Начать проверку личности пока нельзя.": ["Identity verification cannot be started yet.","目前尚无法开始身份验证。","아직 신원 인증을 시작할 수 없습니다."],
+  "Статус недоступен": ["Status unavailable","状态不可用","상태를 확인할 수 없음"],
   "Игра": ["Game", "游戏", "게임"],
   "Финансы": ["Funding", "项目资金", "개발 자금"],
   "Инвесторам": ["Investors", "投资者", "투자자"],
