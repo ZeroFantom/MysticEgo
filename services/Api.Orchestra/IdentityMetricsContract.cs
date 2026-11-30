@@ -33,7 +33,7 @@ public static class IdentityMetricsContract
             DateTime? previous=null;
             var hours=Array(root,"hours",24).Select(x=>{
                 var stamp=Shape(x,4)?Read(x,"hourUtc"):null;
-                if(!DateTime.TryParseExact(stamp,"yyyy-MM-dd'T'HH':00:00'Z'",CultureInfo.InvariantCulture,
+                if(!DateTime.TryParseExact(stamp,"yyyy-MM-dd'T'HH':00:00Z'",CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out var hour)||
                     previous is DateTime last&&hour!=last.AddHours(1))throw new FormatException("Invalid hour");
                 previous=hour;

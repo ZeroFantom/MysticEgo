@@ -70,7 +70,7 @@ internal static class IdentityOperationsClientSmoke
             var blocked=false;
             try{_ = new IdentityOperationsClient(new Factory(Reply),config);}catch(InvalidOperationException){blocked=true;}
             Require(blocked,"Nonlocal operations target accepted");
-            var hours=Enumerable.Range(0,24).Select(i=>new{hourUtc=new DateTime(2026,1,1,0,0,0,DateTimeKind.Utc).AddHours(i).ToString("yyyy-MM-dd'T'HH':00:00'Z'"),completed=1,retrying=0,dead=0});
+            var hours=Enumerable.Range(0,24).Select(i=>new{hourUtc=new DateTime(2026,1,1,0,0,0,DateTimeKind.Utc).AddHours(i).ToString("yyyy-MM-dd'T'HH':00:00Z'",System.Globalization.CultureInfo.InvariantCulture),completed=1,retrying=0,dead=0});
             var codes=new[]{"source-unavailable","stale-observation","reconcile-conflict","invalid-observation","source-timeout","reconcile-failure","obsolete-attempt","lease-expired"};
             var bands=new[]{"under-1s","1-5s","over-5s","unknown"};
             var metrics=JsonSerializer.SerializeToElement(new{mode="diagnostic-pilot",hours,
