@@ -1,0 +1,17 @@
+{
+  "KPlugin": {
+    "Id": "ru.isdarkline.mysticego.orchestra",
+    "Name": "MysticEgo Orchestra",
+    "Description": "Переход к управлению студией",
+    "Icon": "network-server",
+    "Version": "0.1.0",
+    "Category": "Application Launchers",
+    "Authors": [
+      {
+        "Name": "MysticEgo"
+      }
+    ]
+  },
+  "KPackageStructure": "Plasma/Applet",
+  "X-Plasma-API-Minimum-Version": "6.0"
+}
