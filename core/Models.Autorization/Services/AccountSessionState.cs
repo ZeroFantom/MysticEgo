@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Models.Autorization.Data;
 using Models.Autorization.Extensions;
+using Models.Autorization.Security;
 
 namespace Models.Autorization.Services;
 
@@ -20,7 +21,7 @@ public static class AccountSessionState
         var sessions=principal.FindAll("mystic_session").ToArray();
         if(sessions.Length!=1||!Guid.TryParse(sessions[0].Value,out var sid)||sid==Guid.Empty)
             return false;
-        return await db.RefreshTokens.AsNoTracking().AnyAsync(t=>t.UserId==userId&&t.SessionId==sid&&
+        return await MfaSessionPolicy.Assured(db,db.RefreshTokens.AsNoTracking()).AnyAsync(t=>t.UserId==userId&&t.SessionId==sid&&
             t.ExpiresAt>nowUtc&&t.User!.IsActive,ct);
     }
 }
