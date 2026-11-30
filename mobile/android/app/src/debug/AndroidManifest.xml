@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <application>
         <activity android:name=".DialerLabActivity" android:exported="false"/>
-        <activity android:name=".InCallLabActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:excludeFromRecents="true"/>
+        <activity android:name=".InCallLabActivity" android:exported="false" android:excludeFromRecents="true"/>
         <activity-alias android:name=".DialerLabEntry" android:targetActivity=".DialerLabActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.DIAL"/>
