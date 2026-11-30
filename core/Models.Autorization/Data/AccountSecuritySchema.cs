@@ -39,6 +39,13 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS workload_key_states (
+                "IdentityId" {guid} NOT NULL PRIMARY KEY REFERENCES managed_identities("Id") ON DELETE CASCADE,
+                "Revision" bigint NOT NULL,
+                "KeyId" varchar(43) NOT NULL,
+                "Revoked" {boolean} NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_workload_key_states_KeyId" ON workload_key_states ("KeyId");
             CREATE TABLE IF NOT EXISTS workload_proof_receipts (
                 "IdentityId" {guid} NOT NULL REFERENCES managed_identities("Id") ON DELETE CASCADE,
                 "Nonce" {guid} NOT NULL,
