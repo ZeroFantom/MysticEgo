@@ -32,6 +32,17 @@ public sealed class ParallelDimensions(TimeProvider clock)
             var id=Guid.NewGuid();var r=new Room(id,owner.Id,name,clock.GetUtcNow().AddHours(12));
             r.Members.Add(owner.Id,Spawn(owner,0));foreach(var p in invited)r.Invited.Add(p.Id,p);rooms.Add(id,r);return id;}
     }
+    public Guid? OwnerForMember(Guid id,Guid actor){lock(gate){Prune();return rooms.TryGetValue(id,out var r)&&r.Members.ContainsKey(actor)?r.Owner:null;}}
+    public bool Invite(Guid id,Guid actor,Person person){
+        if(person.Id==Guid.Empty||person.Id==actor)return false;
+        lock(gate){Prune();if(!rooms.TryGetValue(id,out var r)||r.Owner!=actor||r.Members.ContainsKey(person.Id)||r.Invited.ContainsKey(person.Id)||r.Members.Count+r.Invited.Count>=8)return false;
+            r.Invited.Add(person.Id,person);return true;}
+    }
+    public bool Remove(Guid id,Guid actor,Guid target){
+        lock(gate){Prune();if(!rooms.TryGetValue(id,out var r)||r.Owner!=actor||target==actor)return false;
+            if(r.Invited.Remove(target))return true;
+            if(!r.Members.Remove(target))return false;r.LastMessage.Remove(target);r.LastMove.Remove(target);return true;}
+    }
     public Guid? InvitationOwner(Guid id,Guid actor){lock(gate){Prune();return rooms.TryGetValue(id,out var r)&&r.Invited.ContainsKey(actor)?r.Owner:null;}}
     public bool Accept(Guid id,Guid actor){lock(gate){Prune();if(!rooms.TryGetValue(id,out var r)||!r.Invited.Remove(actor,out var p))return false;r.Members.Add(actor,Spawn(p,r.Members.Count));return true;}}
     public View? Read(Guid id,Guid actor){lock(gate){Prune();return rooms.TryGetValue(id,out var r)&&r.Members.ContainsKey(actor)?new(r.Id,r.Name,r.Owner==actor,r.Expires,r.Members.Values.ToArray(),r.Messages.ToArray()):null;}}
@@ -63,6 +74,8 @@ public sealed class ParallelDimensionsController(ParallelDimensions rooms,Social
     public sealed record CreateInput(string Name,Guid[] Friends);
     public sealed record TextInput(string Text);
     public sealed record PoseInput(double X,double Z,double Yaw,string Palette);
+    public sealed record InviteInput(Guid Friend);
+    public sealed record MediaInput(bool Consent,bool Camera,bool Screen);
     private async Task<ParallelDimensions.Person?> Person(Guid id,CancellationToken ct){
         var p=await social.FindProfile(id.ToString(),ct);return p is not null&&p.AccountId==id?new(id,p.GameNickname):null;
     }
@@ -73,6 +86,23 @@ public sealed class ParallelDimensionsController(ParallelDimensions rooms,Social
         var peers=new List<ParallelDimensions.Person>();
         foreach(var friend in input.Friends){if(!await privacy.Friends(id,friend,ct)||await Person(friend,ct) is not { } person)return Forbid();peers.Add(person);}
         return rooms.Create(owner,input.Name,peers.ToArray()) is Guid room?Ok(new{id=room}):Conflict();
+    }
+    [HttpPost("{id:guid}/invite"),SkipTool,RequestSizeLimit(1024)]public async Task<IActionResult> Invite(Guid id,InviteInput input,CancellationToken ct){
+        if(Actor() is not Guid actor)return Forbid();if(!Enabled)return NotFound();
+        if(rooms.Read(id,actor) is not {Owner:true}||!await privacy.Friends(actor,input.Friend,ct)||await Person(input.Friend,ct) is not { } p)return NotFound();
+        return rooms.Invite(id,actor,p)?NoContent():Conflict();
+    }
+    [HttpPost("{id:guid}/remove/{target:guid}"),SkipTool]public IActionResult Remove(Guid id,Guid target)
+        =>Actor() is Guid actor?(Enabled&&rooms.Remove(id,actor,target)?NoContent():NotFound()):Forbid();
+    // This endpoint is a disabled-by-default integration boundary, not a working conference UI.
+    [HttpPost("{id:guid}/media"),SkipTool,RequestSizeLimit(1024)]public async Task<IActionResult> Media(Guid id,MediaInput input,CancellationToken ct){
+        if(Actor() is not Guid actor)return Forbid();if(!Enabled||!config.GetValue<bool>("ParallelDimensions:Media:Enabled"))return NotFound();
+        if(!input.Consent)return BadRequest();
+        var owner=rooms.OwnerForMember(id,actor);
+        if(owner is null||owner!=actor&&!await privacy.Friends(owner.Value,actor,ct))return NotFound();
+        var view=rooms.Read(id,actor);if(view is null)return NotFound();
+        var admission=DimensionMedia.Issue(config,view,actor,DateTimeOffset.UtcNow,input.Camera,input.Screen);
+        return admission is null?StatusCode(503):Ok(admission);
     }
     [HttpPost("{id:guid}/accept"),SkipTool]public async Task<IActionResult> Accept(Guid id,CancellationToken ct){
         if(Actor() is not Guid actor)return Forbid();if(!Enabled)return NotFound();
