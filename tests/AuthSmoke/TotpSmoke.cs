@@ -262,7 +262,19 @@ internal static class TotpSmoke
         Require(!await Confirm(session,first.FactorId,Code(first)),"Expired enrollment accepted");
         var setup=await Begin(session)??throw new Exception("New enrollment window unavailable");
         var code=Code(setup);
+        var authOptions=new AuthorizationOptions{Jwt=new JwtOptions{SecretKey=new string('q',64)}};
+        var jwt=new JwtTokenService(authOptions.Jwt);
+        async Task<AuthResponse?> ConcurrentPasswordLogin()
+        {
+            await using var db=new AuthDbContext(options);
+            var auth=new AuthService(db,hasher,jwt,authOptions,NullLogger<AuthService>.Instance,new DesktopPairing());
+            return await auth.LoginAsync(user.Login,password,null,null,default);
+        }
+        // Any login ordered before activation must be revoked by activation; any ordered after
+        // activation must be denied. No password-only session may survive either ordering.
+        var racingLogin=Task.Run(ConcurrentPasswordLogin);
         var results=await Task.WhenAll(Confirm(session,setup.FactorId,code),Confirm(session,setup.FactorId,code));
+        var racingResult=await racingLogin;
         Require(results.Count(x=>x)==1,"Concurrent enrollment did not activate exactly once");
         await using(var db=new AuthDbContext(options))
         {
@@ -270,6 +282,8 @@ internal static class TotpSmoke
             var pending=await db.Set<TotpEnrollment>().SingleAsync(x=>x.UserId==user.Id);
             Require(active.Enabled&&active.FactorId==setup.FactorId&&pending.Consumed&&pending.ProtectedSeed=="","Invalid committed enrollment");
             Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==user.Id)&&await db.RefreshTokens.AnyAsync(x=>x.UserId==other.Id),"Session revocation isolation failed");
+            if(racingResult is not null)
+                Require(!await AccountSessionState.IsActiveAsync(db,jwt.ValidateToken(racingResult.AccessToken)!,DateTime.UtcNow,default),"Password login racing MFA activation survived");
             Require(!await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(user.Id,code,now,default),"Setup code reused at login");
             db.RefreshTokens.Add(new RefreshToken{UserId=user.Id,SessionId=session,Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)});
             await db.SaveChangesAsync();
