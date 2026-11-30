@@ -24,6 +24,7 @@ public final class DialerLabActivity extends ComponentActivity{
         TextView title=new TextView(this);MysticUi.title(title,"Phone Lab",28);root.addView(title);
         TextView note=new TextView(this);MysticUi.body(note,"Экспериментальная системная звонилка. Только тестовое устройство без зависимости от важных звонков. Верните штатную звонилку после испытаний.");root.addView(note);
         Button dial=new Button(this);dial.setText("Набор номера");MysticUi.button(dial,false);dial.setOnClickListener(v->startActivity(new Intent(this,PhoneActivity.class)));root.addView(dial);
+        Button history=new Button(this);history.setText("История звонков");MysticUi.button(history,false);history.setOnClickListener(v->startActivity(new Intent(this,CallHistoryLabActivity.class)));root.addView(history);
         Button setup=new Button(this);setup.setText("Проверить роль телефона");MysticUi.button(setup,true);setup.setOnClickListener(v->prepare());root.addView(setup);
         Button settings=new Button(this);settings.setText("Вернуть штатное приложение");MysticUi.button(settings,false);settings.setOnClickListener(v->startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)));root.addView(settings);
         setContentView(root);MysticUi.safeInsets(root,p);root.requestApplyInsets();
