@@ -123,14 +123,15 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
         if(!Valid(owner,session,password)||id==Guid.Empty||responseJson is not {Length:>0 and <=65536})return false;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return false;
+        var pending=db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&x.Id==id&&x.SessionId==session&&
+            x.Realm==realm&&x.Origin==origin&&x.Purpose==(register?"register":"assert")&&!x.Consumed&&x.ExpiresUtc>now.UtcDateTime);
+        var row=await pending.AsNoTracking().SingleOrDefaultAsync(ct);
+        if(row is null)return false;
         if(register&&!await ReserveManagementAttempt(owner,session,now.UtcDateTime,ct))return false;
         var user=await Account(owner,session,password,now,ct);
         if(user is null){await tx.CommitAsync(ct);return false;}
         var factor=await db.Set<AccountTotpFactor>().AsNoTracking().SingleOrDefaultAsync(x=>x.UserId==owner,ct);
-        var pending=db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&x.Id==id&&x.SessionId==session&&
-            x.Realm==realm&&x.Origin==origin&&x.Purpose==(register?"register":"assert")&&!x.Consumed&&x.ExpiresUtc>now.UtcDateTime);
-        var row=await pending.AsNoTracking().SingleOrDefaultAsync(ct);
-        if(row is null||row.CredentialFingerprint!=LoginFingerprint(user,factor)){await tx.CommitAsync(ct);return false;}
+        if(row.CredentialFingerprint!=LoginFingerprint(user,factor)){await tx.CommitAsync(ct);return false;}
         // A matched response uses up the ceremony even on verification failure.
         if(await pending.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct)!=1)return false;
         bool ok=false;
