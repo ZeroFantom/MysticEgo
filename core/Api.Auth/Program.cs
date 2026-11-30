@@ -70,7 +70,7 @@ public static class Program
         builder.Services.AddSingleton<Models.Autorization.Services.DeviceActionQueue>();
         builder.Services.AddSingleton<Models.Autorization.Services.MobileAgentRequests>();
         // External account linking is configuration-gated; no provider credentials in defaults.
-        builder.Services.AddDataProtection().SetApplicationName("MysticEgo.Auth");
+        AuthKeyRing.Configure(builder.Services,builder.Configuration);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<Api.Auth.Controllers.PhoneVerification>();
         builder.Services.AddScoped<ExternalLinkIntents>();
