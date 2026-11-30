@@ -1,5 +1,6 @@
 import {useEffect} from 'react';
 import {PublicNavigation} from '../app/PublicNavigation';
+import {CreatorFundingKit} from './CreatorFundingKit';
 import {StudioEconomics} from './StudioEconomics';
 import {EtherArtGallery} from './EtherArtGallery';
 import waystation from './media/ether-waystation.webp';
@@ -40,6 +41,7 @@ function Finance() {
       <dt>Устройства и связь</dt><dd>Испытания на телефоне и ПК. Результат — отчёт о передаче экрана, потере сети и повторном входе в комнату.</dd>
       <dt>Игровой прототип</dt><dd>Работа над одним завершённым заданием. Результат — демонстрация, в которой два игрока видят согласованное состояние после перезапуска мира.</dd></dl></section>
     <StudioEconomics/>
+    <CreatorFundingKit/>
     <section className="studio-section"><h2>Как поддержать разработку</h2>
       <p>Можно предложить площадку, оборудование или заказать работу с заранее согласованным результатом. Опишите задачу и ожидаемый результат. Автор согласует объём, срок и стоимость в личной переписке.</p>
       <p>Онлайн-оплата на сайте пока закрыта. Для оплаченной работы автор оформляет чек по применимым правилам НПД. Условия участия инвестора обсуждаются отдельно.</p>
