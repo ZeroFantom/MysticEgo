@@ -1,11 +1,11 @@
-# CloudDesk — Orchestra update and maintenance recovery fix
+# CloudDesk — обновление Orchestra и восстановление обслуживания
 
-- GitHub verification checks exact repository identity and recognized visibility, not a mandatory private flag. Authenticated GitHub API access and release SHA-256 checks remain required.
-- Electron now permits the existing fixed maintenance recovery RPC and forwards its progress. Recovery verifies the Timeweb IP, SSH host key, domain, local health ID and trusted installed release. It does not replace the application or database.
-- Update now shows the exact candidate tag from the server updater status and submits it, with its SHA-256 digest, to the existing owner-only Orchestra update API. The SSH health ID must match the authenticated Orchestra session. No partial DLL overlay, implicit downgrade or repeated approval. A queued request is not a successful installation.
-- If no candidate is available, inspect the updater status, repair maintenance if necessary, and recheck. Older installations without protocol 2 must be upgraded by the documented supported path; no unsafe fallback.
-- For server diagnostics (read only): `systemctl status mysticego-orchestra.service mysticego-orchestra-updater.timer mysticego-infrastructure-reconcile.timer mysticego-local-setup.socket --no-pager`, `journalctl -u mysticego-orchestra-updater.service -n 80 --no-pager`, `cat /var/lib/mysticego-orchestra-updater/status.json`. Do not share secrets from logs.
-- Recovery CI builds CloudDesk and tests public/private repository matching, exact release tags/digests, IPC routing and recovery progress. Actual VPS recovery and update are not exercised by CI.
+- Проверка GitHub сверяет точный репозиторий и его видимость. Допустимы публичные и закрытые репозитории. Нужны авторизованный доступ к GitHub API и проверка SHA-256.
+- Electron пропускает выделенный RPC восстановления и показывает его прогресс. Проверяются IP Timeweb, ключ хоста SSH, домен, идентификатор узла и доверенный установленный релиз. Приложение и база при восстановлении не заменяются.
+- Обновление показывает точный тег из статуса службы и передаёт тег и SHA-256 в API Orchestra, доступный владельцу. Идентификатор SSH-проверки должен совпасть с авторизованной сессией Orchestra. Частичная замена DLL, неявный откат и повторное подтверждение исключены. Постановка в очередь сама по себе не подтверждает установку.
+- Если обновление недоступно, проверьте статус службы, при необходимости восстановите обслуживание и повторите проверку. Установки без протокола 2 обновляются по поддерживаемому сценарию из документации.
+- Диагностика без изменений сервера: `systemctl status mysticego-orchestra.service mysticego-orchestra-updater.timer mysticego-infrastructure-reconcile.timer mysticego-local-setup.socket --no-pager`, `journalctl -u mysticego-orchestra-updater.service -n 80 --no-pager`, `cat /var/lib/mysticego-orchestra-updater/status.json`. Перед передачей журналов удалите секреты.
+- CI собирает CloudDesk и проверяет сопоставление репозитория, точность тега и SHA-256, маршрутизацию IPC и прогресс восстановления. Для реального восстановления и обновления VPS нужна отдельная проверка.
 
 # CloudDesk 0.5.0 — единый центр управления
 
@@ -43,7 +43,7 @@
 
 Это приложение для разработчика, но локальная авторизация GitHub/Timeweb и доступ к ОС остаются отдельной границей безопасности: приложение не является многопользовательской системой доступа. До первого Orchestra разрешено его развёртывание. Нет встроенного пароля по умолчанию, не обходятся fingerprint/TLS. Global пока использует предоставляемый проверенный установочный скрипт.
 
-# CloudDesk 0.3.4 — Authoritative topology
+# CloudDesk 0.3.4 — топология по данным узлов
 
 Обновление: закройте приложение, распакуйте архив, выполните `bash update.sh --launch`. Старые ручные записи и JSON-экспорт больше не используются. Из старых настроек переносится только адрес Orchestra; его существование заново проверяется через API. После успешного развёртывания автоматически сохраняется адрес, не синтетический узел. Если адрес уже задан, повторное создание главного узла блокируется в Quick Deploy. Для подключения существующего Orchestra укажите его HTTPS origin и войдите своим аккаунтом MysticEgo. После рестарта нужно войти снова: refresh/access токены только в памяти backend, никогда не отправляются дочерним узлам. TLS проверяется; редиректы запрещены.
 
@@ -61,7 +61,7 @@
 - На отдельной вкладке «Развёртывание» выбор домена только подставляет DNS-имя. Для автоматической записи следует использовать «Инфраструктура».
 - Установщик проверяет восемь тестов конфликтов DNS, компиляцию, прежние IPC/каталог. Реальный Timeweb API и .NET не проверены в среде подготовки. Установка: `bash update.sh --launch`.
 
-# CloudDesk 0.3.2 — Catalog Fix
+# CloudDesk 0.3.2 — исправление каталога
 
 Исправлено исключение всех 108 тарифов из каталога без `is_available` / `in_stock`. Тарифы с явным отрицательным статусом, флагом или маркером предзаказа исключаются; остальные отображаются с различением «Наличие подтверждено API» и «Наличие проверяется при заказе». Обычный POST создания только после подтверждения; повторный POST автоматически не выполняется. API не даёт гарантии свободных мощностей заранее. Политика публичного IPv4, опционального IPv6, отсутствия бэкапов и почасовой оплаты не изменена. Установщик дополнительно запускает 9 локальных тестов фильтра без запросов к Timeweb. Компиляция на целевом ПК.
 
@@ -69,7 +69,7 @@
 
 ---
 
-# CloudDesk 0.3.1 — Quick Deploy
+# CloudDesk 0.3.1 — быстрое развёртывание
 
 В разделе «Инфраструктура» новая панель развёртывания: только VPS `on` с публичным IPv4 из свежего каталога серверов. Режим существующего VPS выбирает IP; режим нового VPS использует самый дешёвый подходящий тариф с приоритетом 2 CPU / 4 GiB / 40 GiB, Ubuntu 24.04, IPv4 по умолчанию, dual-stack опционально. Бэкапы и предзаказ не включаются.
 
@@ -81,7 +81,7 @@ Global разрешён только при наличии доступного 
 
 ---
 
-# MysticEgo CloudDesk 0.3.0 — Live Topology
+# MysticEgo CloudDesk 0.3.0 — топология в реальном времени
 
 C# (.NET 10), React, Electron; Linux x86-64 / Kubuntu. Обновление: закройте приложение, распакуйте ZIP и выполните `bash update.sh --launch`. Node_modules, SSH-ключи, токены и known_hosts не заменяются. .NET и Vite собираются на целевой системе.
 
