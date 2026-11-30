@@ -74,6 +74,8 @@ public sealed class JwtTokenService : IJwtTokenService
                     ValidAudience = _opt.Audience,
                     ValidateIssuerSigningKey = true,
                     IssuerSigningKey = key,
+                    ValidAlgorithms = [string.IsNullOrWhiteSpace(_opt.PublicKeyPath) ? SecurityAlgorithms.HmacSha256 : SecurityAlgorithms.RsaSha256],
+                    RequireSignedTokens = true,
                     ValidateLifetime = validateLifetime,
                     ClockSkew = TimeSpan.FromSeconds(_opt.ClockSkewSeconds),
                 }, out _);
