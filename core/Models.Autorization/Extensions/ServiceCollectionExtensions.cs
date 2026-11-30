@@ -36,6 +36,8 @@ public static class ServiceCollectionExtensions
         if (string.IsNullOrWhiteSpace(opt.Jwt.PrivateKeyPath) && opt.Jwt.SecretKey.Length < 32)
             throw new InvalidOperationException("Настройте Authorization:Jwt:PrivateKeyPath или надёжный Jwt:SecretKey");
 
+        if(opt.Jwt.EnableKeyRing) _=JwtSigningKeys.SigningKey(opt.Jwt);
+
         services.AddSingleton(opt);
         services.AddSingleton(opt.Jwt);
 
@@ -80,18 +82,7 @@ public static class ServiceCollectionExtensions
                     if(!await db.RefreshTokens.AsNoTracking().AnyAsync(t=>t.SessionId==sid&&t.UserId==uid&&t.ExpiresAt>DateTime.UtcNow&&t.User!.IsActive,context.HttpContext.RequestAborted))
                         context.Fail("Account session revoked or expired");
                 }};
-                o.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer = true,
-                    ValidIssuer = opt.Jwt.Issuer,
-                    ValidateAudience = true,
-                    ValidAudience = opt.Jwt.Audience,
-                    ValidateLifetime = true,
-                    ValidateIssuerSigningKey = true,
-                    ValidAlgorithms = [string.IsNullOrWhiteSpace(opt.Jwt.PublicKeyPath) ? SecurityAlgorithms.HmacSha256 : SecurityAlgorithms.RsaSha256],
-                    IssuerSigningKey = JwtSigningKeys.VerificationKey(opt.Jwt),
-                    ClockSkew = TimeSpan.FromSeconds(opt.Jwt.ClockSkewSeconds),
-                };
+                o.TokenValidationParameters = JwtSigningKeys.ValidationParameters(opt.Jwt);
             });
 
         services.AddAuthorization();
