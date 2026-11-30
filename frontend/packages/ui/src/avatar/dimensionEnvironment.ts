@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 export type Theme='astral'|'garden'|'lounge'|'sanctuary';
 export type ObjectKind='bench'|'table'|'lantern'|'crystal'|'plant';
-export type SceneObject={id:string;kind:ObjectKind;x:number;z:number;yaw:number};
+export type SceneObject={id:string;kind:ObjectKind;x:number;z:number;yaw:number;active?:boolean};
 export type Environment={theme:Theme;revision:number;objects:SceneObject[]};
 export const themeNames:Record<Theme,string>={astral:'Астральная обсерватория',garden:'Лунный сад',lounge:'Лаунж',sanctuary:'Святилище'};
 export const objectNames:Record<ObjectKind,string>={bench:'Скамья',table:'Стол',lantern:'Фонарь',crystal:'Кристалл',plant:'Растение'};
@@ -16,7 +16,7 @@ export function createDecor(object:SceneObject,accent:number){
  const group=new THREE.Group();
  const wood=new THREE.MeshStandardMaterial({color:0x72536d,roughness:.8});
  const metal=new THREE.MeshStandardMaterial({color:0x514764,metalness:.35,roughness:.45});
- const glow=new THREE.MeshStandardMaterial({color:accent,emissive:accent,emissiveIntensity:.4,roughness:.35});
+ const glow=new THREE.MeshStandardMaterial({color:object.active===false?0x4c4658:accent,emissive:accent,emissiveIntensity:object.active===false?0:.4,roughness:.35});
  const leaf=new THREE.MeshStandardMaterial({color:0x78b69c,roughness:.85});
  function mesh(geometry:THREE.BufferGeometry,material:THREE.Material,x:number,y:number,z:number){
   const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);group.add(m);return m;
