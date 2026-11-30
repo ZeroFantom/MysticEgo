@@ -8,15 +8,7 @@ using Models.Commands.SignalR;
 
 namespace Models.Commands.Scanner;
 
-/// <summary>
-/// Рефлексивный сканер команд. Собирает CapabilityDto из сборок.
-///
-/// Гарантии:
-///   • Никогда не бросает исключений при сканировании.
-///   • Детерминированный порядок (сортировка по CommandId).
-///   • Идемпотентность: повторный скан той же сборки — тот же результат.
-///   • Каждая ошибка логируется — никогда не глотается молча.
-/// </summary>
+/// <summary>Собирает и сортирует контракты команд из сборок, при необходимости используя кэш.</summary>
 public sealed class CapabilityScanner : ICapabilityScanner
 {
     private readonly CapabilityScanOptions _options;
@@ -33,8 +25,7 @@ public sealed class CapabilityScanner : ICapabilityScanner
         _log = log ?? NullLogger<CapabilityScanner>.Instance;
     }
 
-    // ── Public API ──────────────────────────────────────
-
+    /// <inheritdoc/>
     public IReadOnlyList<CapabilityDto> Scan(Assembly assembly)
     {
         if (assembly is null) return Array.Empty<CapabilityDto>();
@@ -54,15 +45,18 @@ public sealed class CapabilityScanner : ICapabilityScanner
         return result;
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<CapabilityDto> Scan(IEnumerable<Assembly> assemblies)
     {
         if (assemblies is null) return Array.Empty<CapabilityDto>();
 
         var bag = new List<CapabilityDto>();
         var seen = new HashSet<CommandId>();
+        var assemblyCount = 0;
 
         foreach (var asm in assemblies)
         {
+            assemblyCount++;
             if (asm is null) continue;
 
             foreach (var cap in Scan(asm))
@@ -80,11 +74,12 @@ public sealed class CapabilityScanner : ICapabilityScanner
 
         _log.LogInformation(
             "Scan({AssembliesCount} assemblies): {Total} capabilities",
-            assemblies.Count(), bag.Count);
+            assemblyCount, bag.Count);
 
         return bag;
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<CapabilityDto> ScanCurrentAppDomain()
     {
         var asms = AppDomain.CurrentDomain.GetAssemblies()

@@ -1,34 +1,10 @@
-// ── Skip для контроллера: не создаётся Permission ───────────────────
-
 namespace Models.Autorization.Attributes;
 
-/// <summary>
-/// Контроллер помечается как исключённый из системы прав.
-/// Не создаётся ни Permission, ни Tool для его методов.
-///
-/// Используй для служебных контроллеров:
-///   • /health
-///   • /metrics
-///   • /swagger
-///   • внутренние технические эндпоинты
-///
-/// Пример:
-///   [ApiController]
-///   [SkipPermission]
-///   public class HealthController : ControllerBase { ... }
-/// </summary>
-[AttributeUsage(
-    AttributeTargets.Class,
-    Inherited = false,
-    AllowMultiple = false)]
+/// <summary>Исключает контроллер и его действия из каталога прав и инструментов Auth.</summary>
+/// <remarks>Требования к доступу HTTP-маршрутов задаются политиками контроллера.</remarks>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
 public sealed class SkipPermissionAttribute : Attribute { }
 
-/// <summary>
-/// Роль исключается из системы ролей.
-/// Не отображается в списке ролей, не может быть назначена.
-/// </summary>
-[AttributeUsage(
-    AttributeTargets.Class,
-    Inherited = false,
-    AllowMultiple = false)]
+/// <summary>Декларативная отметка класса, который следует исключить из каталога ролей.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
 public sealed class SkipRoleAttribute : Attribute { }

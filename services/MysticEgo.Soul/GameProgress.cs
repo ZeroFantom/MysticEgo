@@ -1,12 +1,17 @@
 namespace MysticEgo.Soul;
 
+/// <summary>Игровой ресурс и формула его максимума. Значения скрыты, пока ресурс заблокирован.</summary>
 public sealed record GameMeter(string Id, string Title, int? Current, int? Maximum, string Formula, bool Locked = false);
+/// <summary>Показатель, рассчитанный по игровым атрибутам или прогрессу.</summary>
 public sealed record DerivedTrait(string Id, string Title, double? Value, string Unit, string Formula, bool Locked);
+/// <summary>Характеристика души с тренированным значением, вложенными очками и пределом.</summary>
 public sealed record GameAttribute(string Id, string Label, string Group, int? Value, bool Locked, int? Base,
     int Allocated, string? Grade, string Hint);
+/// <summary>Расчёт прогресса души для профиля игрока.</summary>
 public sealed record ProgressSheet(int Level, string Rank, int Experience, int InLevel, int ToNext, double Percent,
     GameMeter[] Resources, DerivedTrait[] Traits, int Concealed, int AvailablePoints, int SpentPoints, int EarnedPoints);
 
+/// <summary>Рассчитывает игровой прогресс по состоянию души и подтверждённым результатам.</summary>
 public static class GameProgress
 {
     public const int Initial = 10;
@@ -29,21 +34,32 @@ public static class GameProgress
         ("vitality", "Живучесть"), ("speed", "Скорость")
     ];
 
+    /// <summary>Создаёт начальные характеристики Осколка Эго.</summary>
     public static Dictionary<string, int> InitialAttributes() => Shard.ToDictionary(stat => stat.Id, _ => Initial);
+    /// <summary>Проверяет, принимает ли характеристика очки развития.</summary>
     public static bool CanAllocate(string id) => Shard.Any(stat => stat.Id == id);
+    /// <summary>Рассчитывает опыт по сложности задания в пределах от 1 до 5.</summary>
     public static int ExperienceFor(int difficulty) => 25 + 15 * Math.Clamp(difficulty, 1, 5);
+    /// <summary>Возвращает суммарный опыт, необходимый для заданного уровня.</summary>
     public static int Threshold(int level) => 20 * (level - 1) * level;
+    /// <summary>Возвращает тренированное значение характеристики до вложения очков.</summary>
     public static int Trained(SoulRecord soul, string id) => Math.Clamp(soul.Stats.GetValueOrDefault(id, Initial), Initial, Cap);
-    public static int Value(SoulRecord soul, string id) => Math.Min(Cap, Trained(soul, id) + (soul.Allocations?.GetValueOrDefault(id) ?? 0));
+    /// <summary>Суммирует тренированное значение и вложенные очки с учётом предела.</summary>
+    public static int Value(SoulRecord soul, string id) => AttributeValues(soul, id).Value;
+    /// <summary>Возвращает название диапазона развития характеристики.</summary>
     public static string Grade(int value) => value switch
     {
         < 15 => "Базовый", < 30 => "Практик", < 50 => "Опытный", < 75 => "Мастер", _ => "Выдающийся"
     };
 
+    /// <summary>Формирует список характеристик Осколка и физического воплощения.</summary>
     public static GameAttribute[] Attributes(SoulRecord soul)
     {
-        var mind = Shard.Select(stat => new GameAttribute(stat.Id, stat.Label, stat.Group, Value(soul, stat.Id), false,
-            Trained(soul, stat.Id), soul.Allocations?.GetValueOrDefault(stat.Id) ?? 0, Grade(Value(soul, stat.Id)), stat.Hint));
+        var mind = Shard.Select(stat =>
+        {
+            var (trained, allocated, value) = AttributeValues(soul, stat.Id);
+            return new GameAttribute(stat.Id, stat.Label, stat.Group, value, false, trained, allocated, Grade(value), stat.Hint);
+        });
         var physical = Body.Select(stat =>
         {
             var value = BodyValue(soul, stat.Id);
@@ -53,9 +69,17 @@ public static class GameProgress
         return [..mind, ..physical];
     }
 
+    private static (int Trained, int Allocated, int Value) AttributeValues(SoulRecord soul, string id)
+    {
+        var trained = Trained(soul, id);
+        var allocated = soul.Allocations?.GetValueOrDefault(id) ?? 0;
+        return (trained, allocated, Math.Min(Cap, trained + allocated));
+    }
+
     private static int? BodyValue(SoulRecord soul, string id) => soul.State == "DigitalSoul" && soul.Stats.TryGetValue(id, out var value)
         ? Math.Clamp(value, 1, Cap) : null;
 
+    /// <summary>Вычисляет уровень, ранг, ресурсы и доступные очки развития.</summary>
     public static ProgressSheet Calculate(SoulRecord soul)
     {
         var xp = soul.Attempts.Values.Where(attempt => attempt.Passed && SoulEngine.Quests.ContainsKey(attempt.QuestId))

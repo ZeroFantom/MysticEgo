@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Reflection;
-using System.Xml.Linq;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ActionConstraints;
@@ -17,28 +16,7 @@ using Models.Commands;
 
 namespace Models.Autorization.Discovery;
 
-// ════════════════════════════════════════════════════════════════════
-//  ToolDiscoveryService
-//
-//  Что делает:
-//    • Сканирует все контроллеры с [ApiController].
-//    • Пропускает классы с [SkipPermission] — полностью, включая методы.
-//    • Пропускает методы с [SkipTool] — только метод.
-//    • Создаёт Permission из имени контроллера.
-//    • Создаёт Tool для каждого action.
-//    • IsPublic = [AllowAnonymous] на методе или классе.
-//
-//  Метаданные:
-//    • Permission.Code        = PermissionId.FromController(ClassName)
-//    • Permission.DisplayName = XML-док класса / Name
-//    • Permission.Category    = имя контроллера без "Controller"
-//    • Tool.Code              = ToolId.From(PermissionId, ActionName)
-//    • Tool.DisplayName       = XML-док метода / ActionName
-//    • Tool.Description       = XML-док метода
-//    • Tool.PathTemplate      = AttributeRouteInfo.Template
-//    • Tool.HttpMethod        = HTTP-метод из ActionConstraints
-// ════════════════════════════════════════════════════════════════════
-
+/// <summary>Обновляет каталог прав и инструментов по действиям контроллеров ASP.NET Core MVC.</summary>
 public sealed class ToolDiscoveryService : IToolDiscoveryService
 {
     private readonly IActionDescriptorCollectionProvider _actions;
@@ -55,6 +33,7 @@ public sealed class ToolDiscoveryService : IToolDiscoveryService
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
+    /// <inheritdoc/>
     public async Task<DiscoverySyncResult> SyncAsync(CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
@@ -202,7 +181,7 @@ public sealed class ToolDiscoveryService : IToolDiscoveryService
     private async Task ProcessControllerAsync(
         AuthDbContext db,
         ControllerBucket bucket,
-        IReadOnlyDictionary<Assembly, XmlDocReader> xmlReaders,
+        IReadOnlyDictionary<Assembly, XmlDocSummaryReader> xmlReaders,
         Dictionary<string, Permission> existingPermissions,
         HashSet<string> seenPermissions,
         HashSet<string> seenTools,
@@ -220,7 +199,7 @@ public sealed class ToolDiscoveryService : IToolDiscoveryService
 
         // XML-док класса
         var xml = xmlReaders.GetValueOrDefault(controllerType.Assembly);
-        var typeSummary = xml?.GetTypeSummary(controllerType.FullName ?? controllerType.Name);
+        var typeSummary = xml?.GetTypeSummary(controllerType);
 
         var permDisplayName = !string.IsNullOrWhiteSpace(typeSummary)
             ? typeSummary
@@ -296,9 +275,8 @@ public sealed class ToolDiscoveryService : IToolDiscoveryService
 
             seenTools.Add(toolCode);
 
-            var methodSummary = xml?.GetMethodSummary(
-                controllerType.FullName ?? controllerType.Name,
-                action.ActionName);
+            var method = action.MethodInfo;
+            var methodSummary = xmlReaders.GetValueOrDefault(method.Module.Assembly)?.GetMethodSummary(method);
 
             var toolDisplayName = !string.IsNullOrWhiteSpace(methodSummary)
                 ? methodSummary
@@ -360,25 +338,12 @@ public sealed class ToolDiscoveryService : IToolDiscoveryService
 
     // ── Helpers ───────────────────────────────────────────
 
-    private static IReadOnlyDictionary<Assembly, XmlDocReader> BuildXmlReaders(
-        IReadOnlyList<ControllerBucket> controllers)
-    {
-        var readers = new Dictionary<Assembly, XmlDocReader>();
-        var assemblies = controllers
-            .Select(c => c.ControllerType.Assembly)
-            .Distinct();
-
-        foreach (var asm in assemblies)
-        {
-            var xmlPath = Path.Combine(
-                AppContext.BaseDirectory,
-                asm.GetName().Name + ".xml");
-
-            readers[asm] = new XmlDocReader(xmlPath);
-        }
-
-        return readers;
-    }
+    private static IReadOnlyDictionary<Assembly, XmlDocSummaryReader> BuildXmlReaders(
+        IReadOnlyList<ControllerBucket> controllers) => controllers
+            .SelectMany(bucket => bucket.Actions.Select(action => action.MethodInfo.Module.Assembly)
+                .Prepend(bucket.ControllerType.Assembly))
+            .Distinct()
+            .ToDictionary(assembly => assembly, XmlDocSummaryReader.ForAssembly);
 
     private static string DeriveCategory(string controllerName)
     {
@@ -437,67 +402,4 @@ public sealed class ToolDiscoveryService : IToolDiscoveryService
     private sealed record ControllerBucket(
         Type ControllerType,
         IReadOnlyList<ControllerActionDescriptor> Actions);
-
-    // ── XmlDocReader ──────────────────────────────────────
-
-    private sealed class XmlDocReader
-    {
-        private readonly Dictionary<string, string> _summaries =
-            new(StringComparer.OrdinalIgnoreCase);
-
-        public XmlDocReader(string xmlPath)
-        {
-            if (!File.Exists(xmlPath)) return;
-
-            try
-            {
-                var doc = XDocument.Load(xmlPath);
-
-                foreach (var member in doc.Descendants("member"))
-                {
-                    var name = member.Attribute("name")?.Value;
-                    if (string.IsNullOrEmpty(name)) continue;
-
-                    var summary = member.Element("summary");
-                    if (summary is null) continue;
-
-                    var text = NormalizeText(summary.Value);
-                    if (string.IsNullOrEmpty(text)) continue;
-
-                    _summaries[name] = text;
-                }
-            }
-            catch
-            {
-                // Битый XML — работаем без описаний
-            }
-        }
-
-        public string? GetTypeSummary(string typeFullName)
-        {
-            var key = $"T:{typeFullName}";
-            return _summaries.TryGetValue(key, out var v) ? v : null;
-        }
-
-        public string? GetMethodSummary(string typeFullName, string methodName)
-        {
-            var prefix = $"M:{typeFullName}.{methodName}";
-
-            foreach (var (key, value) in _summaries)
-                if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    return value;
-
-            return null;
-        }
-
-        private static string NormalizeText(string raw)
-        {
-            var lines = raw
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(l => l.Trim())
-                .Where(l => l.Length > 0);
-
-            return string.Join(" ", lines);
-        }
-    }
 }

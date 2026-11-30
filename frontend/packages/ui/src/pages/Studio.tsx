@@ -121,6 +121,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
     <PublicNavigation page="studio" scope={scope}/>
     <main className="studio-content">
       <section className="studio-hero studio-hero-cover landing-hero" aria-labelledby="studio-title">
+        <span className="appearance-art-outgoing" aria-hidden="true" hidden/>
         <div className="landing-hero-copy">
           <p className="landing-kicker">MysticEgo / Независимая студия</p>
           <h1 id="studio-title">{t("Студия")}<br/>MysticEgo</h1>
@@ -265,6 +266,7 @@ export function DeveloperPage({scope=''}:{scope?:string}={}) {
     <PublicNavigation page="developer" scope={scope}/>
     <main className="studio-content developer-content">
       <section className="studio-hero developer-hero landing-hero" aria-labelledby="developer-title">
+        <span className="appearance-art-outgoing" aria-hidden="true" hidden/>
         <div className="landing-hero-copy">
           <p className="studio-role landing-kicker">Zero Fantom / C# · .NET</p>
           <h1 id="developer-title">Колыхалов<br/>Дмитрий<br/>Антонович</h1>

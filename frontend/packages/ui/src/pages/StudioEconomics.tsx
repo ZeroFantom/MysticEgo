@@ -62,7 +62,8 @@ export function StudioEconomics() {
           {rows.map(({month, total}) => <div className="economics-row" key={month}>
             <span>{month} мес.</span>
             <span className="economics-track" aria-hidden="true">
-              <span className={total < 0 ? 'loss' : 'gain'} style={{width: Math.abs(total) / scale * 50 + '%'}}/>
+              <span className="loss" style={{transform: 'scaleX(' + Math.max(0, -total) / scale + ')'}}/>
+              <span className="gain" style={{transform: 'scaleX(' + Math.max(0, total) / scale + ')'}}/>
             </span>
             <span>{currency.format(total)}</span>
           </div>)}
