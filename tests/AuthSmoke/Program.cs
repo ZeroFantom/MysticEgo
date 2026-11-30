@@ -414,9 +414,9 @@ if(!Api.Auth.Controllers.PhoneVerification.NumberValid("+46701234567")||
    phoneSubject.Length!=64||phoneSubject.Contains("46701234567")||
    phoneSubject==Api.Auth.Controllers.PhoneVerification.Subject("+46701234568",phoneIndexKey)||
    phoneSubject==Api.Auth.Controllers.PhoneVerification.Subject("+46701234567",new string('b',64))||
-   !new ExternalIdentityKey("phone","verified-phone:v1",phoneSubject).Valid||
-   new ExternalIdentityKey("phone","verified-phone:v1","+46701234567").Valid||
-   new ExternalIdentityKey("phone","other",phoneSubject).Valid)
+   !new Models.Autorization.Services.ExternalIdentityKey("phone","verified-phone:v1",phoneSubject).Valid||
+   new Models.Autorization.Services.ExternalIdentityKey("phone","verified-phone:v1","+46701234567").Valid||
+   new Models.Autorization.Services.ExternalIdentityKey("phone","other",phoneSubject).Valid)
     throw new Exception("Phone proof format and keyed index regression");
 using(var phoneDisabled=new Api.Auth.Controllers.PhoneVerification(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),TimeProvider.System))
 {
