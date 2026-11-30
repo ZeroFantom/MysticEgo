@@ -406,6 +406,7 @@ await ExternalLinkSmoke.Run();
 await ProviderProofSmoke.Run();
 
 await ExternalOAuthSmoke.Run();
+await CreatorOAuthSmoke.Run();
 
 await OAuthCallbackSmoke.Run();
 
