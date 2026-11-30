@@ -39,6 +39,8 @@ import com.google.zxing.integration.android.IntentResult;
 /** Minimal Android client. Auth remains inside the trusted first-party web application. */
 public final class MainActivity extends ComponentActivity {
     private WebView web;
+    private TextView workspaceTitle;
+    private String workspace=MobileWorkspace.AUDIT;
     private static final String INIT_VERSION = "mobile-init-1";
     private static final int CAMERA_REQUEST = 310;
     private CheckBox initAcceptance;
@@ -110,7 +112,7 @@ public final class MainActivity extends ComponentActivity {
         initCamera=null;initAcceptance=null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(23, 19, 39));
+        root.setBackground(MysticUi.backdrop());
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -124,25 +126,22 @@ public final class MainActivity extends ComponentActivity {
 
         GridLayout bar = new GridLayout(this);
         android.content.res.Configuration layout = getResources().getConfiguration();
-        int columns = MobileLayout.actionColumns(layout.screenWidthDp, layout.fontScale);
+        int columns = layout.screenWidthDp>=340&&layout.fontScale<=1.25f?4:2;
         bar.setColumnCount(columns);
-        bar.setPadding(dp(8), dp(2), dp(8), dp(6));
+        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
         TextView title = new TextView(this);
-        title.setText("MysticEgo");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(18);
+        workspaceTitle=title;
+        workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
+        MysticUi.title(title,"MysticEgo · "+workspace,20);
         title.setPadding(dp(12), 0, dp(4), 0);
-        title.setMinHeight(dp(36));
+        title.setMinHeight(dp(52));
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
         title.setGravity(Gravity.CENTER_VERTICAL);
         Button[] actions = {
-            button("←", "Назад", () -> { if (web.canGoBack()) web.goBack(); else web.loadUrl(MobileRoutes.HOME); }),
-            button("⌂", "Главная", () -> web.loadUrl(MobileRoutes.HOME)),
-            button("QR", "Сканировать QR входа или контакта", this::scanQr),
-            button("AI", "Выбор вычислений ИИ", this::chooseInference),
-            button("MCP", "Mobile Agent", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
-            button("KEY", "DarkIdentity: проверка ключа", () -> startActivity(new Intent(this, DarkIdentityActivity.class))),
-            button("↻", "Обновить страницу", () -> web.reload())
+            button("Главная", "Главная текущего пространства", () -> web.loadUrl(MobileWorkspace.home(workspace))),
+            button("Телефон", "Телефон и контакты", () -> startActivity(new Intent(this, PhoneActivity.class))),
+            button("Режим", "Выбрать Audit или Orchestra", this::chooseWorkspace),
+            button("Ещё", "Дополнительные инструменты MysticEgo", this::showTools)
         };
         for (int index = 0; index < actions.length; index++) {
             Button action = actions[index];
@@ -154,9 +153,12 @@ public final class MainActivity extends ComponentActivity {
             cell.setMargins(dp(2), 0, dp(2), 0);
             bar.addView(action, cell);
         }
-        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-
+        android.widget.ProgressBar progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MysticUi.ACCENT));
+        progress.setVisibility(android.view.View.INVISIBLE);
+        root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         web = new WebView(this);
+        web.setBackgroundColor(MysticUi.BACK);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -198,6 +200,7 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView view,int value){progress.setProgress(value);progress.setVisibility(value<100?android.view.View.VISIBLE:android.view.View.INVISIBLE);}
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(()->askMediaPermission(request));
             }
@@ -212,6 +215,7 @@ public final class MainActivity extends ComponentActivity {
         web.setDownloadListener((url, agent, disposition, mime, length) ->
             Toast.makeText(this, "Downloads are not supported in this preview", Toast.LENGTH_SHORT).show());
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         root.requestApplyInsets();
         openIntent(getIntent());
@@ -297,7 +301,7 @@ public final class MainActivity extends ComponentActivity {
     private Button button(String text, String description, Runnable action) {
         Button result = new Button(this);
         result.setText(text); result.setContentDescription(description);
-        result.setMinWidth(dp(48)); result.setMinimumWidth(dp(48));
+        MysticUi.button(result,false);
         result.setOnClickListener(view -> action.run());
         return result;
     }
@@ -336,9 +340,78 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
+    private void showTools(){
+        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM"};
+        new android.app.AlertDialog.Builder(this).setTitle("Инструменты MysticEgo").setItems(tools,(d,i)->{
+            switch(i){
+                case 0:if(web.canGoBack())web.goBack();break;
+                case 1:web.reload();break;
+                case 2:scanQr();break;
+                case 3:chooseInference();break;
+                case 4:startActivity(new Intent(this,MobileAgentActivity.class));break;
+                case 5:startActivity(new Intent(this,DarkIdentityActivity.class));break;
+                case 6:showNetwork();break;
+            }
+        }).setNegativeButton("Закрыть",null).show();
+    }
+
+    private void chooseWorkspace(){
+        LinearLayout choices=new LinearLayout(this);choices.setOrientation(LinearLayout.VERTICAL);choices.setPadding(dp(18),dp(10),dp(18),dp(8));
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Пространство MysticEgo").setNegativeButton("Отмена",null).create();
+        String[][] modes={{"Audit","Играть, общаться, создавать и смотреть трансляции",MobileWorkspace.AUDIT},{"Orchestra","Управлять студией и её инфраструктурой",MobileWorkspace.ORCHESTRA},{"Agent / Local","Локальные ПК · "+(wifiConnected()?"Wi-Fi подключён":"Wi-Fi не подключён"),"agent"}};
+        for(String[] mode:modes){
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(12),dp(14),dp(12));card.setBackground(MysticUi.card(this,MysticUi.SURFACE,18));
+            TextView label=new TextView(this);MysticUi.title(label,mode[0]+(workspace.equals(mode[2])?" · текущее":""),18);card.addView(label);
+            TextView desc=new TextView(this);MysticUi.body(desc,mode[1]);card.addView(desc);
+            Button select=new Button(this);select.setText(mode[2].equals("agent")?"Проверить доступность":"Открыть "+mode[0]);MysticUi.button(select,workspace.equals(mode[2]));
+            LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-1,-2);btn.topMargin=dp(8);card.addView(select,btn);
+            select.setOnClickListener(v->{
+                dialog.dismiss();
+                if(mode[2].equals("agent")){
+                    new android.app.AlertDialog.Builder(this).setTitle("Agent · Local")
+                    .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
+                    .setPositiveButton("Закрыть",null).show();return;
+                }
+                workspace=MobileWorkspace.normalize(mode[2]);
+                getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace).apply();
+                workspaceTitle.setText("MysticEgo · "+workspace);MysticUi.appear(workspaceTitle);
+                web.loadUrl(MobileWorkspace.home(workspace));
+            });
+            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);item.bottomMargin=dp(8);choices.addView(card,item);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(choices);dialog.setView(scroll);dialog.show();
+    }
+    private boolean wifiConnected(){
+        android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+        if(manager==null)return false;
+        android.net.Network network=manager.getActiveNetwork();
+        android.net.NetworkCapabilities caps=network==null?null:manager.getNetworkCapabilities(network);
+        return caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)&&!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+    }
+    private String operatorText(String value){
+        if(value==null||value.trim().isEmpty())return "Неизвестно";
+        String clean=value.replaceAll("\\p{Cntrl}","");return clean.substring(0,Math.min(100,clean.length()));
+    }
+    private void showNetwork(){
+        android.telephony.TelephonyManager tm=getSystemService(android.telephony.TelephonyManager.class);
+        String report="Активная сеть: "+(wifiConnected()?"Wi-Fi":"Другая или недоступна");
+        if(tm!=null)try{
+            report+="\nОператор SIM: "+operatorText(tm.getSimOperatorName())+
+                "\nТекущий оператор: "+operatorText(tm.getNetworkOperatorName())+
+                "\nСтрана SIM: "+operatorText(tm.getSimCountryIso())+
+                "\nСтрана сети: "+operatorText(tm.getNetworkCountryIso());
+        }catch(SecurityException|UnsupportedOperationException ignored){report+="\nСведения об операторе недоступны.";}
+        new android.app.AlertDialog.Builder(this).setTitle("Сведения о связи").setMessage(report+"\n\nДанные только на экране. Они не подтверждают владение номером. Привязка номера требует отдельной проверки.")
+            .setPositiveButton("Закрыть",null).show();
+    }
+
     private void openIntent(Intent intent) {
         String data = intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.getDataString() : null;
-        web.loadUrl(MobileRoutes.resolve(data));
+        if(data==null){web.loadUrl(MobileWorkspace.home(workspace));return;}
+        String target=MobileRoutes.resolve(data);
+        workspace=MobileWorkspace.fromPage(target);
+        workspaceTitle.setText("MysticEgo · "+workspace);
+        web.loadUrl(target);
     }
 
     @Override protected void onNewIntent(Intent intent) {
