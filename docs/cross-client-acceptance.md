@@ -15,3 +15,59 @@
 | Local/Agent | No finance records | Role boundary; no new permissions |
 
 PaymentOrders, CreatorFunding and Funding feature gates remain off by default. No real payment integration or native credential transfer. A launcher is not a native live-data widget. For future live widgets use explicit scoped authentication and minimal projection, no global tokens in QML. Before closing a feature record the tested versions/platforms and actual evidence or open gaps.
+
+## MFA account security (#208; core PR #202 / clients PR #209)
+
+Read-only MFA state comes from Auth GET /api/auth/mfa/status through existing authenticated gateway. Requires live account session, no service/device token, no factor ID/seed or challenge returned. Enrollment remains unavailable; missing endpoint/error is unknown, not "not enrolled". Client panel keyed to account scope; no local status grant. Shared form remains local HTTPS development pilot only.
+
+| Client | Implementation | Acceptance gap |
+| --- | --- | --- |
+| Audit / Orchestra Web | Shared MFA sign-in pilot and read-only account security panel | Combined core/client HTTPS test, localization, account switch, responsive and accessibility checks pending |
+| Android | Fixed audit-security and orchestra-security routes; native tools item opens trusted first-party WebView | JVM route tests added; signed APK/device/WebView test and native MFA session ceremony pending |
+| Audit / Agent Desktop Windows/Linux | Account security launcher opens configured HTTPS origin in system browser with fixed role-specific path; no token or challenge handoff | Packaged client test, browser separate login; native account MFA entry not implemented |
+| Local Desktop | Account security launcher opens configured Global HTTPS /account-security | Actual Global route/role acceptance and native MFA entry pending |
+| KDE Plasma 6 Audit / Orchestra | Fixed HTTPS account-security launcher links | Launcher only, no status telemetry, QML tokens or native MFA; actual Plasma test pending |
+| CloudDesk | Existing Orchestra browser entry; no new authority or personal factor management | Topology login MFA and deployment readiness remain separate work |
+ 
+No production MFA enrollment or activation. Do not equate opening browser with authenticated desktop session. No new credential transfer via deep links. Server-side account authorization remains authoritative. Never run real MFA/KYC verification during automated health checks.
+
+## Passkeys local browser login (#210; core PR #202 / clients PR #209)
+
+Shared PasskeySignIn.tsx is capability-gated to secure HTTPS localhost, same-origin configured Auth address, WebAuthn API availability and passkeyPilot status. Browser calls navigator.credentials.get with required UV, exact localhost RP, bounded challenge/credential descriptors; sends serialized assertion and optional TOTP (server requires it for protected accounts), no password, no refresh token or ceremony UUID in JS. Existing session restoration and account match checks used; competing sign-in choices hidden while form active. Cancellation clears pilot cookie, not server cooldown. Synthetic test accounts only. No UI enrollment/revocation, native Android Credential Manager, production asset links, Windows/Linux device or Plasma acceptance claimed. Shared UI build and actual browser TLS/WebAuthn integration still pending; CI queued or not yet reported. No public activation.
+
+### Passkey management pilot (#210)
+
+Shared AccountSecurity panel PasskeyManagement is account-scope keyed and requires HTTPS localhost, same-origin configured Auth address, live bearer, WebAuthn availability and advertised passkeyPilot. Own key list displays short hash, creation time and active/revoked status; explicit registration and revocation actions require current password and TOTP when configured. Calls navigator.credentials.create with ES256, resident key and required UV; serializes attestation only, no private key access, no secrets stored in browser storage. Registration password held in component memory until completion then cleared; cancellation does not reset server cooldown. Revocation warns that refresh sessions will be revoked; existing session polling/refresh detects logout, not instant close of every independent connection. Native Android, desktop and Plasma device tests, real TLS browser ceremony, localization and accessibility remain pending; public enrollment disabled. CI pending.
+
+## Passkey management pilot (#210)
+
+Shared AccountSecurity panel renders own scoped key summary and registration/revocation only when HTTPS localhost WebAuthn and server capability are available. Explicit selection and confirmation, current password plus fresh TOTP for protected accounts, ES256 resident key with UV required, navigator.credentials.create, serialized attestation, same-origin authenticated management routes. Password, TOTP and challenge not persisted in browser storage, abort pending operation on unmount (server may already have processed a submitted request), display errors rather than an empty success state; refresh-session revocation requires fresh login. No automatic root promotion or hardware attestation. Test-only account scope, current branch CI and actual combined HTTPS browser/hardware acceptance pending. Android native Credential Manager, desktop device testing and Plasma launcher acceptance remain open.
+
+### Android platform WebAuthn preparation and desktop handoff (#210)
+
+Android app is first-party WebView based, not a separate native token client. Add pinned AndroidX WebKit 1.14.0 and Credentials / Credentials Play Services 1.6.0-beta02 (the versions in Android's WebView integration guide; prerelease credential dependency requires review before stable release). PasskeyWebView checks WEB_AUTHENTICATION feature and enables only WEB_AUTHENTICATION_SUPPORT_FOR_APP, not browser-wide support. Disabled by default; build property mysticegoPasskeyCertificateSha256 must specify exact approved uppercase 64-hex APK signer, release application ID ru.isdarkline.mysticego only, single current signer checked at runtime. Debug ID, missing/mismatched signer and unsupported WebView remain disabled. Existing HTTPS trust boundaries, SSL rejection, no JavaScript bridge and existing authentication remain unchanged. Unit test covers signer gate; actual provider calls and physical device still untested.
+
+Offline review-only assetlinks generator:
+```sh
+python3 mobile/android/release/prepare-passkey-assetlinks.py signed-release.apk --expected-sha256 APPROVED_64_HEX
+python3 mobile/android/release/test_prepare_passkey_assetlinks.py
+```
+Replace APPROVED_64_HEX with the independently approved signing certificate fingerprint (not a private key). Android SDK apksigner and apkanalyzer must be in PATH or explicitly supplied. Tool verifies APK signature, exact release application ID and single matching signer; outputs only get_login_creds relation to stdout. Do not blindly overwrite existing /.well-known/assetlinks.json; review and merge with other approved statements. No file published. Do not enable the build flag until approved domain association and server acceptance are tested. Server currently accepts only HTTPS localhost pilot origin; native Android signed origin android:apk-key-hash:<base64url SHA256> must be reviewed and pinned separately, never trust caller-provided origin, debug certificates or wildcard Android origins. No actual Android passkey registration or login available yet.
+
+CloudDesk adds fixed first-party account security system-browser launcher, no account token, topology credential or challenge transfer. Audit/Agent/Local Desktop and Plasma retain existing HTTPS handoffs; no native desktop session issued by browser navigation. Windows Hello, Linux FIDO2, Android Credential Manager and Plasma actual end-to-end testing pending. Existing client architecture and server security gates remain in force. References: https://developer.android.com/identity/sign-in/credential-manager-webview and https://developer.android.com/identity/passkeys/architecture.
+
+## Identity Center local KYC status pilot (#206)
+
+Shared AccountSecurity includes a read-only IdentityCenter for secure localhost/127.0.0.1 and exact same-origin Auth only. Discover kycStatusPilot via browser status before making authenticated GET; bearer only, credentials omitted, no redirects/cache, bounded request time, abort on unmount/token change. Hidden without capability, unavailable on invalid responses, exact state/verificationAvailable=false schema. recorded-verified means stored confirmation, not permission to play/pay. No start, uploads, provider links, PersonId, age, eligibility, or administrative data. Depends on paired core PR #202 (browser relay commit 1754395); this permanent client branch remains draft, no merge. Shared web code only; actual Audit/Orchestra rendering, translation dictionaries, native Android/Desktop/Plasma, paired integration and accessibility acceptance pending. Russian source labels use existing locale hook; no claim of completed localization. CI pending.
+
+### Identity Center client acceptance preparation (#206)
+
+Extracted pure read-only contract and same-origin gate, remount panel on token/endpoint change to prevent painting the previous session status, added status/request/cancellation tests to frontend build and Russian/English/Chinese/Korean catalog entries. Existing Android deep links, Audit/Agent/Local Desktop, Plasma and CloudDesk account-security handoffs already navigate to the correct fixed page; added source-contract checks rather than duplicate launchers. These production-domain handoffs do NOT enable the localhost-only KYC panel; no native KYC or administrative access. Actual browser rendering/physical device/paired integration remains pending. Administrative diagnostics require a separate service-scoped non-personal contract, not own-user status relay. CI pending.
+
+### Identity Operations UI / CloudDesk handoff (#206)
+
+Orchestra Capacity includes a read-only local HTTPS panel with explicit refresh, exact fixed same-origin route and strict six-field aggregate parser. No automatic polling, raw upstream response or cached fallback. Token/endpoint remount and abort prevent stale UI data. Server owner/active-session checks remain authoritative. CloudDesk unpackaged development build can show a system-browser launcher only with MYSTICEGO_IDENTITY_OPERATIONS_ORIGIN set to an exact HTTPS localhost/127.0.0.1 origin; packaged builds remain disabled. No renderer-supplied URL, token or key; fixed /infrastructure/capacity destination and independent browser login. No native telemetry or production activation. Added translations and contract tests. Paired runtime acceptance and actual CloudDesk browser handoff pending; depends on core 7c040c4.
+
+### Identity Observability charts and replica heartbeat (#206)
+
+Separate manual-refresh panel inside the existing local HTTPS Orchestra Identity Operations gate; strict 24 UTC-hour, fixed categories, count totals and heartbeat validation. Stacked hourly SVG with accessible table, error/duration counts, quarantine and observed/stale replica bands. Clears old state on refresh/failure, aborts on remount/session change; no automatic polling or credential transfer to CloudDesk. The existing status panel no longer displays legacy placeholder worker health. CloudDesk existing local browser handoff reaches the same Capacity page. Translations and frontend contract tests added. Requires paired core metrics route (7d7158c); actual runtime/browser acceptance pending. No production activation.
