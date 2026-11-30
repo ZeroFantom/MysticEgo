@@ -8,7 +8,7 @@ jobs:
   local-startup:
     if: github.event.pull_request.head.ref == 'integration/r3.3.5-acceptance' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +29,21 @@ jobs:
         run: dotnet run --project tools/MysticEgo.Installer/MysticEgo.Installer.csproj -c Release -- --pack-lab --reuse-web
       - name: Start all six services and verify health and web shells
         run: dotnet run --project tools/MysticEgo.Installer/MysticEgo.Installer.csproj -c Release -- --lab --acceptance-lab --acceptance-check --no-lm --no-browser
+      - name: Prepare real Firefox browser
+        run: |
+          npm --prefix frontend/visual install --ignore-scripts --no-package-lock --no-audit --no-fund
+          npm --prefix frontend/visual exec -- playwright install --with-deps firefox
+      - name: Real browser and node announcement acceptance
+        env:
+          VISUAL_OUTPUT: ${{ runner.temp }}/r335-runtime-visual
+        run: node frontend/visual/runtime.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r335-runtime-visual
+          path: ${{ runner.temp }}/r335-runtime-visual/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Collect non-secret startup report
         if: always()
         shell: bash
