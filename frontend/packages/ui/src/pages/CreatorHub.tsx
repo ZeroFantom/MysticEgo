@@ -6,9 +6,11 @@ type GoalInput={id:string;title:string;target:number};
 const root='/collective/creator-funding';
 const money=(n:number)=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 export function CreatorHub(){
- const {api,preferenceScope}=useApp();
+ const {api,preferenceScope,session}=useApp();
  const goals=useRemote(()=>api.request<Goal[]>(root),[api,preferenceScope],0,true);
  const [title,setTitle]=useState(''),[amount,setAmount]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [overlay,setOverlay]=useState<{url:string;expiresAt:string}|null>(null),[overlayBusy,setOverlayBusy]=useState(false);
+ const overlayFlight=useRef(false);
  const pending=useRef<GoalInput|null>(null),inFlight=useRef(false);
  const validAmount=/^\d{1,10}(?:[.,]\d{1,2})?$/.test(amount.trim());
  const [whole,fraction='']=amount.trim().replace(',','.').split('.');
@@ -27,6 +29,27 @@ export function CreatorHub(){
   }catch{setError('Не удалось подтвердить создание цели. Повторите с теми же данными, чтобы сохранить идентификатор операции.')}
   finally{inFlight.current=false;setBusy(false)}
  }
+ async function issueOverlay(goal:string){
+  if(overlayFlight.current)return;
+  let url:URL;
+  try{url=new URL('/api/v1/public/creator-overlay',session.url);if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw Error();}
+  catch{setError('Для OBS требуется HTTPS-адрес Orchestra (или локальный тестовый адрес).');return;}
+  if(!window.confirm('Показать название и сумму сбора любому обладателю ссылки на 12 часов? Предыдущая ссылка будет отозвана.'))return;
+  overlayFlight.current=true;setOverlayBusy(true);setOverlay(null);setError('');
+  try{
+   const grant=await api.request<{token:string;expiresAt:string}>(root+'/goals/'+encodeURIComponent(goal)+'/overlay',{method:'POST'});
+   if(!/^[a-f0-9]{64}$/.test(grant.token))throw Error();
+   url.hash=grant.token;setOverlay({url:url.href,expiresAt:grant.expiresAt});
+  }catch{setError('Не удалось подтвердить выдачу ссылки OBS. Попробуйте отозвать ссылку или повторить выдачу.')}
+  finally{overlayFlight.current=false;setOverlayBusy(false)}
+ }
+ async function revokeOverlay(){
+  if(overlayFlight.current)return;
+  overlayFlight.current=true;setOverlayBusy(true);setError('');
+  try{await api.request(root+'/overlay/revoke',{method:'POST'});setOverlay(null)}
+  catch{setError('Не удалось подтвердить отзыв ссылки OBS. Повторите запрос.')}
+  finally{overlayFlight.current=false;setOverlayBusy(false)}
+ }
  return <>
   <Header title="Creator Hub" description="Личные цели финансирования и поддержка авторов."/>
   <ErrorBanner text={error||goals.error}/>
@@ -44,6 +67,12 @@ export function CreatorHub(){
      <button className="btn" disabled={busy||!valid}>{busy?'Сохранение…':'Создать цель'}</button>
     </form>
    </Panel>
+   <Panel title="OBS · виджет цели" aside={<button type="button" className="btn secondary" disabled={overlayBusy} onClick={()=>void revokeOverlay()}>Отозвать ссылку</button>}>
+    <p>Выдайте ссылку для Browser Source на карточке цели. Обладатель ссылки увидит только название и прогресс; не публикуйте ссылку в чате. Оверлей отключается после отзыва, истечения 12 часов или перезапуска Orchestra.</p>
+    {overlay&&<div className="stack"><label>Секретная ссылка OBS<input readOnly value={overlay.url}/></label>
+      <small>Действует до {new Date(overlay.expiresAt).toLocaleString()}</small>
+      <button className="btn secondary" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(overlay.url)}catch{setError('Скопируйте ссылку вручную.')}}}>Копировать для OBS</button></div>}
+   </Panel>
    <Panel title="Мои цели">
     {!goals.value.length&&<p>Пока нет целей финансирования.</p>}
     <div className="stack">{goals.value.map(g=><article className="panel stack" key={g.id}>
@@ -52,6 +81,7 @@ export function CreatorHub(){
      <progress aria-label={'Прогресс: '+g.title} max={g.target} value={Math.min(g.target,Math.max(0,g.raised))} style={{width:'100%'}}/>
      <small>Подтверждено: {money(g.confirmed)} · Возвращено: {money(g.refunded)}</small>
      <small>Прогресс учитывает возвраты, но не комиссии и налоги; это не доступный банковский баланс.</small>
+     <button type="button" className="btn secondary" disabled={overlayBusy} onClick={()=>void issueOverlay(g.id)}>Выдать ссылку OBS</button>
     </article>)}</div>
    </Panel>
   </>}
