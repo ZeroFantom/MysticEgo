@@ -105,6 +105,7 @@ internal static class RecoveryPostgresSmoke
                 throw new Exception("Revoked operator session accepted");
         }
         await RefreshReplaySmoke.RunPostgres(options);
+        await WorkloadTrustSmoke.RunProvider(options);
         Console.WriteLine("PostgreSQL recovery review: additive schema, replay, separate contexts, concurrent decision, expiry, revoked session and unchanged credentials passed");
     }
 }
