@@ -1,6 +1,9 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MysticEgo.Api.Orchestra;
 using Microsoft.Extensions.Configuration;
 using MysticEgo.Api.Orchestra.Development;
 
@@ -34,7 +37,19 @@ Check(!DevelopmentWorkspace.MatchesPublication(pending,"Other title",exact),"Mar
 Check(!DevelopmentWorkspace.MatchesPublication(pending,pending.Title,"Changed "+exact),"Changed body accepted");
 pending.SyncState="local";
 Check(!DevelopmentWorkspace.MatchesPublication(pending,pending.Title,exact),"Unpublished record matched");
-Console.WriteLine("Workspace signature, coalescing, reconciliation matching and GitHub transport checks passed.");
+// Branch comparison is parsed from GitHub metadata, not inferred from names.
+var head=JsonNode.Parse("""{"commit":{"message":"Actual head description","author":{"name":"Test author"},"committer":{"date":"2026-01-01T00:00:00Z"}}}""")!;
+var compare=JsonNode.Parse("""{"ahead_by":3,"behind_by":2,"total_commits":3,"status":"diverged","base_commit":{"sha":"base"},"files":[{"filename":"frontend/a.ts","additions":7,"deletions":2},{"filename":"services/b.cs","additions":3,"deletions":1}]}""")!;
+var detail=JsonSerializer.SerializeToNode(GitHubPanel.DescribeBranch(head,compare,new string('a',40)))!;
+Check(detail["ahead"]!.GetValue<int>()==3&&detail["behind"]!.GetValue<int>()==2,"Compare divergence");
+Check(detail["changedFiles"]!.GetValue<int>()==2&&detail["additions"]!.GetValue<long>()==10&&detail["deletions"]!.GetValue<long>()==3,"Compare file metrics");
+Check(detail["message"]!.ToString()=="Actual head description"&&detail["modules"]!.AsArray().Count==2,"Actual head and modules");
+var partial=JsonSerializer.SerializeToNode(GitHubPanel.DescribeBranch(head,JsonNode.Parse("{}")!,new string('a',40)))!;
+Check(partial["changedFiles"] is null&&partial["additions"] is null&&partial["ahead"] is null,"Unknown metrics must not become zero");
+var many=new JsonArray();for(var i=0;i<300;i++)many.Add(new JsonObject{["filename"]="module/"+i,["additions"]=1,["deletions"]=0});
+var truncated=JsonSerializer.SerializeToNode(GitHubPanel.DescribeBranch(head,new JsonObject{["files"]=many},new string('a',40)))!;
+Check(truncated["filesTruncated"]!.GetValue<bool>(),"Bounded compare explicitly marked");
+Console.WriteLine("Workspace signature, coalescing, reconciliation, GitHub transport and branch comparison checks passed.");
 
 sealed class FakeFactory(FakeHandler handler):IHttpClientFactory
 {

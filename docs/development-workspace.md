@@ -26,3 +26,9 @@ Configure a GitHub repository webhook with JSON payload at https://<orchestra-ho
 
 ## Tests
 DevelopmentWorkspaceSmoke verifies HMAC validation, modified payload rejection, coalescing, fixed GitHub routes and disabled writes with a fake HTTP handler. Dedicated CI compiles Orchestra, runs smoke and builds frontend. No real GitHub mutation in tests. Storage, member isolation, concurrent updates, webhook delivery and REST/GraphQL end-to-end integration still require staging tests before release.
+
+## R3.2.47 workspace and branch explorer
+
+The workspace adds source/status/assignee filters, a searchable task board/list, a collapsible local creation form and descriptions, and localized UI controls. Remote publication is still explicitly confirmed and requires authorized server configuration. Labels, priorities, deadlines and GitHub Projects integration remain roadmap items; do not infer them from titles.
+
+GET /api/v1/managed/project-branch-detail?sha=<head-sha> is restricted to the owner or approved development team under the existing operator policy. Only a valid SHA in the cached repository branch list is accepted. Details load on demand for one branch, using the exact head commit and a comparison with main, with a bounded server cache and existing rate-limit handling. Displays the actual commit message, author, date, comparison base, ahead/behind, commit count, changed files, lines and top-level modules. GitHub limits the compare file list to 300; counts at that limit are labelled partial, missing metrics remain unknown. No branch purpose is invented; PR links and CI status per branch remain future work. Smoke tests use synthetic comparison JSON and do not call GitHub.

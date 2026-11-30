@@ -12,7 +12,7 @@ namespace Api.Auth.Controllers;
 
 [ApiController,SkipPermission,Route("api/auth/mobile-agent"),EnableRateLimiting("auth-sensitive")]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
-public sealed class MobileAgentController(AuthDbContext db,MobileAgentRequests queue):BaseApiController
+public sealed class MobileAgentController(AuthDbContext db,MobileAgentRequests queue,IConfiguration configuration):BaseApiController
 {
     private readonly MobileAgentHistory history=new(db);
     private Guid? Sid=>Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var id)?id:null;
@@ -57,7 +57,19 @@ public sealed class MobileAgentController(AuthDbContext db,MobileAgentRequests q
         var updated=await db.AccountMobileAgents.Where(x=>x.Id==agent.Id&&x.RevokedUtc==null).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.LastSeenUtc,DateTime.UtcNow),ct);
         if(updated!=1)return Unauthorized();
         var requests=await history.Pending(agent.UserId,agent.Id,DateTime.UtcNow,ct);
-        return Ok(requests.Select(x=>new{x.Id,x.Action,expires=x.ExpiresUtc}));
+        var rows=requests.Select(x=>(object)new{x.Id,x.Action,expires=x.ExpiresUtc}).ToList();
+        if(DarkIdentityController.PilotAllowed(configuration,agent.UserId))
+            rows.AddRange(await new DarkIdentityRegistry(db).PendingDelivery(agent.UserId,agent.Id,configuration["DarkIdentity:Realm"]!,DateTime.UtcNow,ct));
+        return Ok(rows);
+    }
+    public sealed record PresenceCompletion(Guid Id,Guid RequestId,string Signature);
+    [AllowAnonymous,HttpPost("presence/complete"),RequestSizeLimit(2048)]
+    public async Task<IActionResult> PresenceComplete(PresenceCompletion input,CancellationToken ct)
+    {
+        var agent=await Agent(input.Id,AgentSecret(),ct);if(agent is null)return Unauthorized();
+        if(!DarkIdentityController.PilotAllowed(configuration,agent.UserId))return NotFound();
+        var receipt=await new DarkIdentityRegistry(db).CompleteDelivery(agent.UserId,agent.Id,input.RequestId,configuration["DarkIdentity:Realm"]!,input.Signature,DateTime.UtcNow,ct);
+        return receipt is null?Conflict():Ok(new {receipt.ChallengeId,authorityGranted=false});
     }
     public sealed record Decision(Guid Id,Guid RequestId,bool Approve);
     [AllowAnonymous,HttpPost("decide"),RequestSizeLimit(2048)]

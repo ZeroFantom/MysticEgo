@@ -10,7 +10,7 @@ public sealed class DeviceActionQueue
     {
         public bool Valid()=>Motion is ("idle" or "wave" or "nod" or "walk" or "sit" or "dance")&&Mood is ("neutral" or "happy" or "sad" or "angry" or "surprised")&&double.IsFinite(PhaseSeconds)&&PhaseSeconds>=0&&PhaseSeconds<=3600;
     }
-    public sealed record Item(Guid Id,Guid Owner,Guid Source,Guid Target,string Action,DateTimeOffset Expires,string State,AvatarSnapshot? Avatar=null);
+    public sealed record Item(Guid Id,Guid Owner,Guid Source,Guid Target,string Action,DateTimeOffset Expires,string State,AvatarSnapshot? Avatar=null,DateTimeOffset? RenderReportedAt=null);
     private sealed record Lease(DateTimeOffset Expires,string[] Actions);
     private readonly object gate=new();
     private readonly Dictionary<Guid,Item> items=new();
@@ -75,6 +75,19 @@ public sealed class DeviceActionQueue
     }
     public Item[] List(Guid owner,Guid session,DateTimeOffset now)
     {lock(gate){Prune(now);return items.Values.Where(x=>x.Owner==owner&&(x.Source==session||x.Target==session)).ToArray();}}
+    // Diagnostic receipt only. A client report is not hardware attestation or proof of human observation.
+    public Item? ReportAvatarFrame(Guid owner,Guid session,Guid id,DateTimeOffset now)
+    {
+        lock(gate)
+        {
+            Prune(now);
+            if(!items.TryGetValue(id,out var item)||item.Owner!=owner||item.Target!=session||
+               item.Action!="avatar-handoff"||item.State!="approved"||item.Avatar is null)return null;
+            if(item.RenderReportedAt.HasValue)return item;
+            if(!receiving.TryGetValue((owner,session),out var lease)||!lease.Actions.Contains("avatar-handoff",StringComparer.Ordinal))return null;
+            var reported=item with{RenderReportedAt=now};items[id]=reported;return reported;
+        }
+    }
     public Item? Decide(Guid owner,Guid session,Guid id,bool approve,DateTimeOffset now)
     {
         lock(gate)

@@ -37,6 +37,12 @@ if match:
         notes = source.read_text(encoding="utf-8")[:12000]
 (stage / "desktop" / "release-highlights.json").write_text(json.dumps({"tag": tag, "notes": notes}, ensure_ascii=False), encoding="utf-8")
 PY
+    win_target='launch.cmd'; win_args=''
+    case "$product" in
+      AuditDesktop) win_target='AuditDesktop.exe';;
+      AgentDesktop) win_target='AuditDesktop.exe'; win_args='--agent-desktop';;
+      LocalDesktop) win_target='AuditDesktop.exe'; win_args='--local-desktop';;
+    esac
     name="MysticEgo-$product-$platform"
     if [[ $platform == linux-x64 ]]; then
       printf '#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\nexec %s\n' "$linux" > "$stage/launch.sh"
@@ -54,10 +60,14 @@ PY
       else
         printf '@echo off\r\ncd /d "%%~dp0"\r\nset "MYSTICEGO_DOTNET=%%~dp0runtime\\win-x64\\dotnet.exe"\r\nstart "" %s\r\n' "$win" > "$stage/launch.cmd"
       fi
-      sed -e "s|@PRODUCT@|$product|g" -e "s|@VERSION@|$version|g" -e "s|@SOURCE@|$stage|g" -e "s|@OUTPUT@|$output/$name.exe|g" "$here/windows-installer.nsi" > "$work/installer.nsi"
+      if [[ $win_target == AuditDesktop.exe ]]; then
+        test -f "$stage/$win_target"
+        printf 'gui-v1\n' > "$stage/launch-gui-v1"
+      fi
+      sed -e "s|@PRODUCT@|$product|g" -e "s|@VERSION@|$version|g" -e "s|@SOURCE@|$stage|g" -e "s|@OUTPUT@|$output/$name.exe|g" -e "s|@LAUNCH_TARGET@|$win_target|g" -e "s|@LAUNCH_ARGS@|$win_args|g" "$here/windows-installer.nsi" > "$work/installer.nsi"
       makensis -V2 "$work/installer.nsi"
       test "$(head -c2 "$output/$name.exe")" = MZ
-      rm "$stage/launch.cmd"
+      rm -f "$stage/launch.cmd" "$stage/launch-gui-v1"
     fi
   done
 done

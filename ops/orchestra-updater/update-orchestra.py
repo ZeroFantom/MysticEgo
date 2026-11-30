@@ -15,6 +15,7 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+import uuid
 
 ROOT = Path("/opt/mysticego")
 APP = ROOT / "app"
@@ -132,10 +133,33 @@ def versions():
     return panel_version(APP / WEB / "orchestra"), panel_version(AUDIT)
 
 
+def maintenance_event(kind, phase, release=None, operation=None):
+    # Fixed codes only; never expose arbitrary stderr, URLs, tokens or arguments.
+    if release is not None and (not isinstance(release,str) or not TAG.fullmatch(release)):
+        release = None
+    try:
+        path=STATE/"maintenance-events.json"
+        previous=json.loads(path.read_text()) if path.stat().st_size<=65536 else []
+        if not isinstance(previous,list): previous=[]
+    except (OSError,ValueError,TypeError):
+        previous=[]
+    event=dict(at=datetime.now().astimezone().isoformat(),kind=kind,phase=phase,release=release,operation=operation)
+    # Avoid flooding the history with identical timer observations.
+    if previous and isinstance(previous[-1],dict) and all(previous[-1].get(k)==event[k] for k in ("kind","phase","release","operation")):
+        return
+    try:
+        write("maintenance-events.json", [*previous[-119:],event])
+    except OSError:
+        print("Maintenance history unavailable",flush=True)
+        return
+    print("MysticEgo maintenance "+json.dumps(event,ensure_ascii=True),flush=True)
+
+
 def status(phase, installed, candidate=None, targets=(), message=None, last_target=None, progress=None):
     write("status.json", dict(phase=phase, current=installed[0], currentAudit=installed[1],
                              candidate=candidate, protocol=2, targets=list(targets),
-                             message=message, lastTarget=last_target, progress=progress))
+                             message=message, lastTarget=last_target, progress=progress, unifiedRecovery=True))
+    maintenance_event("update", phase, (candidate or {}).get("tag") or installed[0])
 
 
 MAINTENANCE_FILES = ("install.sh", "install.py", "local-runner.py", "reconcile.py", "install-voice.sh", "voice-server.py", "record-oneshot.py")
@@ -198,6 +222,7 @@ def maintenance_state():
 def maintenance_record(state, release, reason="", retry_after=0):
     write("maintenance.json", dict(state=state, release=release, reason=reason,
                                    checkedAt=datetime.now().astimezone().isoformat(), retryAfter=retry_after))
+    maintenance_event("maintenance", state, release)
 
 
 def ensure_rescue(release):
@@ -269,7 +294,7 @@ def ensure_maintenance(release, force=False):
         return True
     except (OSError, subprocess.SubprocessError, RuntimeError) as error:
         print("Orchestra Maintenance Service setup: " + type(error).__name__, flush=True)
-        maintenance_record("degraded", release, type(error).__name__, time.time()+120)
+        maintenance_record("degraded", release, "local-service-validation-failed" if isinstance(error,RuntimeError) and str(error)=="maintenance service validation failed" else type(error).__name__, time.time()+120)
         return False
 
 
@@ -622,6 +647,36 @@ def event_check_due():
         return True
 
 
+def permits_reinstall(state):
+    return state.get('state')=='degraded' and state.get('reason')=='local-service-validation-failed'
+
+
+def verify_pending_recovery(run):
+    if run.get("phase")!="verification-pending":
+        return
+    after=run.get("verifyAfter",0)
+    if not isinstance(after,(float,int)) or after<=0:
+        return
+    healthy=False
+    try:
+        if report_fresh() and MAINTENANCE_STATUS.stat().st_mtime>=after:
+            report=json.loads(MAINTENANCE_STATUS.read_text())
+            components={c["name"]:c for c in report["components"]}
+            # Each expected local service must have a fresh, explicit observation.
+            required=("orchestra","docker","lmstudio","voice","postgres-service")
+            healthy=all(name in components and components[name].get("state") in ("available","external","disabled")
+                        and datetime.fromisoformat(components[name]["checkedAt"]).timestamp()>=after
+                        for name in required)
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        healthy=False
+    if healthy:
+        write("recovery-run.json",{**run,"phase":"success","message":"Получен свежий успешный отчёт локальных служб."})
+        maintenance_event("recovery","success",versions()[0],run.get("operationId"))
+    elif time.time()-after>900:
+        write("recovery-run.json",{**run,"phase":"failed","message":"Не получено подтверждение готовности компонентов. Проверьте диагностику; повторная переустановка не запускается."})
+        maintenance_event("recovery","failed",versions()[0],run.get("operationId"))
+
+
 def run_locked():
     file = STATE / "status.json"
     last = json.loads(file.read_text()) if file.exists() else {}
@@ -629,10 +684,13 @@ def run_locked():
     recovery_run = None
     event_only = os.environ.get("MYSTICEGO_RELEASE_EVENT_ONLY") == "1"
     release_checked = False
+    verification_pending = False
     try:
         recovery_file = STATE / "recovery-run.json"
         if recovery_file.exists():
             old = json.loads(recovery_file.read_text())
+            verify_pending_recovery(old)
+            verification_pending = json.loads(recovery_file.read_text()).get("phase")=="verification-pending"
             if old.get("phase") == "running":
                 write("recovery-run.json", {**old, "phase": "interrupted", "message": "Процесс прерван. Проверьте установленную версию и журнал."})
         for component, previous in PREVIOUS.items():
@@ -647,6 +705,9 @@ def run_locked():
         ensure_rescue(installed[0])
         if event_only:
             write("worker-heartbeat.json", {"mode": "event", "at": time.time()})
+        if verification_pending:
+            return
+        if event_only:
             if not event_check_due():
                 return
         candidate, targets = newest(installed)
@@ -654,9 +715,9 @@ def run_locked():
         if event_only:
             write("release-event-initialized.json", {"checkedAt": time.time()})
         request = take_request()
-        if isinstance(request, dict) and request.get("recovery") in ("reinstall", "cycle"):
+        if isinstance(request, dict) and request.get("recovery") in ("reinstall", "cycle", "repair-reinstall"):
             mode = request["recovery"]
-            expected = recovery_choices(installed, published_releases()).get(mode)
+            expected = recovery_choices(installed, published_releases()).get("reinstall" if mode=="repair-reinstall" else mode)
             if not expected or request.get("releases") != expected or request.get("installed") != installed[0]:
                 status("failed", installed, candidate, targets, "План восстановления изменился. Проверьте релизы повторно.")
                 return
@@ -667,7 +728,35 @@ def run_locked():
                 status("failed", installed, candidate, targets, "Дождитесь завершения обслуживания инфраструктуры.")
                 return
             target = "orchestra"
-            recovery_run = {"phase": "running", "mode": mode, "steps": [step["tag"] for step in expected], "completed": 0}
+            operation=uuid.uuid4().hex
+            recovery_run = {"phase": "running", "mode": mode, "steps": [step["tag"] for step in expected], "completed": 0,"operationId":operation}
+            if mode=="repair-reinstall":
+                recovery_run["steps"]=["repair",expected[0]["tag"]]
+                write("recovery-run.json",recovery_run)
+                maintenance_event("recovery","repair",installed[0],operation)
+                # Validate the running node before invoking any repair; apply() checks it again.
+                health()
+                repaired=ensure_maintenance(installed[0],force=True)
+                recovery_run["completed"]=1
+                write("recovery-run.json",recovery_run)
+                if repaired:
+                    maintenance_event("recovery","verification-pending",installed[0],operation)
+                    write("recovery-run.json",{**recovery_run,"phase":"verification-pending","verifyAfter":time.time(),"steps":["repair"],"message":"Служба восстановлена; ожидается свежий отчёт компонентов. Переустановка не выполнялась."})
+                    return
+                # Escalate only a confirmed local installer failure, never an external
+                # dependency failure or an untrusted/incomplete package.
+                if not permits_reinstall(maintenance_state()):
+                    maintenance_event("recovery","blocked",installed[0],operation)
+                    write("recovery-run.json",{**recovery_run,"phase":"failed","message":"Безопасная переустановка не подтверждена. Проверьте журнал."})
+                    return
+                maintenance_event("recovery","reinstall",installed[0],operation)
+                candidate,targets=expected[0],["orchestra"]
+                write("automatic-attempt.json",{"tag":candidate["tag"]})
+                apply(candidate,versions(),targets,target,recovery=True)
+                recovery_run["completed"]=2
+                write("recovery-run.json",{**recovery_run,"phase":"verification-pending","verifyAfter":time.time(),"message":"Сборка проверена; ожидается свежий отчёт компонентов."})
+                maintenance_event("recovery","verification-pending",installed[0],operation)
+                return
             write("recovery-run.json", recovery_run)
             for index, step in enumerate(expected):
                 candidate, targets = step, ["orchestra"]
@@ -696,9 +785,10 @@ def run_locked():
                 release_checked = False
                 write("release-check-work.json", {"retryAfter": time.time()+120})
     except Exception as error:
-        print(f"MysticEgo update failed: {type(error).__name__}: {error}", flush=True)
+        print(f"MysticEgo update failed: {type(error).__name__}", flush=True)
         if recovery_run is not None:
             write("recovery-run.json", {**recovery_run, "phase": "failed", "message": "Шаг восстановления не завершён. Проверьте журнал и текущую версию."})
+            maintenance_event("recovery","failed",versions()[0],recovery_run.get("operationId"))
         committed = target is not None and file.exists() and json.loads(file.read_text()).get("phase") == "current"
         if not committed:
             try:

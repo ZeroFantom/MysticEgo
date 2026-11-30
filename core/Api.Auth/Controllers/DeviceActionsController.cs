@@ -22,7 +22,7 @@ public sealed class DeviceActionsController(AuthDbContext db,DeviceActionQueue q
     public async Task<IActionResult> List(CancellationToken ct)
     {
         if(!Account||!await Active(CurrentUserId!.Value,Sid!.Value,ct))return Unauthorized();
-        return Ok(queue.List(CurrentUserId.Value,Sid.Value,DateTimeOffset.UtcNow).Select(x=>new{x.Id,x.Source,x.Target,x.Action,x.Expires,x.State,x.Avatar,incoming=x.Target==Sid.Value}));
+        return Ok(queue.List(CurrentUserId.Value,Sid.Value,DateTimeOffset.UtcNow).Select(x=>new{x.Id,x.Source,x.Target,x.Action,x.Expires,x.State,x.Avatar,x.RenderReportedAt,incoming=x.Target==Sid.Value}));
     }
 
     public sealed record ReceiveState(bool Enabled,string[]? Actions=null);
@@ -55,6 +55,18 @@ public sealed class DeviceActionsController(AuthDbContext db,DeviceActionQueue q
         return result is null?Conflict():Ok(new{result.Id,result.Action,result.State,avatar=input.Approve?result.Avatar:null});
     }
 
+    public sealed record AvatarFrameInput(Guid Id);
+    [HttpPost("avatar-frame"),RequestSizeLimit(1024)]
+    public async Task<IActionResult> AvatarFrame(AvatarFrameInput input,CancellationToken ct)
+    {
+        if(!Account||!await Active(CurrentUserId!.Value,Sid!.Value,ct))return Unauthorized();
+        var owner=CurrentUserId.Value;var session=Sid.Value;var now=DateTimeOffset.UtcNow;
+        var item=queue.List(owner,session,now).FirstOrDefault(x=>x.Id==input.Id&&x.Target==session&&x.Action=="avatar-handoff"&&x.State=="approved");
+        if(item is null||!await Active(owner,item.Source,ct))return Conflict();
+        var receipt=queue.ReportAvatarFrame(owner,session,input.Id,DateTimeOffset.UtcNow);
+        return receipt is null?Conflict():Ok(new{receipt.Id,receipt.RenderReportedAt});
+    }
+
     // A narrowly scoped authenticated MCP endpoint. No shell, file, sensor, or arbitrary URI actions.
     [HttpPost("mcp"),RequestSizeLimit(8192)]
     public async Task<IActionResult> Mcp(JsonElement request,CancellationToken ct)
@@ -76,7 +88,7 @@ public sealed class DeviceActionsController(AuthDbContext db,DeviceActionQueue q
             new{name="device.list",description="List other active sessions belonging to the authenticated account and their foreground receive readiness.",inputSchema=Schema(new(),[])},
             new{name="device.request",description="Request an advertised, fixed action in another receiving session. Requires local confirmation. Native actions require an additional local gesture.",inputSchema=Schema(new(){["targetId"]=idSchema,["action"]=new{type="string",@enum=DeviceActionQueue.Allowed}},["targetId","action"])},
             new{name="avatar.handoff",description="Offer bounded visual avatar state to another receiving session. Requires confirmation there.",inputSchema=Schema(new(){["targetId"]=idSchema,["motion"]=new{type="string",@enum=new[]{"idle","wave","nod","walk","sit","dance"}},["mood"]=new{type="string",@enum=new[]{"neutral","happy","sad","angry","surprised"}},["phaseSeconds"]=new{type="number",minimum=0,maximum=3600}},["targetId","motion","mood","phaseSeconds"])},
-            new{name="device.status",description="Read status of an unexpired request belonging to this session. Approved means accepted, not verified execution.",inputSchema=Schema(new(){["requestId"]=idSchema},["requestId"])},
+            new{name="device.status",description="Read status of an unexpired request belonging to this session. Approved means accepted. renderReportedAt, when present, is a receiving client frame report, not independent proof.",inputSchema=Schema(new(){["requestId"]=idSchema},["requestId"])},
             new{name="device.cancel",description="Cancel a pending request created by the current session.",inputSchema=Schema(new(){["requestId"]=idSchema},["requestId"])}
         }});
         if(name!="tools/call")return Error(-32601,"Method not found");
@@ -95,7 +107,7 @@ public sealed class DeviceActionsController(AuthDbContext db,DeviceActionQueue q
         {
             if(args.EnumerateObject().Count()!=1||!args.TryGetProperty("requestId",out var requestId)||requestId.ValueKind!=JsonValueKind.String||!requestId.TryGetGuid(out var rid))return Error(-32602,"Invalid request ID");
             var value=tool.GetString()=="device.cancel"?queue.Cancel(owner,source,rid,now):queue.List(owner,source,now).FirstOrDefault(x=>x.Id==rid);
-            return value is null?Error(-32602,"Request unavailable"):Content(new{value.Id,value.State,value.Expires,value.Action});
+            return value is null?Error(-32602,"Request unavailable"):Content(new{value.Id,value.State,value.Expires,value.Action,value.RenderReportedAt});
         }
         if(tool.GetString()=="avatar.handoff")
         {

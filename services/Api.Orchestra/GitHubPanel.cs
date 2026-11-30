@@ -23,6 +23,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
     private readonly SemaphoreSlim gate=new(1,1);
     private readonly Dictionary<string,(DateTimeOffset Until,JsonArray Data)> cache=new();
     private readonly Dictionary<bool,DateTimeOffset> rateCooldown=new();
+    private readonly Dictionary<string,(DateTimeOffset Until,object Data)> branchDetails=new();
 
     private string lastPublication = "";
 
@@ -68,7 +69,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
                 await using (var writer = new StreamWriter(new FileStream(temporary, options)))
                     await writer.WriteAsync(token.AsMemory(), ct);
                 File.Move(temporary, TokenFile, overwrite:true);
-                cache.Clear(); rateCooldown.Clear();
+                cache.Clear(); branchDetails.Clear(); rateCooldown.Clear();
             }
             finally { File.Delete(temporary); }
         }
@@ -78,14 +79,17 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
     public async Task Disconnect(CancellationToken ct)
     {
         await gate.WaitAsync(ct);
-        try { File.Delete(TokenFile); cache.Clear(); rateCooldown.Clear(); }
+        try { File.Delete(TokenFile); cache.Clear(); branchDetails.Clear(); rateCooldown.Clear(); }
         finally { gate.Release(); }
     }
 
     private async Task<JsonArray> Fetch(string kind, string? token, CancellationToken ct)
+        => await FetchJson(kind+"?per_page=100",token,ct) as JsonArray ?? throw new InvalidDataException("Unexpected GitHub response");
+
+    private async Task<JsonNode> FetchJson(string relativePath, string? token, CancellationToken ct)
     {
         using var client = clients.CreateClient("panel-github");
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/{kind}?per_page=100");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/{relativePath}");
         if (!string.IsNullOrWhiteSpace(token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await client.SendAsync(request, ct);
@@ -107,7 +111,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
             }
         }
         response.EnsureSuccessStatusCode();
-        return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)) as JsonArray
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))
             ?? throw new InvalidDataException("Unexpected GitHub response");
     }
 
@@ -199,6 +203,59 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
             if (downloads.Count == products.Length * 2 + 2 + (cloudDesk ? 0 : 1)) break;
         }
         return downloads;
+    }
+
+    // One explicit selection, at most two GitHub calls; never fan out for all branches.
+    public async Task<object> BranchDetail(string sha, CancellationToken ct)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(sha, @"\A[a-f0-9]{40}\z"))
+            throw new ArgumentException("Invalid branch SHA.");
+        var branches = await List("branches",ct);
+        if(!branches.OfType<JsonObject>().Any(b=>b["commit"]?["sha"]?.ToString()==sha))
+            throw new ArgumentException("Branch head is no longer in the repository list.");
+        await gate.WaitAsync(ct);
+        try
+        {
+            if(branchDetails.TryGetValue(sha,out var saved)&&saved.Until>DateTimeOffset.UtcNow)return saved.Data;
+            var token=Token();
+            var authenticated=!string.IsNullOrWhiteSpace(token);
+            if(rateCooldown.TryGetValue(authenticated,out var until)&&until>DateTimeOffset.UtcNow)
+                throw new GitHubRateLimited(authenticated,until);
+            var commit=await FetchJson("commits/"+sha,token,ct);
+            var comparison=await FetchJson("compare/main..."+sha+"?per_page=1",token,ct);
+            var detail=DescribeBranch(commit,comparison,sha);
+            foreach(var expired in branchDetails.Where(x=>x.Value.Until<=DateTimeOffset.UtcNow).Select(x=>x.Key).ToArray())branchDetails.Remove(expired);
+            if(branchDetails.Count>=100)branchDetails.Remove(branchDetails.MinBy(x=>x.Value.Until).Key);
+            branchDetails[sha]=(DateTimeOffset.UtcNow.AddMinutes(authenticated?5:10),detail);
+            return detail;
+        }
+        finally {gate.Release();}
+    }
+
+    public static object DescribeBranch(JsonNode commit,JsonNode comparison,string sha)
+    {
+        static int? Count(JsonNode? n)=>n is JsonValue v&&v.TryGetValue<int>(out var i)&&i>=0?i:null;
+        var message=commit["commit"]?["message"]?.ToString()??"";
+        var files=comparison["files"] as JsonArray;
+        var fileRows=files?.OfType<JsonObject>().ToArray()??Array.Empty<JsonObject>();
+        // GitHub compare exposes at most 300 changed files. A partial list is not a total.
+        var truncated=files is not null&&files.Count>=300;
+        var additions=fileRows.Select(f=>Count(f["additions"])).ToArray();
+        var deletions=fileRows.Select(f=>Count(f["deletions"])).ToArray();
+        return new {
+            sha, message=message[..Math.Min(message.Length,2000)],
+            author=commit["commit"]?["author"]?["name"]?.ToString(),
+            committedAt=commit["commit"]?["committer"]?["date"]?.ToString(),
+            baseSha=comparison["base_commit"]?["sha"]?.ToString(),
+            status=comparison["status"]?.ToString(),
+            ahead=Count(comparison["ahead_by"]),behind=Count(comparison["behind_by"]),
+            commits=Count(comparison["total_commits"]),
+            changedFiles=files is null?(int?)null:files.Count, filesTruncated=truncated,
+            additions=files is null||additions.Any(x=>x is null)?(long?)null:additions.Sum(x=>(long)x!.Value),
+            deletions=files is null||deletions.Any(x=>x is null)?(long?)null:deletions.Sum(x=>(long)x!.Value),
+            modules=fileRows.Select(f=>f["filename"]?.ToString()).Where(f=>!string.IsNullOrWhiteSpace(f)).Select(f=>f!.Split('/')[0]).Distinct().OrderBy(f=>f).Take(30).ToArray(),
+            fetchedAt=DateTimeOffset.UtcNow
+        };
     }
 
     public async Task<object> Branches(CancellationToken ct)
@@ -303,6 +360,17 @@ public sealed class GitHubPanelController(GitHubPanel github,DevelopmentTeam tea
         catch (GitHubRateLimited limited) { return RateLimit(limited); }
         catch(Exception e) when(Unavailable(e,ct))
         {return StatusCode(503,new {error="Не удалось получить релизы GitHub."});}
+    }
+
+    [HttpGet("api/v1/managed/project-branch-detail"),Authorize(Policy="operator")]
+    [ResponseCache(NoStore=true, Location=ResponseCacheLocation.None)]
+    public async Task<IActionResult> BranchDetail([FromQuery]string sha,CancellationToken ct)
+    {
+        if(!team.IsOwner(User)&&!await team.IsMember(User,ct))return Forbid();
+        try{return Ok(await github.BranchDetail(sha,ct));}
+        catch(ArgumentException){return BadRequest(new {error="Ветка изменилась или отсутствует в списке. Обновите данные."});}
+        catch(GitHubRateLimited limited){return RateLimit(limited);}
+        catch(Exception e) when(Unavailable(e,ct)){return StatusCode(503,new {error="Не удалось получить подробности ветки GitHub."});}
     }
 
     [HttpGet("api/v1/managed/project-branches"),Authorize(Policy="operator")]

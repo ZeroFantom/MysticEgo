@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 // Docker-free deployment using THE SAME installer. No Python, additional installer or Docker runtime.
 internal static class NativeDeployment
@@ -421,28 +422,60 @@ internal static class NativeDeployment
         var arguments=qc==0?new[]{"config",name,"binPath=",bin,"start=","auto"}:new[]{"create",name,"binPath=",bin,"start=","auto"};
         int rc=await Command("sc.exe",arguments,Environment.CurrentDirectory);
         if(rc!=0)return rc;
+        if(role.Equals("agent",StringComparison.OrdinalIgnoreCase))
+        {
+            // Recover from service-wrapper crashes, not a deliberate SCM stop.
+            rc=await Command("sc.exe",["failure",name,"reset=","86400","actions=","restart/10000/restart/30000/restart/60000"],Environment.CurrentDirectory);
+            if(rc!=0)return rc;
+        }
         return await Command("sc.exe",["start",name],Environment.CurrentDirectory);
     }
     internal static async Task<int> ServiceHostAsync(Dictionary<string,string> f)
     {
         if(!f.TryGetValue("service-exe",out var exe)||!f.TryGetValue("service-env",out var env)||!File.Exists(exe)||!File.Exists(env))return Error("Invalid service wrapper arguments.");
         // The wrapper itself is a true Windows Service (SCM compatible), not a console process.
+        var name=f.GetValueOrDefault("service-name")??"MysticEgo.Native";
         await Host.CreateDefaultBuilder()
-            .UseWindowsService(options=>options.ServiceName=f.GetValueOrDefault("service-name")??"MysticEgo.Native")
-            .ConfigureServices(services=>services.AddHostedService(_=>new NativeChildService(exe,env)))
+            .UseWindowsService(options=>options.ServiceName=name)
+            .ConfigureServices(services=>services.AddHostedService(sp=>new NativeChildService(exe,env,name.Equals("MysticEgo.agent",StringComparison.OrdinalIgnoreCase),sp.GetRequiredService<ILogger<NativeChildService>>())))
             .Build().RunAsync();
         return 0;
     }
-    sealed class NativeChildService(string exe,string env) : BackgroundService
+    sealed class NativeChildService(string exe,string env,bool restartAgent,ILogger<NativeChildService> logger) : BackgroundService
     {
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            using var process=new Process{StartInfo=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false}};
-            foreach(var line in await File.ReadAllLinesAsync(env,stoppingToken))
-            {var p=line.IndexOf('=');if(p>0)process.StartInfo.Environment[line[..p]]=line[(p+1)..];}
-            if(!process.Start())throw new InvalidOperationException("Failed to launch native API");
-            try{await process.WaitForExitAsync(stoppingToken);}
-            catch(OperationCanceledException){if(!process.HasExited)process.Kill(entireProcessTree:true);}
+            var failures=0;
+            while(!stoppingToken.IsCancellationRequested)
+            {
+                var started=Stopwatch.StartNew();
+                try
+                {
+                    using var process=new Process{StartInfo=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false,CreateNoWindow=true}};
+                    foreach(var line in await File.ReadAllLinesAsync(env,stoppingToken))
+                    {var p=line.IndexOf('=');if(p>0)process.StartInfo.Environment[line[..p]]=line[(p+1)..];}
+                    stoppingToken.ThrowIfCancellationRequested();
+                    if(!process.Start())throw new InvalidOperationException("Failed to launch native API");
+                    try{await process.WaitForExitAsync(stoppingToken);}
+                    catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested)
+                    {
+                        try{if(!process.HasExited)process.Kill(entireProcessTree:true);}catch(InvalidOperationException){}
+                        await process.WaitForExitAsync(CancellationToken.None);
+                        return;
+                    }
+                    if(stoppingToken.IsCancellationRequested)return;
+                    logger.LogWarning("Native API exited with code {ExitCode}",process.ExitCode);
+                }
+                catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested){return;}
+                catch(Exception error) when(restartAgent)
+                {logger.LogWarning("Native Agent launch failed ({ErrorType})",error.GetType().Name);}
+                if(!restartAgent)return;
+                if(started.Elapsed>=TimeSpan.FromMinutes(5))failures=0;
+                failures=Math.Min(failures+1,4);
+                var delay=TimeSpan.FromSeconds(Math.Min(60,5*Math.Pow(2,failures-1)));
+                logger.LogInformation("Restarting native Agent in {DelaySeconds} seconds",delay.TotalSeconds);
+                try{await Task.Delay(delay,stoppingToken);}catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested){return;}
+            }
         }
     }
     static bool IsAdmin() => OperatingSystem.IsWindows() ? new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator) : Environment.UserName=="root";

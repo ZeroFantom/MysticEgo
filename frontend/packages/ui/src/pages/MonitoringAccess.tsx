@@ -10,7 +10,7 @@ export function MonitoringAccess({access,onRefresh}:{access?:ExternalMetricsAcce
  const setup=useRemote(()=>api.request<{localAvailable?:boolean;run?:{component:string;status:string;message:string}}>('/managed/infrastructure-setup'),[api],4000,true);
  const [domain,setDomain]=useState(''),[ip,setIp]=useState(''),[password,setPassword]=useState(''),[show,setShow]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const run=setup.value?.run;
- const working=busy||run?.status==='running';
+ const working=busy||setup.loading||!!setup.error||run?.status==='running';
  const currentDomain=access?.domain;
  const validDomain=(v:string)=>/^(?=.{1,220}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(v);
  async function apply(enable:boolean){

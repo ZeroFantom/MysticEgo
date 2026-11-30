@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Check,ChevronDown,Globe2,Moon,Palette,Sparkles,Sun} from 'lucide-react';
 import {useApp} from '../app/context';
 import {preferenceKey} from '../app/panelPreferences';
@@ -62,7 +62,9 @@ export function ThemeToggle({scope=''}:{scope?:string}){
 export function LanguageSelector({compact=false}:{compact?:boolean}){
  const t=useLocale();const {value,problem}=usePresentation();
  const label=languages.find(([id])=>id===value.language)?.[1]??'English';
- return <span className={'presentation-quick'+(compact?' presentation-compact':'')}><span className="presentation-language" title={problem?t(problem):t('Язык')+': '+label}><Globe2 size={16} aria-hidden="true"/><select aria-label={t('Язык')} value={value.language} onChange={e=>changePresentation({language:e.target.value as typeof value.language})}>{languages.map(([id,name])=><option key={id} value={id} lang={id}>{name}</option>)}</select><ChevronDown className="presentation-chevron" size={14} aria-hidden="true"/></span>{problem&&<small className={compact?'presentation-sync-warning':undefined} role="status" title={t(problem)}>{compact?'!':t(problem)}</small>}</span>
+ const menu=useRef<HTMLDetailsElement>(null);
+ useEffect(()=>{const close=(event:PointerEvent)=>{if(menu.current&&!menu.current.contains(event.target as Node))menu.current.open=false};document.addEventListener('pointerdown',close);return()=>document.removeEventListener('pointerdown',close)},[]);
+ return <span className={'presentation-quick'+(compact?' presentation-compact':'')}><details ref={menu} className="mystic-language-menu" onKeyDown={e=>{if(e.key==='Escape'&&menu.current){menu.current.open=false;menu.current.querySelector('summary')?.focus()}}}><summary aria-label={t('Язык')+': '+label}><Globe2 size={16} aria-hidden="true"/><span>{label}</span><ChevronDown size={14} aria-hidden="true"/></summary><div className="mystic-language-options" role="group" aria-label={t('Язык')}>{languages.map(([id,name])=><button key={id} type="button" lang={id} aria-pressed={id===value.language} onClick={()=>{changePresentation({language:id});if(menu.current){menu.current.open=false;menu.current.querySelector('summary')?.focus()}}}>{name}{id===value.language&&<Check size={16}/>}</button>)}</div></details>{problem&&<small className={compact?'presentation-sync-warning':undefined} role="status" title={t(problem)}>{compact?'!':t(problem)}</small>}</span>
 }
 export function Settings(){
  const t=useLocale();

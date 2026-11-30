@@ -76,7 +76,7 @@ public final class MobileAgentActivity extends Activity {
     private TextView label(String value,int size){TextView v=new TextView(this);v.setText(value);v.setTextColor(Color.rgb(230,224,250));v.setTextSize(size);v.setPadding(0,dp(12),0,dp(8));layout.addView(v);return v;}
     private Button button(String title,Runnable action){Button b=new Button(this);b.setText(title);b.setOnClickListener(v->action.run());layout.addView(b);return b;}
     private void render(){if(destroyed)return;boolean paired=credential!=null;code.setEnabled(!paired&&!busy);connect.setEnabled(!paired&&!busy&&enrollmentConsent.isChecked());enrollmentConsent.setEnabled(!paired&&!busy);toggle.setEnabled(paired&&resumed&&!busy);toggle.setText(receiving?"Остановить приём":"Включить приём");forget.setEnabled(!busy);if(paired&&!receiving&&!busy&&status.getText().length()==0)status.setText("Устройство зарегистрировано: "+credential.id);}
-    private static Object call(String route,JSONObject body,AgentCredential agent)throws Exception{
+    static Object call(String route,JSONObject body,AgentCredential agent)throws Exception{
         HttpURLConnection http=(HttpURLConnection)new URL(MobileRoutes.ORIGIN+"/api/auth/mobile-agent/"+route).openConnection();
         try{
             http.setInstanceFollowRedirects(false);http.setRequestMethod("POST");http.setConnectTimeout(8000);http.setReadTimeout(12000);http.setDoOutput(true);
@@ -118,7 +118,13 @@ public final class MobileAgentActivity extends Activity {
             runOnUiThread(()->{if(destroyed)return;busy=false;if(lease!=epoch||!resumed||!receiving){render();return;}
                 requests.removeAllViews();if(rows==null){status.setText(message);stopReceive();return;}
                 status.setText("Приём включён · ожидающих запросов: "+rows.length());
-                for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),action=row.optString("action");if(!AgentCredential.validId(id)||title(action)==null)continue;
+                for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),action=row.optString("action");if(!AgentCredential.validId(id))continue;
+                    if("darkidentity-presence".equals(action)){
+                        String owner=row.optString("owner"),realm=row.optString("realm"),payload=row.optString("payloadBase64");
+                        if(!DarkIdentityCandidateProof.validOwner(owner)||!DarkIdentityCandidateProof.validRealm(realm)||payload.length()>2048||payload.isEmpty())continue;
+                        Button proof=new Button(this);proof.setText("DarkIdentity · Проверка присутствия");proof.setOnClickListener(v->{if(!resumed||!receiving||busy||lease!=epoch||confirmation!=null)return;startActivity(new Intent(this,DarkIdentityCandidateActivity.class).putExtra("deliveryId",id).putExtra("deliveryTarget",agent.id).putExtra("deliveryOwner",owner).putExtra("deliveryRealm",realm).putExtra("deliveryPayload",payload));});requests.addView(proof);continue;
+                    }
+                    if(title(action)==null)continue;
                     Button approve=new Button(this);approve.setText(title(action));approve.setOnClickListener(v->confirm(agent,id,action,lease));requests.addView(approve);}
                 render();handler.postDelayed(pollTask,12000);
             });

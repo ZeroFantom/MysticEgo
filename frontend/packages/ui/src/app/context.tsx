@@ -1,5 +1,6 @@
 import {createContext,useContext,useEffect,useRef,useState} from 'react';
-import {NodeApi,type NodeMode} from '@mysticego/sdk';
+import {ApiError,NodeApi,type NodeMode} from '@mysticego/sdk';
+import {pollDelay} from './pollPolicy';
 
 export type Session={url:string;token:string;authUrl:string;refreshToken?:string;browserSession?:boolean;username?:string};
 export type AccountProfile={id:string;displayName:string;bio:string;statusText?:string;avatarUrl:string;backgroundUrl:string;coverUrl:string;accent:string;discoverable:boolean};
@@ -29,6 +30,7 @@ export function useRemote<T>(load:()=>Promise<T>,deps:unknown[]=[],interval=0,ke
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(true);
   const [tick,setTick]=useState(0);
+  const [lastSuccess,setLastSuccess]=useState<number|null>(null);
   const activeDeps=useRef<unknown[]>([]);
   const query=useRef(load);
   query.current=load;
@@ -37,21 +39,31 @@ export function useRemote<T>(load:()=>Promise<T>,deps:unknown[]=[],interval=0,ke
     let running=false;
     const sameQuery=deps.length===activeDeps.current.length&&deps.every((value,index)=>Object.is(value,activeDeps.current[index]));
     activeDeps.current=deps;
-    if(!keepWhileRefreshing||!sameQuery)setValue(null);
+    if(!keepWhileRefreshing||!sameQuery){setValue(null);setLastSuccess(null);}
     setLoading(true);
     setError('');
+    let failures=0,timer:number|undefined;
+    function schedule(){
+      if(alive&&interval>0)timer=window.setTimeout(()=>{
+        if(document.visibilityState==='visible')void update();else schedule();
+      },pollDelay(interval,failures));
+    }
     async function update(){
-      if(running)return;
+      if(running||!alive)return;
       running=true;
       try{
         const result=await query.current();
-        if(alive){setValue(result);setError('')}
-      }catch(error){if(alive)setError(error instanceof Error?error.message:String(error))}
-      finally{running=false;if(alive)setLoading(false)}
+        if(alive){failures=0;setValue(result);setLastSuccess(Date.now());setError('')}
+      }catch(error){if(alive){
+        const status=error instanceof ApiError?error.status:undefined;
+        failures++;
+        if(status===401||status===403){setValue(null);setLastSuccess(null)}
+        setError(error instanceof Error?error.message:String(error));
+      }}
+      finally{running=false;if(alive){setLoading(false);schedule()}}
     }
     void update();
-    const timer=interval?window.setInterval(()=>{if(document.visibilityState==='visible')void update()},interval):undefined;
-    return()=>{alive=false;window.clearInterval(timer)};
+    return()=>{alive=false;window.clearTimeout(timer)};
   },[tick,interval,...deps]);
-  return {value,error,loading,reload:()=>setTick(v=>v+1)};
+  return {value,error,loading,lastSuccess,stale:!!error&&lastSuccess!==null,reload:()=>setTick(v=>v+1)};
 }

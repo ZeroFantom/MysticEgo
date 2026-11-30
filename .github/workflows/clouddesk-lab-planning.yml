@@ -1,0 +1,41 @@
+name: CloudDesk lab planning
+on:
+  pull_request:
+    paths:
+      - 'tools/MysticEgo.CloudDesk/src/lab-presets*'
+      - 'tools/MysticEgo.CloudDesk/src/lab-lifecycle*'
+      - 'tools/MysticEgo.CloudDesk/src/lab-journal*'
+      - 'tools/MysticEgo.CloudDesk/src/lab-sweep.mjs'
+      - 'tools/MysticEgo.CloudDesk/src/lab-checkpoint*'
+      - 'tools/MysticEgo.CloudDesk/src/lab-watchdog.mjs'
+      - 'tools/MysticEgo.CloudDesk/src/lab-executor*'
+      - 'tools/MysticEgo.CloudDesk/src/lab-matrix*'
+      - 'tools/MysticEgo.CloudDesk/src/lab-report*'
+      - 'tools/MysticEgo.CloudDesk/src/lab-quote*'
+      - 'tools/MysticEgo.CloudDesk/src/LabQuoteReview.jsx'
+      - 'tools/MysticEgo.CloudDesk/src/LabSimulationReport.jsx'
+      - 'tools/MysticEgo.CloudDesk/ops/lab-simulation/**'
+      - 'tools/MysticEgo.CloudDesk/src/LabPresets.jsx'
+      - '.github/workflows/clouddesk-lab-planning.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tools/MysticEgo.CloudDesk/src/lab-presets.test.mjs tools/MysticEgo.CloudDesk/src/lab-lifecycle.test.mjs tools/MysticEgo.CloudDesk/src/lab-journal.test.mjs tools/MysticEgo.CloudDesk/src/lab-checkpoint.test.mjs tools/MysticEgo.CloudDesk/src/lab-executor.test.mjs tools/MysticEgo.CloudDesk/src/lab-matrix.test.mjs tools/MysticEgo.CloudDesk/src/lab-report.test.mjs tools/MysticEgo.CloudDesk/src/lab-quote.test.mjs
+      - run: node tools/MysticEgo.CloudDesk/src/lab-matrix-cli.mjs --simulation > lab-simulation-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-simulation-report
+          path: lab-simulation-report.json
+          if-no-files-found: warn
+      - run: systemd-analyze verify tools/MysticEgo.CloudDesk/ops/lab-simulation/mysticego-lab-simulation@.service
