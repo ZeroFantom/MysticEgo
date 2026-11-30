@@ -8,6 +8,7 @@ import {useApp,useRemote} from '../app/context';
 import {useLocale,usePresentation} from '../app/presentation';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 import {ExternalAccountsPanel} from '../app/ExternalAccountsPanel';
+import {PhoneLinkPanel} from '../app/PhoneLinkPanel';
 import {ProfileDialog} from '../components/ProfileDialog';
 import {DarkIdentityPilot,type DarkIdentityStatus} from '../app/DarkIdentityPilot';
 import './account-security.css';
@@ -70,6 +71,7 @@ export function AccountSecurity(){
    <div className="account-security-actions"><button className="btn secondary" disabled={busy||!sessions.value?.some(x=>!x.current&&x.id)} onClick={()=>setConfirm('others')}>{t('Завершить все остальные сессии')}</button></div>
    {confirm&&<ProfileDialog label={t('Завершить сессию')} busy={busy} onClose={()=>setConfirm(null)}><h2>{t('Завершить сессию')}</h2><p>{t(confirm==='others'?'Все остальные устройства выйдут из аккаунта. Текущая сессия сохранится.':'Подтвердите завершение выбранной сессии.')}</p><div className="actions"><button className="btn" disabled={busy} onClick={()=>void run(()=>request(confirm==='others'?'sessions/revoke-others':'sessions/'+confirm+'/revoke',{}))}>{t('Подтвердить')}</button><button className="btn secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t('Отмена')}</button></div></ProfileDialog>}
   </Panel>
+  <PhoneLinkPanel key={preferenceScope}/>
   <ExternalAccountsPanel/>
   <ExternalAccountsPanel developer/>
   <Panel title={t('Документы и разрешения аккаунта')}>
