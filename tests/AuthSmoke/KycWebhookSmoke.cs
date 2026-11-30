@@ -21,6 +21,7 @@ internal static class KycWebhookSmoke
         Guid attempt;
         await using(var db=new AuthDbContext(options))
         {
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE kyc_webhook_work");
             await db.Database.ExecuteSqlRawAsync("DROP TABLE kyc_webhook_receipts");
             await AccountSecuritySchema.UpgradeAsync(db,default);
             await AccountSecuritySchema.UpgradeAsync(db,default);
@@ -89,6 +90,7 @@ internal static class KycWebhookSmoke
                 !await db.Set<PersonAccountBinding>().AnyAsync(x=>x.UserId==user.Id)&&
                 !await db.RefreshTokens.AnyAsync(x=>x.UserId==user.Id),"Webhook granted authority");
         }
+        await KycWorkerSmoke.RunProvider(options,provider,attempt,now);
         CryptographicOperations.ZeroMemory(key);
         await KycIdentityResolutionSmoke.RunProvider(options);
         Console.WriteLine("KYC webhook smoke passed (raw HMAC, domain/time, deduplication, durable retry and authoritative read)");

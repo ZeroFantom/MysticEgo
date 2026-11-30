@@ -77,6 +77,17 @@ namespace Models.Autorization.Data
                 e.Property(x=>x.BodyDigest).HasMaxLength(64).IsRequired();
                 e.HasIndex(x=>x.AttemptId);
             });
+            mb.Entity<KycWebhookWork>(e =>
+            {
+                e.ToTable("kyc_webhook_work");
+                e.HasKey(x=>new{x.ProviderId,x.EventId});
+                e.Property(x=>x.ProviderId).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.EventId).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.State).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.LastErrorCode).HasMaxLength(32).IsRequired();
+                e.HasIndex(x=>new{x.ProviderId,x.State,x.NextAttemptUtc});
+                e.HasOne<KycWebhookReceipt>().WithMany().HasForeignKey(x=>new{x.ProviderId,x.EventId}).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<KycProviderEvidence>(e =>
             {
                 e.ToTable("kyc_provider_evidence");

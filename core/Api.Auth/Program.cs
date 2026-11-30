@@ -116,9 +116,21 @@ public static class Program
                 {PermitLimit=3,Window=TimeSpan.FromMinutes(15),QueueLimit=0,AutoReplenishment=true}));
         });
 
+        var identityWorker=builder.Configuration.GetValue<bool>("Authorization:IdentityWorker:Enabled");
+        if(identityWorker)
+        {
+            if(!builder.Environment.IsDevelopment())throw new InvalidOperationException("Identity worker requires Development");
+            builder.Services.AddHostedService<IdentityBackgroundWorker>();
+        }
         var app = builder.Build();
 
         await app.UseAuthorizationAsync();
+        if(identityWorker)
+        {
+            await using var scope=app.Services.CreateAsyncScope();
+            if(scope.ServiceProvider.GetServices<IKycProvider>().Count()!=1)
+                throw new InvalidOperationException("Identity worker requires exactly one trusted configured adapter");
+        }
 
         // Only localhost reverse proxies may supply the original client address by default.
         app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor });

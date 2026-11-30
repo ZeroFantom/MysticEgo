@@ -77,6 +77,20 @@ public static class AccountSecuritySchema
                 PRIMARY KEY ("ProviderId","EventId")
             );
             CREATE INDEX IF NOT EXISTS "IX_kyc_webhook_receipts_AttemptId" ON kyc_webhook_receipts ("AttemptId");
+            CREATE TABLE IF NOT EXISTS kyc_webhook_work (
+                "ProviderId" varchar(64) NOT NULL,
+                "EventId" varchar(128) NOT NULL,
+                "State" varchar(16) NOT NULL,
+                "AttemptCount" INTEGER NOT NULL,
+                "NextAttemptUtc" {timestamp} NOT NULL,
+                "LeaseId" {guid} NULL,
+                "LeaseUntilUtc" {timestamp} NULL,
+                "LastErrorCode" varchar(32) NOT NULL,
+                "UpdatedUtc" {timestamp} NOT NULL,
+                PRIMARY KEY ("ProviderId","EventId"),
+                FOREIGN KEY ("ProviderId","EventId") REFERENCES kyc_webhook_receipts("ProviderId","EventId") ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS "IX_kyc_webhook_work_ProviderId_State_NextAttemptUtc" ON kyc_webhook_work ("ProviderId","State","NextAttemptUtc");
             CREATE TABLE IF NOT EXISTS kyc_provider_evidence (
                 "AttemptId" {guid} NOT NULL PRIMARY KEY,
                 "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
