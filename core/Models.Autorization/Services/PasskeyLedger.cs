@@ -131,24 +131,7 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
             }
             else
             {
-                var response=JsonSerializer.Deserialize<AuthenticatorAssertionRawResponse>(responseJson);
-                if(response?.RawId is {Length:>0 and <=1024})
-                {
-                    var hash=Hash(response.RawId);
-                    var key=await Keys(owner).AsNoTracking().SingleOrDefaultAsync(x=>x.CredentialHash==hash&&x.RevokedUtc==null,ct);
-                    if(key is not null&&key.SignCount>=0&&key.SignCount<=uint.MaxValue&&
-                        Convert.FromBase64String(key.CredentialId).SequenceEqual(response.RawId))
-                    {
-                        var result=await fido.MakeAssertionAsync(new MakeAssertionParams{
-                            AssertionResponse=response,OriginalOptions=AssertionOptions.FromJson(row.OptionsJson),
-                            StoredPublicKey=Convert.FromBase64String(key.PublicKey),StoredSignatureCounter=(uint)key.SignCount,
-                            IsUserHandleOwnerOfCredentialIdCallback=(args,token)=>Task.FromResult(
-                                args.UserHandle.SequenceEqual(Handle(owner))&&args.CredentialId.SequenceEqual(response.RawId))},ct);
-                        if(result.CredentialId.SequenceEqual(response.RawId))
-                            ok=await Keys(owner).Where(x=>x.CredentialHash==hash&&x.RevokedUtc==null&&x.SignCount==key.SignCount)
-                                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.SignCount,(long)result.SignCount),ct)==1;
-                    }
-                }
+                ok=await VerifyAssertionLockedAsync(owner,row.OptionsJson,responseJson,ct) is not null;
             }
         }
         catch(Exception ex) when(ex is Fido2VerificationException or JsonException or FormatException or ArgumentException or CryptographicException)
@@ -157,4 +140,81 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
         await tx.CommitAsync(ct);
         return ok;
     }
+
+    // Both authenticated proof tests and the internal login ceremony call this exact
+    // verifier while holding the same account lock. Never expose a detached login grant.
+    internal async Task<string?> VerifyAssertionLockedAsync(Guid owner,string optionsJson,string responseJson,CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)throw new InvalidOperationException("Passkey proof requires transaction");
+        var response=JsonSerializer.Deserialize<AuthenticatorAssertionRawResponse>(responseJson);
+        if(response?.RawId is not {Length:>0 and <=1024})return null;
+        var hash=Hash(response.RawId);
+        var key=await Keys(owner).AsNoTracking().SingleOrDefaultAsync(x=>x.CredentialHash==hash&&x.RevokedUtc==null,ct);
+        if(key is null||key.SignCount<0||key.SignCount>uint.MaxValue||
+            !Convert.FromBase64String(key.CredentialId).SequenceEqual(response.RawId))return null;
+        var result=await Verifier().MakeAssertionAsync(new MakeAssertionParams{
+            AssertionResponse=response,OriginalOptions=AssertionOptions.FromJson(optionsJson),
+            StoredPublicKey=Convert.FromBase64String(key.PublicKey),StoredSignatureCounter=(uint)key.SignCount,
+            IsUserHandleOwnerOfCredentialIdCallback=(args,token)=>Task.FromResult(
+                args.UserHandle.SequenceEqual(Handle(owner))&&args.CredentialId.SequenceEqual(response.RawId))},ct);
+        if(!result.CredentialId.SequenceEqual(response.RawId))return null;
+        return await Keys(owner).Where(x=>x.CredentialHash==hash&&x.RevokedUtc==null&&x.SignCount==key.SignCount)
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.SignCount,(long)result.SignCount),ct)==1?hash:null;
+    }
+
+    private static string LoginFingerprint(User user,AccountTotpFactor? factor)
+        =>Fingerprint("mysticego.passkey.login.v1\\n"+user.PasswordHash+"\\n"+
+            (factor is null?"none":factor.FactorId.ToString("D")+":"+(factor.Enabled?"active":"retired")));
+
+    // Named-account pilot only. No public account discovery; allowlist is mandatory at Auth boundary.
+    internal async Task<Ticket?> BeginLoginLockedAsync(User user,DateTimeOffset now,CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)throw new InvalidOperationException("Passkey login requires transaction");
+        if(!user.IsActive||!DarkIdentityProof.ValidRealm(realm)||!ValidOrigin(origin))return null;
+        var utc=now.UtcDateTime;
+        var owner=user.Id;
+        var factor=await db.Set<AccountTotpFactor>().AsNoTracking().SingleOrDefaultAsync(x=>x.UserId==owner,ct);
+        if(factor is {Enabled:false})return null;
+        if(await db.Set<PasskeyCeremony>().AnyAsync(x=>x.UserId==owner&&x.WindowEndsUtc>utc,ct))return null;
+        var keys=await Keys(owner).Where(x=>x.RevokedUtc==null).AsNoTracking().ToListAsync(ct);
+        if(keys.Count is <1 or >20)return null;
+        var descriptors=keys.Select(x=>new PublicKeyCredentialDescriptor(Convert.FromBase64String(x.CredentialId))).ToArray();
+        var options=Verifier().GetAssertionOptions(new GetAssertionOptionsParams{AllowedCredentials=descriptors,
+            UserVerification=UserVerificationRequirement.Required}).ToJson();
+        if(options.Length>65536)return null;
+        var id=Guid.NewGuid();var expires=utc.AddMinutes(2);
+        await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        db.Set<PasskeyCeremony>().Add(new PasskeyCeremony{UserId=owner,Id=id,SessionId=Guid.Empty,Realm=realm,
+            Origin=origin,Purpose="login",OptionsJson=options,CredentialFingerprint=LoginFingerprint(user,factor),
+            ExpiresUtc=expires,WindowEndsUtc=utc.AddMinutes(5)});
+        await db.SaveChangesAsync(ct);
+        return new(id,options,expires);
+    }
+
+    // Consume on a matched request, even on an invalid signature or TOTP.
+    // Caller must commit failure attempts, and commit success only with the new session.
+    internal async Task<(string Hash,Guid? Factor)?> CompleteLoginLockedAsync(User user,Guid id,string responseJson,
+        string? code,IDataProtectionProvider protection,DateTimeOffset now,CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)throw new InvalidOperationException("Passkey login requires transaction");
+        if(!user.IsActive||!DarkIdentityProof.ValidRealm(realm)||!ValidOrigin(origin)||id==Guid.Empty||
+            responseJson is not {Length:>0 and <=65536})return null;
+        var owner=user.Id;
+        var pending=db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&x.Id==id&&x.SessionId==Guid.Empty&&
+            x.Realm==realm&&x.Origin==origin&&x.Purpose=="login"&&!x.Consumed&&x.ExpiresUtc>now.UtcDateTime);
+        var row=await pending.AsNoTracking().SingleOrDefaultAsync(ct);
+        if(row is null)return null;
+        if(await pending.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct)!=1)return null;
+        var factor=await db.Set<AccountTotpFactor>().AsNoTracking().SingleOrDefaultAsync(x=>x.UserId==owner,ct);
+        if(factor is {Enabled:false}||row.CredentialFingerprint!=LoginFingerprint(user,factor))return null;
+        string? hash;
+        try{hash=await VerifyAssertionLockedAsync(owner,row.OptionsJson,responseJson,ct);}
+        catch(Exception ex) when(ex is Fido2VerificationException or JsonException or FormatException or ArgumentException or CryptographicException)
+        {return null;}
+        if(hash is null)return null;
+        if(factor is not null&&!await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(owner,code,now,ct,factor.FactorId))
+            return null;
+        return (hash,factor?.FactorId);
+    }
+
 }
