@@ -16,11 +16,11 @@ const origin=role=>'http://127.0.0.1:'+roles[role];
 const allowed=new Set(Object.keys(roles).map(origin));
 const results=[];
 let child,browser,exit,fixture;
-let phase='startup';
+let phase='startup',checkpoint='begin';
 const checked=async(label,fn)=>{
- phase=label;
+ phase=label;checkpoint='begin';
  try{await fn();results.push({label,passed:true});console.log('PASS '+label)}
- catch{results.push({label,passed:false});throw Error('Acceptance failed: '+label)}
+ catch{results.push({label,passed:false,checkpoint});console.error('FAIL '+label+' at '+checkpoint);throw Error('Acceptance failed: '+label)}
 };
 async function runLab(){
  const dll=join(root,'runtime/app/bin/MysticEgo.Installer.dll');
@@ -76,7 +76,18 @@ async function verifyBrowser(role,base,password,width){
   const page=await context.newPage();
   const errors=[];
   page.on('pageerror',()=>errors.push('page-error'));
+  checkpoint='navigation';
   await page.goto(origin(role)+base+'/account-security',{waitUntil:'domcontentloaded',timeout:30000});
+  checkpoint='privacy-consent';
+  // A fresh browser must explicitly decline optional desktop discovery before interacting with login.
+  await page.locator('dialog.browser-consent[open]').waitFor({state:'visible',timeout:15000});
+  await page.locator('dialog.browser-consent[open] .actions button').first().click();
+  await page.locator('dialog.browser-consent[open]').waitFor({state:'hidden',timeout:10000});
+  // Release notes are optional and can appear immediately after consent or later.
+  await page.addLocatorHandler(page.locator('dialog.release-highlights-panel[open]'),async dialog=>{
+   await dialog.locator('.release-dismiss').click();
+  });
+  checkpoint='login-form';
   await page.locator('#auth-login').waitFor({state:'visible',timeout:20000});
   await page.locator('#auth-login').fill('developer');
   await page.locator('#auth-password').fill(password);
@@ -84,21 +95,31 @@ async function verifyBrowser(role,base,password,width){
   const sessions=page.waitForResponse(r=>responseFor(r,'/api/auth/sessions','GET')&&r.ok(),{timeout:35000});
   // Attach handlers before clicking to avoid unhandled rejections if startup fails.
   const reads=Promise.all([login,sessions]);reads.catch(()=>{});
+  checkpoint='login-submit';
   await page.locator('.auth-submit').click();
-  const [signedIn,current]=await reads;
+  checkpoint='login-response';
+  const signedIn=await login;
   assert.equal(signedIn.ok(),true);
+  checkpoint='sessions-response';
+  const current=await sessions;
+  checkpoint='current-session';
   const data=await current.json();
   assert.ok(Array.isArray(data)&&data.some(s=>s.current===true),'Real current session missing');
+  checkpoint='workspace-render';
   await page.locator('.mystic-workspace').waitFor({state:'visible',timeout:20000});
   await page.locator('.account-security-page .account-session-card[data-current="true"]').waitFor({state:'visible',timeout:20000});
+  checkpoint='pilot-hidden';
   // The HTTP lab must not expose the opt-in HTTPS identity panels.
   assert.equal(await page.getByText('Identity Center · Личность',{exact:true}).count(),0);
   assert.equal(await page.getByText('Identity Operations Center',{exact:true}).count(),0);
+  checkpoint='viewport';
   const geometry=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
   assert.ok(geometry.scroll<=geometry.w+2,'Horizontal page overflow');
   assert.equal(errors.length,0,'Uncaught browser error');
   const label=role+(base?'-portal':'')+'-'+width;
-  await page.screenshot({path:join(out,label+'.png'),animations:'disabled',timeout:10000});
+  checkpoint='screenshot';
+  await page.screenshot({path:join(out,label+'.png'),animations:'disabled',timeout:10000,mask:[page.locator('input[type=password], .session-agent')]});
+  checkpoint='logout';
   const account=page.locator('.account-trigger');
   await account.click();
   const logout=page.waitForResponse(r=>responseFor(r,'/api/auth/logout','POST'),{timeout:20000});
@@ -133,14 +154,96 @@ async function topology(password){
  }
  assert.equal(found.size,edges.length,'Missing direct node announcements');
 }
+// Deliberately only one fixed, documented read-only command on the owned synthetic Agent.
+async function commandsAndMcp(password){
+ checkpoint='owner-login';
+ const login=await fetch(origin('auth')+'/api/auth/login',{method:'POST',redirect:'error',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({login:'developer',password}),signal:AbortSignal.timeout(10000)});
+ assert.ok(login.ok);
+ const account=await login.json(),token=account.accessToken;
+ assert.ok(typeof token==='string'&&token.length>0);
+ const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+ async function get(role,path){
+  const res=await fetch(origin(role)+path,{headers,redirect:'error',signal:AbortSignal.timeout(10000)});
+  assert.ok(res.ok);return await res.json();
+ }
+ async function post(role,path,body,authenticated=true){
+  return await fetch(origin(role)+path,{method:'POST',redirect:'error',headers:authenticated?headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
+ }
+ try{
+  checkpoint='owned-agent-id';
+  const meta=await get('agent','/api/v1/meta');
+  assert.equal(meta.kind.toLowerCase(),'agent');
+  const target=meta.id;
+  assert.match(target,/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+  const command={targetId:target,commandId:'system.info',rawArgs:'',timeoutSeconds:15,confirmedByHuman:false};
+  for(const role of ['local','global']){
+   checkpoint=role+'-agent-capability';
+   const deadline=Date.now()+60000;
+   let available=false;
+   while(Date.now()<deadline){
+    const agents=await get(role,'/api/v1/agents');
+    if(agents.some(a=>a.clientId===target&&a.online===true)){
+     const caps=await get(role,'/api/v1/agents/'+target+'/capabilities');
+     if(caps.some(c=>c.id==='system.info')){available=true;break}
+    }
+    await delay(2000);
+   }
+   assert.ok(available,'Read-only command not registered on owned Agent');
+   checkpoint=role+'-anonymous-denied';
+   const denied=await post(role,'/api/v1/commands/dispatch',command,false);
+   assert.ok([401,403].includes(denied.status));
+   checkpoint=role+'-read-only-dispatch';
+   const reply=await post(role,'/api/v1/commands/dispatch',command);
+   assert.ok(reply.ok);
+   const result=await reply.json();
+   assert.equal(result.success,true);
+   assert.ok(result.executionId);
+   assert.ok(result.structuredOutput!=null||typeof result.output==='string'&&result.output.length>0);
+   // No hardware inventory or raw output in the report.
+  }
+  checkpoint='mcp-anonymous-denied';
+  const list={jsonrpc:'2.0',id:1,method:'tools/list',params:{}};
+  const denied=await post('orchestra','/mcp',list,false);
+  assert.ok([401,403].includes(denied.status));
+  checkpoint='mcp-read-only-list';
+  const listing=await post('orchestra','/mcp',list);
+  assert.ok(listing.ok);
+  const listed=await listing.json();
+  assert.ok(Array.isArray(listed.result?.tools));
+  assert.ok(listed.result.tools.some(t=>t.name==='node.status'&&t.annotations?.readOnlyHint===true));
+  assert.ok(listed.result.tools.every(t=>['auth.credential_policy','node.status','system.info','system.health','system.drives','rgb.status','integrations.status'].includes(t.name)));
+  checkpoint='mcp-node-status';
+  const status=await post('orchestra','/mcp',{jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'node.status',arguments:{}}});
+  assert.ok(status.ok);
+  const rpc=await status.json();
+  assert.equal(rpc.id,2);assert.ok(rpc.result&&!rpc.error&&rpc.result.isError!==true);
+  assert.ok(Array.isArray(rpc.result.content)&&rpc.result.content.length>0);
+  checkpoint='mcp-unknown-tool-denied';
+  const invalid=await post('orchestra','/mcp',{jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'acceptance.invalid-tool',arguments:{}}});
+  assert.ok(invalid.ok);
+  const rejected=await invalid.json();
+  assert.ok(rejected.error||rejected.result?.isError===true);
+ }finally{
+  if(typeof account.refreshToken==='string')
+   await fetch(origin('auth')+'/api/auth/logout',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({refreshToken:account.refreshToken}),signal:AbortSignal.timeout(10000)}).catch(()=>{});
+ }
+}
+
 let failure=false;
 try{
  let password;
  await checked('six-role-startup',async()=>{password=await runLab()});
  await checked('node-announcements',()=>topology(password));
+ // Independent groups: a command failure must not hide a browser regression, or vice versa.
+ try{await checked('read-only-commands-and-mcp',()=>commandsAndMcp(password))}catch{failure=true}
  browser=await firefox.launch({headless:true});
  for(const [role,base] of [['orchestra',''],['orchestra','/audit-portal'],['global',''],['local',''],['agent',''],['audit','']])
-  for(const width of [390,1440])await checked(role+(base?'-portal':'')+'-'+width,()=>verifyBrowser(role,base,password,width));
+  for(const width of [390,1440]){
+   try{await checked(role+(base?'-portal':'')+'-'+width,()=>verifyBrowser(role,base,password,width))}catch{failure=true}
+  }
 }catch{
  failure=true;
  if(!results.some(x=>x.label===phase&&!x.passed))results.push({label:phase,passed:false});
@@ -150,6 +253,6 @@ try{
  try{await stopLab();if(child)results.push({label:'owned-lab-stop',passed:true})}
  catch{failure=true;results.push({label:'owned-lab-stop',passed:false})}
  await writeFile(join(out,'runtime-results.json'),JSON.stringify({mode:'real-local-http',results,identityHttps:'not-run',physicalClients:'not-run',
-  systemCommands:'not-run',model:'not-run'},null,2));
+  systemCommands:'fixed-read-only-system.info-only',model:'not-run'},null,2));
 }
 if(failure)process.exitCode=1;

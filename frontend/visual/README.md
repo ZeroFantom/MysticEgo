@@ -38,3 +38,5 @@ node frontend/visual/runtime.mjs
 ```
 
 Сценарий сам запускает и останавливает временную лабораторию, проверяет вход/сессию/выход, локальные объявления узлов и два разрешения экрана. Отчёт и снимки синтетического аккаунта сохраняются в frontend/visual/artifacts/runtime (или VISUAL_OUTPUT). Не используйте рабочую установку. Сетевой sandbox ОС не создаётся. HTTPS KYC, MCP, реальные устройства и системные команды не проверяются этим прогоном.
+
+Runtime additionally checks fixed read-only Agent system.info via Local and Global and authenticated Orchestra diagnostic MCP. Reports only fixed scenario/checkpoint names, no hardware output. Browser cases are independent and explicitly handle privacy/release dialogs. No arbitrary commands, external providers or actual local model inference.
