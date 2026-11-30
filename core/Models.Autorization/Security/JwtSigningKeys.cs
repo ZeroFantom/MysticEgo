@@ -9,9 +9,11 @@ public static class JwtSigningKeys
     private static string Fingerprint(RSA rsa)=>Base64UrlEncoder.Encode(SHA256.HashData(rsa.ExportSubjectPublicKeyInfo()));
 
     private static RsaSecurityKey ReadPublic(string path,bool keyed)
+        => ParsePublic(File.ReadAllText(path),keyed);
+
+    public static RsaSecurityKey ParsePublic(string pem,bool keyed=true)
     {
         using var rsa=RSA.Create();
-        var pem=File.ReadAllText(path);
         if(keyed&&(!pem.Contains("-----BEGIN PUBLIC KEY-----",StringComparison.Ordinal)||pem.Contains("PRIVATE KEY",StringComparison.Ordinal)))
             throw new InvalidOperationException("Trust ring requires public SPKI PEM files");
         rsa.ImportFromPem(pem);
