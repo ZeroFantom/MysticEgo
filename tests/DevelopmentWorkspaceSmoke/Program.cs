@@ -82,7 +82,33 @@ RejectTopology(()=>StudioTopology.Read(StudioConfig(studioId,instanceId,instance
 var other=StudioTopology.Read(StudioConfig(Guid.NewGuid(),replicaId,replicaId,"primary"));
 Check(other.StudioId!=primaryTopology.StudioId&&other.Role=="primary","Independent studio classification failed");
 Check(!StudioTopology.Read(new ConfigurationBuilder().Build()).Configured,"Legacy deployment silently classified");
-Console.WriteLine("Workspace, billing and studio topology contract checks passed.");
+// The registry differentiates same-studio replicas from independent studio candidates.
+Check(StudioRegistry.ValidTarget(primaryTopology,"replica",studioId,replicaId),"Same-studio replica rejected");
+Check(!StudioRegistry.ValidTarget(primaryTopology,"replica",other.StudioId!.Value,replicaId),"Foreign studio admitted as replica");
+Check(!StudioRegistry.ValidTarget(primaryTopology,"peer",studioId,replicaId),"Local replica admitted as federation peer");
+Check(StudioRegistry.ValidTarget(primaryTopology,"peer",other.StudioId!.Value,replicaId),"Independent studio candidate rejected");
+Check(!StudioRegistry.ValidTarget(primaryTopology,"replica",studioId,instanceId),"Primary admitted as own replica");
+Check(!StudioRegistry.ValidTarget(replicaTopology,"peer",other.StudioId!.Value,Guid.NewGuid()),"Replica allowed to authorize foreign studio");
+Check(!StudioRegistry.ValidTarget(StudioTopology.Read(new ConfigurationBuilder().Build()),"replica",studioId,replicaId),"Unclassified installation allowed registration");
+using(var signer=RSA.Create(2048))
+using(var foreignSigner=RSA.Create(2048))
+{
+ var key=Convert.ToBase64String(signer.ExportSubjectPublicKeyInfo());
+ var fingerprint=StudioRegistry.KeyFingerprint(key);
+ Check(fingerprint.Length==64,"Invalid fingerprint");
+ var candidate=new StudioRegistry.CreateInput("replica",studioId,replicaId,"Replica A",key);
+ var registrationId=Guid.NewGuid();var expires=DateTimeOffset.UtcNow.AddMinutes(15);
+ var challenge=StudioRegistry.BuildChallenge(primaryTopology,candidate,registrationId,fingerprint,expires,"nonce-a");
+ string Sign(string message)=>Convert.ToBase64String(signer.SignData(Encoding.UTF8.GetBytes(message),HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
+ var proof=Sign(challenge);
+ Check(StudioRegistry.VerifyProof(key,challenge,proof),"Valid possession proof rejected");
+ Check(!StudioRegistry.VerifyProof(key,challenge+"\n",proof),"Modified challenge accepted");
+ Check(!StudioRegistry.VerifyProof(key,StudioRegistry.BuildChallenge(primaryTopology,candidate,registrationId,fingerprint,expires,"nonce-b"),proof),"Renewed challenge accepts old proof");
+ Check(!StudioRegistry.VerifyProof(key,StudioRegistry.BuildChallenge(primaryTopology,candidate with {Kind="peer",StudioId=other.StudioId!.Value},registrationId,fingerprint,expires,"nonce-a"),proof),"Cross-role proof accepted");
+ Check(!StudioRegistry.VerifyProof(Convert.ToBase64String(foreignSigner.ExportSubjectPublicKeyInfo()),challenge,proof),"Foreign key accepted");
+ Check(!StudioRegistry.VerifyProof(key,challenge,"not-base64!"),"Malformed signature accepted");
+}
+Console.WriteLine("Workspace, billing, studio topology and registration proof contracts passed.");
 
 sealed class FakeFactory(FakeHandler handler):IHttpClientFactory
 {
