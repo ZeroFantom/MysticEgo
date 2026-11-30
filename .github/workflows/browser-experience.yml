@@ -28,6 +28,11 @@ jobs:
       - run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release
       - run: dotnet build services/Api.Orchestra/Api.Orchestra.csproj -c Release
       - run: dotnet build tools/MysticEgo.CloudDesk/backend/CloudDesk.csproj -c Release
+      - name: CloudDesk studio pairing proof smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          printf '%s\\n' '{"id":"studio-proof-smoke","action":"studio.pairing.selftest"}' | dotnet run --project tools/MysticEgo.CloudDesk/backend/CloudDesk.csproj -c Release --no-build | python3 -c 'import json,sys; rows=[json.loads(x) for x in sys.stdin if x.strip()]; assert any(x.get("id")=="studio-proof-smoke" and x.get("ok") is True and x.get("result",{}).get("ok") is True for x in rows),rows'
       - run: node --check desktop/browser-pairing.cjs && node --check desktop/station/main.mjs && node --check desktop/local/main.mjs && node --check tools/MysticEgo.CloudDesk/desktop/main.cjs
       - run: node --test desktop/browser-pairing.test.cjs
       - run: node frontend/scripts/browser-policy.test.mjs
