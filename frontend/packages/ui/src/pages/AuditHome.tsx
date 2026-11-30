@@ -1,12 +1,13 @@
 import {Link} from 'react-router-dom';
 import {UserRound,UsersRound,Boxes,Bot,ShieldCheck,Building2,Radio,Clapperboard,Globe,HardDrive} from 'lucide-react';
 import {useApp} from '../app/context';
-import {Header,Panel,ErrorBanner} from '../components/primitives';
+import {Panel,ErrorBanner} from '../components/primitives';
+import {DashboardHero} from '../components/DashboardHero';
 
 export function AuditHome(){
  const {personal,profileError,reloadProfile,portal}=useApp();
  return <>
-  <Header title="MysticEgo · Audit" description="Личное пространство игрока, зрителя и автора контента."/>
+  <DashboardHero title="MysticEgo · Audit" eyebrow="AUDIT · ETHER AND CHAOS" description="Личное пространство игрока, зрителя и автора контента." action={<Link className="btn secondary" to="/profile">Мой профиль</Link>}/>
   <ErrorBanner text={profileError}/>
   <Panel title="Ваш персонаж" aside={<Link className="btn secondary" to="/profile">Мой профиль</Link>}>
    {personal?<div className="infra-status-grid">
