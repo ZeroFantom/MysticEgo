@@ -1,0 +1,94 @@
+import {useEffect,useRef,useState} from 'react';
+import {useApp,useRemote} from '../app/context';
+import {Header,Panel,ErrorBanner} from '../components/primitives';
+type Contact={status:string;person:{id:string;displayName:string;nickname:string}};
+type Call={id:string;peer:string;incoming:boolean;kind:'audio'|'video';phase:string;expires:string;remoteSdp?:string};
+type Status={enabled:boolean;call?:Call|null};
+const root='/collective/calls';
+async function gather(pc:RTCPeerConnection){
+ if(pc.iceGatheringState==='complete')return;
+ await new Promise<void>((resolve,reject)=>{
+  const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',changed)};
+  const changed=()=>{if(pc.iceGatheringState==='complete'){done();resolve()}};
+  const timer=window.setTimeout(()=>{done();reject(new Error('Сбор ICE-кандидатов не завершён.'))},10000);
+  pc.addEventListener('icegatheringstatechange',changed);changed();
+ });
+}
+type MediaSession={id:string;pc:RTCPeerConnection;stream:MediaStream;remote:MediaStream;answered:boolean;busy:boolean};
+export function AuditCalls(){
+ const {api,preferenceScope}=useApp();
+ const status=useRemote(()=>api.request<Status>(root),[api,preferenceScope],2000,true);
+ const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts'),[api,preferenceScope],15000,true);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[connection,setConnection]=useState(''),[muted,setMuted]=useState(false),[cameraOff,setCameraOff]=useState(false);
+ const localEl=useRef<HTMLVideoElement>(null),remoteEl=useRef<HTMLVideoElement>(null);
+ const active=useRef<MediaSession|null>(null),generation=useRef(0),latest=useRef<Call|null>(null);
+ const call=status.value?.call??null;latest.current=call;
+ const ready=!!status.value?.enabled&&!status.error;
+ function cleanup(){
+  generation.current++;const m=active.current;active.current=null;
+  if(m){m.pc.close();m.stream.getTracks().forEach(t=>t.stop());m.remote.getTracks().forEach(t=>t.stop())}
+  if(localEl.current)localEl.current.srcObject=null;if(remoteEl.current)remoteEl.current.srcObject=null;
+ }
+ useEffect(()=>()=>cleanup(),[preferenceScope,api]);
+ useEffect(()=>{if(!ready||!call||active.current&&active.current.id!==call.id){cleanup();setConnection('');setMuted(false);setCameraOff(false)}},[call?.id,ready]);
+ async function command(path:string,body?:unknown){
+  if(busy)return;setBusy(true);setError('');
+  try{await api.request(root+path,{method:'POST',...(body===undefined?{}:{body:JSON.stringify(body)})});status.reload()}
+  catch(e){setError(String(e))}finally{setBusy(false)}
+ }
+ async function join(){
+  if(busy||!ready||!call||call.phase!=='accepted'||active.current)return;
+  if(call.incoming&&!call.remoteSdp){setError('Ожидаем подключения вызывающего пользователя.');return}
+  const id=call.id,epoch=++generation.current;setBusy(true);setError('');setConnection('Запрашиваем разрешение на медиа…');
+  let media:MediaStream|undefined;let pc:RTCPeerConnection|undefined;
+  try{
+   if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error('WebRTC или разрешение на медиа недоступно.');
+   media=await navigator.mediaDevices.getUserMedia({audio:true,video:call.kind==='video'});
+   if(generation.current!==epoch||latest.current?.id!==id){media.getTracks().forEach(t=>t.stop());return}
+   pc=new RTCPeerConnection({iceServers:[]});const remote=new MediaStream();
+   const m:MediaSession={id,pc,stream:media,remote,answered:call.incoming,busy:false};active.current=m;
+   if(localEl.current)localEl.current.srcObject=media;
+   if(remoteEl.current)remoteEl.current.srcObject=remote;
+   pc.ontrack=e=>{if(active.current!==m)return;if(!remote.getTracks().some(t=>t.id===e.track.id))remote.addTrack(e.track)};
+   pc.onconnectionstatechange=()=>{if(active.current===m)setConnection(pc!.connectionState)};
+   media.getTracks().forEach(t=>pc!.addTrack(t,media!));
+   if(call.incoming)await pc.setRemoteDescription({type:'offer',sdp:call.remoteSdp!});
+   await pc.setLocalDescription(call.incoming?await pc.createAnswer():await pc.createOffer());await gather(pc);
+   if(active.current!==m||generation.current!==epoch)return;
+   await api.request(root+'/'+id+'/signal',{method:'POST',body:JSON.stringify({type:call.incoming?'answer':'offer',sdp:pc.localDescription?.sdp})});
+   setConnection('Ожидаем медиасоединение');status.reload();
+  }catch(e){if(generation.current===epoch){cleanup();setConnection('');setError(String(e));void api.request(root+'/'+id+'/end',{method:'POST'}).catch(()=>{});status.reload()}else{pc?.close();media?.getTracks().forEach(t=>t.stop())}}
+  finally{setBusy(false)}
+ }
+ useEffect(()=>{
+  const m=active.current;if(!ready||!m||!call||m.id!==call.id||call.incoming||!call.remoteSdp||m.answered||m.busy)return;
+  m.busy=true;
+  void m.pc.setRemoteDescription({type:'answer',sdp:call.remoteSdp}).then(()=>{m.answered=true}).catch(e=>{if(active.current===m){cleanup();setError(String(e))}}).finally(()=>{m.busy=false});
+ },[call?.id,call?.remoteSdp,ready]);
+ const peer=contacts.value?.find(x=>x.person.id===call?.peer)?.person;
+ const name=peer?.displayName||peer?.nickname||'Контакт';
+ return <>
+  <Header title="Звонки Audit" description="Экспериментальные личные аудио- и видеозвонки между подтверждёнными контактами."/>
+  <ErrorBanner text={error||status.error||contacts.error||''}/>
+  <Panel title="Соединение">
+   <p className="footnote">Пилот WebRTC в одной доступной сети. Нет TURN/SFU, фонового звонка, групп или записи. IP-адреса могут быть видны собеседнику. Камера и микрофон включаются только после вашего действия.</p>
+   {!ready?<p>{status.loading?'Проверка доступности…':'Звонки отключены или сервер недоступен.'}</p>:call?<div className="stack">
+    <h3>{call.incoming?'Входящий':'Исходящий'} {call.kind==='video'?'видеозвонок':'аудиозвонок'} · {name}</h3>
+    <small>ID контакта: {call.peer}</small>
+    <p>{call.phase==='ringing'?'Ожидание ответа':connection||'Принят, подключите медиа'}</p>
+    {call.incoming&&call.phase==='ringing'&&<button className="btn" disabled={busy} onClick={()=>void command('/'+call.id+'/accept')}>Принять</button>}
+    {call.phase==='accepted'&&<><button className="btn" disabled={busy||!!active.current||call.incoming&&!call.remoteSdp} onClick={()=>void join()}>Подключить {call.kind==='video'?'камеру и микрофон':'микрофон'}</button>
+     <div className="two-col"><video ref={localEl} autoPlay playsInline muted style={{width:'100%',maxHeight:220}}/><video ref={remoteEl} autoPlay playsInline controls style={{width:'100%',maxHeight:220}}/></div>
+     {active.current&&<><button className="btn secondary" onClick={()=>{const next=!muted;active.current?.stream.getAudioTracks().forEach(t=>t.enabled=!next);setMuted(next)}}>{muted?'Включить микрофон':'Выключить микрофон'}</button>
+     {call.kind==='video'&&<button className="btn secondary" onClick={()=>{const next=!cameraOff;active.current?.stream.getVideoTracks().forEach(t=>t.enabled=!next);setCameraOff(next)}}>{cameraOff?'Включить камеру':'Выключить камеру'}</button>}</>}
+    </>}
+    <button className="btn secondary" onClick={()=>{cleanup();void command('/'+call.id+'/end')}} disabled={busy}>{call.phase==='ringing'&&call.incoming?'Отклонить':'Завершить'}</button>
+   </div>:<p>Нет активных звонков.</p>}
+  </Panel>
+  <Panel title="Позвонить контакту">
+   {(contacts.value??[]).filter(x=>x.status==='accepted').map(x=><div className="row-actions" key={x.person.id}><span>{x.person.displayName||x.person.nickname}</span>
+    <button className="btn secondary" disabled={!ready||!!call||busy} onClick={()=>void command('',{peer:x.person.id,kind:'audio'})}>Позвонить</button>
+    <button className="btn secondary" disabled={!ready||!!call||busy} onClick={()=>void command('',{peer:x.person.id,kind:'video'})}>Видео</button></div>)}
+  </Panel>
+ </>;
+}
