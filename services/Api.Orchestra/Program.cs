@@ -36,6 +36,7 @@ builder.Services.AddHostedService<MessengerDiscoveryWorker>();
 builder.Services.AddSingleton<MiniSoulIdentity>();
 builder.Services.AddAvatar(AvatarNode.Orchestra);
 builder.Services.AddSocial();
+builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Controllers.StreamDirectory(sp.GetRequiredService<NodeState>(),TimeProvider.System));
 builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Controllers.AuditCallRegistry(TimeProvider.System));
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.StickerStore>();
 builder.Services.AddSingleton<ManagedNetwork>();
