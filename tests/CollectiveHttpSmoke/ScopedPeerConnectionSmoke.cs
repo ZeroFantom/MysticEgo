@@ -9,7 +9,10 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using Models.Commands;
+using Models.Commands.SignalR;
 using Models.Commands.SignalR.Hub;
+using Microsoft.Extensions.Logging.Abstractions;
 using MysticEgo.Distributed;
 
 internal static class ScopedPeerConnectionSmoke
@@ -44,8 +47,61 @@ internal static class ScopedPeerConnectionSmoke
         public string Probe(){Interlocked.Increment(ref Executed);return Context.ConnectionId;}
     }
 
+    private sealed class SlowAgent:IAgentClient
+    {
+        public readonly TaskCompletionSource Started=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<CommandExecutionResult> Reply=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<CommandExecutionResult> ExecuteCommand(CommandExecutionRequest request)
+        {Started.TrySetResult();return Reply.Task;}
+        public Task RequestCapabilities()=>Task.CompletedTask;
+        public Task UpdateConfiguration(ConfigurationUpdate update)=>Task.CompletedTask;
+    }
+
+    private sealed class SendHub:Hub<IAgentClient> { }
+
+    private sealed class TestClients(IAgentClient agent):IHubClients<IAgentClient>
+    {
+        public IAgentClient All=>throw new NotSupportedException();
+        public IAgentClient AllExcept(IReadOnlyList<string> excludedConnectionIds)=>throw new NotSupportedException();
+        public IAgentClient Client(string connectionId)=>connectionId=="fixture-connection"?agent:throw new InvalidOperationException();
+        public IAgentClient Clients(IReadOnlyList<string> connectionIds)=>throw new NotSupportedException();
+        public IAgentClient Group(string groupName)=>throw new NotSupportedException();
+        public IAgentClient GroupExcept(string groupName,IReadOnlyList<string> excludedConnectionIds)=>throw new NotSupportedException();
+        public IAgentClient Groups(IReadOnlyList<string> groupNames)=>throw new NotSupportedException();
+        public IAgentClient User(string userId)=>throw new NotSupportedException();
+        public IAgentClient Users(IReadOnlyList<string> userIds)=>throw new NotSupportedException();
+    }
+
+    private sealed class TestContext(IAgentClient agent):IHubContext<SendHub,IAgentClient>
+    {
+        public IHubClients<IAgentClient> Clients {get;}=new TestClients(agent);
+        public IGroupManager Groups=>throw new NotSupportedException();
+    }
+
+    private static async Task PendingRevocation()
+    {
+        var peer=new SlowAgent();var admission=new Admission();var registry=new InMemoryClientRegistry();
+        await registry.RegisterAsync(new ClientRecord{ClientId=admission.Identity,ConnectionId="fixture-connection"});
+        var dispatcher=new ExecutionDispatcher<SendHub>(new TestContext(peer),registry,null!,
+            NullLogger<ExecutionDispatcher<SendHub>>.Instance,admission);
+        var request=new CommandExecutionRequest{ExecutionId=Guid.NewGuid(),CommandId=CommandId.FromName("system.info"),TimeoutSeconds=30};
+        var waiting=dispatcher.DispatchAsync(admission.Identity,request,TimeSpan.FromSeconds(30));
+        await peer.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if(dispatcher.RevokeConnection("another-connection")!=0||dispatcher.PendingCount!=1)
+            throw new Exception("Revocation crossed connection boundary");
+        if(dispatcher.RevokeConnection("fixture-connection")!=1)throw new Exception("Pending work not invalidated");
+        var result=await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        if(result.Success||result.ErrorCode!="peer_connection_revoked"||dispatcher.PendingCount!=0||peer.Reply.Task.IsCompleted)
+            throw new Exception("Revoked wait blocked on remote response or claimed remote completion");
+        var late=CommandExecutionResult.Ok(request.ExecutionId,request.CommandId,"fixture",TimeSpan.Zero);
+        if(dispatcher.CompleteFrom(admission.Identity,"fixture-connection",late))
+            throw new Exception("Late result accepted after revocation");
+        peer.Reply.TrySetResult(late);
+    }
+
     public static async Task Run()
     {
+        await PendingRevocation();
         void Require(bool ok,string msg){if(!ok)throw new Exception(msg);}
         var admission=new Admission();var dispatcher=new Dispatcher();
         var key=new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
