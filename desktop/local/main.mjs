@@ -114,6 +114,7 @@ async function open(){
     getSession:()=>connection?.refreshToken&&Date.now()<connection.expiresAt?{origin:connection.base,identity:connection.headers.Authorization,login:connection.login,refreshToken:connection.refreshToken}:null,
     approve:pairing.approveSession});
   handle('connect',connect);
+  handle('account-security',async value=>{await shell.openExternal(origin(value,true)+'/account-security')});
   handle('provision',provision);
   handle('release-highlights-dismiss',tag=>highlights.dismiss(tag),false);
   handle('status',async()=>{
