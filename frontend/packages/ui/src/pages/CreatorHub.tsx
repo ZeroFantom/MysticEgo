@@ -1,4 +1,5 @@
 import {useRef,useState} from 'react';
+import {CreatorOrders} from './CreatorOrders';
 import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 type Goal={id:string;title:string;target:number;confirmed:number;refunded:number;raised:number};
@@ -59,6 +60,7 @@ export function CreatorHub(){
    <p><a href="https://yookassa.ru/platezhi-dlya-samozanyatyh" target="_blank" rel="noopener noreferrer">ЮKassa — оплата собственных услуг</a></p>
    <p className="footnote">Подключение провайдеров и подтверждение поступлений пока не доступны. Не передавайте секретные ссылки OBS или API-ключи.</p>
   </Panel>
+  <CreatorOrders key={preferenceScope}/>
   {goals.loading?<p role="status">Загрузка целей…</p>:goals.error||!goals.value?<Panel title="Недоступно"><p>Личный реестр отключён или недоступен. Проверьте соединение и настройки Orchestra.</p></Panel>:<>
    <Panel title="Создать цель">
     <form className="stack" onSubmit={e=>{e.preventDefault();void create()}}>

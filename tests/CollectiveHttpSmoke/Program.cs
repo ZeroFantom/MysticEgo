@@ -23,6 +23,9 @@ using Microsoft.Data.Sqlite;
 
 FundingLedgerSmoke.Run();
 CreatorFundingSmoke.Run();
+await YooPaymentSmoke.Run();
+await PaymentOrderSmoke.Run();
+await PaymentOrderPersistenceSmoke.Run();
 CreatorOverlaySmoke.Run();
 await CreatorFundingPersistenceSmoke.Run();
 await FundingPersistenceSmoke.Run();
