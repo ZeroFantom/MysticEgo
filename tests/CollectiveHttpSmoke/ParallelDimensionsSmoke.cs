@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using MysticEgo.Api.Orchestra.Controllers;
 internal static class ParallelDimensionsSmoke
 {
@@ -14,6 +15,31 @@ internal static class ParallelDimensionsSmoke
         Check(rooms.Move(id,a.Id,1,2,45,"amber")&&rooms.Read(id,b.Id)!.Members.Single(x=>x.Id==a.Id).X==1,"shared scene");
         Check(!rooms.Move(id,a.Id,2,2,45,"amber"),"movement throttle");
         Check(rooms.Send(id,b.Id,"hello")&&rooms.Read(id,a.Id)!.Messages.Length==1,"room text");
+        var extra=new ParallelDimensions.Person(Guid.NewGuid(),"Extra");
+        Check(!rooms.Invite(id,b.Id,extra)&&rooms.Invite(id,a.Id,extra)&&!rooms.Invite(id,a.Id,extra),"owner-only invitations");
+        Check(rooms.Read(id,extra.Id) is null&&rooms.Accept(id,extra.Id),"invitation acceptance");
+        Check(!rooms.Remove(id,b.Id,extra.Id)&&rooms.Remove(id,a.Id,extra.Id)&&rooms.Read(id,extra.Id) is null,"owner removal");
+        var config=new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection().Build();
+        var view=rooms.Read(id,a.Id)!;
+        Check(DimensionMedia.Issue(config,view,a.Id,c.Now,true,true) is null,"disabled media default");
+        config["ParallelDimensions:Media:Enabled"]="true";
+        config["ParallelDimensions:Media:Url"]="wss://media.example.invalid";
+        config["ParallelDimensions:Media:ApiKey"]="fixture_key";
+        config["ParallelDimensions:Media:ApiSecret"]=new string('s',48);
+        var admission=DimensionMedia.Issue(config,view,a.Id,c.Now,false,false)!;
+        Check(admission.ExpiresAt==c.Now.AddSeconds(60)&&admission.ServerUrl=="wss://media.example.invalid","short-lived secure endpoint");
+        var parts=admission.ParticipantToken.Split('.');
+        byte[] Decode(string part)=>Convert.FromBase64String(part.Replace('-','+').Replace('_','/')+new string('=',(4-part.Length%4)%4));
+        using var payload=System.Text.Json.JsonDocument.Parse(Decode(parts[1]));
+        var root=payload.RootElement;var grant=root.GetProperty("video");
+        Check(root.GetProperty("iss").GetString()=="fixture_key"&&root.GetProperty("sub").GetString()!=a.Id.ToString()&&grant.GetProperty("room").GetString()=="mysticego-dimension-"+id.ToString("N"),"room scoped opaque identity");
+        Check(grant.GetProperty("canPublishSources").GetArrayLength()==1&&grant.GetProperty("canPublishSources")[0].GetString()=="microphone"&&!grant.GetProperty("canPublishData").GetBoolean()&&!grant.TryGetProperty("roomAdmin",out _),"least privilege grant");
+        var signature=System.Security.Cryptography.HMACSHA256.HashData(System.Text.Encoding.UTF8.GetBytes(new string('s',48)),System.Text.Encoding.ASCII.GetBytes(parts[0]+"."+parts[1]));
+        Check(signature.SequenceEqual(Decode(parts[2])),"JWT signature");
+        Check(DimensionMedia.Issue(config,view,extra.Id,c.Now,true,true) is null&&DimensionMedia.Issue(config,view,stranger,c.Now,true,true) is null,"removed and stranger cannot mint tokens");
+        config["ParallelDimensions:Media:Url"]="ws://media.example.invalid";
+        Check(DimensionMedia.Issue(config,view,a.Id,c.Now,true,true) is null,"no insecure production endpoint");
+
         Check(rooms.Leave(id,b.Id)&&rooms.Read(id,b.Id) is null&&!rooms.Send(id,b.Id,"after leave"),"leave revokes room");
         Check(rooms.Leave(id,a.Id)&&rooms.Read(id,a.Id) is null,"owner closes");
         id=rooms.Create(a,"Expiry",[b])!.Value;c.Now=c.Now.AddHours(13);rooms.Sweep();
