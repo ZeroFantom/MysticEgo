@@ -142,10 +142,11 @@ internal static class DarkIdentityRootSmoke
         now=now.AddMinutes(6);
         Require(await Begin("mobile")==null,"Revoked root created new challenge");
         var stale=await Begin("darkcard")??throw new Exception("Factor replacement fixture missing");
+        var replacementFactorId=Guid.NewGuid();
         await using(var db=new AuthDbContext(options))
         {
             await db.Set<AccountTotpFactor>().Where(x=>x.UserId==owner.Id)
-                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.FactorId,Guid.NewGuid()));
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.FactorId,replacementFactorId));
         }
         Require(!await Complete(stale,"darkcard",Sign(stale,card)),"Old factor proof accepted after replacement");
         await using(var db=new AuthDbContext(options))
@@ -209,7 +210,9 @@ internal static class DarkIdentityRootSmoke
             grant.Id,oldCard,null,now.ToUnixTimeSeconds(),now.ToUnixTimeSeconds()+120);
         Require(!await Apply(finalRoot,ApproveChange(finalRoot),ProveChange(finalRoot,"surviving-root",card),null),"Revoked Card removed final active root");
         now=now.AddMinutes(6);
-        Require(await Begin("darkcard")==null,"Revoked Card issued new challenge");
+        Require(await Begin("mobile",factor:replacementFactorId)!=null,"Surviving Mobile cannot create challenge");
+        now=now.AddMinutes(6);
+        Require(await Begin("darkcard",factor:replacementFactorId)==null,"Revoked Card issued new challenge");
         Console.WriteLine("DarkIdentity root lifecycle smoke passed (signed replacement, history, concurrent changes, session revocation and last root protection)");
 
     }
