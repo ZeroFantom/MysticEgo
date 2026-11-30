@@ -39,6 +39,8 @@ import com.google.zxing.integration.android.IntentResult;
 /** Minimal Android client. Auth remains inside the trusted first-party web application. */
 public final class MainActivity extends ComponentActivity {
     private WebView web;
+    private RiftWifi rift;
+    private static final int RIFT_PERMISSION=312;
     private static final String INIT_VERSION = "mobile-init-1";
     private static final int CAMERA_REQUEST = 310;
     private CheckBox initAcceptance;
@@ -53,6 +55,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        rift=new RiftWifi(this,()->web);
         getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true){
             @Override public void handleOnBackPressed(){
                 if(web!=null&&web.canGoBack())web.goBack();
@@ -100,8 +103,22 @@ public final class MainActivity extends ComponentActivity {
         });layout.addView(proceed);scroll.addView(layout);setContentView(scroll);
     }
 
+    private void chooseRift(){
+        boolean enabled=getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false);
+        new android.app.AlertDialog.Builder(this).setTitle("Пространственный разлом")
+            .setMessage("При открытом приложении определяем текущую открытую Wi-Fi точку. Хеш идентификатора точки передаётся официальному серверу для поиска комнаты, может быть сопоставлен с локацией. Нет доступа к GPS, сканирования соседних сетей или фонового сбора. Отдельно включите участие в разделе Audit. Android требует разрешение местоположения для BSSID.")
+            .setPositiveButton(enabled?"Отключить":"Разрешить",(d,i)->{
+                getPreferences(MODE_PRIVATE).edit().putBoolean("rift_wifi",!enabled).apply();
+                if(enabled){rift.stop();return;}
+                if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},RIFT_PERMISSION);
+                else rift.start();
+                if(web!=null)web.loadUrl(MobileRoutes.ORIGIN+"/audit-portal/nearby");
+            }).setNegativeButton("Отмена",null).show();
+    }
+    @Override protected void onResume(){super.onResume();if(rift!=null&&getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false))rift.start();}
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(requestCode,permissions,results);
+        if(requestCode==RIFT_PERMISSION){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED&&getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false))rift.start();return;}
         if(requestCode==MEDIA_REQUEST){finishMediaPermission();return;}
         if(requestCode==CAMERA_REQUEST && initCamera!=null){cameraReviewed=true;initCamera.setText(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED?"Камера: разрешена":"Камера: не разрешена");}
     }
@@ -142,6 +159,7 @@ public final class MainActivity extends ComponentActivity {
             button("AI", "Выбор вычислений ИИ", this::chooseInference),
             button("MCP", "Mobile Agent", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
             button("KEY", "DarkIdentity: проверка ключа", () -> startActivity(new Intent(this, DarkIdentityActivity.class))),
+            button("Разлом", "Пространственный разлом", this::chooseRift),
             button("↻", "Обновить страницу", () -> web.reload())
         };
         for (int index = 0; index < actions.length; index++) {
@@ -348,6 +366,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
 
+    @Override protected void onPause(){if(rift!=null)rift.stop();super.onPause();}
     @Override protected void onStop() {
         if(localActionDialog!=null)localActionDialog.dismiss();
         denyMediaPermission();
@@ -356,6 +375,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        if(rift!=null)rift.stop();
         denyMediaPermission();
         if (web != null) {
             web.stopLoading();
