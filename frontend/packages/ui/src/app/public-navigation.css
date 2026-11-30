@@ -51,3 +51,12 @@
     transition: background-color 160ms ease, border-color 160ms ease;
   }
 }
+
+.public-nav-toggle {display:none}
+@media (max-width:600px) {
+  .mystic-public-navigation .public-nav-toggle {display:inline-flex;align-items:center;justify-content:space-between;grid-column:1/-1;min-height:44px;padding:6px 12px;background:transparent;color:inherit;border:1px solid var(--line);border-radius:8px;font:inherit}
+  .mystic-public-navigation nav {grid-row:auto}
+  .mystic-public-navigation nav[data-expanded=false] {display:none}
+  :root .public-preferences .appearance-quick>.presentation-compact {width:115px}
+  .public-preferences .mystic-language-menu summary {gap:4px;padding-inline:6px}
+}

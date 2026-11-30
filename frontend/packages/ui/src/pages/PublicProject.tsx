@@ -2,6 +2,7 @@ import {useEffect} from 'react';
 import {PublicNavigation} from '../app/PublicNavigation';
 import {StudioEconomics} from './StudioEconomics';
 import {EtherArtGallery} from './EtherArtGallery';
+import waystation from './media/ether-waystation.webp';
 import landscape from './media/ether-causeway.webp';
 import './public-project.css';
 
@@ -21,7 +22,8 @@ function Game() {
     <section id="journey" className="studio-section"><h2>Один вечер путешественника</h2>
       <p>Представьте, что вы ищете жителя, у которого взяли поручение. Чтобы встретиться, нужно оказаться в подходящем месте в нужное время. Важны и ваш выбор, и расписание самого жителя.</p>
       <p>В прототипе сервер хранит состояние мира, проверяет условия задания и ведёт летопись. Проверить этот цикл можно через «Путешествие души» в Audit на экземпляре с настроенным миром.</p>
-      <a href={source+'/blob/main/docs/spiritual-connection.md'}>Правила и возможности прототипа ↗</a></section>
+      <a href={source+'/blob/main/docs/spiritual-connection.md'}>Правила и возможности прототипа ↗</a>
+      <figure className="waystation"><img src={waystation} loading="lazy" width={1080} height={720} alt="Путник передаёт сияющий осколок хозяйке постоялого двора. Рядом с фонарём дремлет кот."/><figcaption>Встреча у Башни Маны. Концепт возможного задания, созданный для презентации.</figcaption></figure></section>
     <section className="studio-section"><h2>По ту сторону Океана Хаоса</h2>
       <p>В ранней географии есть Верхний, Средний и Нижний миры. Пять континентов Среднего мира разделяет Океан Хаоса. Башни Маны связывают далёкие земли и дают путешествию узнаваемые ориентиры.</p>
       <p>Ярусы развития, судьба души после гибели и возможность перерождения всего мира остаются вопросами игрового дизайна. Сохранится ли память о прежней жизни? Это один из вопросов для будущего прототипа.</p></section>
@@ -69,6 +71,6 @@ function Investors() {
 export function PublicProject({page,scope}:{page:keyof typeof titles;scope:string}) {
   useEffect(()=>{const old=document.title;document.title=titles[page];return ()=>{document.title=old}},[page]);
   return <div className="studio-site studio-landing project-site"><PublicNavigation current={'/'+page} scope={scope}/>
-    <main className="studio-content">{page==='game'?<Game/>:page==='finance'?<Finance/>:<Investors/>}</main>
+    <main lang="ru" className="studio-content">{page==='game'?<Game/>:page==='finance'?<Finance/>:<Investors/>}</main>
     <footer className="studio-footer"><a href="/studio">Студия MysticEgo</a><a href="/developer">Об авторе</a><a href="/license">Лицензия</a></footer></div>;
 }

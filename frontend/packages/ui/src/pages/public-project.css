@@ -12,3 +12,7 @@
 .funding-lines dt {font-weight:bold}.funding-lines dd {margin:0;line-height:1.6}
 .project-site ol {padding-inline-start:1.5rem;max-width:68ch}.project-site li {margin-block:1rem;line-height:1.6}
 @media(max-width:560px){.funding-lines{display:block}.funding-lines dd{margin:.35rem 0 1.2rem}.world-cover img{object-position:65% center}}
+
+.waystation {margin:2rem 0 0;max-width:65rem}
+.waystation img {display:block;width:100%;height:auto;border-radius:12px}
+.waystation figcaption {margin-top:.65rem;font-size:.9rem;color:var(--studio-muted)}

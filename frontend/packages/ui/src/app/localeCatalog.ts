@@ -1,5 +1,9 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Игра": ["Game", "游戏", "게임"],
+  "Финансы": ["Funding", "项目资金", "개발 자금"],
+  "Инвесторам": ["Investors", "投资者", "투자자"],
+  "Разделы сайта": ["Site menu", "网站菜单", "사이트 메뉴"],
   "Стикеры": ["Stickers","贴纸","스티커"],
   "Наборы стикеров": ["Sticker packs","贴纸包","스티커 팩"],
   "Коты эфира": ["Ether Cats","以太猫","에테르 고양이"],

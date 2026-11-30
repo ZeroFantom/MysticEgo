@@ -719,6 +719,13 @@ async function assertModalCentered(locator,viewport){
               await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
               await visible(page.getByRole('heading',{name:title,level:1}));
               assert.equal(await page.locator('.mystic-public-navigation [aria-current=page]').getAttribute('href'),'/'+route);
+              if(viewport.width===390){
+                const toggle=page.locator('.public-nav-toggle');
+                await toggle.click();
+                await visible(page.locator('.mystic-public-navigation [aria-current=page]'));
+                await page.locator('.mystic-public-navigation [aria-current=page]').press('Escape');
+                assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+              }
               if(route==='game'){
                 await page.locator('.world-cover img').evaluate(img=>img.decode());
                 await page.locator('a[href="#journey"]').click();
