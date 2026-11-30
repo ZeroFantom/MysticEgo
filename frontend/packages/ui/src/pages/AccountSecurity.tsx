@@ -12,6 +12,7 @@ import {PhoneLinkPanel} from '../app/PhoneLinkPanel';
 import {ProfileDialog} from '../components/ProfileDialog';
 import {DarkIdentityPilot,type DarkIdentityStatus} from '../app/DarkIdentityPilot';
 import {PasskeyManagement} from '../app/PasskeyManagement';
+import {IdentityCenter} from '../app/IdentityCenter';
 import './account-security.css';
 
 type SessionRow={id?:string;current:boolean;createdUtc:string;lastSeenUtc:string;expiresUtc:string;userAgent?:string;device?:SessionDevice;ip?:string;legacy:boolean};
@@ -69,6 +70,7 @@ export function AccountSecurity(){
    {identity.value&&!identity.error&&identity.value.managementOrigin===window.location.origin&&<DarkIdentityPilot key={preferenceScope} status={identity.value} request={request} reload={identity.reload}/>}
    <p className="footnote">{t('При потере телефона и DarkCard — только ручное подтверждение личности через почту разработчиков. Автоматического восстановления по почте нет.')}</p>
   </Panel>
+  <IdentityCenter key={preferenceScope}/>
   <MfaStatusPanel key={preferenceScope}/>
   <PasskeyManagement key={preferenceScope}/>
   <QrApprove session={session}/>
