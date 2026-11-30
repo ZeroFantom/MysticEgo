@@ -41,6 +41,14 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<AccountTotpFactor>(e =>
+            {
+                e.ToTable("account_totp_factors");
+                e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.FactorId).IsUnique();
+                e.Property(x=>x.ProtectedSeed).HasMaxLength(2048).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<WorkloadKeyState>(e =>
             {
                 e.ToTable("workload_key_states");
