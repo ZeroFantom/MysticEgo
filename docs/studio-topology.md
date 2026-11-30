@@ -1,6 +1,6 @@
 # MysticEgo Studio — Orchestra primary, replicas and federation
 
-Status: local identity declaration and fail-closed startup guard implemented in this branch; authenticated replica enrollment, replication, promotion and federation are not implemented.
+Status: local identity declaration, fail-closed startup guard, owner-managed candidate registry and offline proof of key possession implemented in this branch. Authenticated replica enrollment, replication, promotion and federation are not implemented.
 
 ## Domain boundaries
 
@@ -42,6 +42,48 @@ StudioTopology.Read reads only trusted local configuration. Optional for existin
 - Studio__Role: primary or replica.
 
 StudioId must differ from instance IDs. Declared primary requires the local ID to equal the primary ID. The role is a local deployment declaration, not a proof of remote authority. The owner-only GET /api/v1/orchestra/studio-topology and the Capacity & resilience panel expose the declaration. No credentials or remote topology is returned. The current full Orchestra service deliberately refuses startup with role replica before starting writers; do not change a replica to primary manually to bypass the guard. Existing unclassified installs keep current behavior and cannot be considered enrolled HA members by this feature. No actual cluster state is replicated.
+
+## Implemented: candidate registry and proof of key possession
+
+Orchestra → Инфраструктура → Студии и клоны. Separate lists for subordinate replicas and independent studio candidates. This is a single-authority local inventory, not a live distributed topology.
+
+- Requires the explicitly configured primary StudioTopology and owner UUID (DevelopmentTeam__OwnerId). Device credentials and ordinary/approved developer accounts do not qualify. No public registration, automatic discovery, remote calls or provisioning.
+- Persistent StudioRegistration records use NodeState.Data. Replica must have local StudioId and a different InstanceId; peer must have different StudioId and InstanceId. Duplicate instance IDs, fingerprints and duplicate external StudioId entries are rejected, including revoked entries. Up to 500 records; no automatic deletion. Local studio/primary binding is checked before reading or mutating. Writes are serialized within the current single process; distributed transaction/fencing is not implemented.
+- Owner supplies RSA 2048–4096-bit public key (DER SubjectPublicKeyInfo in Base64). SHA-256 fingerprint must be independently verified with the intended node owner. Registration challenge binds local studio and primary, remote studio and instance, role, registration ID, fingerprint, expiry and 256-bit random nonce. RSA/SHA-256 PKCS#1 v1.5 signature proves possession only.
+- Status: pending → key-verified or expired/revoked. Renewal changes the nonce and expiry (15 minutes); old proof becomes invalid. Successful proof consumes the challenge. Revocation clears it. Revoked identities cannot be reused in this increment; a reviewed key-rotation/re-enrollment flow is required later. Key verification does not establish a remote owner's authority or mutual consent; does not issue a certificate, token, operational grant, route or lease.
+- Never submit a private key to Orchestra. Do not reuse Auth/SSH/GitHub private keys for this purpose. A dedicated candidate key is generated on the target node, kept local and protected with permissions. The owner must verify the target's identity separately.
+
+Owner-only endpoints:
+GET /api/v1/orchestra/studio-registry
+POST /api/v1/orchestra/studio-registry (kind, studioId, instanceId, name, publicKey)
+POST /api/v1/orchestra/studio-registry/{id}/proof (signature)
+POST /api/v1/orchestra/studio-registry/{id}/renew
+POST /api/v1/orchestra/studio-registry/{id}/revoke
+
+Manual proof on the candidate Linux host, using OpenSSL (run once in a new private directory, do not overwrite an existing identity):
+
+```bash
+umask 077
+mkdir studio-registration && cd studio-registration
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out node-key.pem
+openssl pkey -in node-key.pem -pubout -outform DER | openssl base64 -A
+```
+
+Copy only the displayed public key into the owner UI. Verify the independent fingerprint via:
+
+```bash
+openssl pkey -in node-key.pem -pubout -outform DER | openssl dgst -sha256
+```
+
+Save the exact challenge text from the UI as UTF-8 with LF separators, no BOM and no trailing newline, into challenge.txt. After verifying its role and both studio/instance identities:
+
+```bash
+openssl dgst -sha256 -sign node-key.pem challenge.txt | openssl base64 -A
+```
+
+Return only the Base64 signature to the initiating owner. Do not sign unexplained challenges. This is an interim offline procedure; CloudDesk pairing and remote consent are still pending.
+
+Smoke fixtures validate role separation and signature binding/tampering, renewal, wrong keys, malformed signatures. Persistent integration, restart/concurrent mutation and HTTP auth tests are still required.
 
 ## Target: replica registration and lifecycle
 
