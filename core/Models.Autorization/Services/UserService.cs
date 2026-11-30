@@ -154,7 +154,9 @@ public sealed class UserService : IUserService
         user.IsActive = active;
         user.UpdatedAt = DateTime.UtcNow;
 
-        if (!active && (_opt.Session.RevokeTokensOnDeactivate||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct)))
+        if(!active)await _db.Set<PasskeyCeremony>().Where(x=>x.UserId==id&&!x.Consumed)
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
+        if (!active && (_opt.Session.RevokeTokensOnDeactivate||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct)||await _db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==id,ct)))
         {
             var tokens = await _db.RefreshTokens
                 .Where(t => t.UserId == id).ToListAsync(ct);
@@ -180,9 +182,11 @@ public sealed class UserService : IUserService
         ValidatePassword(newPassword,user.Login);
 
         user.PasswordHash = _hasher.Hash(newPassword);
+        await _db.Set<PasskeyCeremony>().Where(x=>x.UserId==id&&!x.Consumed)
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
         user.UpdatedAt = DateTime.UtcNow;
 
-        if (_opt.Session.RevokeTokensOnPasswordChange||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct))
+        if (_opt.Session.RevokeTokensOnPasswordChange||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct)||await _db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==id,ct))
         {
             var tokens = await _db.RefreshTokens
                 .Where(t => t.UserId == id).ToListAsync(ct);
@@ -208,9 +212,11 @@ public sealed class UserService : IUserService
         ValidatePassword(newPassword,user.Login);
 
         user.PasswordHash = _hasher.Hash(newPassword);
+        await _db.Set<PasskeyCeremony>().Where(x=>x.UserId==id&&!x.Consumed)
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
         user.UpdatedAt = DateTime.UtcNow;
 
-        if (_opt.Session.RevokeTokensOnPasswordChange||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct))
+        if (_opt.Session.RevokeTokensOnPasswordChange||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct)||await _db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==id,ct))
         {
             var tokens = await _db.RefreshTokens
                 .Where(t => t.UserId == id).ToListAsync(ct);
