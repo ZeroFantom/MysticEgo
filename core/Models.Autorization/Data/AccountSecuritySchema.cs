@@ -94,6 +94,20 @@ public static class AccountSecuritySchema
                 "CreatedUtc" {timestamp} NOT NULL
             );
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_person_account_bindings_UserId" ON person_account_bindings ("UserId");
+            CREATE TABLE IF NOT EXISTS person_age_evidence (
+                "PersonId" {guid} NOT NULL REFERENCES person_account_bindings("PersonId") ON DELETE CASCADE,
+                "Threshold" INTEGER NOT NULL,
+                "PolicyRevision" INTEGER NOT NULL,
+                "IssuerId" varchar(64) NOT NULL,
+                "EvidenceId" {guid} NOT NULL,
+                "Version" bigint NOT NULL,
+                "Predicate" INTEGER NOT NULL,
+                "IssuedUtc" {timestamp} NOT NULL,
+                "ExpiresUtc" {timestamp} NOT NULL,
+                "ReconciledUtc" {timestamp} NOT NULL,
+                "Revoked" {boolean} NOT NULL,
+                PRIMARY KEY ("PersonId","Threshold","PolicyRevision")
+            );
             CREATE TABLE IF NOT EXISTS account_passkeys (
                 "CredentialHash" varchar(64) NOT NULL PRIMARY KEY,
                 "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,

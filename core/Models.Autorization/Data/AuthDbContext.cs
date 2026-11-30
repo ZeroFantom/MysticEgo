@@ -41,6 +41,14 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<PersonAgeEvidence>(e =>
+            {
+                e.ToTable("person_age_evidence");
+                e.HasKey(x=>new{x.PersonId,x.Threshold,x.PolicyRevision});
+                e.Property(x=>x.IssuerId).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.Version).IsConcurrencyToken();
+                e.HasOne<PersonAccountBinding>().WithMany().HasForeignKey(x=>x.PersonId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<KycIdentityDecision>(e =>
             {
                 e.ToTable("kyc_identity_decisions");
