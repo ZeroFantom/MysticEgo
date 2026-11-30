@@ -41,6 +41,19 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS dark_identity_root_keys (
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "Kind" varchar(16) NOT NULL,
+                "Realm" varchar(128) NOT NULL,
+                "Fingerprint" varchar(64) NOT NULL,
+                "PublicKey" varchar(256) NOT NULL,
+                "ProvisioningId" {guid} NOT NULL,
+                "CreatedUtc" {timestamp} NOT NULL,
+                "RevokedUtc" {timestamp} NULL,
+                PRIMARY KEY ("UserId","Kind")
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_root_keys_Fingerprint" ON dark_identity_root_keys ("Fingerprint");
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_root_keys_ProvisioningId_Kind" ON dark_identity_root_keys ("ProvisioningId","Kind");
             CREATE TABLE IF NOT EXISTS mfa_password_windows (
                 "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
                 "ExpiresUtc" {timestamp} NOT NULL,
