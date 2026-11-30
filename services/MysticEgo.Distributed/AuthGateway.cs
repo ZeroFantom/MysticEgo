@@ -48,7 +48,7 @@ internal static class AuthGateway
             request.Headers.TryAddWithoutValidation("X-Forwarded-For", caller.ToString());
         if(action.StartsWith("dark-identity/",StringComparison.Ordinal)&&context.Request.Headers.Origin.Count==1)
             request.Headers.TryAddWithoutValidation("Origin",context.Request.Headers.Origin.ToString());
-        if ((action == "dark-identity" || action.StartsWith("dark-identity/",StringComparison.Ordinal) || action == "presentation" || action.StartsWith("sessions",StringComparison.Ordinal) || action == "consents" || action.StartsWith("device-grants/",StringComparison.Ordinal) || action.StartsWith("device-actions",StringComparison.Ordinal) || action.StartsWith("mobile-agent/",StringComparison.Ordinal) || action is "qr/inspect" or "qr/approve") && AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization.ToString(),out var authorization) && authorization.Scheme == "Bearer")
+        if ((action == "mfa/status" || action == "dark-identity" || action.StartsWith("dark-identity/",StringComparison.Ordinal) || action == "presentation" || action.StartsWith("sessions",StringComparison.Ordinal) || action == "consents" || action.StartsWith("device-grants/",StringComparison.Ordinal) || action.StartsWith("device-actions",StringComparison.Ordinal) || action.StartsWith("mobile-agent/",StringComparison.Ordinal) || action is "qr/inspect" or "qr/approve") && AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization.ToString(),out var authorization) && authorization.Scheme == "Bearer")
             request.Headers.Authorization = authorization;
         if (action is "mobile-agent/poll" or "mobile-agent/decide" or "mobile-agent/complete")
         {
