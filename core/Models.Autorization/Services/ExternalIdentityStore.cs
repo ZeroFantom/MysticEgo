@@ -8,7 +8,7 @@ public sealed record ExternalIdentityKey(string Provider, string Realm, string S
 {
     /// <summary>Canonical configured provider/namespace plus an opaque verified subject.</summary>
     public bool Valid => (Provider is "telegram" or "vk" or "google" or "github" or "twitch" or "youtube" or "discord") &&
-        ValidPart(Realm) && ValidPart(Subject);
+        ValidPart(Realm) && ValidPart(Subject) || Provider=="phone"&&Realm=="verified-phone:v1"&&Subject is {Length:64}&&Subject.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
     private static bool ValidPart(string? value) =>
         !string.IsNullOrEmpty(value) && value.Length <= 128 &&
         value.All(c => c is >= '!' and <= '~');
