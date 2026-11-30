@@ -189,6 +189,8 @@ public final class MainActivity extends ComponentActivity {
         settings.setSupportMultipleWindows(false);
         settings.setGeolocationEnabled(false);
         settings.setSafeBrowsingEnabled(true);
+        // Disabled in normal builds; server origin and domain association remain independent gates.
+        PasskeyWebView.configure(this,settings);
         settings.setUserAgentString(settings.getUserAgentString() + " MysticEgoAndroid/1 MysticModel/" + safeModel());
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
