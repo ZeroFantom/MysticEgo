@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {useLocation} from 'react-router-dom';
-import {MousePointer2,Square,BookOpen,ChevronLeft,ChevronRight,X} from 'lucide-react';
+import {MousePointer2,BookOpen,ChevronLeft,ChevronRight,X} from 'lucide-react';
 import {createPortal} from 'react-dom';
 import {useLocale} from './presentation';
 import {useApp} from './context';
@@ -85,15 +85,20 @@ export function InterfaceControl(){
   const requested=useRef(false),starting=useRef(false);
   function stopLocal(){
     const previous=active.current;active.current=null;epoch.current++;
-    setSession(null);setGuide(null);setLessons([]);setChooser(false);setRequesting(false);requested.current=false;
+    setSession(null);setGuide(null);setLessons([]);setChooser(false);setRequesting(false);setMessage('');requested.current=false;
     if(previous)void api.request(endpoint+'/'+previous.id,{method:'DELETE',signal:AbortSignal.timeout(3000)}).catch(()=>{});
   }
+  useEffect(()=>{
+    if(!message)return;
+    const timeout=window.setTimeout(()=>setMessage(''),4500);
+    return()=>window.clearTimeout(timeout);
+  },[message]);
   useEffect(()=>{
     return()=>{const previous=active.current;active.current=null;epoch.current++;if(previous)void api.request(endpoint+'/'+previous.id,{method:'DELETE',signal:AbortSignal.timeout(3000)}).catch(()=>{});};
   },[api]);
   useEffect(()=>{
-    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&(active.current||starting.current)){stopLocal();setMessage('Управление остановлено.')}};
-    const visibility=()=>{if(document.visibilityState!=='visible'&&(active.current||starting.current)){stopLocal();setMessage('Управление остановлено: окно скрыто.')}};
+    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&(active.current||starting.current)){stopLocal()}};
+    const visibility=()=>{if(document.visibilityState!=='visible'&&(active.current||starting.current)){stopLocal()}};
     window.addEventListener('keydown',key);document.addEventListener('visibilitychange',visibility);
     return()=>{window.removeEventListener('keydown',key);document.removeEventListener('visibilitychange',visibility)};
   },[api]);
@@ -134,7 +139,7 @@ export function InterfaceControl(){
             if(result.state==='done'&&pending.tutorial?.step.path===current.current)setGuide(pending.tutorial);
             else if(pending.tutorial)setChooser(true);
             requested.current=false;setRequesting(false);
-            setMessage(result.state==='done'?'Переход выполнен: '+pending.path:'Переход не выполнен.');
+            setMessage(result.state==='done'?'':'Переход не выполнен.');
           }finally{running.current=false}
         }
       }catch{
@@ -154,8 +159,8 @@ export function InterfaceControl(){
     try{
       const data=await api.request<Session>(endpoint,{method:'POST',body:JSON.stringify(readFrame(current.current)),signal:AbortSignal.timeout(5000)});
       if(version!==epoch.current||document.visibilityState!=='visible'){void api.request(endpoint+'/'+data.id,{method:'DELETE'}).catch(()=>{});return;}
-      active.current=data;setSession(data);setLessons(data.tutorials??[]);setChooser(openGuide);setMessage('Разрешена навигация в этом окне.');
-    }catch(error){setMessage(error instanceof Error?error.message:String(error))}
+      active.current=data;setSession(data);setLessons(data.tutorials??[]);setChooser(openGuide);
+    }catch(error){if(version===epoch.current&&document.visibilityState==='visible')setMessage(error instanceof Error?error.message:String(error))}
     finally{starting.current=false;setBusy(false)}
   }
   async function requestStep(lessonId:string,index:number){
@@ -178,16 +183,15 @@ export function InterfaceControl(){
     return()=>{window.cancelAnimationFrame(frame);if(target)delete target.dataset.tutorialHighlight};
   },[guide,pathname,search]);
   return <div className="interface-control" data-enabled={!!session}>
-    <button type="button" className="btn secondary" disabled={busy} onClick={()=>session?stopLocal():void start()} aria-label={t(session?'Остановить MCP':'Управление MCP')} title={t('Управление интерфейсом через ассистента и MCP')}>
-      {session?<Square size={15}/>:<MousePointer2 size={15}/>} <span className="interface-control-label">{t(session?'Остановить MCP':'Управление MCP')}</span>
+    <button type="button" className="icon-btn interface-control-toggle" disabled={busy} aria-busy={busy} aria-pressed={!!session} onClick={()=>session?stopLocal():void start()} aria-label={t(session?'Остановить MCP':'Управление MCP')} title={session?t('Остановить MCP')+' · Esc':t('Управление интерфейсом через ассистента и MCP')}>
+      <MousePointer2 size={18} aria-hidden="true"/>
     </button>
     <button type="button" className="icon-btn" aria-label={t('Интерактивное обучение')} title={t('Интерактивное обучение')} disabled={busy} onClick={()=>session?setChooser(v=>!v):void start(true)}><BookOpen size={18}/></button>
     {session&&(chooser||guide)&&createPortal(<aside className="tutorial-overlay" aria-label={t('Интерактивное обучение')}>
       <div className="tutorial-heading"><BookOpen size={18}/><strong>{t('Интерактивное обучение')}</strong><button className="icon-btn" type="button" aria-label={t('Закрыть')} onClick={()=>{stopLocal();}}><X size={17}/></button></div>
-      {chooser?<div className="tutorial-choices">{lessons.map(lesson=><button type="button" key={lesson.id} className="btn secondary" disabled={requesting} onClick={()=>void requestStep(lesson.id,0)}>{t(lesson.title)} · {lesson.steps.length}</button>)}{!lessons.length&&<p>{t('Нет доступных уроков для этой панели.')}</p>}</div>:guide&&<><small>{guide.index+1} / {guide.total}</small><progress value={guide.index+1} max={guide.total}/><h3>{t(guide.step.title)}</h3><p>{t(guide.step.explanation)}</p><div className="row-actions"><button type="button" className="btn secondary" disabled={requesting||guide.index===0} onClick={()=>void requestStep(guide.lessonId,guide.index-1)}><ChevronLeft size={15}/>{t('Назад')}</button>{guide.index+1<guide.total?<button type="button" className="btn" disabled={requesting} onClick={()=>void requestStep(guide.lessonId,guide.index+1)}>{t('Далее')}<ChevronRight size={15}/></button>:<button type="button" className="btn" onClick={()=>{stopLocal();setMessage('Урок завершён.')}}>{t('Завершить урок')}</button>}</div></>}
+      {chooser?<div className="tutorial-choices">{lessons.map(lesson=><button type="button" key={lesson.id} className="btn secondary" disabled={requesting} onClick={()=>void requestStep(lesson.id,0)}>{t(lesson.title)} · {lesson.steps.length}</button>)}{!lessons.length&&<p>{t('Нет доступных уроков для этой панели.')}</p>}</div>:guide&&<><small>{guide.index+1} / {guide.total}</small><progress value={guide.index+1} max={guide.total}/><h3>{t(guide.step.title)}</h3><p>{t(guide.step.explanation)}</p><div className="row-actions"><button type="button" className="btn secondary" disabled={requesting||guide.index===0} onClick={()=>void requestStep(guide.lessonId,guide.index-1)}><ChevronLeft size={15}/>{t('Назад')}</button>{guide.index+1<guide.total?<button type="button" className="btn" disabled={requesting} onClick={()=>void requestStep(guide.lessonId,guide.index+1)}>{t('Далее')}<ChevronRight size={15}/></button>:<button type="button" className="btn" onClick={()=>{stopLocal()}}>{t('Завершить урок')}</button>}</div></>}
       <small>{t('Только навигация и пояснения. Esc — остановить управление.')}</small><button className="btn secondary" type="button" onClick={stopLocal}>{t('Остановить MCP')}</button>
     </aside>,document.body)}
-    {session&&<span className="interface-control-active" role="status">{t('ИИ управляет навигацией · Esc')}</span>}
     {message&&<span className="interface-control-message" role="status">{t(message)}</span>}
   </div>;
 }
