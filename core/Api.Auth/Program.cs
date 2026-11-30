@@ -168,20 +168,7 @@ public static class Program
                 await trust.ApplyKeyRevisionsAsync(scope.ServiceProvider.GetRequiredService<Models.Autorization.Data.AuthDbContext>(),default);
                 app.Logger.LogInformation("auth.workload.key-revisions.applied");
             }
-            app.MapPost("/api/auth/workloads/token",async (HttpContext context,WorkloadProof proof,
-                Models.Autorization.Data.AuthDbContext db,CancellationToken ct)=>
-            {
-                context.Response.Headers.CacheControl="no-store";
-                var issued=await trust.ExchangeAsync(db,proof,DateTimeOffset.UtcNow,ct);
-                if(issued is null)
-                {
-                    app.Logger.LogWarning("auth.workload.exchange.rejected");
-                    return (IResult)Results.Unauthorized();
-                }
-                app.Logger.LogInformation("auth.workload.exchange.succeeded");
-                return Results.Ok(issued);
-            }).AllowAnonymous().RequireRateLimiting("auth-sensitive")
-              .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192));
+            WorkloadTokenApi.Map(app,trust);
             // Fixed operation, no caller-chosen audience, scope or identity. The token is the credential.
             app.MapGet("/api/auth/workloads/validate-peer",async (HttpContext context,
                 Models.Autorization.Data.AuthDbContext db,CancellationToken ct)=>

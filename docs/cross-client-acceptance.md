@@ -77,3 +77,13 @@ Separate manual-refresh panel inside the existing local HTTPS Orchestra Identity
 Source heads: core 9fcd7a6 (#202), clients 9b8665f (#209). Combined via #211 into integration/r3.3.5-acceptance (2b06c0d), no shared changed paths and no main merge. Core 13/14 workflows passed; old R3.2.48 Android release job failed resolving dependencies. Client 15/15 passed. These independent CI results do not replace combined acceptance.
 
 Added real loopback HTTPS MVC/JWT controller fixture using ephemeral pinned TLS certificate and synthetic Auth transport. Checks owner/role/token-use, local origin/forwarding/selector/default-off, separate signed workload proof, exact status+metrics DTO, live session pre/post validation and upstream failures. This is a controller integration test with stubbed Auth, not a fully deployed browser/real database test. Gate: all combined non-release CI; investigate release dependencies; actual paired Auth+Orchestra HTTPS and rendered Audit/Orchestra; physical Android/Desktop/Plasma and CloudDesk; permission review, migrations, failure/restart; no pilot activation, paid provider, actual KYC or merge until explicit acceptance. Keep both permanent branches. Production policies and legal/provider acceptance remain independent.
+
+## Paired local runtime acceptance
+
+The integrated 8bdc85f snapshot passed all 18 workflows. Run from repository root with .NET 10 SDK:
+
+```bash
+dotnet run --project tests/CollectiveHttpSmoke/CollectiveHttpSmoke.csproj -c Release -- --identity-runtime
+```
+
+This isolated headless two-host fixture uses ephemeral loopback ports, pinned self-signed HTTPS certificate, disposable SQLite and generated RSA keys; actual AccountSessionsController, KycStatusPilotApi, WorkloadTokenApi (extracted unchanged from Auth Program), IdentityOperationsPilotApi, Orchestra controller and BrowserKycStatusPilot.Handle over real HTTP, with no mocked upstream transport. Tests stored KYC isolation, seeded aggregate transport, independent workload revocation, session revocation and Auth outage. Does not launch full production application startup/middleware, browser UI, hosted worker or physical clients. No external address, production DB, actual provider or environment secrets; cleans temporary fixture on normal exit. Also included in regular CollectiveHttpSmoke. New combined CI pending. Full app/browser acceptance remains open.
