@@ -80,11 +80,11 @@ internal static class PasskeyCryptoSmoke
             return await new PasskeyLedger(db,hasher,realm,origin).CompleteAsync(foreign?other.Id:owner.Id,
                 foreign?otherSid:sid,ticket.Id,password,register,json,now,default);
         }
-        async Task<bool> Revoke(bool foreign=false,string credential= "")
+        async Task<bool> Revoke(bool foreign=false,string credential="",string? code=null)
         {
             await using var db=new AuthDbContext(options);
             return await new PasskeyLedger(db,hasher,realm,origin).RevokeAsync(foreign?other.Id:owner.Id,
-                foreign?otherSid:sid,password,credential==""?hash:credential,protection,null,now,default);
+                foreign?otherSid:sid,password,credential==""?hash:credential,protection,code,now,default);
         }
         var registration=await Begin(true);
         var response=Registration(registration,key,id,origin,rp);
@@ -116,9 +116,22 @@ internal static class PasskeyCryptoSmoke
         var next=await Begin();
         Require(await Finish(next,Assertion(next,key,id,owner.Id,origin,rp,2)),"Valid next assertion failed");
         now=now.AddMinutes(6);
+        var factorId=Guid.NewGuid();
+        var seed=Totp.NewSeed();
+        var freshCode=Totp.Compute(seed,now.ToUnixTimeSeconds()/30).ToString("D6",System.Globalization.CultureInfo.InvariantCulture);
+        await using(var db=new AuthDbContext(options))
+        {
+            db.Set<AccountTotpFactor>().Add(new AccountTotpFactor{UserId=owner.Id,FactorId=factorId,Enabled=true,
+                ProtectedSeed=new TotpFactorLedger(db,protection,realm).ProtectSeed(owner.Id,factorId,seed)});
+            await db.SaveChangesAsync();
+            await db.RefreshTokens.Where(x=>x.UserId==owner.Id&&x.SessionId==sid)
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.MfaFactorId,(Guid?)factorId));
+        }
+        CryptographicOperations.ZeroMemory(seed);
         var outstanding=await Begin();
         Require(!await Revoke(true),"Foreign account revoked passkey");
-        var revocations=await Task.WhenAll(Revoke(),Revoke());
+        Require(!await Revoke()&&!await Revoke(code:"invalid"),"Older MFA session bypassed fresh TOTP");
+        var revocations=await Task.WhenAll(Revoke(code:freshCode),Revoke(code:freshCode));
         Require(revocations.Count(x=>x)==1,"Concurrent revocation not exactly once");
         Require(!await Finish(outstanding,Assertion(outstanding,key,id,owner.Id,origin,rp,3)),"Revoked passkey assertion accepted");
         await using(var db=new AuthDbContext(options))
