@@ -34,6 +34,7 @@ namespace Models.Autorization.Data
         public DbSet<Tool> Tools => Set<Tool>();
         public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
         public DbSet<UserRole> UserRoles => Set<UserRole>();
+        public DbSet<ConsumedRefreshToken> ConsumedRefreshTokens => Set<ConsumedRefreshToken>();
         public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
         public DbSet<ManagedIdentity> ManagedIdentities => Set<ManagedIdentity>();
 
@@ -363,6 +364,15 @@ namespace Models.Autorization.Data
                 e.HasIndex(x => x.RoleId);
             });
 
+            mb.Entity<ConsumedRefreshToken>(e =>
+            {
+                e.ToTable("consumed_refresh_tokens");
+                e.HasKey(x => x.TokenHash);
+                e.Property(x => x.TokenHash).HasMaxLength(64);
+                e.HasIndex(x => x.ExpiresUtc);
+                e.HasIndex(x => x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<RefreshToken>(e =>
             {
                 e.ToTable("refresh_tokens");
