@@ -70,6 +70,17 @@ public static class AccountSecuritySchema
             );
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_root_keys_Fingerprint" ON dark_identity_root_keys ("Fingerprint");
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_root_keys_ProvisioningId_Kind" ON dark_identity_root_keys ("ProvisioningId","Kind");
+            CREATE TABLE IF NOT EXISTS dark_identity_root_history (
+                "Fingerprint" varchar(64) NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "Kind" varchar(16) NOT NULL,
+                "ProvisioningId" {guid} NOT NULL,
+                "CreatedUtc" {timestamp} NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_root_history_ProvisioningId_Kind" ON dark_identity_root_history ("ProvisioningId","Kind");
+            INSERT INTO dark_identity_root_history ("Fingerprint","UserId","Kind","ProvisioningId","CreatedUtc")
+                SELECT "Fingerprint","UserId","Kind","ProvisioningId","CreatedUtc" FROM dark_identity_root_keys WHERE 1=1
+                ON CONFLICT ("Fingerprint") DO NOTHING;
             CREATE TABLE IF NOT EXISTS mfa_password_windows (
                 "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
                 "ExpiresUtc" {timestamp} NOT NULL,
