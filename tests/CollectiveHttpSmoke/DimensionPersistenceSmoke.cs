@@ -1,0 +1,43 @@
+using Models.Data;
+using MysticEgo.Api.Orchestra.Controllers;
+internal static class DimensionPersistenceSmoke
+{
+    private sealed class Clock:TimeProvider{
+        public DateTimeOffset Now=DateTimeOffset.FromUnixTimeSeconds(2000000000);
+        public override DateTimeOffset GetUtcNow()=>Now;
+    }
+    private static void Check(bool value,string reason){if(!value)throw new Exception("Dimension persistence: "+reason);}
+    public static async Task Run(){
+        var tmp=Directory.CreateTempSubdirectory("dimension-db-").FullName;
+        try{
+            var store=new DynamicEntityStore("Data Source="+Path.Combine(tmp,"node.db"));
+            var clock=new Clock();
+            var a=new ParallelDimensions.Person(Guid.NewGuid(),"Owner");
+            var b=new ParallelDimensions.Person(Guid.NewGuid(),"Friend");
+            var c=new ParallelDimensions.Person(Guid.NewGuid(),"Pending");
+            var rooms=new ParallelDimensions(clock);var db=new DimensionPersistence(rooms,store,true);
+            var id=(await db.Create(()=>rooms.Create(a,"Permanent",[b,c],true)))!.Value;
+            var temporary=(await db.Create(()=>rooms.Create(a,"Temporary",[b])))!.Value;
+            Check(await db.Change(id,()=>rooms.Accept(id,b.Id)),"accept");
+            Check(await db.Change(id,()=>rooms.Send(id,b.Id,"Saved message")),"message");
+            Check(await db.Change(id,()=>rooms.Move(id,b.Id,2,3,45,"amber")),"pose");
+            clock.Now=clock.Now.AddDays(2);
+            // Fresh registry + storage service simulates a process restart.
+            var restarted=new ParallelDimensions(clock);
+            var reload=new DimensionPersistence(restarted,new DynamicEntityStore("Data Source="+Path.Combine(tmp,"node.db")),true);
+            var view=await reload.Read(()=>restarted.Read(id,b.Id));
+            Check(view is {Permanent:true}&&view.Messages.Single().Text=="Saved message"&&view.Members.Single(p=>p.Id==b.Id).X==2,"restore messages and positions");
+            Check(await reload.Read(()=>restarted.Read(temporary,a.Id)) is null,"temporary not persisted");
+            Check(await reload.Read(()=>restarted.Read(id,c.Id)) is null&&(await reload.Read(()=>restarted.List(c.Id))).Single().Invitation,"pending still not member");
+            Check(await reload.Change(id,()=>restarted.Remove(id,a.Id,b.Id)),"owner removal");
+            var third=new ParallelDimensions(clock);var reloaded=new DimensionPersistence(third,store,true);
+            Check(await reloaded.Read(()=>third.Read(id,b.Id)) is null,"removal survives restart");
+            Check(await reloaded.Change(id,()=>third.Leave(id,a.Id)),"owner closes");
+            var final=new ParallelDimensions(clock);var last=new DimensionPersistence(final,store,true);
+            Check((await last.Read(()=>final.List(a.Id))).Length==0,"closed room never resurrects");
+            Check((await store.ListAsync<DimensionRecord>()).Count==0,"stored room deleted");
+            var disabled=new DimensionPersistence(final,store,false);
+            Check(!disabled.Enabled,"default-off configuration");
+        }finally{try{Directory.Delete(tmp,true);}catch(IOException){}}
+    }
+}
