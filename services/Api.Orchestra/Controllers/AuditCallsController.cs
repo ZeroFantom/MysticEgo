@@ -60,6 +60,15 @@ public sealed class AuditCallsController(AuditCallRegistry registry,SocialServic
         if(call is not null&&(!Enabled||!await Contact(actor,call.Peer,ct))){registry.End(call.Id,actor);call=null;}
         return Ok(new {enabled=Enabled,call});
     }
+    // Lightweight shell notification: never return SDP, TURN credentials or other contacts.
+    [HttpGet("notice"),SkipTool]
+    public async Task<IActionResult> Notice(CancellationToken ct)
+    {
+        if(Actor() is not Guid actor)return Forbid();
+        var call=registry.Active(actor);
+        if(call is not null&&(!Enabled||!await Contact(actor,call.Peer,ct))){registry.End(call.Id,actor);call=null;}
+        return Ok(new {enabled=Enabled,call=call is null?null:new {call.Id,call.Peer,call.Incoming,call.Kind,call.Phase,call.Expires}});
+    }
     [HttpPost,SkipTool,RequestSizeLimit(1024)]
     public async Task<IActionResult> Start(StartInput input,CancellationToken ct)
     {
