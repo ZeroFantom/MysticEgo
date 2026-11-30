@@ -1,0 +1,36 @@
+name: LiveKit dependency bootstrap
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/packages/ui/src/avatar/DimensionMediaPanel.tsx'
+      - 'frontend/packages/ui/package.json'
+      - '.github/workflows/livekit-dependency-bootstrap.yml'
+permissions:
+  contents: read
+jobs:
+  lock-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve exact SDK dependencies
+        working-directory: frontend
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - uses: actions/upload-artifact@v4
+        with:
+          name: livekit-lock
+          path: frontend/package-lock.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Clean install
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Frontend validation
+        working-directory: frontend
+        run: npm run build
