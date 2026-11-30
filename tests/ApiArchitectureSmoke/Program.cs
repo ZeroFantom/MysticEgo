@@ -39,6 +39,7 @@ var legacy = new System.Collections.Generic.Dictionary<string, string[]>
     ["services/Api.Capacity/Program.cs"] = ["POST /api/v1/stations/capacity", "GET /api/v1/capacity", "GET /health"],
     ["services/MysticEgo.Distributed/BrowserSessionGateway.cs"] = ["GET /api/auth/browser/status", "GET /api/auth/browser/external/telegram/status", "POST /api/auth/browser/external/telegram/start", "GET /api/auth/browser/external/telegram/callback", "GET /api/auth/browser/external/vk/status", "POST /api/auth/browser/external/vk/start", "GET /api/auth/browser/external/vk/callback", "POST /api/auth/browser/ + action"],
     // Explicit isolated local browser transport; no domain authority or wildcard routes.
+    ["services/MysticEgo.Distributed/BrowserPasskeyPilot.cs"] = ["POST /api/auth/browser/passkey/begin", "POST /api/auth/browser/passkey/complete", "POST /api/auth/browser/passkey/cancel"],
     ["services/MysticEgo.Distributed/BrowserMfaPilot.cs"] = ["POST /api/auth/browser/mfa/begin", "POST /api/auth/browser/mfa/complete", "POST /api/auth/browser/mfa/cancel"],
     ["services/MysticEgo.Distributed/AuthGateway.cs"] = [
         "POST /api/auth/ + action", "GET /api/auth/credential-policy", "GET /api/auth/presentation", "POST /api/auth/presentation",
