@@ -6,7 +6,6 @@ import {
   ArrowDownRight, ArrowUpRight, Box, Building2, Compass, Github, Send, Users,
   Server, ShieldCheck, Workflow, Bot, Monitor,
 } from 'lucide-react';
-import {StudioEconomics} from './StudioEconomics';
 import editorialImage from './media/club-editorial.webp';
 import officeConcept from './media/studio-office.webp';
 import clubConcept from './media/studio-club.webp';
@@ -184,6 +183,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             <h3>Ether And Chaos</h3>
             <p>Концепция живого мира, где игроки и самостоятельные персонажи участвуют в общих событиях. Решения порождают локальные истории, а открытия развивают цивилизации в рамках законов мира.</p>
             <p>Одна из идей — непрерывная история мира с возможностью его перерождения после гибели.</p>
+            <a href="/game">Исследовать мир Ether and Chaos →</a>
             <a href="#ether-art">{t('Галерея «Грани эфира»')} <ArrowDownRight size={16} aria-hidden="true"/></a>
             </div>
           </article>
@@ -228,7 +228,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
         <p>Приоритет пилота — измерить время подключения станции, восстановления после сбоя и обновления нескольких площадок. Для Ether And Chaos ближайшая цель — небольшой игровой прототип, где событие возникает из действий участников, а его последствия сохраняются.</p>
       </section>
 
-      <StudioEconomics/>
+      <section className="studio-section"><h2>Как студия проверяет свои идеи</h2><p>Сначала воспроизводим задачу на одном ПК. Затем подключаем второй узел и проверяем, что произойдёт при потере связи. Так команда собирает материал для инструкции, которую можно повторить на другой площадке.</p><a href="/finance">Бюджет и критерии пилота →</a></section>
 
       <section id="join" className="studio-section" aria-labelledby="studio-recruitment">
         <h2 id="studio-recruitment">{t("Присоединиться к разработке")}</h2>
@@ -253,7 +253,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             <Building2 size={21} aria-hidden="true"/>
             <h3>{item.title}</h3>
             <p>{item.description}</p>
-            <a href={discussion(item.title + ' · MysticEgo')}>Начать обсуждение <ArrowUpRight size={15} aria-hidden="true"/></a>
+            <a href={item.title === 'Инвестиции' ? '/investors' : discussion(item.title + ' · MysticEgo')}>Начать обсуждение <ArrowUpRight size={15} aria-hidden="true"/></a>
           </article>)}
         </div>
         <p className="studio-note">Для первого сообщения достаточно описать формат сотрудничества. Для коммерческих разрешений или непубличного обсуждения напишите <a href="mailto:zero.dark.lie@gmail.com">DarkLie:Zero</a>.</p>
@@ -288,6 +288,7 @@ export function DeveloperPage({scope=''}:{scope?:string}={}) {
         <a className="studio-button" href="#developer-contact">Контакты и стек</a>
         <a className="studio-button" href="https://github.com/ZeroFantom" rel="noreferrer">GitHub</a>
       </nav>
+      <section className="studio-section"><h2>От рабочей станции к миру игры</h2><p>Работа с компьютерным парком началась с практического вопроса: как администратору узнать, что происходит на конкретном ПК? Я связал агент станции с локальным API площадки. Общий сервис собирал сведения по сети и мог обратиться к агенту напрямую при недоступности локального узла.</p><p>В MysticEgo я развиваю тот же подход к наблюдаемости. Для клуба важно понять, почему станция потеряла связь. Для игрового мира — восстановить, какое событие изменило состояние персонажа.</p></section>
       <section id="developer-contact" className="studio-section landing-contact" aria-labelledby="contact-title">
         <div className="studio-section-heading">
           <p className="landing-kicker">Контакты / Стек</p>

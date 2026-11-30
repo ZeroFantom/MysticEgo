@@ -67,7 +67,9 @@ HTTP MCP находится на `/api/v1/managed/panel-assistant/mcp`.
 
 ## Локальный Computer Use (экспериментальная ветка)
 
-MCP-инструменты Orchestra выше не заменяют локальное управление графическим интерфейсом. [PR #72](https://github.com/ZeroFantom/MysticEgo/pull/72) добавляет отдельный исполнитель Playwright и локальный мост Agent/Audit с разрешениями владельца. Он должен работать на ПК пользователя в интерактивном сеансе Windows или Linux X11 (KDE Plasma в приоритете), а не на VPS Orchestra. Не публикуйте loopback MCP во внешнюю сеть и не отключайте авторизацию LM Studio.
+MCP-инструменты Orchestra выше не заменяют локальное управление графическим интерфейсом. [PR #72](https://github.com/ZeroFantom/MysticEgo/pull/72) добавляет отдельный исполнитель Playwright и локальный мост Agent/Audit с разрешениями владельца.
+
+Он должен работать на ПК пользователя в интерактивном сеансе Windows или Linux X11 (KDE Plasma в приоритете), а не на VPS Orchestra. Не публикуйте loopback MCP во внешнюю сеть и не отключайте авторизацию LM Studio.
 
 - [Настройка MCP/REST исполнителя](../../tools/MysticEgo.UiAutomation/README.md)
 - [Agent / Audit: разрешения, запись и системные операции](../../docs/agent-audit-computer-control.md)

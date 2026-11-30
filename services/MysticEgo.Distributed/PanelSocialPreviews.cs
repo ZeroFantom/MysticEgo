@@ -71,7 +71,7 @@ public static class PanelSocialPreviews
                     string.IsNullOrEmpty(uri.UserInfo)&&string.IsNullOrEmpty(uri.Query)&&string.IsNullOrEmpty(uri.Fragment);
                 var origin=valid?uri!.GetLeftPart(UriPartial.Authority):"";
                 var indexable=node.Kind==NodeKind.Orchestra&&valid;
-                var pages=new[]{"/studio","/developer","/desktop-downloads"};
+                var pages=new[]{"/studio","/developer","/game","/finance","/investors","/desktop-downloads"};
                 if(path=="/sitemap.xml"&&!indexable){context.Response.StatusCode=404;return;}
                 var content=path=="/robots.txt"?
                     "User-agent: *\nDisallow: /api/\nDisallow: /hub/\nDisallow: /mcp/\n"+(indexable?"Sitemap: "+origin+"/sitemap.xml\n":""):
@@ -123,6 +123,7 @@ public static class PanelSocialPreviews
                 "/share" or "/audit-portal/share" => "social/share.html",
                 "/license" when node.Kind == NodeKind.Orchestra => "social/license.html",
                 "/studio" when node.Kind == NodeKind.Orchestra => "social/studio.html",
+                "/game" or "/finance" or "/investors" when node.Kind == NodeKind.Orchestra => "social" + path + ".html",
                 "/developer" when node.Kind == NodeKind.Orchestra => "social/developer.html",
                 "/desktop-downloads" when node.Kind == NodeKind.Orchestra => "social/desktop-downloads.html",
                 _ when KnownRoute(path) || (audit && KnownRoute(path["/audit-portal".Length..])) => "index.html",

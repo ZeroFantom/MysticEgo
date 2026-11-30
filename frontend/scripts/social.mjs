@@ -11,6 +11,9 @@ export const roles={
   audit:{title:'Audit',description:'Личное пространство, профиль и инструменты MysticEgo.',tone:[224,142,222]}
 };
 export const publicPages={
+  game:{title:'Ether and Chaos',description:'Игровой прототип, история трёх миров и художественные материалы MysticEgo.',image:'orchestra'},
+  finance:{title:'Финансирование MysticEgo',description:'Цели пилота, модель затрат и форматы поддержки разработки.',image:'orchestra'},
+  investors:{title:'Инвесторам и партнёрам MysticEgo',description:'Проверяемые результаты, риски и этапы партнёрского пилота.',image:'orchestra'},
   license:{title:'Лицензия MysticEgo',description:'PolyForm Noncommercial 1.0.0: условия использования, полный оригинальный текст и запрос коммерческого разрешения.',image:'orchestra'},
   studio:{title:'Студия MysticEgo',description:'Независимая студия: инфраструктура MysticEgo, CloudDesk, персональный ИИ с VRM и игровой мир Ether And Chaos.',image:'orchestra'},
   developer:{title:'Разработчик MysticEgo',description:'Автор MysticEgo: C#/.NET, распределённые системы, автоматизация, настольные приложения и интеграция ИИ.',image:'orchestra'},

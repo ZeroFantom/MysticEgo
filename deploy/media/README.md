@@ -1,11 +1,20 @@
-# MysticEgo local media node
+# Локальный медиасервер MysticEgo
 
-Optional independent local MediaMTX deployment (Linux, Docker Compose v2 and OpenSSL). Not yet provisioned automatically by CloudDesk or Orchestra. Run `bash deploy/media/start-local.sh`. It generates separate random publisher/viewer credentials once and starts the pinned MediaMTX container. All exposed ports bind to loopback; no public ingress is created. Do not commit state or display its credentials on stream.
+Этот стенд позволяет одному участнику отправить видео из OBS и проверить воспроизведение в браузере на том же компьютере. Для запуска нужны Linux, Docker Compose v2 и OpenSSL.
 
-For OBS choose Custom streaming service, use `rtmp://127.0.0.1:1935/live` with publisher authentication, and the exact configured path live (depending on OBS version use server `rtmp://127.0.0.1:1935` and stream key `live` with authentication enabled). Open HLS at `http://127.0.0.1:8888/live/` or WebRTC at `http://127.0.0.1:8889/live/` with viewer credentials. Codec compatibility depends on the encoder/browser; start with H.264/AAC for HLS. Verify actual publishing and viewing before use. Stop with `docker compose -f deploy/media/compose.yaml down`. Credentials persist until deliberately rotated; the script does not silently reset them.
+## Запуск и проверка
 
-This is a one-publisher lab, not a public federation streaming endpoint. No anonymous access, no recording, no control API. For production add HTTPS/RTMPS, scoped per-user/stream short-lived authorization, quotas, firewall rules, origin checks, TURN where needed, abuse controls and bandwidth monitoring. Do not expose the lab ports directly. Actual cost of self-hosting depends on bandwidth and compute; software is free, infrastructure is not.
+1. Из корня репозитория выполните `bash deploy/media/start-local.sh`. При первом запуске скрипт создаст отдельные пароли для публикации и просмотра. Сохраните их локально.
+2. В OBS выберите пользовательский сервис вещания. Укажите сервер `rtmp://127.0.0.1:1935`, ключ потока `live` и включите авторизацию отправителя. Полный адрес потока — `rtmp://127.0.0.1:1935/live`.
+3. Начните трансляцию. Для HLS откройте `http://127.0.0.1:8888/live/`, для WebRTC — `http://127.0.0.1:8889/live/`. Введите данные зрителя. Для первой проверки HLS подойдут H.264 и AAC.
+4. Остановите стенд командой `docker compose -f deploy/media/compose.yaml down`. При следующем запуске сохранятся действующие пароли.
 
-Future group communication: self-hosted LiveKit SFU plus coturn/TURN, short-lived room tokens issued by MysticEgo Auth after participant authorization, explicit camera/microphone consent, no default recording. Keep media credentials separate from OAuth identity links; a studio cannot mint another studio's global account. Cross-studio service admission and revocation must be verified before routing user media.
+## Границы стенда
 
-References: https://mediamtx.org/docs/references/configuration-file ; https://mediamtx.org/docs/kickoff/install ; https://docs.livekit.io/transport/self-hosting/
+Порты привязаны к loopback. Анонимный просмотр, запись и управляющий API отключены. Храните файлы состояния вне Git и за пределами захвата экрана.
+
+Для публичного вещания отдельно проектируются защищённый транспорт, краткоживущие права на поток, квоты и контроль трафика. Расходы на сеть и сервер зависят от числа зрителей.
+
+Групповая связь использует отдельное направление LiveKit с TURN, разрешениями участников и отзывом доступа. Перед маршрутизацией медиа между студиями требуется проверить право каждой стороны на подключение. Автоматическое развёртывание этого локального стенда через CloudDesk или Orchestra пока не предусмотрено.
+
+[Конфигурация MediaMTX](https://mediamtx.org/docs/references/configuration-file) · [Установка MediaMTX](https://mediamtx.org/docs/kickoff/install) · [Развёртывание LiveKit](https://docs.livekit.io/transport/self-hosting/)
