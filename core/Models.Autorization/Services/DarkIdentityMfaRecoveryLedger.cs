@@ -86,6 +86,8 @@ public sealed class DarkIdentityMfaRecoveryLedger(AuthDbContext db,IDataProtecti
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true),ct);
         await db.Set<TotpEnrollment>().Where(x=>x.UserId==owner&&!x.Consumed)
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.ProtectedSeed,""),ct);
+        await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&!x.Consumed)
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
         await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);
         return true;
