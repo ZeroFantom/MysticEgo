@@ -107,5 +107,27 @@ internal static class BrowserMfaPilotSmoke
         Require(passComplete.Response.StatusCode==200&&passComplete.Response.Headers.SetCookie.ToString().Contains(BrowserSessionGateway.CookieName+"=fixture-refresh")&&
             Body(passComplete).Contains("fixture-access")&&!Body(passComplete).Contains("fixture-refresh"),"Passkey refresh token exposed");
         Console.WriteLine("Browser Passkey pilot smoke passed (exact origin, mode conflict, ceremony cookie and refresh isolation)");
+        calls=0;
+        HttpResponseMessage ManageReply(HttpRequestMessage r)
+        {
+            calls++;
+            Require(r.RequestUri!.AbsolutePath=="/api/auth/passkey/manage/list"&&r.Method==HttpMethod.Get&&
+                r.Headers.Authorization?.Scheme=="Bearer"&&r.Headers.Authorization.Parameter=="fixture-bearer"&&
+                !r.Headers.Contains("Cookie")&&!r.Headers.Contains("Origin"),"Management forwarded unexpected credentials or path");
+            return new(HttpStatusCode.OK){Content=JsonContent.Create(Array.Empty<object>())};
+        }
+        Task Manage(DefaultHttpContext c,string action)
+            =>BrowserPasskeyPilot.Manage(c,new Factory(new HttpClient(new Stub(ManageReply))),auth,origin,action);
+        var noBearer=Context("{}");await Manage(noBearer,"list");
+        Require(noBearer.Response.StatusCode==401&&calls==0,"Management accepted missing bearer");
+        var wrongOrigin=Context("{}");wrongOrigin.Request.Headers.Origin="https://foreign.invalid";
+        wrongOrigin.Request.Headers.Authorization="Bearer fixture-bearer";
+        await Manage(wrongOrigin,"begin");Require(wrongOrigin.Response.StatusCode==403&&calls==0,"Management accepted foreign POST");
+        var ownList=Context("{}",BrowserSessionGateway.CookieName+"=fixture-refresh");
+        ownList.Request.Method="GET";ownList.Request.Headers.Authorization="Bearer fixture-bearer";
+        await Manage(ownList,"list");
+        Require(ownList.Response.StatusCode==200&&calls==1&&Body(ownList)=="[]","Management list relay failed");
+        Require(!ownList.Response.Headers.ContainsKey("Set-Cookie"),"Management list changed browser session");
+        Console.WriteLine("Browser Passkey management smoke passed (fixed path, bearer and origin, no cookie forwarding)");
     }
 }
