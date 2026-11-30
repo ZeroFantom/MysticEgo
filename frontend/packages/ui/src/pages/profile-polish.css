@@ -48,3 +48,38 @@
 :root[data-theme=light][data-interface] :is(.profile-hero,.profile-edit-preview)[data-custom-cover=false]{
  background-image:linear-gradient(90deg,#161023db 0%,#17102788 38%,transparent 100%),var(--mystic-profile-art);
 }
+
+.profile-portraits {
+  border:1px solid var(--line);
+  border-radius:10px;
+  margin:0;
+  min-width:0;
+  padding:10px;
+}
+.profile-portraits legend {padding-inline:5px}
+.profile-portrait-options {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(92px,1fr));
+  gap:8px;
+}
+.profile-portrait-options button {
+  display:grid;
+  justify-items:center;
+  gap:6px;
+  padding:8px 4px;
+  min-height:44px;
+  color:var(--ink);
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:8px;
+  font:inherit;
+  cursor:pointer;
+}
+.profile-portrait-options button[aria-pressed=true] {
+  background:var(--raised);
+  border-color:var(--accent);
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
+.profile-portrait-options button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.profile-portrait-options img {display:block;border-radius:50%;object-fit:cover}
+.profile-portraits > .btn {margin-top:10px}

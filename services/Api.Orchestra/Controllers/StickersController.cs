@@ -47,6 +47,14 @@ public sealed class StickersController(NodeState state, StickerStore stickers) :
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> View(Guid id, CancellationToken ct)
     {
+        if (EtherArtCatalog.FindSticker(id) is { } builtIn)
+        {
+            var image = typeof(StickersController).Assembly.GetManifestResourceStream("MysticEgo.EtherArt.Stickers." + builtIn.File);
+            if (image is null) return NotFound();
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return File(image, "image/webp");
+        }
+
         var saved = await state.Data.GetAsync<Sticker>(id, ct);
         if (saved is null) return NotFound();
         var actor = Actor.ToString();

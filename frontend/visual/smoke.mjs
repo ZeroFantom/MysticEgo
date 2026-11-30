@@ -409,6 +409,57 @@ async function assertModalCentered(locator,viewport){
               await capture(page,prefix+'-'+route);
             });
           }
+          if(role==='orchestra'&&viewport.width===390)await check(page,prefix+'-ether-art-controls',async()=>{
+            const profilePath='**/api/v1/collective/me',messagePath='**/api/v1/collective/messages/visual-peer';
+            const stickerPath='**/api/v1/collective/stickers';
+            const portrait='/assets/ether-portrait-v1-cartographer.webp';
+            const stockId='9d60b14e-7eea-40ec-ab15-c304db815b59';
+            let avatarUrl=profile.profile.avatarUrl, sent;
+            await page.route(profilePath,async request=>{
+              if(request.request().method()==='PUT')avatarUrl=request.request().postDataJSON().avatarUrl;
+              await request.fulfill({json:{...profile,profile:{...profile.profile,avatarUrl}}});
+            });
+            await page.route(messagePath,async request=>{
+              if(request.request().method()==='POST')sent={id:'stock-sticker',sender:'visual-user',recipient:'visual-peer',
+                text:'',at:now,stickerId:request.request().postDataJSON().stickerId};
+              const body=request.request().method()==='POST'?sent:sent?[...messages,sent]:messages;
+              await request.fulfill({json:body});
+            });
+            await page.route(stickerPath,request=>request.fulfill({json:[]}));
+            try{
+              await page.goto(origin+'/profile',{waitUntil:'domcontentloaded'});
+              await page.getByRole('button',{name:'Оформление',exact:true}).click();
+              const dialog=page.getByRole('dialog',{name:'Оформление профиля'});
+              const option=dialog.getByRole('button',{name:'Картограф',exact:true});
+              await option.click();
+              assert.equal(await option.getAttribute('aria-pressed'),'true');
+              assert.equal(new URL(await dialog.locator('.profile-edit-preview img').getAttribute('src'),origin).pathname,portrait);
+              await dialog.getByRole('button',{name:'Сохранить',exact:true}).click();
+              await dialog.waitFor({state:'hidden'});
+              assert.equal(avatarUrl,portrait,'profile must persist the stable asset path');
+              await visible(page.locator('.profile-hero img[src="'+portrait+'"]'));
+              await page.reload({waitUntil:'domcontentloaded'});
+              await visible(page.locator('.profile-hero img[src="'+portrait+'"]'));
+              await noHorizontalOverflow(page);
+
+              await page.goto(origin+'/collective',{waitUntil:'domcontentloaded'});
+              await page.locator('.chat-thread').first().click();
+              const stickerButton=page.getByRole('button',{name:'Стикеры',exact:true});
+              await stickerButton.click();
+              const picker=page.locator('.sticker-picker');
+              await visible(picker);
+              assert.equal(await picker.locator('.ether-sticker-grid button').count(),6);
+              await picker.getByRole('button',{name:'Мои стикеры',exact:true}).click();
+              await visible(picker.getByText('Создать стикер',{exact:true}));
+              await picker.getByRole('button',{name:'Коты эфира',exact:true}).click();
+              await picker.getByRole('button',{name:'Привет!',exact:true}).click();
+              await visible(page.locator('.chat-message').getByRole('img',{name:'Привет!',exact:true}));
+              assert.equal(sent?.stickerId,stockId);
+              await noHorizontalOverflow(page);
+            }finally{
+              await page.unroute(profilePath);await page.unroute(messagePath);await page.unroute(stickerPath);
+            }
+          });
           if(role==='orchestra')await check(page,prefix+'-visible-interface-mcp',async()=>{
             await page.goto(origin+'/nodes');await visible(page.locator('.mystic-workspace'));
             if(viewport.width>850){
@@ -664,6 +715,19 @@ async function assertModalCentered(locator,viewport){
             await visible(page.locator('#'+target));
             if(route==='studio'){
               await visible(page.locator('#model'));await visible(page.locator('#partners'));
+              await page.locator('a[href="#ether-art"]').click();
+              assert.equal(new URL(page.url()).hash,'#ether-art');
+              const gallery=page.locator('#ether-art');
+              for(const [selector,count] of [['.ether-art-portraits img',4],['.ether-art-costumes img',3],['.ether-art-glyphs img',4]]){
+                const artwork=gallery.locator(selector);
+                assert.equal(await artwork.count(),count);
+                for(const image of await artwork.all()){
+                  await image.scrollIntoViewIfNeeded();
+                  await image.evaluate(img=>img.decode());
+                }
+              }
+              await noHorizontalOverflow(page);
+              await capture(page,prefix+'-ether-art-gallery');
               const spaces=page.locator('#spaces .landing-space-figure img');assert.equal(await spaces.count(),3);
               // Lazy images must enter the viewport before decode(), particularly on mobile.
               const images=[];

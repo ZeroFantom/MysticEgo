@@ -89,7 +89,9 @@ public sealed class SocialService(NodeState state) : ISocialService
     public async Task<object> UpdateProfile(string user,string level,ProfileEdit edit,CancellationToken ct)
     {
         if((edit.StatusText?.Length ?? 0) > 100 || edit.StatusText?.Any(char.IsControl) == true ||
-            edit.DisplayName.Length>60||edit.Bio.Length>600||!UrlOk(edit.AvatarUrl)||!UrlOk(edit.BackgroundUrl)||!UrlOk(edit.CoverUrl)||!ColorOk(edit.Accent))
+            edit.DisplayName.Length>60||edit.Bio.Length>600||
+            !(UrlOk(edit.AvatarUrl)||EtherArtCatalog.IsPortraitPath(edit.AvatarUrl))||
+            !UrlOk(edit.BackgroundUrl)||!UrlOk(edit.CoverUrl)||!ColorOk(edit.Accent))
             throw new NodeApiException(400,"Недопустимые поля профиля. Используйте HTTPS для изображений.");
         var profile=await FindProfile(user,ct)??new SocialProfile{Id=Guid.NewGuid(),UserId=user};
         profile.DisplayName=edit.DisplayName.Trim();profile.Bio=edit.Bio.Trim();profile.AvatarUrl=edit.AvatarUrl??"";

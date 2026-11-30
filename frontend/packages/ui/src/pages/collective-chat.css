@@ -124,3 +124,19 @@ button.chat-thread:active {transform:scale(.98)}
 :root[data-interface] .mystic-workspace .mystic-chats .chat-room{padding:0;margin:0;border:0;box-shadow:none;min-height:0;height:100%;background:var(--mystic-surface)}
 :root[data-interface] .mystic-workspace .mystic-chats .chat-room .chat-compose{flex:none}
 :root[data-interface] .mystic-workspace .mystic-chats .chat-room .message-list{min-height:0}
+
+.sticker-pack-menu {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.sticker-pack-menu > .btn {flex:1 1 auto;justify-content:center;min-height:40px}
+.sticker-pack-menu > .btn[aria-pressed=true] {
+  border-color:var(--accent);
+  background:var(--raised);
+  box-shadow:inset 0 -2px var(--accent);
+}
+.ether-sticker-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+.ether-sticker-grid .sticker-send {
+  min-height:58px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--raised);
+}
+.ether-sticker-grid .sticker-send:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}

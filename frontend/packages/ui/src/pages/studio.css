@@ -280,3 +280,24 @@ button.studio-button { background: transparent; color: inherit; }
 .studio-landing .landing-experience .studio-card{min-width:0;overflow-wrap:anywhere}
 
 .studio-landing .landing-experience .studio-card{display:grid;align-content:start;gap:12px;padding:clamp(18px,3vw,32px)}
+
+.ether-art h3 {margin:26px 0 12px}
+.ether-art-grid {display:grid;gap:clamp(10px,2vw,20px)}
+.ether-art-portraits {grid-template-columns:repeat(4,minmax(0,1fr))}
+.ether-art-costumes {grid-template-columns:repeat(3,minmax(0,1fr))}
+.ether-art-grid figure {min-width:0;margin:0}
+.ether-art-grid img {
+  display:block;
+  width:100%;
+  height:auto;
+  border:1px solid var(--studio-line);
+  border-radius:12px;
+  background:#100c26;
+}
+.ether-art-grid figcaption {padding:8px 0 0;font-weight:600;overflow-wrap:anywhere}
+.ether-art-glyphs {display:flex;flex-wrap:wrap;gap:8px 18px;padding:0;margin:0;list-style:none}
+.ether-art-glyphs li {display:flex;align-items:center;gap:8px;min-height:44px}
+.ether-art-glyphs img {border-radius:6px}
+@media(max-width:640px){
+  .ether-art-portraits,.ether-art-costumes {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -1,11 +1,20 @@
 import {useEffect,useState} from 'react';
 import {ImagePlus,Sparkles,Sticker as StickerIcon,Trash2} from 'lucide-react';
 import {useApp,useRemote} from '../app/context';
+import {useLocale} from '../app/presentation';
+import {etherStickers,findEtherSticker} from '../art/ether/catalog';
 import {ErrorBanner} from './primitives';
 import {createSticker,stickerAccents,type StickerAccent} from './createSticker';
 type Sticker={id:string;title:string;width:number;height:number};
 
 export function StickerImage({id,title='Стикер'}:{id:string;title?:string}){
+  const t=useLocale();
+  const sticker=findEtherSticker(id);
+  return sticker?<img className="sticker-image" src={sticker.src} alt={t(sticker.title)} draggable={false}/>:
+    <PersonalStickerImage id={id} title={title}/>;
+}
+
+function PersonalStickerImage({id,title}:{id:string;title:string}){
   const {session}=useApp();
   const [objectUrl,setObjectUrl]=useState('');
   useEffect(()=>{
@@ -23,7 +32,26 @@ export function StickerImage({id,title='Стикер'}:{id:string;title?:string}
   return objectUrl?<img className="sticker-image" src={objectUrl} alt={title} draggable={false}/>:<StickerIcon className="sticker-placeholder" aria-label={title}/>;
 }
 
-export function StickerPicker({send}:{send:(id:string)=>void}){
+type SendSticker = {send:(id:string)=>void};
+
+export function StickerPicker({send}:SendSticker){
+  const t=useLocale();
+  const [pack,setPack]=useState<'ether'|'personal'>('ether');
+  return <section className="sticker-picker" aria-label={t('Стикеры')}>
+    <div className="sticker-pack-menu" role="group" aria-label={t('Наборы стикеров')}>
+      <button type="button" className="btn secondary" aria-pressed={pack==='ether'} onClick={()=>setPack('ether')}>{t('Коты эфира')}</button>
+      <button type="button" className="btn secondary" aria-pressed={pack==='personal'} onClick={()=>setPack('personal')}>{t('Мои стикеры')}</button>
+    </div>
+    {pack==='ether'?<div className="sticker-grid ether-sticker-grid">
+      {etherStickers.map(item=><button key={item.id} type="button" className="sticker-send"
+          aria-label={t(item.title)} title={t(item.title)} onClick={()=>send(item.id)}>
+        <img className="sticker-image" src={item.src} alt="" draggable={false}/>
+      </button>)}
+    </div>:<PersonalStickerLibrary send={send}/>}
+  </section>;
+}
+
+function PersonalStickerLibrary({send}:SendSticker){
   const {api,session}=useApp();
   const data=useRemote(()=>api.request<Sticker[]>('/collective/stickers'),[api]);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -54,8 +82,8 @@ export function StickerPicker({send}:{send:(id:string)=>void}){
     try{await api.request('/collective/stickers/'+id,{method:'DELETE'});data.reload()}
     catch(error){setError(String(error))}
   }
-  return <section className="sticker-picker" aria-label="Мои стикеры">
-    <div className="row-actions"><strong>Мои стикеры</strong><label className="btn secondary" title="Добавить стикер"><ImagePlus size={16}/> Добавить
+  return <div className="personal-sticker-library">
+    <div className="row-actions"><label className="btn secondary" title="Добавить стикер"><ImagePlus size={16}/> Добавить
       <input aria-label="Добавить стикер" accept="image/png,image/webp,image/gif" type="file" disabled={busy} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void upload(async()=>file)}}/></label></div>
     <details className="sticker-workshop">
       <summary><Sparkles size={15} aria-hidden="true"/> Создать стикер</summary>
@@ -86,5 +114,5 @@ export function StickerPicker({send}:{send:(id:string)=>void}){
       <button type="button" className="sticker-send" aria-label={'Отправить '+item.title} onClick={()=>send(item.id)}><StickerImage id={item.id} title={item.title}/></button>
       <button type="button" className="icon-btn" aria-label={'Удалить '+item.title} onClick={()=>void remove(item.id)}><Trash2 size={12}/></button>
     </article>)}</div>
-  </section>;
+  </div>;
 }
