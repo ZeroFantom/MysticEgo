@@ -3,11 +3,12 @@ import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {VRMAnimationLoaderPlugin,createVRMAnimationClip} from '@pixiv/three-vrm-animation';
 import type {VRM,VRMHumanBoneName} from '@pixiv/three-vrm';
+import {avatarResourceUrl} from './avatarResourceUrl';
 
 export type ClipAsset={url:string;extension:string};
 function localFiles(rootUrl:string){
  const manager=new THREE.LoadingManager();
- manager.setURLModifier(url=>url===rootUrl||url.startsWith('blob:')||url.startsWith('data:')?url:'data:application/octet-stream,');
+ manager.setURLModifier(url=>avatarResourceUrl(rootUrl,url));
  return manager;
 }
 const humanoid:Record<string,VRMHumanBoneName>={
