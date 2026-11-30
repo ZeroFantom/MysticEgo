@@ -102,6 +102,7 @@ app.whenReady().then(()=>{
  });
  ipcMain.handle('login',e=>{check(e);const env=processEnvironment();delete env.GH_PROMPT_DISABLED;return openTerminal(windowsTool('gh'),['auth','login','--hostname','github.com','--git-protocol','https','--web'],env);});
  ipcMain.handle('orchestraPanel',e=>{check(e);return shell.openExternal('https://orchestra.isdarkline.ru/');});
+  ipcMain.handle('accountSecurity',e=>{check(e);return shell.openExternal('https://orchestra.isdarkline.ru/account-security');});
  ipcMain.handle('cloudConsole',e=>{check(e);return shell.openExternal('https://timeweb.cloud/my/');});
  ipcMain.handle('portal',e=>{check(e);return shell.openExternal('https://timeweb.cloud/my/api-keys');});
  ipcMain.handle('script',async e=>{check(e);const r=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Bash',extensions:['sh']}]});return r.canceled?'':r.filePaths[0];});
