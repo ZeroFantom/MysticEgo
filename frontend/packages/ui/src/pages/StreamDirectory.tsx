@@ -20,7 +20,7 @@ export function StreamDirectory(){
  async function publish(e:FormEvent){
   e.preventDefault();if(busy||!consent||mine.value?.moderationBlocked||!mine.value||mine.error)return;
   setBusy(true);setError('');
-  try{await api.request<Own>(route+'/mine',{method:'PUT',body:JSON.stringify({provider,channel:channel.trim(),title:title.trim()})});setConsent(false);mine.reload();listings.reload()}
+  try{await api.request<Own>(route+'/mine',{method:'PUT',body:JSON.stringify({provider,channel:channel.trim(),title:title.trim(),consent:true})});setConsent(false);mine.reload();listings.reload()}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function unpublish(){
