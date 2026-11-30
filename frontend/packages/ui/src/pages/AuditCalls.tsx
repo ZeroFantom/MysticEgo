@@ -112,7 +112,7 @@ export function AuditCalls(){
    await pc.setLocalDescription(call.incoming?await pc.createAnswer():await pc.createOffer());await gather(pc);
    if(active.current!==m||generation.current!==epoch)return;
    await api.request(root+'/'+id+'/signal',{method:'POST',body:JSON.stringify({type:call.incoming?'answer':'offer',sdp:pc.localDescription?.sdp})});
-   setConnection('Ожидаем медиасоединение');status.reload();
+   if(active.current===m)setConnection(pc.connectionState==='connected'?'connected':'Ожидаем медиасоединение');status.reload();
   }catch(e){if(generation.current===epoch){cleanup();setConnection('');setError(String(e));void api.request(root+'/'+id+'/end',{method:'POST'}).catch(()=>{});status.reload()}else{pc?.close();media?.getTracks().forEach(t=>t.stop())}}
   finally{setBusy(false)}
  }
@@ -139,7 +139,7 @@ export function AuditCalls(){
      {call.kind==='video'&&<><button className="btn secondary" disabled={sharing||shareBusy} onClick={()=>{const next=!cameraOff;active.current?.stream.getVideoTracks().forEach(t=>t.enabled=!next);setCameraOff(next)}}>{cameraOff?'Включить камеру':'Выключить камеру'}</button>
      {sharing?<div role="status" className="stack"><strong>Демонстрация экрана активна</strong><button className="btn" disabled={shareBusy} onClick={()=>{const m=active.current;if(m)void stopShare(m)}}>Остановить демонстрацию</button></div>:<><button className="btn secondary" disabled={shareBusy||connection!=='connected'||!navigator.mediaDevices?.getDisplayMedia} onClick={()=>void startShare()}>Поделиться экраном</button><p className="footnote">Выберите окно или экран в системном диалоге. Звук экрана не передаётся, камера после завершения остаётся выключенной. Если браузер не поддерживает захват, кнопка недоступна.</p></>}</>}</>}
     </>}
-    <button className="btn secondary" onClick={()=>{cleanup();void command('/'+call.id+'/end')}} disabled={busy}>{call.phase==='ringing'&&call.incoming?'Отклонить':'Завершить'}</button>
+    <button className="btn secondary" onClick={()=>{cleanup();setSharing(false);setShareBusy(false);setConnection('');void command('/'+call.id+'/end')}} disabled={busy}>{call.phase==='ringing'&&call.incoming?'Отклонить':'Завершить'}</button>
    </div>:<p>Нет активных звонков.</p>}
   </Panel>
   <Panel title="Позвонить контакту">
