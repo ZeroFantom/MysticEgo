@@ -26,6 +26,7 @@ await BrowserMfaPilotSmoke.Run();
 NodeJwtTrustSmoke.Run();
 ScopedPeerAdmissionSmoke.Run();
 await IdentityOperationsClientSmoke.Run();
+await IdentityOperationsControllerSmoke.Run();
 FundingLedgerSmoke.Run();
 CreatorFundingSmoke.Run();
 await YooPaymentSmoke.Run();
