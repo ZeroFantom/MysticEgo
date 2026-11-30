@@ -68,7 +68,7 @@ public static class BrowserMfaPilot
         if(action=="cancel")
         {c.Response.Cookies.Delete(ChallengeCookie,ChallengeOptions());c.Response.StatusCode=204;return;}
         // Do not replace an existing host-wide session or pending browser challenge.
-        if(c.Request.Cookies.ContainsKey(BrowserSessionGateway.CookieName))
+        if(c.Request.Cookies.ContainsKey(BrowserSessionGateway.CookieName)||c.Request.Cookies.ContainsKey(BrowserPasskeyPilot.CookieName))
         {c.Response.StatusCode=409;return;}
         var challenge=c.Request.Cookies[ChallengeCookie];
         using var timer=CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted);
