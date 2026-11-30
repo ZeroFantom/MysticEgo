@@ -12,8 +12,19 @@ public sealed class EligibilityEngine(AuthDbContext db,IKycProvider kyc,IAgeEvid
     public const string GameEnter="game.enter",FinanceInitiate="finance.initiate";
     public enum Result { Denied, Allowed }
     private static DateTime Normalize(DateTime utc)=>new(utc.Ticks-utc.Ticks%10,DateTimeKind.Utc);
-    private sealed record Identity(Guid PersonId,Guid AttemptId,long Revision,long EvidenceVersion,
-        string Reference,DateTime ObservedUtc,DateTime StateUntil,DateTime DecisionUntil);
+    // Member-init projection permits EF to compose the final SQL predicate; a positional
+    // record constructor is not a translatable member projection on both providers.
+    private sealed class Identity
+    {
+        public Guid PersonId { get; init; }
+        public Guid AttemptId { get; init; }
+        public long Revision { get; init; }
+        public long EvidenceVersion { get; init; }
+        public string Reference { get; init; } = "";
+        public DateTime ObservedUtc { get; init; }
+        public DateTime StateUntil { get; init; }
+        public DateTime DecisionUntil { get; init; }
+    }
     private static bool ValidPolicy(string capability,EligibilityPolicy p)=>
         p.Capability==capability&&p.Revision>0&&p.AgePolicyRevision>0&&p.MinimumAge is >=1 and <=120&&
         !string.IsNullOrWhiteSpace(p.Region)&&p.Region.Length<=32&&
@@ -30,8 +41,9 @@ public sealed class EligibilityEngine(AuthDbContext db,IKycProvider kyc,IAgeEvid
             e.UserId==user&&e.ProviderId==kyc.ProviderId&&e.Version==d.EvidenceVersion&&e.Version>0&&
             e.Outcome==(int)KycProviderOutcome.Approved&&e.ObservedUtc!=null&&e.ObservedUtc<=now&&
             e.ObservedUtc<e.SessionExpiresUtc&&e.ReconciledUtc<=now
-        select new Identity(b.PersonId,s.AttemptId,s.Revision,e.Version,e.ProviderReference,e.ObservedUtc!.Value,
-            s.VerifiedUntilUtc!.Value,d.ValidUntilUtc);
+        select new Identity{PersonId=b.PersonId,AttemptId=s.AttemptId,Revision=s.Revision,EvidenceVersion=e.Version,
+            Reference=e.ProviderReference,ObservedUtc=e.ObservedUtc!.Value,StateUntil=s.VerifiedUntilUtc!.Value,
+            DecisionUntil=d.ValidUntilUtc};
 
     private IQueryable<PersonAgeEvidence> Ages(Guid person,EligibilityPolicy p,DateTime now)=>
         db.Set<PersonAgeEvidence>().AsNoTracking().Where(a=>a.PersonId==person&&a.Threshold==p.MinimumAge&&
@@ -75,11 +87,12 @@ public sealed class EligibilityEngine(AuthDbContext db,IKycProvider kyc,IAgeEvid
 
             // Single final database query checks the same identity and age versions after external reads.
             now=Normalize(end.UtcDateTime);
+            var matchingAges=Ages(identity.PersonId,p,now).Where(a=>a.Version==storedAge.Version&&
+                a.EvidenceId==storedAge.EvidenceId&&a.IssuedUtc==storedAge.IssuedUtc&&a.ExpiresUtc==storedAge.ExpiresUtc);
             var valid=await Identities(user,now).Where(i=>i.PersonId==identity.PersonId&&i.AttemptId==identity.AttemptId&&
                 i.Revision==identity.Revision&&i.EvidenceVersion==identity.EvidenceVersion&&i.Reference==identity.Reference&&
                 i.ObservedUtc==identity.ObservedUtc&&i.StateUntil==identity.StateUntil&&i.DecisionUntil==identity.DecisionUntil&&
-                Ages(identity.PersonId,p,now).Any(a=>a.Version==storedAge.Version&&a.EvidenceId==storedAge.EvidenceId&&
-                    a.IssuedUtc==storedAge.IssuedUtc&&a.ExpiresUtc==storedAge.ExpiresUtc)).AnyAsync(ct);
+                matchingAges.Any()).AnyAsync(ct);
             return valid?Result.Allowed:Result.Denied;
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}

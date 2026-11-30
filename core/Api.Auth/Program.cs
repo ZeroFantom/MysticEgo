@@ -133,6 +133,7 @@ public static class Program
         MfaPilotApi.Map(app);
         PasskeyPilotApi.Map(app);
         MfaStatusApi.Map(app);
+        KycStatusPilotApi.Map(app);
         app.MapControllers();
         app.MapAuditRegistration();
         // Public metadata only. Never accepts or returns a password.

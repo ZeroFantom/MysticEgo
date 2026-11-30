@@ -39,6 +39,9 @@ internal static class MfaHttpSmoke
             var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{
+                ["Authorization:KycStatusPilot:Enabled"]="true",
+                ["Authorization:KycStatusPilot:Accounts:0"]=owner.Id.ToString(),
+                ["Authorization:KycStatusPilot:Accounts:1"]=manageOwner.Id.ToString(),
                 ["Authorization:PasskeyPilot:Enabled"]="true",
                 ["Authorization:PasskeyPilot:Realm"]=realm,
                 ["Authorization:PasskeyPilot:Origin"]=passOrigin,
@@ -65,6 +68,7 @@ internal static class MfaHttpSmoke
             app.UseAuthentication();
             app.UseAuthorization();
             Api.Auth.MfaStatusApi.Map(app);
+            if(!Api.Auth.KycStatusPilotApi.Map(app))throw new Exception("KYC status pilot was not mapped");
             if(!Api.Auth.MfaPilotApi.Map(app))throw new Exception("MFA pilot was not mapped");
             if(!Api.Auth.PasskeyPilotApi.Map(app))throw new Exception("Passkey pilot not mapped");
             string excludedChallenge,manageToken;
@@ -90,6 +94,8 @@ internal static class MfaHttpSmoke
                 db.RefreshTokens.Add(new RefreshToken{UserId=passOwner.Id,SessionId=passSid,Token=Guid.NewGuid().ToString("N"),
                     ExpiresAt=DateTime.UtcNow.AddDays(1)});
                 await db.SaveChangesAsync();
+                if(await new KycLifecycleLedger(db).StartAsync(manageOwner.Id,0,DateTime.UtcNow,default)==null)
+                    throw new Exception("KYC status fixture missing");
                 var setupTime=DateTimeOffset.UtcNow.AddMinutes(-6);
                 var passLedger=new PasskeyLedger(db,hasher,realm,passOrigin);
                 var registration=await passLedger.BeginAsync(passOwner.Id,passSid,password,true,setupTime,default)
@@ -145,6 +151,29 @@ internal static class MfaHttpSmoke
                     state.RootElement.GetProperty("enrollmentAvailable").GetBoolean()==false&&
                     state.RootElement.EnumerateObject().Count()==2,"MFA status exposed unexpected state");
             }
+            using(var anonymous=await client.GetAsync("/api/auth/kyc/status"))
+                Require(anonymous.StatusCode==HttpStatusCode.Unauthorized,"Anonymous KYC status accepted");
+            async Task<HttpResponseMessage> KycStatus(string token,string path="/api/auth/kyc/status",bool forwarded=false)
+            {
+                using var req=new HttpRequestMessage(HttpMethod.Get,path);
+                req.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
+                if(forwarded)req.Headers.Add("X-Forwarded-Host","foreign.invalid");
+                return await client.SendAsync(req);
+            }
+            foreach(var pair in new[]{(Token:session.RootElement.GetProperty("accessToken").GetString()!,State:"not-started"),
+                (Token:manageToken,State:"pending")})
+            {
+                using var response=await KycStatus(pair.Token);
+                Require(response.IsSuccessStatusCode&&response.Headers.CacheControl?.NoStore==true,"KYC status unavailable");
+                using var state=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Require(state.RootElement.GetProperty("state").GetString()==pair.State&&
+                    !state.RootElement.GetProperty("verificationAvailable").GetBoolean()&&
+                    state.RootElement.EnumerateObject().Count()==2,"KYC status leaked data or crossed accounts");
+            }
+            using(var rejected=await KycStatus(manageToken,"/api/auth/kyc/status?userId="+owner.Id))
+                Require(rejected.StatusCode==HttpStatusCode.BadRequest,"KYC status accepted user selector");
+            using(var rejected=await KycStatus(manageToken,forwarded:true))
+                Require(rejected.StatusCode==HttpStatusCode.NotFound,"Forwarded KYC status accepted");
             using(var rejected=await client.PostAsJsonAsync("/api/auth/passkey/login/begin",new{login=excluded.Login}))
                 Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Excluded account began passkey HTTP login");
             using(var request=new HttpRequestMessage(HttpMethod.Post,"/api/auth/passkey/login/begin"))
@@ -236,6 +265,8 @@ internal static class MfaHttpSmoke
                 Require(revoked.StatusCode==HttpStatusCode.NoContent,"Passkey management revoke failed");
             using(var rejected=await Manage("list",manageToken))
                 Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Revoked session still accessed passkey management");
+            using(var rejected=await KycStatus(manageToken))
+                Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Revoked session accessed KYC status");
             Console.WriteLine("Passkey management HTTP smoke passed (own list, registration, replay, revocation and live session)");
             await app.StopAsync();
             Console.WriteLine("MFA HTTP smoke passed (local gate, account allowlist, password budget, no early tokens, completion and replay)");
