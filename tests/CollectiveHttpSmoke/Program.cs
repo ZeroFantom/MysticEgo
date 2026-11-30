@@ -144,7 +144,16 @@ try{
  var me=await Read("me");
  Check(me.GetProperty("profile").GetProperty("id").GetGuid()==actor,"profile identity");
  Check(me.GetProperty("game").GetProperty("level").GetInt32()==1,"real game progress");
+ var player=await Read("players/"+actor);
+ Check(player.GetProperty("id").GetGuid()==actor&&player.GetProperty("level").GetInt32()==me.GetProperty("game").GetProperty("level").GetInt32()&&!player.TryGetProperty("login",out _)&&!player.TryGetProperty("phone",out _),"minimal real player card");
  var store=app.Services.GetRequiredService<NodeState>().Data;
+ var privatePlayer=new SocialProfile{Id=other,AccountId=other,UserId=other.ToString(),GameNickname="Private fixture",Discoverable=false};
+ await store.PutAsync(privatePlayer);
+ using(var denied=await http.GetAsync(route+"players/"+other))Check(denied.StatusCode==System.Net.HttpStatusCode.NotFound,"private player hidden");
+ privatePlayer.Discoverable=true;await store.PutAsync(privatePlayer);
+ var publicPlayer=await Read("players/"+other);
+ Check(publicPlayer.GetProperty("id").GetGuid()==other&&publicPlayer.GetProperty("rank").ValueKind==JsonValueKind.Null&&publicPlayer.GetProperty("level").ValueKind==JsonValueKind.Null,"no fabricated progress for new account");
+
  await store.PutAsync(new SocialNotification{Id=Guid.NewGuid(),Recipient=actor.ToString(),Text="mine"});
  await store.PutAsync(new SocialNotification{Id=Guid.NewGuid(),Recipient=other.ToString(),Text="private"});
  var notices=await Read("notifications");
