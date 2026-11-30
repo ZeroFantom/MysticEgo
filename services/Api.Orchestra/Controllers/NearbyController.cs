@@ -110,6 +110,11 @@ public sealed class NearbyController(NearbyRooms rooms,SocialService social):Con
     public sealed record TextInput(string Alias,string Text);
     public sealed record RevealInput(string Alias,bool RevealNickname);
     [HttpGet,SkipTool]public IActionResult Read()=>Actor() is Guid id?Ok(rooms.Read(id)):Forbid();
+    [HttpGet("notice"),SkipTool]public IActionResult Notice(){
+        if(Actor() is not Guid id)return Forbid();
+        var room=rooms.Read(id).Room;
+        return Ok(new {room=room is null?null:new {room.Kind,room.Label,room.Expires,room.Participants}});
+    }
     [HttpPost("preference"),SkipTool,RequestSizeLimit(1024)]public IActionResult Preference(OptIn input)
         =>Actor() is Guid id?(rooms.SetEnabled(id,input.Enabled)?NoContent():Conflict()):Forbid();
     [HttpPost("renew"),SkipTool,RequestSizeLimit(2048)]public IActionResult Renew(NearbyProof.Ticket input)
