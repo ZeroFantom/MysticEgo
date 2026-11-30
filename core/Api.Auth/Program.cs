@@ -136,6 +136,27 @@ public static class Program
         app.MapGet("/api/auth/credential-policy", (Models.Autorization.Configuration.AuthorizationOptions options) =>
             Results.Ok(Models.Autorization.Security.CredentialPolicy.Describe(options.PasswordPolicy))).AllowAnonymous();
 
+        if(app.Configuration.GetValue<bool>("Authorization:WorkloadTrust:Enabled"))
+        {
+            var jwt=app.Services.GetRequiredService<Models.Autorization.Configuration.JwtOptions>();
+            var grants=app.Configuration.GetSection("Authorization:WorkloadTrust:Grants").Get<WorkloadGrant[]>()??[];
+            var trust=new WorkloadTrust(jwt,grants);
+            app.MapPost("/api/auth/workloads/token",async (HttpContext context,WorkloadProof proof,
+                Models.Autorization.Data.AuthDbContext db,CancellationToken ct)=>
+            {
+                context.Response.Headers.CacheControl="no-store";
+                var issued=await trust.ExchangeAsync(db,proof,DateTimeOffset.UtcNow,ct);
+                if(issued is null)
+                {
+                    app.Logger.LogWarning("auth.workload.exchange.rejected");
+                    return (IResult)Results.Unauthorized();
+                }
+                app.Logger.LogInformation("auth.workload.exchange.succeeded");
+                return Results.Ok(issued);
+            }).AllowAnonymous().RequireRateLimiting("auth-sensitive")
+              .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192));
+        }
+
         var publicationPath=app.Configuration["Authorization:TrustPublication:PackagePath"];
         var provisionerPath=app.Configuration["Authorization:TrustPublication:ProvisionerPublicKeyPath"];
         if(!string.IsNullOrWhiteSpace(publicationPath)||!string.IsNullOrWhiteSpace(provisionerPath))
