@@ -32,11 +32,14 @@ public sealed class WorkloadTrust
 
     public WorkloadTrust(JwtOptions jwt,IEnumerable<WorkloadGrant> configured)
     {
-        if(!jwt.EnableKeyRing||string.IsNullOrWhiteSpace(jwt.PrivateKeyPath)||!Label(jwt.Issuer,256))
+        if(!jwt.EnableKeyRing||string.IsNullOrWhiteSpace(jwt.PrivateKeyPath)||!Label(jwt.Issuer,256)||
+            string.IsNullOrWhiteSpace(jwt.Audience)||jwt.Audience.StartsWith("mysticego.service.",StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Workload proof requires RSA ring signing and an explicit issuer");
         _=JwtSigningKeys.SigningKey(jwt);
         this.jwt=jwt;
         var fingerprints=new HashSet<string>(StringComparer.Ordinal);
+        var signingKeys=new[]{jwt.PublicKeyPath!}.Concat(jwt.AdditionalPublicKeyPaths)
+            .Select(path=>JwtSigningKeys.ParsePublic(File.ReadAllText(path)).KeyId).ToHashSet(StringComparer.Ordinal);
         foreach(var item in configured)
         {
             if(grants.Count>=256||item.IdentityId==Guid.Empty||!AudienceValid(item.Audience)||
@@ -48,7 +51,7 @@ public sealed class WorkloadTrust
             if(!fingerprints.Add(key.KeyId)||!grants.TryAdd(item.IdentityId,new(key.Parameters,item.Audience,
                 new HashSet<string>(item.Scopes,StringComparer.Ordinal))))
                 throw new InvalidOperationException("Duplicate workload identity or public key");
-            if(key.KeyId==JwtSigningKeys.ParsePublic(File.ReadAllText(jwt.PublicKeyPath!)).KeyId)
+            if(signingKeys.Contains(key.KeyId))
                 throw new InvalidOperationException("Workload and Auth signing keys must differ");
         }
         if(grants.Count==0)throw new InvalidOperationException("Workload grants are empty");
@@ -109,14 +112,16 @@ public sealed class WorkloadTrust
     public static Guid? Validate(string token,JwtOptions publicTrust,string audience,string scope)
     {
         if(!publicTrust.EnableKeyRing||!AudienceValid(audience)||!Label(scope,80)||
-           !string.IsNullOrWhiteSpace(publicTrust.PrivateKeyPath)||audience==publicTrust.Audience)return null;
+           !string.IsNullOrWhiteSpace(publicTrust.PrivateKeyPath)||string.IsNullOrWhiteSpace(publicTrust.Audience)||
+           publicTrust.Audience.StartsWith("mysticego.service.",StringComparison.OrdinalIgnoreCase))return null;
         try
         {
             var parameters=JwtSigningKeys.ValidationParameters(publicTrust);
             parameters.ValidAudience=audience;
             parameters.ClockSkew=TimeSpan.FromSeconds(5);
             parameters.IgnoreTrailingSlashWhenValidatingAudience=false;
-            var principal=new JwtSecurityTokenHandler{MapInboundClaims=false}.ValidateToken(token,parameters,out _);
+            var principal=new JwtSecurityTokenHandler{MapInboundClaims=false}.ValidateToken(token,parameters,out var validated);
+            if(validated is not JwtSecurityToken jwtToken||jwtToken.Audiences.Count()!=1||jwtToken.Audiences.Single()!=audience)return null;
             string? One(string name)
             {
                 var values=principal.FindAll(name).ToArray();
