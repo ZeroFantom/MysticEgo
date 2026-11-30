@@ -36,6 +36,21 @@ public sealed class PaymentOrderBook
             payments.Add(paymentId,orderId);orders[orderId]=row with{PaymentId=paymentId};return ImportResult.Added;
         }
     }
+    public PaymentOrderStatus[] Snapshot(){lock(gate)return orders.Values.ToArray();}
+    // Persisted state is trusted storage, never a client payload.
+    public static PaymentOrderBook Restore(PaymentOrderStatus[] rows)
+    {
+        if(rows is null||rows.Length>Limit)throw new InvalidOperationException("Invalid payment order snapshot");
+        var book=new PaymentOrderBook();
+        foreach(var row in rows){
+            if(row is null||book.Create(row.Order)!=ImportResult.Added||
+               row.PaymentId is Guid id&&book.Bind(row.Order.Owner,row.Order.Id,id)!=ImportResult.Added||
+               row.Verified&&row.PaymentId is null)throw new InvalidOperationException("Invalid stored payment order");
+            if(row.Verified&&book.Confirm(row.Order.Owner,new(row.PaymentId!.Value,row.Order.Id,row.Order.Amount,row.Order.Test))!=ImportResult.Added)
+                throw new InvalidOperationException("Invalid stored verification");
+        }
+        return book;
+    }
     public PaymentOrderStatus? Find(Guid owner,Guid orderId)
     {
         lock(gate)return orders.TryGetValue(orderId,out var row)&&row.Order.Owner==owner?row:null;
