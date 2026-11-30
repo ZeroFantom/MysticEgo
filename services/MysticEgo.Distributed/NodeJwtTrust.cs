@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Models.Autorization.Configuration;
 using Models.Autorization.Security;
@@ -16,9 +17,12 @@ public static class NodeJwtTrust
         var options=new JwtOptions();
         configuration.GetSection("Authorization:Jwt").Bind(options);
         var manifestPath=configuration["Node:JwtPublicTrustManifestPath"];
+        var rootPath=configuration["Node:JwtTrustProvisionerPublicKeyPath"];
+        var cachePath=configuration["Node:JwtSignedTrustCachePath"];
+        var remote=!string.IsNullOrWhiteSpace(rootPath)||!string.IsNullOrWhiteSpace(cachePath);
         if(!options.EnableKeyRing)
         {
-            if(!string.IsNullOrWhiteSpace(manifestPath))
+            if(!string.IsNullOrWhiteSpace(manifestPath)||remote)
                 throw new InvalidOperationException("Public trust manifest requires enabled RSA key ring");
             return;
         }
@@ -26,7 +30,21 @@ public static class NodeJwtTrust
             throw new InvalidOperationException("Resource node must not hold an Auth signing key");
         // Validate configuration before starting the node.
         var trust=JwtSigningKeys.ValidationParameters(options);
-        if(!string.IsNullOrWhiteSpace(manifestPath))
+        if(remote)
+        {
+            if(!string.IsNullOrWhiteSpace(manifestPath)||string.IsNullOrWhiteSpace(rootPath)||string.IsNullOrWhiteSpace(cachePath)||
+               !Path.IsPathFullyQualified(rootPath))
+                throw new InvalidOperationException("Invalid or conflicting signed trust configuration");
+            var origin=LiveAccountSession.Endpoint(configuration["Node:AuthUrl"]??"");
+            var endpoint=new Uri(origin,"/api/auth/trust/publication");
+            var signed=new SignedPublicTrust(File.ReadAllText(rootPath),options.Issuer,options.Audience,cachePath);
+            trust.IssuerSigningKeyResolver=(_,_,kid,_)=>signed.Resolve(kid);
+            services.AddHttpClient("mysticego-public-trust",client=>client.Timeout=TimeSpan.FromSeconds(5))
+                .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+            services.AddHostedService(sp=>new PublicTrustPuller(signed,sp.GetRequiredService<IHttpClientFactory>(),endpoint,
+                sp.GetRequiredService<ILogger<PublicTrustPuller>>()));
+        }
+        else if(!string.IsNullOrWhiteSpace(manifestPath))
         {
             var manifest=new RsaPublicTrustManifest(manifestPath);
             trust.IssuerSigningKeyResolver=(_,_,kid,_)=>manifest.Resolve(kid);
