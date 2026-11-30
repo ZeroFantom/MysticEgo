@@ -55,6 +55,16 @@ builder.Services.AddSingleton<ManagedNetwork>();
 builder.Services.AddHttpClient("mysticego-live-workload",client=>client.Timeout=TimeSpan.FromSeconds(3))
     .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
 builder.Services.AddSingleton<DevelopmentTeam>();
+if(builder.Configuration.GetValue<bool>("IdentityOperations:Enabled"))
+{
+    if(!builder.Environment.IsDevelopment()||!BrowserMfaPilot.IsLocalOrigin(builder.Configuration["BrowserSession:Origin"])||
+        !BrowserMfaPilot.IsLocalAuth(builder.Configuration["Node:AuthUrl"])||
+        !Guid.TryParse(builder.Configuration["DevelopmentTeam:OwnerId"],out var operationsOwner)||operationsOwner==Guid.Empty)
+        throw new InvalidOperationException("Identity operations requires explicit local Development owner");
+    builder.Services.AddHttpClient(IdentityOperationsClient.HttpClientName,c=>c.Timeout=TimeSpan.FromSeconds(5))
+        .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+    builder.Services.AddSingleton<IdentityOperationsClient>();
+}
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.MerchantAssignmentStore(sp.GetRequiredService<NodeState>().Data));
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.PaymentOrderPersistence(sp.GetRequiredService<NodeState>().Data));
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.FundingPersistence(sp.GetRequiredService<NodeState>().Data));

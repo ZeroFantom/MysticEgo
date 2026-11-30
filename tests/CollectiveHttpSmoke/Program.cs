@@ -25,6 +25,7 @@ await LiveAccountSessionSmoke.Run();
 await BrowserMfaPilotSmoke.Run();
 NodeJwtTrustSmoke.Run();
 ScopedPeerAdmissionSmoke.Run();
+await IdentityOperationsClientSmoke.Run();
 FundingLedgerSmoke.Run();
 CreatorFundingSmoke.Run();
 await YooPaymentSmoke.Run();
