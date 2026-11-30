@@ -72,5 +72,40 @@ internal static class BrowserMfaPilotSmoke
         var cancel=Context("{}",BrowserMfaPilot.ChallengeCookie+"="+challenge);
         await Invoke(cancel,"cancel");Require(cancel.Response.StatusCode==204&&calls==2,"Cancel contacted Auth");
         Console.WriteLine("Browser MFA pilot smoke passed (local HTTPS/origin, challenge cookie, refresh isolation and account switch protection)");
+        var passId=Guid.NewGuid();
+        calls=0;
+        HttpResponseMessage PassReply(HttpRequestMessage r)
+        {
+            calls++;
+            Require(r.RequestUri!.Host=="127.0.0.1"&&!r.Headers.Contains("Origin")&&!r.Headers.Contains("Cookie"),"Passkey forwarded browser credentials");
+            if(r.RequestUri.AbsolutePath.EndsWith("/begin"))
+                return new(HttpStatusCode.OK){Content=JsonContent.Create(new{challenge=passId,expiresInSeconds=120,
+                    options=new{rpId="localhost",userVerification="required",challenge="fixture-webauthn"}})};
+            using var json=JsonDocument.Parse(r.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            Require(json.RootElement.GetProperty("challenge").GetGuid()==passId&&
+                json.RootElement.GetProperty("assertion").GetProperty("id").GetString()=="fixture",
+                "Passkey upstream binding lost");
+            return new(HttpStatusCode.OK){Content=JsonContent.Create(new{accessToken="fixture-access",refreshToken="fixture-refresh"})};
+        }
+        Task Pass(DefaultHttpContext c,string action)
+            =>BrowserPasskeyPilot.Handle(c,new Factory(new HttpClient(new Stub(PassReply))),auth,origin,action);
+        var passBad=Context("{}");passBad.Request.Headers.Origin="https://foreign.invalid";
+        await Pass(passBad,"begin");Require(passBad.Response.StatusCode==403&&calls==0,"Foreign Passkey origin accepted");
+        var passConflict=Context("{\"login\":\"fixture\"}",BrowserMfaPilot.ChallengeCookie+"="+challenge);
+        await Pass(passConflict,"begin");Require(passConflict.Response.StatusCode==409&&calls==0,"Concurrent MFA mode accepted");
+        var passBegin=Context("{\"login\":\"fixture\"}");
+        await Pass(passBegin,"begin");
+        var passCookies=passBegin.Response.Headers.SetCookie.ToString();
+        Require(passBegin.Response.StatusCode==200&&passCookies.Contains(BrowserPasskeyPilot.CookieName+"="+passId.ToString("D"))&&
+            passCookies.Contains("httponly",StringComparison.OrdinalIgnoreCase)&&passCookies.Contains("secure",StringComparison.OrdinalIgnoreCase)&&
+            !Body(passBegin).Contains(passId.ToString("D"))&&Body(passBegin).Contains("fixture-webauthn")&&
+            !Body(passBegin).Contains("accessToken"),"Passkey begin exposed session or ceremony ID");
+        var passMissing=Context("{\"assertion\":{\"id\":\"fixture\"}}");
+        await Pass(passMissing,"complete");Require(passMissing.Response.StatusCode==401&&calls==1,"Missing Passkey cookie accepted");
+        var passComplete=Context("{\"assertion\":{\"id\":\"fixture\"}}",BrowserPasskeyPilot.CookieName+"="+passId.ToString("D"));
+        await Pass(passComplete,"complete");
+        Require(passComplete.Response.StatusCode==200&&passComplete.Response.Headers.SetCookie.ToString().Contains(BrowserSessionGateway.CookieName+"=fixture-refresh")&&
+            Body(passComplete).Contains("fixture-access")&&!Body(passComplete).Contains("fixture-refresh"),"Passkey refresh token exposed");
+        Console.WriteLine("Browser Passkey pilot smoke passed (exact origin, mode conflict, ceremony cookie and refresh isolation)");
     }
 }
