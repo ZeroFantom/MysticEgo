@@ -1,4 +1,5 @@
 import {browserAuthRequest} from '../app/browserSession';
+import {MfaSignIn} from '../app/MfaSignIn';
 import {useLocale} from '../app/presentation';
 import {useState,type FormEvent} from 'react';
 import {browserKind,browserLabels} from '../app/browserPolicy';
@@ -34,7 +35,11 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
  const [authUrl,setAuthUrl]=useState(session.authUrl);
  const [login,setLogin]=useState(''),[password,setPassword]=useState(''),[nickname,setNickname]=useState('');
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[register,setRegister]=useState(false),[reveal,setReveal]=useState(false);
- const [guest,setGuest]=useState(false);
+ const [guest,setGuest]=useState(false),[mfaMode,setMfaMode]=useState(false);
+ const mfaAvailable=useRemote(async()=>{
+  if(location.protocol!=='https:'||authUrl.replace(/\/$/,'')!==location.origin)return false;
+  try{const res=await fetch('/api/auth/browser/status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(8000)});return res.ok&&(await res.json()).mfaPilot===true}catch{return false}
+ },[authUrl]);
  const [pairingBusy,setPairingBusy]=useState(false),[qrBusy,setQrBusy]=useState(false),[externalBusy,setExternalBusy]=useState(false);
  const [acceptance,setAcceptance]=useState('');
  const [enabledScopes,setEnabledScopes]=useState<string[]>([]);
@@ -79,15 +84,16 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
     <p className="auth-eyeline"><Sparkles size={17}/> {title}</p>
     <small>{t('Браузер')}: {browserLabels[browserKind()]}</small>
     <h2>{guest?t("Гостевой сеанс"):register?t("Создать аккаунт"):t("Войти в MysticEgo")}</h2>
-    {mode==='orchestra'&&<PanelLoginLinks/>}
-    {!register&&!guest&&<QrReceive session={session} authUrl={authUrl} disabled={busy||pairingBusy||externalBusy} onLogin={onLogin} onBusy={setQrBusy}/>}
-    {browserKind()!=='android'&&<DesktopSignIn session={session} authUrl={authUrl} onLogin={onLogin} disabled={busy||qrBusy||externalBusy||register||guest} onBusy={setPairingBusy}/>}
-    {mode==='audit'&&!register&&!guest&&<ExternalSignIn session={session} authUrl={authUrl} onLogin={onLogin} disabled={busy||pairingBusy||qrBusy} onBusy={setExternalBusy}/>}
-    {mode==='audit'&&<div className="auth-tabs" role="group" aria-label={t("Режим авторизации")} data-register={register}>
+    {mode==='orchestra'&&!mfaMode&&<PanelLoginLinks/>}
+    {!register&&!guest&&!mfaMode&&<QrReceive session={session} authUrl={authUrl} disabled={busy||pairingBusy||externalBusy} onLogin={onLogin} onBusy={setQrBusy}/>}
+    {browserKind()!=='android'&&!mfaMode&&<DesktopSignIn session={session} authUrl={authUrl} onLogin={onLogin} disabled={busy||qrBusy||externalBusy||register||guest} onBusy={setPairingBusy}/>}
+    {mode==='audit'&&!register&&!guest&&!mfaMode&&<ExternalSignIn session={session} authUrl={authUrl} onLogin={onLogin} disabled={busy||pairingBusy||qrBusy} onBusy={setExternalBusy}/>}
+    {mode==='audit'&&!mfaMode&&<div className="auth-tabs" role="group" aria-label={t("Режим авторизации")} data-register={register}>
       <button type="button" aria-pressed={!register} disabled={pairingBusy||qrBusy||externalBusy} onClick={()=>selectMode(false)}>{t("Вход")}</button>
       <button type="button" aria-pressed={register} disabled={pairingBusy||qrBusy||externalBusy} onClick={()=>selectMode(true)}>{t("Регистрация")}</button>
     </div>}
-    {guest&&onGuest&&available.value?<GuestEntry apiUrl={session.url} onLogin={onGuest}/>:<form className="stack auth-form" onSubmit={submit}>
+    {!register&&!guest&&!mfaMode&&mfaAvailable.value===true&&authUrl.replace(/\/$/,'')===location.origin&&<button className="btn secondary" type="button" disabled={busy||pairingBusy||qrBusy||externalBusy} onClick={()=>{setPassword('');setMfaMode(true)}}>{t('Вход')} · MFA</button>}
+    {mfaMode?<MfaSignIn session={session} onLogin={onLogin} onCancel={()=>setMfaMode(false)}/>:guest&&onGuest&&available.value?<GuestEntry apiUrl={session.url} onLogin={onGuest}/>:<form className="stack auth-form" onSubmit={submit}>
      <div className="auth-field">
       <label htmlFor="auth-login">{t("Логин")}</label>
       <div className="auth-control"><UserRound size={17} aria-hidden="true"/><input id="auth-login" name="login" value={login} onChange={e=>setLogin(e.target.value)} required autoComplete="username"/></div>
@@ -126,7 +132,7 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
        <input id="auth-url" type="url" disabled={pairingBusy||qrBusy||externalBusy} value={authUrl} onChange={e=>setAuthUrl(e.target.value)} required/>
       </div></div></details>
     </form>}
-    {available.value&&onGuest&&<button className="btn secondary" disabled={pairingBusy||qrBusy||externalBusy} onClick={()=>setGuest(value=>!value)}>{guest?t("Войти в аккаунт"):t("Временный аккаунт гостя")}</button>}
+    {available.value&&onGuest&&!mfaMode&&<button className="btn secondary" disabled={pairingBusy||qrBusy||externalBusy} onClick={()=>setGuest(value=>!value)}>{guest?t("Войти в аккаунт"):t("Временный аккаунт гостя")}</button>}
     <footer className="auth-project">
       {mode === 'orchestra' && <a href="/studio">{t("Студия и команда")}</a>}
       <LicenseLink/>
