@@ -178,6 +178,7 @@ public sealed class AuthService : IAuthService
             // SaveChanges rolls back both the token rotation and its receipt on a lost race.
             _db.ChangeTracker.Clear();
             if (_opt.Session.DetectRefreshReplay) await RevokeReplayedSessionAsync(hash, ct);
+            await tx.CommitAsync(ct);
             return null;
         }
 
@@ -213,24 +214,23 @@ public sealed class AuthService : IAuthService
     {
         if (!ValidRefreshInput(refreshToken)) return false;
         var hash = HashRefreshToken(refreshToken);
-        var stored = await _db.RefreshTokens
-            .FirstOrDefaultAsync(t => t.Token == hash, ct);
-        if (stored is null) return false;
-
-        _db.RefreshTokens.Remove(stored);
-        await _db.SaveChangesAsync(ct);
-        return true;
+        var owner=await _db.RefreshTokens.AsNoTracking().Where(t=>t.Token==hash)
+            .Select(t=>(Guid?)t.UserId).SingleOrDefaultAsync(ct);
+        if(owner is null)return false;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return false;
+        var removed=await _db.RefreshTokens.Where(t=>t.Token==hash&&t.UserId==owner.Value).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+        return removed==1;
     }
 
     public async Task<int> RevokeAllAsync(Guid userId, CancellationToken ct)
     {
-        var tokens = await _db.RefreshTokens
-            .Where(t => t.UserId == userId).ToListAsync(ct);
-        if (tokens.Count == 0) return 0;
-
-        _db.RefreshTokens.RemoveRange(tokens);
-        await _db.SaveChangesAsync(ct);
-        return tokens.Count;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,userId,ct))return 0;
+        var removed=await _db.RefreshTokens.Where(t=>t.UserId==userId).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+        return removed;
     }
 
     public async Task<string?> ApproveDesktopAsync(string refreshToken,string challenge,CancellationToken ct)
