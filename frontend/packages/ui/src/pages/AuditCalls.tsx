@@ -4,6 +4,7 @@ import {Header,Panel,ErrorBanner} from '../components/primitives';
 type Contact={status:string;person:{id:string;displayName:string;nickname:string}};
 type Call={id:string;peer:string;incoming:boolean;kind:'audio'|'video';phase:string;expires:string;remoteSdp?:string};
 type Status={enabled:boolean;call?:Call|null};
+type IceSettings={iceTransportPolicy:'all'|'relay';iceServers:RTCIceServer[];expiresAt?:string|null};
 const root='/collective/calls';
 async function gather(pc:RTCPeerConnection){
  if(pc.iceGatheringState==='complete')return;
@@ -43,9 +44,14 @@ export function AuditCalls(){
   let media:MediaStream|undefined;let pc:RTCPeerConnection|undefined;
   try{
    if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error('WebRTC или разрешение на медиа недоступно.');
+   const ice=await api.request<IceSettings>(root+'/'+id+'/ice',{method:'POST'});
+   if(generation.current!==epoch||latest.current?.id!==id)return;
+   if(!ice||!Array.isArray(ice.iceServers)||!['all','relay'].includes(ice.iceTransportPolicy)||
+      (ice.iceTransportPolicy==='relay'&&(!ice.iceServers.length||!ice.expiresAt||Date.parse(ice.expiresAt)<=Date.now()))||
+      (ice.iceTransportPolicy==='all'&&ice.iceServers.length!==0))throw Error('Некорректная конфигурация медиасоединения.');
    media=await navigator.mediaDevices.getUserMedia({audio:true,video:call.kind==='video'});
    if(generation.current!==epoch||latest.current?.id!==id){media.getTracks().forEach(t=>t.stop());return}
-   pc=new RTCPeerConnection({iceServers:[]});const remote=new MediaStream();
+   pc=new RTCPeerConnection({iceServers:ice.iceServers,iceTransportPolicy:ice.iceTransportPolicy});const remote=new MediaStream();
    const m:MediaSession={id,pc,stream:media,remote,answered:call.incoming,busy:false};active.current=m;
    if(localEl.current)localEl.current.srcObject=media;
    if(remoteEl.current)remoteEl.current.srcObject=remote;
@@ -71,7 +77,7 @@ export function AuditCalls(){
   <Header title="Звонки Audit" description="Экспериментальные личные аудио- и видеозвонки между подтверждёнными контактами."/>
   <ErrorBanner text={error||status.error||contacts.error||''}/>
   <Panel title="Соединение">
-   <p className="footnote">Пилот WebRTC в одной доступной сети. Нет TURN/SFU, фонового звонка, групп или записи. IP-адреса могут быть видны собеседнику. Камера и микрофон включаются только после вашего действия.</p>
+   <p className="footnote">Пилот WebRTC: прямое соединение либо настроенный владельцем TURN-ретранслятор. Прямой режим может раскрывать IP-адреса собеседнику и не работать между сетями. Нет SFU, фонового звонка, групп или записи. Камера и микрофон включаются только после вашего действия.</p>
    {!ready?<p>{status.loading?'Проверка доступности…':'Звонки отключены или сервер недоступен.'}</p>:call?<div className="stack">
     <h3>{call.incoming?'Входящий':'Исходящий'} {call.kind==='video'?'видеозвонок':'аудиозвонок'} · {name}</h3>
     <small>ID контакта: {call.peer}</small>
