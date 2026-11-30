@@ -103,6 +103,7 @@ public sealed class DarkIdentityRootLifecycle(AuthDbContext db,RSA provisionerPu
             return false;
 
         // Preserve the account and MFA factor. Invalidate previous recovery proofs and all refresh sessions.
+        await db.Set<DarkIdentityMfaRecovery>().Where(x=>x.UserId==change.Owner).ExecuteDeleteAsync(ct);
         await db.Set<DarkIdentityRootChallenge>().Where(x=>x.UserId==change.Owner&&!x.Consumed)
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true),ct);
         await db.Set<MfaLoginChallenge>().Where(x=>x.UserId==change.Owner&&!x.Consumed)
