@@ -101,6 +101,12 @@ public sealed class PlayerPrivacyController(PlayerPrivacyService privacy):Contro
         return Ok(new {p.FriendsCanView,p.AllowRequests,p.ShowDisplayName,p.ShowProgress,p.ShowTags,
             permissions=p.Permissions.Where(x=>x.ExpiresAt>n),p.Tags});
     }
+    [HttpGet("notice"),SkipTool] public async Task<IActionResult> Notice(CancellationToken ct)
+    {
+        if(Actor() is not Guid id)return Forbid();
+        var p=await privacy.Settings(id,ct);var now=DateTimeOffset.UtcNow;
+        return Ok(new {pending=p.Permissions.Count(x=>x.State=="pending"&&x.ExpiresAt>now)});
+    }
     [HttpPut,SkipTool,RequestSizeLimit(4096)]public async Task<IActionResult> Save(PlayerPrivacyService.Options input,CancellationToken ct)
         =>Actor() is Guid id&&await privacy.Save(id,input,ct)?NoContent():Forbid();
     [HttpPost("request/{owner:guid}"),SkipTool,RequestSizeLimit(1024)]public async Task<IActionResult> RequestAccess(Guid owner,CancellationToken ct)
