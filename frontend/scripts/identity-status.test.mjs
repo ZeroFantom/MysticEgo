@@ -73,3 +73,13 @@ test('CloudDesk operations handoff only explicit unpackaged local HTTPS origin',
  for(const v of ['http://localhost:7443','https://localhost.evil.invalid','https://user@localhost','https://localhost/path','https://localhost?token=secret','https://localhost/#secret',undefined])assert.equal(identityOperationsUrl(false,v),null);
  assert.equal(identityOperationsUrl(true,'https://localhost:7443'),null);
 });
+
+import {parseIdentityMetrics,readIdentityMetrics,errorCodes,durationBands} from '../packages/ui/src/app/identityMetrics.ts';
+test('metrics exact window, categories, totals and heartbeat states',async()=>{
+ const good={mode:'diagnostic-pilot',hours:Array.from({length:24},(_,i)=>({hourUtc:new Date(Date.UTC(2026,0,1,i)).toISOString().replace('.000Z','Z'),completed:1,retrying:0,dead:0})),errors:errorCodes.map(code=>({code,count:0})),durations:durationBands.map((band,i)=>({band,count:i===0?24:0})),quarantined:'none',workerHealth:'observed',freshReplicas:'1-9',staleReplicas:'none'};
+ assert.deepEqual(parseIdentityMetrics(good),good);
+ for(const bad of [{...good,personId:'secret'},{...good,workerHealth:'healthy'},{...good,freshReplicas:'none'},{...good,hours:good.hours.slice(1)},{...good,hours:good.hours.map(h=>({...h,completed:-1}))},{...good,errors:good.errors.map(e=>({...e,count:1}))}])assert.equal(parseIdentityMetrics(bad),null);
+ const signal=new AbortController().signal;
+ assert.deepEqual(await readIdentityMetrics(async(path,o)=>{assert.equal(path,'/api/v1/orchestra/identity-operations/metrics');assert.equal(o.credentials,'omit');assert.equal(o.redirect,'error');assert.equal(o.cache,'no-store');assert.deepEqual(o.headers,{Authorization:'Bearer fixture','X-Mystic-Browser':'1'});return Response.json(good)},'fixture',signal),good);
+ assert.equal(await readIdentityMetrics(async()=>new Response('private',{status:503}),'fixture',signal),null);
+});
