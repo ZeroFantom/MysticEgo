@@ -44,3 +44,11 @@ export function Nearby(){
   </Panel>:value?.enabled&&<Panel title="Ожидаем локальную сеть"><p><ShieldCheck size={18}/> Нет действительного подтверждения сети. Эта версия требует настроенного доверенного Local и клиента получения подтверждения; автоматический поиск шлюза Android пока не подключён.</p></Panel>}
  </>;
 }
+
+export function NearbyNotice(){
+ const {api,preferenceScope}=useApp();
+ const remote=useRemote(()=>api.request<{room?:Pick<Room,'kind'|'label'|'expires'|'participants'>|null}>(root+'/notice'),[api,preferenceScope],5000,true);
+ const room=remote.error?null:remote.value?.room;
+ if(!room||Date.parse(room.expires)<=Date.now())return null;
+ return <aside className="audit-call-notice" role="status"><Wifi size={22}/><div className="audit-call-notice-text"><strong>{room.label}</strong><span>{kinds[room.kind]} чат рядом · {room.participants} участников</span></div><Link to="/nearby" className="btn">Открыть чат</Link></aside>;
+}
