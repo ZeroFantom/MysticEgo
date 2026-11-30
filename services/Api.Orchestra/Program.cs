@@ -18,7 +18,7 @@ builder.Services.AddHttpClient("voice-transcription", client =>
     client.Timeout = TimeSpan.FromSeconds(100);
     client.MaxResponseContentBufferSize = 131072;
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Services.AddHttpClient("mysticego-timeweb").ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+builder.Services.AddHttpClient("mysticego-timeweb",client=>{client.Timeout=TimeSpan.FromSeconds(15);client.MaxResponseContentBufferSize=4*1024*1024;}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
 builder.Services.AddSingleton<StationRegistry>();
 builder.Services.AddSingleton<NativeDeploymentJobs>();
 builder.Services.AddSingleton<INativeDeploymentPlanService,NativeDeploymentPlanService>();
@@ -64,6 +64,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<ServiceLoadMonitor
 builder.Services.AddSingleton<CapacityMonitor>();
 builder.Services.AddHostedService(sp=>sp.GetRequiredService<CapacityMonitor>());
 builder.Services.AddSingleton<TimewebApiClient>();
+builder.Services.AddSingleton<InfrastructureBilling>();
 builder.Services.AddSingleton<ProviderDeploymentPolicy>();
 builder.Services.AddSingleton<CapacityReserve>();
 builder.Services.AddOrchestraProxy();
