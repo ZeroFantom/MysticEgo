@@ -33,6 +33,13 @@ public sealed class PaymentOrderPersistence(DynamicEntityStore store)
     }
     public Task<ImportResult> Create(PaymentOrder order,CancellationToken ct=default)=>Change(b=>b.Create(order),ct);
     public Task<ImportResult> Bind(Guid owner,Guid order,Guid payment,CancellationToken ct=default)=>Change(b=>b.Bind(owner,order,payment),ct);
+    public async Task<PaymentOrderStatus[]> List(Guid owner,CancellationToken ct=default)
+    {
+        if(owner==Guid.Empty)return [];
+        await gate.WaitAsync(ct);
+        try{return (await Load(ct)).Snapshot().Where(x=>x.Order.Owner==owner).ToArray();}
+        finally{gate.Release();}
+    }
     public async Task<PaymentOrderStatus?> Find(Guid owner,Guid order,CancellationToken ct=default)
     {
         await gate.WaitAsync(ct);
