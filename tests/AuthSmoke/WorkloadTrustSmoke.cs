@@ -1,0 +1,87 @@
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Models.Autorization.Configuration;
+using Models.Autorization.Data;
+using Models.Autorization.Domain.Entities;
+using Models.Autorization.Security;
+
+internal static class WorkloadTrustSmoke
+{
+    public static async Task Run()
+    {
+        var dir=Directory.CreateTempSubdirectory("workload-trust-");
+        try
+        {
+            var options=new DbContextOptionsBuilder<AuthDbContext>()
+                .UseSqlite("Data Source="+Path.Combine(dir.FullName,"auth.db")).Options;
+            await using(var db=new AuthDbContext(options))
+            {
+                await db.Database.EnsureCreatedAsync();
+                await AccountSecuritySchema.UpgradeAsync(db,default);
+            }
+            await RunProvider(options);
+        }
+        finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();try{dir.Delete(true);}catch{}}
+    }
+
+    public static async Task RunProvider(DbContextOptions<AuthDbContext> options)
+    {
+        var dir=Directory.CreateTempSubdirectory("workload-keys-");
+        try
+        {
+            using var issuer=RSA.Create(2048);using var node=RSA.Create(2048);using var other=RSA.Create(2048);
+            var privatePath=Path.Combine(dir.FullName,"issuer.private.pem");
+            var publicPath=Path.Combine(dir.FullName,"issuer.public.pem");
+            var nodePath=Path.Combine(dir.FullName,"node.public.pem");
+            File.WriteAllText(privatePath,issuer.ExportPkcs8PrivateKeyPem());
+            File.WriteAllText(publicPath,issuer.ExportSubjectPublicKeyInfoPem());
+            File.WriteAllText(nodePath,node.ExportSubjectPublicKeyInfoPem());
+            var jwt=new JwtOptions{Issuer="workload-fixture",Audience="account-fixture",EnableKeyRing=true,
+                PrivateKeyPath=privatePath,PublicKeyPath=publicPath};
+            var verifier=new JwtOptions{Issuer=jwt.Issuer,Audience=jwt.Audience,EnableKeyRing=true,PublicKeyPath=publicPath};
+            const string audience="mysticego.service.diagnostics";
+            const string scope="diagnostics.write";
+            var id=Guid.NewGuid();
+            var trust=new WorkloadTrust(jwt,[new WorkloadGrant{IdentityId=id,PublicKeyPath=nodePath,Audience=audience,Scopes=[scope]}]);
+            await using(var db=new AuthDbContext(options))
+            {
+                db.ManagedIdentities.Add(new ManagedIdentity{Id=id,Name="workload-fixture",Kind="agent",SecretHash="not-used"});
+                await db.SaveChangesAsync();
+            }
+            var now=DateTimeOffset.UtcNow;
+            WorkloadProof Proof(RSA? signer=null,string? target=null,string? permission=null,long? issued=null)
+            {
+                var proof=new WorkloadProof(id,Guid.NewGuid(),issued??now.ToUnixTimeSeconds(),target??audience,permission??scope,"");
+                return proof with {Signature=Convert.ToBase64String((signer??node).SignData(
+                    WorkloadTrust.SigningInput(jwt.Issuer,proof),HashAlgorithmName.SHA256,RSASignaturePadding.Pss))};
+            }
+            async Task<WorkloadAccess?> Exchange(WorkloadProof proof)
+            {
+                await using var db=new AuthDbContext(options);
+                return await trust.ExchangeAsync(db,proof,now,default);
+            }
+            void Require(bool ok,string message){if(!ok)throw new Exception(message);}
+            foreach(var bad in new[]{Proof(other),Proof(target:"mysticego.service.other"),Proof(permission:"admin.write"),
+                Proof(issued:now.ToUnixTimeSeconds()-31),Proof(issued:now.ToUnixTimeSeconds()+31),
+                Proof() with{IdentityId=Guid.NewGuid()},Proof() with{Signature="invalid"}})
+                Require(await Exchange(bad)==null,"Invalid workload proof accepted");
+            var valid=Proof();
+            var issued=await Exchange(valid)??throw new Exception("Valid workload proof rejected");
+            Require(WorkloadTrust.Validate(issued.AccessToken,verifier,audience,scope)==id,"Scoped workload token rejected");
+            Require(WorkloadTrust.Validate(issued.AccessToken,verifier,audience,"admin.write")==null&&
+                WorkloadTrust.Validate(issued.AccessToken,verifier,"mysticego.service.other",scope)==null&&
+                new JwtTokenService(verifier).ValidateToken(issued.AccessToken)==null,"Workload token escaped its audience or scope");
+            var account=new JwtTokenService(jwt).GenerateAccessToken(new User{Login="fixture"},["admin"]).Token;
+            Require(WorkloadTrust.Validate(account,verifier,audience,scope)==null,"Account token accepted as workload");
+            Require(await Exchange(valid)==null,"Workload assertion replay accepted");
+            var race=Proof();
+            var results=await Task.WhenAll(Exchange(race),Exchange(race));
+            Require(results.Count(x=>x!=null)==1,"Concurrent workload replay must issue exactly one token");
+            await using(var db=new AuthDbContext(options))
+                await db.ManagedIdentities.Where(x=>x.Id==id).ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false));
+            Require(await Exchange(Proof())==null,"Revoked workload identity issued a token");
+            Console.WriteLine("Workload trust smoke passed (proof, replay, audience/scope separation and revocation)");
+        }
+        finally{try{dir.Delete(true);}catch{}}
+    }
+}
