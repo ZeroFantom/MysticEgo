@@ -41,6 +41,18 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<KycProviderEvidence>(e =>
+            {
+                e.ToTable("kyc_provider_evidence");
+                e.HasKey(x=>x.AttemptId);
+                e.Property(x=>x.AttemptId).ValueGeneratedNever();
+                e.Property(x=>x.ProviderId).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.ProviderReference).HasMaxLength(160).IsRequired();
+                e.Property(x=>x.Version).IsConcurrencyToken();
+                e.HasIndex(x=>new{x.ProviderId,x.ProviderReference}).IsUnique();
+                e.HasIndex(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<AccountKycState>(e =>
             {
                 e.ToTable("account_kyc_states");

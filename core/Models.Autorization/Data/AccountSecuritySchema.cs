@@ -43,6 +43,20 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS kyc_provider_evidence (
+                "AttemptId" {guid} NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "ProviderId" varchar(64) NOT NULL,
+                "ProviderReference" varchar(160) NOT NULL,
+                "CreatedUtc" {timestamp} NOT NULL,
+                "SessionExpiresUtc" {timestamp} NOT NULL,
+                "Version" bigint NOT NULL,
+                "Outcome" INTEGER NULL,
+                "ObservedUtc" {timestamp} NULL,
+                "ReconciledUtc" {timestamp} NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_kyc_provider_evidence_ProviderId_ProviderReference" ON kyc_provider_evidence ("ProviderId","ProviderReference");
+            CREATE INDEX IF NOT EXISTS "IX_kyc_provider_evidence_UserId" ON kyc_provider_evidence ("UserId");
             CREATE TABLE IF NOT EXISTS account_kyc_states (
                 "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
                 "AttemptId" {guid} NOT NULL,

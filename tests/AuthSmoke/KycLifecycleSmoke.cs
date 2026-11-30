@@ -78,6 +78,7 @@ internal static class KycLifecycleSmoke
             Require(await db.Set<PersonAccountBinding>().AnyAsync(x=>x.UserId==user.Id&&x.PersonId==person)&&
                 !await db.RefreshTokens.AnyAsync(x=>x.UserId==user.Id),"Lifecycle changed canonical binding or issued session");
         }
+        await KycReconciliationSmoke.RunProvider(options);
         Console.WriteLine("KYC lifecycle smoke passed (additive schema, attempt/revision CAS, review, binding, expiry, retry and revocation)");
     }
 }
