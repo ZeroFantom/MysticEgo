@@ -1,0 +1,53 @@
+name: R3.3.5 six-role local startup
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  local-startup:
+    if: github.event.pull_request.head.ref == 'integration/r3.3.5-acceptance' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Installer safety regression tests
+        run: dotnet run --project tests/InstallerProfilesSmoke/InstallerProfilesSmoke.csproj -c Release
+      - name: Build all five web panels
+        run: |
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          npm run build --prefix frontend
+      - name: Package using the unified installer
+        run: dotnet run --project tools/MysticEgo.Installer/MysticEgo.Installer.csproj -c Release -- --pack-lab --reuse-web
+      - name: Start all six services and verify health and web shells
+        run: dotnet run --project tools/MysticEgo.Installer/MysticEgo.Installer.csproj -c Release -- --lab --acceptance-lab --acceptance-check --no-lm --no-browser
+      - name: Collect non-secret startup report
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/r335-acceptance-report"
+          python3 - <<'PY'
+          import json, pathlib, os, tempfile
+          files = sorted(pathlib.Path(tempfile.gettempdir()).glob("mysticego-r335-*/acceptance-report.json"), key=lambda p:p.stat().st_mtime)
+          if files:
+              data = json.loads(files[-1].read_text())
+              safe = {"mode":data["mode"],"services":[{k:r[k] for k in ("role","url","health","web")} for r in data["services"]]}
+              for key in ("auditPortal","identityHttps","browserRendering","desktop","android","plasma","model","topology","systemCommands"):
+                  safe[key]=data[key]
+              pathlib.Path(os.environ["RUNNER_TEMP"],"r335-acceptance-report","report.json").write_text(json.dumps(safe,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r335-local-startup-report
+          path: ${{ runner.temp }}/r335-acceptance-report/report.json
+          if-no-files-found: warn
+          retention-days: 7
