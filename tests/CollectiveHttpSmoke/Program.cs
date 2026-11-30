@@ -21,6 +21,7 @@ using MysticEgo.Api.Orchestra;
 using MysticEgo.WorldAI;
 using Microsoft.Data.Sqlite;
 
+await LiveAccountSessionSmoke.Run();
 FundingLedgerSmoke.Run();
 CreatorFundingSmoke.Run();
 await YooPaymentSmoke.Run();
