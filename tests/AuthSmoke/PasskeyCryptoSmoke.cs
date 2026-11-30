@@ -164,6 +164,25 @@ internal static class PasskeyCryptoSmoke
         }
         await using(var db=new AuthDbContext(options))
             Require(await Auth(db).RefreshAsync(renewed.RefreshToken,null,null,default)==null,"Old passkey session bypassed new MFA");
+        async Task<PasskeyLedger.Ticket?> EnrollProtected(string? code)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new PasskeyLedger(db,hasher,realm,origin).BeginAsync(owner.Id,sid,password,true,now,default,protection,code);
+        }
+        Require(await EnrollProtected(null)==null&&await EnrollProtected("invalid")==null,
+            "Existing assured session bypassed fresh TOTP for passkey enrollment");
+        var enrollCode=Totp.Compute(seed,now.ToUnixTimeSeconds()/30).ToString("D6",System.Globalization.CultureInfo.InvariantCulture);
+        var extra=await EnrollProtected(enrollCode)??throw new Exception("Fresh TOTP did not authorize enrollment");
+        var extraId=RandomNumberGenerator.GetBytes(32);
+        using var extraKey=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        Require(await Finish(extra,Registration(extra,extraKey,extraId,origin,rp),true),"MFA-protected passkey enrollment failed");
+        await using(var db=new AuthDbContext(options))
+        {
+            var list=await new PasskeyLedger(db,hasher,realm,origin).ListAsync(owner.Id,default);
+            Require(list.Length==2&&list.All(x=>x.RevokedUtc==null),"Own passkey list incorrect");
+            Require((await new PasskeyLedger(db,hasher,realm,origin).ListAsync(other.Id,default)).Length==0,"Foreign key list exposed");
+        }
+        now=now.AddMinutes(6);
         var protectedLogin=await LoginBegin()??throw new Exception("MFA passkey challenge missing");
         Require(await LoginComplete(protectedLogin,Assertion(protectedLogin,key,id,owner.Id,origin,rp,4))==null,
             "Passkey bypassed current TOTP");
