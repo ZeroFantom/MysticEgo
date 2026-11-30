@@ -10,6 +10,65 @@ using System.Text;
 
 internal static class RefreshReplaySmoke
 {
+    // Uses the already guarded, disposable PostgreSQL database in RecoveryPostgresSmoke.
+    public static async Task RunPostgres(DbContextOptions<AuthDbContext> dbOptions)
+    {
+        var options=new AuthorizationOptions { Jwt=new JwtOptions { SecretKey=new string('p',64) }, Session=new SessionPolicy { DetectRefreshReplay=true } };
+        var hasher=new VersionedPasswordHasher();
+        var jwt=new JwtTokenService(options.Jwt);
+        var owner=new User { Login="pg-replay-owner",PasswordHash=hasher.Hash("pg-fixture-password") };
+        var other=new User { Login="pg-replay-other",PasswordHash=owner.PasswordHash };
+        AuthService Service(AuthDbContext db)=>new(db,hasher,jwt,options,NullLogger<AuthService>.Instance,new DesktopPairing());
+        await using(var db=new AuthDbContext(dbOptions))
+        {
+            db.Users.AddRange(owner,other);
+            await db.SaveChangesAsync();
+            // Reproduce pre-replay schema on this dedicated fixture only.
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE consumed_refresh_tokens");
+            await AccountSecuritySchema.UpgradeAsync(db,default);
+            await AccountSecuritySchema.UpgradeAsync(db,default);
+        }
+        async Task<Models.Autorization.Contracts.Responses.AuthResponse> Login(string login)
+        {
+            await using var db=new AuthDbContext(dbOptions);
+            return await Service(db).LoginAsync(login,"pg-fixture-password",null,null,default)
+                ?? throw new Exception("PostgreSQL fixture login failed");
+        }
+        var initial=await Login(owner.Login);
+        var independent=await Login(owner.Login);
+        var unrelated=await Login(other.Login);
+        var session=Guid.Parse(jwt.ValidateToken(initial.AccessToken)!.FindFirst("mystic_session")!.Value);
+        Models.Autorization.Contracts.Responses.AuthResponse?[] rotations;
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using(var first=new AuthDbContext(dbOptions))
+        await using(var second=new AuthDbContext(dbOptions))
+        {
+            rotations=await Task.WhenAll(
+                Service(first).RefreshAsync(initial.RefreshToken,null,null,timeout.Token),
+                Service(second).RefreshAsync(initial.RefreshToken,null,null,timeout.Token));
+        }
+        if(rotations.Count(x=>x is not null)!=1)
+            throw new Exception("PostgreSQL concurrent refresh must issue exactly one successor");
+        var successor=rotations.Single(x=>x is not null)!;
+        await using(var db=new AuthDbContext(dbOptions))
+        {
+            var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(initial.RefreshToken)));
+            if(await db.ConsumedRefreshTokens.CountAsync(x=>x.TokenHash==hash&&x.UserId==owner.Id&&x.SessionId==session)!=1)
+                throw new Exception("Concurrent refresh receipt missing or duplicated");
+            if(await db.RefreshTokens.AnyAsync(x=>x.SessionId==session))
+                throw new Exception("Concurrent replay did not revoke the session");
+            if(await Service(db).RefreshAsync(successor.RefreshToken,null,null,timeout.Token)!=null)
+                throw new Exception("Revoked PostgreSQL successor accepted");
+        }
+        await using(var db=new AuthDbContext(dbOptions))
+            if(await Service(db).RefreshAsync(independent.RefreshToken,null,null,timeout.Token)==null)
+                throw new Exception("Independent PostgreSQL session revoked");
+        await using(var db=new AuthDbContext(dbOptions))
+            if(await Service(db).RefreshAsync(unrelated.RefreshToken,null,null,timeout.Token)==null)
+                throw new Exception("Unrelated PostgreSQL account revoked");
+        Console.WriteLine("PostgreSQL refresh replay: additive schema, concurrent rotation, isolated family revocation passed");
+    }
+
     public static async Task Run()
     {
         var dir=Directory.CreateTempSubdirectory("auth-replay-");
