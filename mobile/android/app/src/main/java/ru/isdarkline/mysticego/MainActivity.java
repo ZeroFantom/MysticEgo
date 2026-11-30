@@ -51,7 +51,9 @@ public final class MainActivity extends ComponentActivity {
     private PermissionRequest mediaRequest;
     private android.app.AlertDialog localActionDialog;
     private long lastLocalAction;
-    private String mediaResource;
+    private String[] mediaResources;
+    private String mediaPage;
+    private boolean mediaRuntimePending;
     private static final int MEDIA_REQUEST=311;
     private static final String RELEASES = "https://github.com/ZeroFantom/MysticEgo/releases";
 
@@ -121,7 +123,7 @@ public final class MainActivity extends ComponentActivity {
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(requestCode,permissions,results);
         if(requestCode==RIFT_PERMISSION){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED&&getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false))rift.start();return;}
-        if(requestCode==MEDIA_REQUEST){finishMediaPermission();return;}
+        if(requestCode==MEDIA_REQUEST){mediaRuntimePending=false;finishMediaPermission();return;}
         if(requestCode==CAMERA_REQUEST && initCamera!=null){cameraReviewed=true;initCamera.setText(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED?"Камера: разрешена":"Камера: не разрешена");}
     }
 
@@ -222,7 +224,7 @@ public final class MainActivity extends ComponentActivity {
                 runOnUiThread(()->askMediaPermission(request));
             }
             @Override public void onPermissionRequestCanceled(PermissionRequest request) {
-                if(mediaRequest==request){mediaRequest=null;mediaResource=null;}
+                if(mediaRequest==request){mediaRequest=null;mediaResources=null;mediaPage=null;}
             }
             @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
                 callback.invoke(origin, false, false);
@@ -270,26 +272,37 @@ public final class MainActivity extends ComponentActivity {
     private void askMediaPermission(PermissionRequest request) {
         String[] resources=request.getResources();
         if(web==null||!hasWindowFocus()||!MobileRoutes.trustedPage(web.getUrl())||
-            !MobileRoutes.trustedPage(request.getOrigin().toString())||resources.length!=1||mediaRequest!=null){
+            !MobileRoutes.trustedPage(request.getOrigin().toString())||resources.length<1||resources.length>2||mediaRequest!=null||mediaRuntimePending){
             request.deny();return;
         }
-        String resource=resources[0];
-        String permission=PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)?Manifest.permission.CAMERA:
-            PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)?Manifest.permission.RECORD_AUDIO:null;
-        if(permission==null){request.deny();return;}
-        mediaRequest=request;mediaResource=resource;
+        java.util.LinkedHashSet<String> permissions=new java.util.LinkedHashSet<>();
+        for(String resource:resources){
+            String permission=PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)?Manifest.permission.CAMERA:
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)?Manifest.permission.RECORD_AUDIO:null;
+            if(permission==null||!permissions.add(permission)){request.deny();return;}
+        }
+        mediaRequest=request;mediaResources=resources.clone();mediaPage=web.getUrl();
         new android.app.AlertDialog.Builder(this).setTitle("MysticEgo · Разрешение")
-            .setMessage(permission.equals(Manifest.permission.CAMERA)?"Разрешить камеру для текущей AR-сцены?":"Разрешить запись голоса для текущего запроса?")
-            .setPositiveButton("Разрешить",(d,w)->{if(mediaRequest!=request)return;if(checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED)finishMediaPermission();else requestPermissions(new String[]{permission},MEDIA_REQUEST);})
-            .setNegativeButton("Отмена",(d,w)->denyMediaPermission()).setOnCancelListener(d->denyMediaPermission()).show();
+            .setMessage(permissions.size()==2?"Разрешить камеру и микрофон для текущего видеозвонка?":permissions.contains(Manifest.permission.CAMERA)?"Разрешить камеру для текущего запроса?":"Разрешить микрофон для текущего запроса?")
+            .setPositiveButton("Разрешить",(d,w)->{
+                if(mediaRequest!=request)return;
+                if(web==null||!java.util.Objects.equals(mediaPage,web.getUrl())){denyMediaPermission();return;}
+                String[] missing=permissions.stream().filter(p->checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED).toArray(String[]::new);
+                if(missing.length==0)finishMediaPermission();else{mediaRuntimePending=true;requestPermissions(missing,MEDIA_REQUEST);}
+            }).setNegativeButton("Отмена",(d,w)->{if(mediaRequest==request)denyMediaPermission();})
+            .setOnCancelListener(d->{if(mediaRequest==request)denyMediaPermission();}).show();
     }
     private void finishMediaPermission(){
-        PermissionRequest request=mediaRequest;String resource=mediaResource;
-        mediaRequest=null;mediaResource=null;if(request==null||resource==null)return;
-        String permission=PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)?Manifest.permission.CAMERA:Manifest.permission.RECORD_AUDIO;
-        if(web!=null&&MobileRoutes.trustedPage(web.getUrl())&&MobileRoutes.trustedPage(request.getOrigin().toString())&&checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED)request.grant(new String[]{resource});else request.deny();
+        PermissionRequest request=mediaRequest;String[] resources=mediaResources;String page=mediaPage;
+        mediaRequest=null;mediaResources=null;mediaPage=null;if(request==null||resources==null)return;
+        if(web==null||isFinishing()||isDestroyed()||!java.util.Objects.equals(page,web.getUrl())||!MobileRoutes.trustedPage(web.getUrl())||!MobileRoutes.trustedPage(request.getOrigin().toString())){request.deny();return;}
+        for(String resource:resources){
+            String permission=PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)?Manifest.permission.CAMERA:Manifest.permission.RECORD_AUDIO;
+            if(checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED){request.deny();return;}
+        }
+        request.grant(resources);
     }
-    private void denyMediaPermission(){if(mediaRequest!=null){mediaRequest.deny();mediaRequest=null;mediaResource=null;}}
+    private void denyMediaPermission(){if(mediaRequest!=null){PermissionRequest request=mediaRequest;mediaRequest=null;mediaResources=null;mediaPage=null;request.deny();}}
 
     private String safeModel() {
         String model=(Build.MANUFACTURER+" "+Build.MODEL).replaceAll("[^A-Za-z0-9._ -]", "_").trim().replace(' ', '_');
