@@ -4,6 +4,7 @@ using System.Text.Json;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection;
 using Models.Autorization.Data;
 using Models.Autorization.Domain.Entities;
 using Models.Autorization.Security;
@@ -63,6 +64,28 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
             ExpiresUtc=expires,WindowEndsUtc=utc.AddMinutes(5)});
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
         return new(id,options,expires);
+    }
+
+    // Internal lifecycle only. Lost-key retirement is not account recovery. A protected
+    // account must prove its current TOTP again, not just present an older assured session.
+    public async Task<bool> RevokeAsync(Guid owner,Guid session,string password,string credentialHash,
+        IDataProtectionProvider protection,string? code,DateTimeOffset now,CancellationToken ct)
+    {
+        if(!Valid(owner,session,password)||credentialHash is not {Length:64}||
+            credentialHash.Any(c=>c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))return false;
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct)||
+            await Account(owner,session,password,now,ct) is null)return false;
+        var key=Keys(owner).Where(x=>x.CredentialHash==credentialHash&&x.RevokedUtc==null);
+        if(!await key.AnyAsync(ct))return false;
+        if(await MfaSessionPolicy.HasFactorHistoryAsync(db,owner,ct)&&
+            !await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(owner,code,now,ct))return false;
+        if(await key.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,(DateTime?)now.UtcDateTime),ct)!=1)return false;
+        await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&!x.Consumed)
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
+        await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
     }
 
     public async Task<bool> CompleteAsync(Guid owner,Guid session,Guid id,string password,bool register,string responseJson,
