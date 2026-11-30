@@ -41,6 +41,15 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<KycWebhookReceipt>(e =>
+            {
+                e.ToTable("kyc_webhook_receipts");
+                e.HasKey(x=>new{x.ProviderId,x.EventId});
+                e.Property(x=>x.ProviderId).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.EventId).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.BodyDigest).HasMaxLength(64).IsRequired();
+                e.HasIndex(x=>x.AttemptId);
+            });
             mb.Entity<KycProviderEvidence>(e =>
             {
                 e.ToTable("kyc_provider_evidence");

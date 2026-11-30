@@ -90,6 +90,7 @@ internal static class KycReconciliationSmoke
         }
         Require(await Call(l=>l.ReconcileAsync(user.Id,attempt,now.AddSeconds(2),default))==Result.Invalid,
             "Previous attempt evidence accepted after renewal");
+        await KycWebhookSmoke.RunProvider(options);
         Console.WriteLine("KYC reconciliation smoke passed (durable correlation, CAS, replay/order, reference, outage and authority isolation)");
     }
 }
