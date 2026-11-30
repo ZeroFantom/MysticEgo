@@ -441,16 +441,27 @@ async function assertModalCentered(locator,viewport){
               await r.fulfill({json:{id,expiresAt:new Date(Date.now()+600000).toISOString(),pending:observed?null:{id:actionId,path:'/settings',expiresAt:new Date(Date.now()+10000).toISOString()}}});
             });
             await page.route(root+'/'+id,async r=>{revoked=r.request().method()==='DELETE';await r.fulfill({json:{closed:true}});});
+            const mcpToggle=page.locator('.interface-control-toggle');
+            assert.equal(await mcpToggle.getAttribute('aria-pressed'),'false');
+            assert.equal((await mcpToggle.textContent()).trim(),'','MCP toolbar must remain icon-only');
+            assert.ok(await mcpToggle.getAttribute('title'),'Inactive MCP needs a tooltip');
             page.once('dialog',dialog=>dialog.accept());
             await page.getByRole('button',{name:'Управление MCP',exact:true}).click();
             await page.waitForURL(url=>url.pathname==='/settings');
             await page.waitForFunction(()=>!!document.querySelector('.interface-control[data-enabled="true"]'));
             for(let n=0;n<30&&!observed;n++)await page.waitForTimeout(100);
             assert.ok(observed,'Visible link click must report the observed route');
+            assert.equal(await mcpToggle.getAttribute('aria-pressed'),'true');
+            assert.match(await mcpToggle.getAttribute('title'),/Esc/);
+            assert.equal(await page.locator('.interface-control-active,.interface-control-message').count(),0,'Successful navigation must not leave a banner');
+            await capture(page,prefix+'-mcp-icon-active');
             await page.keyboard.press('Escape');
             await visible(page.getByRole('button',{name:'Управление MCP',exact:true}));
             for(let n=0;n<20&&!revoked;n++)await page.waitForTimeout(100);
             assert.ok(revoked,'Escape must revoke the session');
+            assert.equal(await mcpToggle.getAttribute('aria-pressed'),'false');
+            assert.equal(await page.locator('.interface-control-message').count(),0,'Escape clears notices');
+            await capture(page,prefix+'-mcp-icon-inactive');
             await page.unroute(root);await page.unroute(root+'/'+id+'/poll');await page.unroute(root+'/'+id);
           });
           if(role==='orchestra')await check(page,prefix+'-infrastructure-workspaces',async()=>{
