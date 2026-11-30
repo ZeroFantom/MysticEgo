@@ -11,6 +11,7 @@ const assumptions = [
   {key: 'sites', label: 'Платящих площадок', value: 12, step: 1, max: 1_000},
   {key: 'price', label: 'Выручка с площадки в месяц, ₽', value: 14_000, step: 500, max: 500_000},
   {key: 'variable', label: 'Расходы на площадку в месяц, ₽', value: 3_000, step: 500, max: 500_000},
+  {key: 'reserve', label: 'Резерв на налоги и комиссии, % выручки', value: 8, step: 1, max: 100},
   {key: 'fixed', label: 'Постоянные расходы в месяц, ₽', value: 80_000, step: 1_000, max: 5_000_000},
 ] as const;
 
@@ -20,15 +21,17 @@ const example: Record<InputKey, number> = {
   sites: assumptions[1].value,
   price: assumptions[2].value,
   variable: assumptions[3].value,
-  fixed: assumptions[4].value,
+  reserve: assumptions[4].value,
+  fixed: assumptions[5].value,
 };
 const months = [0, 3, 6, 9, 12, 18, 24];
 
 export function StudioEconomics() {
   const [values, setValues] = useState(example);
-  const {investment, sites, price, variable, fixed} = values;
+  const {investment, sites, price, variable, fixed, reserve} = values;
   const revenue = sites * price;
-  const monthlyCash = revenue - sites * variable - fixed;
+  const monthlyReserve = Math.round(revenue * reserve / 100);
+  const monthlyCash = revenue - sites * variable - fixed - monthlyReserve;
   const payback = investment === 0 ? 0 : monthlyCash > 0 ? Math.ceil(investment / monthlyCash) : null;
   const rows = months.map(month => ({month, total: monthlyCash * month - investment}));
   const scale = Math.max(1, ...rows.map(row => Math.abs(row.total)));
@@ -54,8 +57,9 @@ export function StudioEconomics() {
       <div className="economics-results">
         <dl className="economics-metrics" aria-live="polite">
           <div><dt>Выручка в месяц</dt><dd>{currency.format(revenue)}</dd></div>
-          <div><dt>Поток в месяц</dt><dd>{currency.format(monthlyCash)}</dd></div>
-          <div><dt>Возврат вложений</dt><dd>{payback === null ? 'Не окупается' : payback + ' мес.'}</dd></div>
+          <div><dt>Резерв в месяц</dt><dd>{currency.format(monthlyReserve)}</dd></div>
+          <div><dt>Остаток за месяц</dt><dd>{currency.format(monthlyCash)}</dd></div>
+          <div><dt>Окупаемость пилота</dt><dd>{payback === null ? 'Не окупается' : payback + ' мес.'}</dd></div>
         </dl>
         <figure>
           <figcaption>Накопленный денежный поток</figcaption>
@@ -70,6 +74,6 @@ export function StudioEconomics() {
         </figure>
       </div>
     </div>
-    <p className="studio-note">Модель предполагает постоянное число площадок с первого месяца. Налоги, рост продаж и сезонность не учтены. Срок окупаемости округлён вверх до полного месяца.</p>
+    <p className="studio-note">Модель предполагает постоянное число площадок с первого месяца. Процент резерва задаёт пользователь. Для примера заложено 8% на налоги и банковские расходы. Фактические ставки и комиссии зависят от договора и статуса заказчика. Сезонность и рост продаж модель не учитывает. Срок окупаемости округлён вверх до полного месяца.</p>
   </section>;
 }

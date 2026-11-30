@@ -71,6 +71,7 @@ import {AvatarStudio} from '../pages/AvatarStudio';
 import {AssistantCompanion} from '../avatar/AssistantCompanion';
 import {AuditSystem} from '../pages/AuditSystem';
 import {Faq} from '../pages/Faq';
+import {PublicProject} from '../pages/PublicProject';
 import {DeveloperPage, LicenseLink, StudioPage} from '../pages/Studio';
 import {LicensePage} from '../pages/LicensePage';
 
@@ -327,7 +328,7 @@ function Workspace({logout}:{logout:()=>void}){
 
 export function MysticApp(props:{mode:NodeMode;title:string;defaultApi:string}){
  const path=location.pathname.replace(/\/$/,'');
- const publicPage=path==='/share'||path==='/audit-portal/share'||props.mode==='orchestra'&&['/studio','/developer','/desktop-downloads','/license'].includes(path);
+ const publicPage=path==='/share'||path==='/audit-portal/share'||props.mode==='orchestra'&&['/studio','/developer','/game','/finance','/investors','/desktop-downloads','/license'].includes(path);
  return <BrowserPreferences publicPage={publicPage}><MysticAppContent {...props}/>{!publicPage&&<ReleaseHighlights mode={props.mode} portal={path==='/audit-portal'||path.startsWith('/audit-portal/')}/>}</BrowserPreferences>;
 }
 function MysticAppContent({mode,defaultApi}:{mode:NodeMode;title:string;defaultApi:string}){
@@ -354,6 +355,7 @@ function MysticAppContent({mode,defaultApi}:{mode:NodeMode;title:string;defaultA
   if (mode === 'orchestra') {
     if (publicPath === '/license') return <LicensePage scope={scope}/>;
     if (publicPath === '/studio') return <StudioPage scope={scope}/>;
+    for (const page of ['game','finance','investors'] as const) if (publicPath === '/'+page) return <PublicProject page={page} scope={scope}/>;
     if (publicPath === '/developer') return <DeveloperPage scope={scope}/>;
     if (publicPath === '/desktop-downloads') return <PublicDesktopDownloads scope={scope}/>;
   }

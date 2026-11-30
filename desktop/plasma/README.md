@@ -1,5 +1,16 @@
-# MysticEgo widgets for Plasma 6
+# Виджеты MysticEgo для Plasma 6
 
-Install the Audit and Orchestra launcher widgets with `bash desktop/plasma/install.sh` (per-user, no sudo). Open Edit Mode → Add Widgets. Each widget opens fixed official HTTPS routes in the normal browser. No credentials, polling, local commands or administrative grants. Plasma 5 is not supported. Verify loading, scaling, keyboard use and removal in a real Plasma 6 session. Live data and selection of independent studios remain unimplemented.
+Виджеты открывают официальные HTTPS-страницы Audit и Orchestra в обычном браузере. Они работают как ярлыки. Вводить учётные данные в виджет не требуется.
 
-Remove with `kpackagetool6 --type Plasma/Applet --remove ru.isdarkline.mysticego.audit` and the same command for `ru.isdarkline.mysticego.orchestra`.
+## Установка
+
+Из корня репозитория выполните `bash desktop/plasma/install.sh` от имени текущего пользователя. Откройте режим редактирования Plasma, выберите «Добавить виджеты» и найдите Audit или Orchestra.
+
+Проверьте открытие ссылки, масштабирование и управление с клавиатуры в сеансе Plasma 6. Данные в реальном времени и выбор независимой студии запланированы. Поддержка Plasma 5 отсутствует.
+
+## Удаление
+
+```sh
+kpackagetool6 --type Plasma/Applet --remove ru.isdarkline.mysticego.audit
+kpackagetool6 --type Plasma/Applet --remove ru.isdarkline.mysticego.orchestra
+```

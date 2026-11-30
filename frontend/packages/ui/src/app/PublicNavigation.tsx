@@ -5,6 +5,9 @@ import './public-navigation.css';
 
 const pages = [
   ['/studio', 'Студия'],
+  ['/game', 'Игра'],
+  ['/finance', 'Финансы'],
+  ['/investors', 'Инвесторам'],
   ['/developer', 'Разработчик'],
   ['/desktop-downloads', 'Скачать приложения'],
   ['/license', 'Лицензия'],

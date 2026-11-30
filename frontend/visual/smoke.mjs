@@ -714,6 +714,25 @@ async function assertModalCentered(locator,viewport){
             await toc.getByRole('link',{name:'Copyright License',exact:true}).click();
             assert.equal(new URL(page.url()).hash,'#copyright-license');
           });
+          if(role==='orchestra')for(const [route,title] of [['game','Ether and Chaos'],['finance','На что нужны средства'],['investors','Инвесторам и партнёрам']]){
+            await check(page,prefix+'-public-'+route,async()=>{
+              await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
+              await visible(page.getByRole('heading',{name:title,level:1}));
+              assert.equal(await page.locator('.mystic-public-navigation [aria-current=page]').getAttribute('href'),'/'+route);
+              if(route==='game'){
+                await page.locator('.world-cover img').evaluate(img=>img.decode());
+                await page.locator('a[href="#journey"]').click();
+                assert.equal(new URL(page.url()).hash,'#journey');
+              }
+              if(route==='finance'){
+                await page.getByRole('spinbutton',{name:'Платящих площадок'}).fill('0');
+                await visible(page.getByText('Не окупается',{exact:true}));
+                await page.getByRole('button',{name:'Сбросить пример'}).click();
+              }
+              await noHorizontalOverflow(page);
+              await capture(page,prefix+'-public-'+route);
+            });
+          }
           if(role==='orchestra')for(const route of ['studio','developer'])await check(page,prefix+'-landing-'+route,async()=>{
             await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
             const hero=page.locator('.landing-hero'),nav=page.locator('.mystic-public-navigation');
@@ -733,7 +752,7 @@ async function assertModalCentered(locator,viewport){
             assert.equal(new URL(page.url()).hash,'#'+target);
             await visible(page.locator('#'+target));
             if(route==='studio'){
-              await visible(page.locator('#model'));await visible(page.locator('#partners'));
+              assert.equal(await page.locator('#model').count(),0);await visible(page.locator('#partners'));
               await page.locator('a[href="#ether-art"]').click();
               assert.equal(new URL(page.url()).hash,'#ether-art');
               const gallery=page.locator('#ether-art');
@@ -804,6 +823,7 @@ async function assertModalCentered(locator,viewport){
             await rootState(page,'dark','simplified');
             assert.equal(await layer.isVisible(),false,'reduced motion skips the artwork layer');
 
+            await page.goto(origin+'/finance',{waitUntil:'domcontentloaded'});
             const lastRow=page.locator('.economics-row').last();
             await page.getByRole('spinbutton',{name:'Платящих площадок'}).fill('0');
             assert.equal(await lastRow.locator('.gain').evaluate(element=>new DOMMatrix(getComputedStyle(element).transform).a),0);
