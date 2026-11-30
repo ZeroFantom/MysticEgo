@@ -41,6 +41,14 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<PersonAccountBinding>(e =>
+            {
+                e.ToTable("person_account_bindings");
+                e.HasKey(x=>x.PersonId);
+                e.Property(x=>x.PersonId).ValueGeneratedNever();
+                e.HasIndex(x=>x.UserId).IsUnique();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Restrict);
+            });
             mb.Entity<AccountPasskey>(e =>
             {
                 e.ToTable("account_passkeys");e.HasKey(x=>x.CredentialHash);

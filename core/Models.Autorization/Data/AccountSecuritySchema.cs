@@ -43,6 +43,12 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS person_account_bindings (
+                "PersonId" {guid} NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE RESTRICT,
+                "CreatedUtc" {timestamp} NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_person_account_bindings_UserId" ON person_account_bindings ("UserId");
             CREATE TABLE IF NOT EXISTS account_passkeys (
                 "CredentialHash" varchar(64) NOT NULL PRIMARY KEY,
                 "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,

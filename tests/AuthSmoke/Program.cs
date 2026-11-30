@@ -22,6 +22,7 @@ AuthKeyRingSmoke.Run();
 await MfaHttpSmoke.Run();
 await DarkIdentityRootSmoke.Run();
 await PasskeySmoke.Run();
+await PersonAccountBindingSmoke.Run();
 
 // Minimal runnable signing/verification regression smoke test; independent of Auth HTTP server.
 var dir=Path.Combine(Path.GetTempPath(),"mysticego-test-"+Guid.NewGuid().ToString("N"));
