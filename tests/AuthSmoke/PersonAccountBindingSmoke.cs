@@ -69,6 +69,7 @@ internal static class PersonAccountBindingSmoke
                 throw new Exception("Duplicate binding must not delete or merge users");
         }
         // A binding is not evidence that KYC occurred and grants no token, root key or entitlement.
+        await KycLifecycleSmoke.RunProvider(options);
         Console.WriteLine("Person account binding smoke passed (additive schema, concurrent unique person, unique account, no auto-enrollment)");
     }
 }
