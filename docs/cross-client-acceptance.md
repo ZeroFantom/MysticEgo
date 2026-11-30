@@ -87,3 +87,14 @@ dotnet run --project tests/CollectiveHttpSmoke/CollectiveHttpSmoke.csproj -c Rel
 ```
 
 This isolated headless two-host fixture uses ephemeral loopback ports, pinned self-signed HTTPS certificate, disposable SQLite and generated RSA keys; actual AccountSessionsController, KycStatusPilotApi, WorkloadTokenApi (extracted unchanged from Auth Program), IdentityOperationsPilotApi, Orchestra controller and BrowserKycStatusPilot.Handle over real HTTP, with no mocked upstream transport. Tests stored KYC isolation, seeded aggregate transport, independent workload revocation, session revocation and Auth outage. Does not launch full production application startup/middleware, browser UI, hosted worker or physical clients. No external address, production DB, actual provider or environment secrets; cleans temporary fixture on normal exit. Also included in regular CollectiveHttpSmoke. New combined CI pending. Full app/browser acceptance remains open.
+
+## Six-role local application startup lab
+
+5c73c1f passed all 18 combined workflows. Reuses LabPackage and LabHost (same installer used by CloudDesk), not a new deployment system. Run from a dedicated source checkout with .NET 10 SDK and Node.js 24:
+
+```bash
+dotnet run --project tools/MysticEgo.Installer/MysticEgo.Installer.csproj -c Release -- --pack-lab
+dotnet run --project tools/MysticEgo.Installer/MysticEgo.Installer.csproj -c Release -- --lab --acceptance-lab --no-lm --no-browser
+```
+
+Fresh temporary directory every invocation; no output override, remote target, inherited app configuration or production data. Ports default to role port +10000 (Auth 15400, Orchestra 15500, Global 15100, Local 15200, Agent 15300, Audit 15350). All ports preflight before starting, then per-role recheck. Uses actual production application startup with generated credentials, no external KYC or identity pilots, no model setup/discovery or automatic agent updates. The application environment is isolated by an allowlist, but this is not an OS/network sandbox; run in a disposable non-admin VM for strong isolation. Report covers process health and HTML shell only, not topology/commands, rendered browser, HTTPS identity pilot or hardware. Ctrl+C stops owned processes; --acceptance-check exits after report. Temporary data/logs/password are retained for inspection; delete only that printed directory after shutdown. Build may download public dependencies; no paid provisioning. New CI pending; full application startup itself not yet executed here.

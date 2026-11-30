@@ -11,6 +11,11 @@ using System.Text.RegularExpressions;
 Console.InputEncoding = System.Text.Encoding.UTF8;
 Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 var earlyFlags=Parse(args);
+if(earlyFlags.ContainsKey("acceptance-lab")||earlyFlags.ContainsKey("acceptance-check"))
+{
+    try{if(!earlyFlags.ContainsKey("acceptance-lab"))throw new ArgumentException("--acceptance-check requires --acceptance-lab");AcceptanceLab.Validate(earlyFlags);}
+    catch(ArgumentException ex){Console.Error.WriteLine(ex.Message);Environment.ExitCode=2;return;}
+}
 if (earlyFlags.ContainsKey("host-fingerprint"))
 {
     Console.WriteLine(MysticEgo.Deployment.HostFingerprint.Read());

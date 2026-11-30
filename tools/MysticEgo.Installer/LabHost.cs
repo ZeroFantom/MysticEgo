@@ -12,9 +12,10 @@ internal sealed class LabHost(Dictionary<string,string> flags)
     private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){WriteIndented=true};
     private readonly string root=Path.GetFullPath(flags.GetValueOrDefault("root")??Environment.CurrentDirectory);
     private readonly bool joining=flags.ContainsKey("join");
+    private readonly bool acceptance=flags.ContainsKey("acceptance-lab");
     private readonly int upstreamOffset=int.Parse(flags.GetValueOrDefault("upstream-offset")??"0");
     private readonly List<Process> tunnels=new();
-    private readonly int offset=int.Parse(flags.GetValueOrDefault("port-offset")??"0");
+    private readonly int offset=int.Parse(flags.GetValueOrDefault("port-offset")??(flags.ContainsKey("acceptance-lab")?"10000":"0"));
     private readonly Dictionary<string,Process> children=new();
     private readonly HttpClient http=new(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(10)};
     private readonly CancellationTokenSource shutdown=new();
@@ -23,9 +24,9 @@ internal sealed class LabHost(Dictionary<string,string> flags)
     private readonly string machine = HostFingerprint.Read();
     private StationEndpoints? endpoints;
     private string? activeRole;
-    private readonly string? centerHost = flags.GetValueOrDefault("listen-host") ??
+    private readonly string? centerHost = flags.ContainsKey("acceptance-lab")?null:flags.GetValueOrDefault("listen-host") ??
         Environment.GetEnvironmentVariable("MYSTICEGO_CENTER_PUBLIC_HOST");
-    private string CenterPublic(string role) => Environment.GetEnvironmentVariable(
+    private string CenterPublic(string role) => acceptance?Local(role):Environment.GetEnvironmentVariable(
         role == "auth" ? "MYSTICEGO_CENTER_AUTH_URL" : "MYSTICEGO_CENTER_ORCHESTRA_URL") ??
         (string.IsNullOrWhiteSpace(centerHost) ? Local(role) : $"http://{centerHost}:{LabPackage.Roles[role].Port + offset}");
     private int Port(string role) => role == activeRole && endpoints is not null && new Uri(endpoints.PublicUrl).Scheme == "http"
@@ -46,11 +47,23 @@ internal sealed class LabHost(Dictionary<string,string> flags)
             "global" => endpoints.GlobalUrl ?? "", "local" => endpoints.LocalUrl ?? "", _ => ""
         };
     }
-    private string Dotnet=>Environment.GetEnvironmentVariable("MYSTICEGO_DOTNET") ??
+    private string Dotnet=>(acceptance?null:Environment.GetEnvironmentVariable("MYSTICEGO_DOTNET")) ??
         (Path.GetFileNameWithoutExtension(Environment.ProcessPath)=="dotnet"?Environment.ProcessPath!:"dotnet");
 
     public async Task Run()
     {
+        if(acceptance)
+        {
+            AcceptanceLab.Validate(flags);
+            foreach(var role in AcceptanceLab.Roles)
+            {
+                if(!File.Exists(Path.Combine(Bin,LabPackage.Roles[role].Project+".dll"))||
+                    !File.Exists(Path.Combine(root,"runtime","app","settings",role+".json"))||
+                    role!="auth"&&!File.Exists(Path.Combine(root,"runtime","app","web",role,"index.html")))
+                    throw new IOException("Build the local package with --pack-lab before acceptance.");
+            }
+            AcceptanceLab.CheckPorts(AcceptanceLab.Roles.Select(Port));
+        }
         if(offset is <0 or >50000 || upstreamOffset is <0 or >50000)throw new ArgumentException("Недопустимое смещение портов");
         if (!string.IsNullOrWhiteSpace(centerHost) && !Uri.CheckHostName(centerHost).Equals(UriHostNameType.Dns) &&
             !Uri.CheckHostName(centerHost).Equals(UriHostNameType.IPv4))
@@ -77,7 +90,7 @@ internal sealed class LabHost(Dictionary<string,string> flags)
                     throw new InvalidDataException("В профиле отсутствует родительский узел.");
             }
         }
-        data=Path.GetFullPath(flags.GetValueOrDefault("output")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MysticEgo","BETA7-Lab",joining?"station-"+profile!.Credentials[0].IdentityId:"center"));
+        data=acceptance?Directory.CreateTempSubdirectory("mysticego-r335-").FullName:Path.GetFullPath(flags.GetValueOrDefault("output")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MysticEgo","BETA7-Lab",joining?"station-"+profile!.Credentials[0].IdentityId:"center"));
         Directory.CreateDirectory(data);
         if(!OperatingSystem.IsWindows())File.SetUnixFileMode(data,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
         using var instance=new FileStream(Path.Combine(data,"instance.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -92,7 +105,13 @@ internal sealed class LabHost(Dictionary<string,string> flags)
             if (!joining)
             {
                 await StartCenter();
-                if (!flags.ContainsKey("no-lm")) _ = SetupModel("orchestra");
+                if(acceptance)
+                {
+                    await StartAcceptanceNodes();
+                    await WriteAcceptanceReport();
+                    if(flags.ContainsKey("acceptance-check"))return;
+                }
+                else if (!flags.ContainsKey("no-lm")) _ = SetupModel("orchestra");
                 await WatchCore();
             }
             else
@@ -179,7 +198,7 @@ internal sealed class LabHost(Dictionary<string,string> flags)
             WritePrivate(identityPath, await response.Content.ReadAsStringAsync(Ct));
         }
         var identity = JsonSerializer.Deserialize<StationCredential>(await File.ReadAllTextAsync(identityPath, Ct), Json)!;
-        var lan = Environment.GetEnvironmentVariable("MYSTICEGO_ALLOW_LAN_HTTP") == "true";
+        var lan = !acceptance&&Environment.GetEnvironmentVariable("MYSTICEGO_ALLOW_LAN_HTTP") == "true";
         await Start("orchestra", new()
         {
             ["Node__NodeId"] = File.ReadAllText(centerIdFile).Trim(), ["Node__IdentityId"] = identity.IdentityId.ToString(),
@@ -191,11 +210,72 @@ internal sealed class LabHost(Dictionary<string,string> flags)
         Console.WriteLine($"Оркестр: {Local("orchestra")}/");
         Console.WriteLine($"Портал Audit: {Local("orchestra")}/audit-portal/");
         Console.WriteLine($"Логин: developer, файл пароля: {passwordPath}");
-        if (OperatingSystem.IsWindows() && !flags.ContainsKey("no-browser"))
+        if (!acceptance&&OperatingSystem.IsWindows() && !flags.ContainsKey("no-browser"))
         {
             try { using var browser = Process.Start(new ProcessStartInfo(Local("orchestra")) { UseShellExecute = true }); }
             catch (System.ComponentModel.Win32Exception) { Console.WriteLine("Откройте адрес Оркестра в браузере."); }
         }
+    }
+
+    private async Task StartAcceptanceNodes()
+    {
+        var password=File.ReadAllText(Path.Combine(data,"owner-password.txt")).Trim();
+        using var login=await http.PostAsJsonAsync(Local("auth")+"/api/auth/login",new{login="developer",password},Ct);
+        login.EnsureSuccessStatusCode();
+        var token=(await login.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("accessToken").GetString();
+        var credentials=new List<StationCredential>();
+        var ids=new Dictionary<string,string>{["orchestra"]=File.ReadAllText(Path.Combine(data,"center-id.txt")).Trim()};
+        foreach(var role in new[]{"global","local","agent","audit"})
+        {
+            using var request=new HttpRequestMessage(HttpMethod.Post,Local("auth")+"/api/identities/provision")
+                {Content=JsonContent.Create(new{name="Acceptance "+role,kind=role})};
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+            using var response=await http.SendAsync(request,Ct);
+            response.EnsureSuccessStatusCode();
+            var identity=await response.Content.ReadFromJsonAsync<StationCredential>(Json,Ct)
+                ??throw new IOException("Missing local fixture identity");
+            if(identity.IdentityId==Guid.Empty||string.IsNullOrWhiteSpace(identity.Secret))throw new IOException("Invalid local fixture identity");
+            credentials.Add(identity);
+            ids[role]=identity.IdentityId.ToString();
+            var parent=role switch{"global" or "audit"=>"orchestra","local"=>"global",_=>"local"};
+            var settings=new Dictionary<string,string>{
+                ["Node__DisplayName"]="Acceptance / "+role,["Node__IdentityId"]=ids[role],["Node__IdentitySecret"]=identity.Secret,
+                ["Node__NodeId"]=ids[role],["Node__ParentId"]=ids[parent],["Node__Managed"]="false",
+                ["Node__BrowserAuthUrl"]=Local("auth"),["Node__PublicUrl"]=Local(role),
+                ["Node__OrchestraUrl"]=Local("orchestra"),["Node__GlobalUrl"]=Local("global"),["Node__LocalUrl"]=Local("local"),
+                ["Node__DeploymentMode"]="single-machine",["Avatar__SyncKey"]=File.ReadAllText(Path.Combine(data,"avatar-key.txt")),
+                ["Avatar__AllowInsecureLocalSync"]="true"};
+            if(role is "agent" or "local")settings["Avatar__UpstreamUrl"]=Local(parent);
+            await Start(role,settings);
+        }
+    }
+
+    private async Task WriteAcceptanceReport()
+    {
+        var results=new List<object>();
+        foreach(var role in AcceptanceLab.Roles)
+        {
+            if(!children.TryGetValue(role,out var process)||process.HasExited)throw new IOException("Stopped lab role: "+role);
+            using var health=await http.GetAsync(Local(role)+(role=="auth"?"/health":"/health/live"),Ct);
+            health.EnsureSuccessStatusCode();
+            var body=await health.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            if(role=="auth"?body.GetProperty("service").GetString()!="MysticEgo.Authorization.Service":
+                body.GetProperty("kind").GetString()!=LabPackage.Roles[role].Project[4..])throw new IOException("Unexpected lab service: "+role);
+            if(role!="auth")
+            {
+                using var page=await http.GetAsync(Local(role)+"/",Ct);
+                if(!page.IsSuccessStatusCode||page.Content.Headers.ContentType?.MediaType!="text/html")throw new IOException("Missing web shell: "+role);
+            }
+            results.Add(new{role,url=Local(role),health="passed",web=role=="auth"?"not-applicable":"html-served"});
+            Console.WriteLine(role+": "+Local(role)+" — OK");
+        }
+        using(var page=await http.GetAsync(Local("orchestra")+"/audit-portal/",Ct))
+            if(!page.IsSuccessStatusCode||page.Content.Headers.ContentType?.MediaType!="text/html")throw new IOException("Missing Audit portal shell");
+        var report=Path.Combine(data,"acceptance-report.json");
+        WritePrivate(report,JsonSerializer.Serialize(new{mode="local-six-role-startup",services=results,auditPortal="html-served",
+            identityHttps="not-run",browserRendering="not-run",desktop="not-run",android="not-run",plasma="not-run",
+            model="not-run",topology="not-run",systemCommands="not-run"},Json));
+        Console.WriteLine("Отчёт запуска: "+report);
     }
 
     private async Task WatchCore()
@@ -432,6 +512,7 @@ internal sealed class LabHost(Dictionary<string,string> flags)
             StandardOutputEncoding=System.Text.Encoding.UTF8,StandardErrorEncoding=System.Text.Encoding.UTF8};
         start.ArgumentList.Add(Path.Combine(binaryDirectory ?? Bin,project+".dll"));
         var env=start.Environment;
+        if(acceptance)foreach(var key in env.Keys.ToArray())if(!AcceptanceLab.Inherit(key))env.Remove(key);
         if (role is "agent" or "audit")
             env["Vision__AssetDirectory"] = Path.Combine(root, "runtime", "vision");
         if (role is "agent" or "audit" or "orchestra")
@@ -457,6 +538,17 @@ internal sealed class LabHost(Dictionary<string,string> flags)
         var origins=new[]{5100,5200,5300,5350,5500}.SelectMany(p=>new[]{$"http://127.0.0.1:{p+offset}",$"http://localhost:{p+offset}"});
         int i=0;foreach(var origin in origins)env["AllowedOrigins__"+i++]=origin;
         foreach(var kv in settings)env[kv.Key]=kv.Value;
+        if(acceptance)
+        {
+            env["ASPNETCORE_ENVIRONMENT"]="Production";env["DOTNET_ENVIRONMENT"]="Production";
+            env["WorldAI__DiscoverLocalModel"]="false";
+            env["AgentUpdates__Enabled"]="false";env["AgentUpdates__AutoInstall"]="false";
+            env["NetworkRepair__Enabled"]="false";env["NetworkRepair__AllowSystemChanges"]="false";
+            env["NetworkRepair__AllowPackageChanges"]="false";
+            env["Authorization__IdentityWorker__Enabled"]="false";env["Authorization__KycStatusPilot__Enabled"]="false";
+            env["Authorization__IdentityOperationsPilot__Enabled"]="false";env["IdentityOperations__Enabled"]="false";
+            env["Orchestra__NativeDeploymentRunner__Enabled"]="false";
+        }
         if(role!="auth")
         {
             var dbFile=Path.Combine(data,role+"-postgres.connection");
