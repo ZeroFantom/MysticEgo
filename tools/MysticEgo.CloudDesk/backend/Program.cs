@@ -212,6 +212,9 @@ sealed partial class CloudDesk {
     }
     public async Task<object?> Run(string action,JsonObject a,Action<string>? progress=null) {
         switch(action) {
+            case "studio.identity": return StudioIdentity(a);
+            case "studio.proof": return StudioProof(a);
+            case "studio.pairing.selftest": return StudioPairingSelftest();
             case "github.status": return await GitProfile();
             case "github.release": { var release=await LatestResetRelease(); return new {tag=release.Tag, asset=release.Asset, sha256=release.Digest}; }
             case "github.selftest": return GithubSelftest();
