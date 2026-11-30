@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
@@ -14,6 +14,7 @@ export function Nearby(){
  const [text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
  const value=remote.error?null:remote.value;
  const room=value?.room&&Date.parse(value.room.expires)>Date.now()?value.room:null;
+ useEffect(()=>{setText('');setConfirm(false)},[room?.alias]);
  async function act(path:string,body:unknown){
   if(busy)return;setBusy(true);setError('');
   try{await api.request(root+'/'+path,{method:'POST',body:JSON.stringify(body)});if(path==='message')setText('');setConfirm(false);remote.reload()}
@@ -31,15 +32,15 @@ export function Nearby(){
    <p>Вы: <strong>{room.alias}</strong>{room.revealed?' · Никнейм открыт':''}</p>
    <p className="footnote">Подтверждение действует до {new Date(room.expires).toLocaleTimeString()}. При уходе из сети комната исчезнет.</p>
    <div className="row-actions">
-    {room.revealed?<button className="btn secondary" disabled={busy} onClick={()=>void act('identity',{revealNickname:false})}>Скрыть никнейм</button>:<button className="btn secondary" disabled={busy} onClick={()=>setConfirm(!confirm)}>Открыть личность</button>}
+    {room.revealed?<button className="btn secondary" disabled={busy} onClick={()=>void act('identity',{alias:room.alias,revealNickname:false})}>Скрыть никнейм</button>:<button className="btn secondary" disabled={busy} onClick={()=>setConfirm(!confirm)}>Открыть личность</button>}
     <Link className="btn secondary" to="/profile">Мой профиль</Link>
    </div>
-   {confirm&&!room.revealed&&<div className="panel stack"><strong>Показать игровой никнейм участникам этой комнаты?</strong><p>Только никнейм, не телефон, ФИО, ID или ссылка на профиль. Можно снова скрыть, но участники могут запомнить увиденное.</p><button className="btn" disabled={busy} onClick={()=>void act('identity',{revealNickname:true})}>Показать никнейм</button><button className="btn secondary" onClick={()=>setConfirm(false)}>Отмена</button></div>}
+   {confirm&&!room.revealed&&<div className="panel stack"><strong>Показать игровой никнейм участникам этой комнаты?</strong><p>Только никнейм, не телефон, ФИО, ID или ссылка на профиль. Можно снова скрыть, но участники могут запомнить увиденное.</p><button className="btn" disabled={busy} onClick={()=>void act('identity',{alias:room.alias,revealNickname:true})}>Показать никнейм</button><button className="btn secondary" onClick={()=>setConfirm(false)}>Отмена</button></div>}
    <div className="stack" aria-label="Сообщения">
     {room.messages.map(m=><article key={m.id} className="panel stack"><strong>{m.nickname||m.alias}</strong>{m.nickname&&<small>{m.alias}</small>}<p style={{overflowWrap:'anywhere',whiteSpace:'pre-wrap'}}>{m.text}</p><small>{new Date(m.at).toLocaleTimeString()}</small></article>)}
     {!room.messages.length&&<p>Пока нет сообщений.</p>}
    </div>
-   <form className="stack" onSubmit={e=>{e.preventDefault();void act('message',{text})}}><label>Сообщение<input value={text} maxLength={500} onChange={e=>setText(e.target.value)}/></label><button className="btn" disabled={busy||!text.trim()}>Отправить</button></form>
+   <form className="stack" onSubmit={e=>{e.preventDefault();void act('message',{alias:room.alias,text})}}><label>Сообщение<input value={text} maxLength={500} onChange={e=>setText(e.target.value)}/></label><button className="btn" disabled={busy||!text.trim()}>Отправить</button></form>
   </Panel>:value?.enabled&&<Panel title="Ожидаем локальную сеть"><p><ShieldCheck size={18}/> Нет действительного подтверждения сети. Эта версия требует настроенного доверенного Local и клиента получения подтверждения; автоматический поиск шлюза Android пока не подключён.</p></Panel>}
  </>;
 }
