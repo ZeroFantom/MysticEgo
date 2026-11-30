@@ -141,6 +141,13 @@ public static class Program
             var jwt=app.Services.GetRequiredService<Models.Autorization.Configuration.JwtOptions>();
             var grants=app.Configuration.GetSection("Authorization:WorkloadTrust:Grants").Get<WorkloadGrant[]>()??[];
             var trust=new WorkloadTrust(jwt,grants);
+            // Explicit provisioning flag; ordinary replicas must not mutate key revisions at startup.
+            if(app.Configuration.GetValue<bool>("Authorization:WorkloadTrust:ApplyKeyRevisions"))
+            {
+                await using var scope=app.Services.CreateAsyncScope();
+                await trust.ApplyKeyRevisionsAsync(scope.ServiceProvider.GetRequiredService<Models.Autorization.Data.AuthDbContext>(),default);
+                app.Logger.LogInformation("auth.workload.key-revisions.applied");
+            }
             app.MapPost("/api/auth/workloads/token",async (HttpContext context,WorkloadProof proof,
                 Models.Autorization.Data.AuthDbContext db,CancellationToken ct)=>
             {
