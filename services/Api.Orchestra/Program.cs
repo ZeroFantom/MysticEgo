@@ -37,6 +37,7 @@ builder.Services.AddSingleton<MiniSoulIdentity>();
 builder.Services.AddAvatar(AvatarNode.Orchestra);
 builder.Services.AddSocial();
 builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Controllers.ParallelDimensions(TimeProvider.System));
+builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Controllers.DimensionPersistence(sp.GetRequiredService<MysticEgo.Api.Orchestra.Controllers.ParallelDimensions>(),sp.GetRequiredService<NodeState>().Data,builder.Configuration.GetValue<bool>("ParallelDimensions:PersistenceEnabled")));
 builder.Services.AddHostedService<MysticEgo.Api.Orchestra.Controllers.ParallelCleanup>();
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.PlayerPrivacyService>();
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Controllers.StreamDirectory(sp.GetRequiredService<NodeState>(),TimeProvider.System));
