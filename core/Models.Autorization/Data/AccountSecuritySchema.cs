@@ -39,6 +39,14 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS consumed_refresh_tokens (
+                "TokenHash" varchar(64) NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "SessionId" {guid} NOT NULL,
+                "ExpiresUtc" {timestamp} NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_consumed_refresh_tokens_ExpiresUtc" ON consumed_refresh_tokens ("ExpiresUtc");
+            CREATE INDEX IF NOT EXISTS "IX_consumed_refresh_tokens_UserId" ON consumed_refresh_tokens ("UserId");
             CREATE TABLE IF NOT EXISTS telegram_mini_sessions (
                 "ProofKey" varchar(64) NOT NULL PRIMARY KEY,
                 "TokenHash" varchar(64) NOT NULL,
