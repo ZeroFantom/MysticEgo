@@ -22,6 +22,7 @@ using MysticEgo.WorldAI;
 using Microsoft.Data.Sqlite;
 
 FundingLedgerSmoke.Run();
+CreatorFundingSmoke.Run();
 await FundingPersistenceSmoke.Run();
 ParallelDimensionsSmoke.Run();
 await DimensionMediaCleanupSmoke.Run();
