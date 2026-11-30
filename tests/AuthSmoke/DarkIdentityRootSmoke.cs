@@ -214,6 +214,62 @@ internal static class DarkIdentityRootSmoke
         now=now.AddMinutes(6);
         Require(await Begin("darkcard",factor:replacementFactorId)==null,"Revoked Card issued new challenge");
         Console.WriteLine("DarkIdentity root lifecycle smoke passed (signed replacement, history, concurrent changes, session revocation and last root protection)");
+        now=now.AddMinutes(6);
+        var protection=new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+        async Task<DarkIdentityMfaRecoveryLedger.Setup?> Prepare(string kind="mobile")
+        {
+            await using var db=new AuthDbContext(options);
+            return await new DarkIdentityMfaRecoveryLedger(db,protection,realm)
+                .BeginAsync(owner.Id,replacementFactorId,kind,now,default);
+        }
+        async Task<bool> Recover(DarkIdentityMfaRecoveryLedger.Setup setup,string signature,string code,Guid? newId=null)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new DarkIdentityMfaRecoveryLedger(db,protection,realm).CompleteAsync(owner.Id,
+                replacementFactorId,setup.ChallengeId,newId??setup.NewFactorId,"mobile",signature,code,now,default);
+        }
+        string RecoverySign(DarkIdentityMfaRecoveryLedger.Setup setup,ECDsa key)
+            =>Convert.ToBase64String(key.SignData(Convert.FromBase64String(setup.PayloadBase64),
+                HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+        string RecoveryCode(DarkIdentityMfaRecoveryLedger.Setup setup)
+            =>Totp.Compute(Convert.FromBase64String(setup.SecretBase64),now.ToUnixTimeSeconds()/30)
+                .ToString("D6",System.Globalization.CultureInfo.InvariantCulture);
+        Require(await Prepare("darkcard")==null,"Revoked Card prepared MFA recovery");
+        var recovery=await Prepare()??throw new Exception("Recovery setup missing");
+        Require(await Prepare()==null,"Recovery window was replaced");
+        var rootSignature=RecoverySign(recovery,unused);
+        var setupCode=RecoveryCode(recovery);
+        Require(!await Recover(recovery,rootSignature,setupCode,Guid.NewGuid()),"Replacement factor substituted");
+        Require(!await Recover(recovery,RecoverySign(recovery,candidate),setupCode),"Candidate recovered MFA");
+        Require(!await Recover(recovery,rootSignature,"invalid"),"Invalid replacement code accepted");
+        await using(var db=new AuthDbContext(options))
+        {
+            var pending=await db.Set<DarkIdentityMfaRecovery>().SingleAsync(x=>x.UserId==owner.Id);
+            Require(pending.ProtectedSeed!=recovery.SecretBase64&&pending.NewFactorId==recovery.NewFactorId,"Pending recovery stored raw seed");
+            Require(await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==owner.Id&&x.FactorId==replacementFactorId&&!x.Enabled),"Failed recovery changed factor");
+            db.RefreshTokens.Add(new RefreshToken{UserId=owner.Id,SessionId=Guid.NewGuid(),Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)});
+            await db.SaveChangesAsync();
+        }
+        var recoveryResults=await Task.WhenAll(Recover(recovery,rootSignature,setupCode),Recover(recovery,rootSignature,setupCode));
+        Require(recoveryResults.Count(x=>x)==1,"MFA recovery did not commit exactly once");
+        Require(!await Recover(recovery,rootSignature,setupCode),"Recovery replay accepted");
+        await using(var db=new AuthDbContext(options))
+        {
+            var active=await db.Set<AccountTotpFactor>().SingleAsync(x=>x.UserId==owner.Id);
+            Require(active.Enabled&&active.FactorId==recovery.NewFactorId&&
+                active.ProtectedSeed!=recovery.SecretBase64,"Confirmed factor not installed");
+            Require(!await db.Set<DarkIdentityMfaRecovery>().AnyAsync(x=>x.UserId==owner.Id)&&
+                !await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id)&&
+                await db.RefreshTokens.AnyAsync(x=>x.UserId==other.Id),"Recovery cleanup or session isolation failed");
+            var ledger=new TotpFactorLedger(db,protection,realm);
+            Require(!await ledger.VerifyAndConsumeAsync(owner.Id,setupCode,now,default),"Recovery setup code replay accepted");
+            var next=now.AddSeconds(60);
+            var nextCode=Totp.Compute(Convert.FromBase64String(recovery.SecretBase64),next.ToUnixTimeSeconds()/30)
+                .ToString("D6",System.Globalization.CultureInfo.InvariantCulture);
+            Require(await ledger.VerifyAndConsumeAsync(owner.Id,nextCode,next,default),"New factor failed subsequent TOTP");
+        }
+        Console.WriteLine("DarkIdentity MFA recovery smoke passed (root proof, confirmed factor, atomic replacement and replay)");
+
 
     }
 }
