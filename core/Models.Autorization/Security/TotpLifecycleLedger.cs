@@ -19,6 +19,7 @@ public sealed class TotpLifecycleLedger(AuthDbContext db,IDataProtectionProvider
             return false;
         var utc=now.UtcDateTime;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return false;
         // Share the budget by account, not by device/session; reserve before verifying secrets.
         var reserved=await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO mfa_lifecycle_windows ("UserId","ExpiresUtc","Attempts")
@@ -49,7 +50,7 @@ public sealed class TotpLifecycleLedger(AuthDbContext db,IDataProtectionProvider
             db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>utc))
             .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false).SetProperty(x=>x.ProtectedSeed,""),ct);
         if(changed!=1)return false; // Roll back successful counter reservation too.
-        // Do not lock login challenge rows after the factor row: login uses challenge->factor.
+        // Account lock precedes all MFA state changes in the guarded paths.
         // Pending challenges are invalidated by the disabled factor and its original ID.
         await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);
