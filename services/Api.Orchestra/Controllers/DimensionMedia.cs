@@ -10,10 +10,12 @@ namespace MysticEgo.Api.Orchestra.Controllers;
 public static class DimensionMedia
 {
     public sealed record Admission(string ServerUrl,string ParticipantToken,DateTimeOffset ExpiresAt);
-    private static string Encode(byte[] value)=>Convert.ToBase64String(value).TrimEnd('=').Replace('+','-').Replace('/','_');
+    internal static string Encode(byte[] value)=>Convert.ToBase64String(value).TrimEnd('=').Replace('+','-').Replace('/','_');
+    public static string RoomName(Guid room,Guid epoch)=>"mysticego-dimension-"+room.ToString("N")+"-"+epoch.ToString("N");
+    public static bool ManagedRoom(string? room)=>room is not null&&Regex.IsMatch(room,@"\Amysticego-dimension-[0-9a-f]{32}(-[0-9a-f]{32})?\z");
     public static Admission? Issue(IConfiguration config,ParallelDimensions.View room,Guid actor,DateTimeOffset now,bool camera,bool screen)
     {
-        if(!config.GetValue<bool>("ParallelDimensions:Media:Enabled")||room.Id==Guid.Empty||actor==Guid.Empty||room.Expires<=now||
+        if(!config.GetValue<bool>("ParallelDimensions:Media:Enabled")||room.Id==Guid.Empty||room.MediaEpoch==Guid.Empty||actor==Guid.Empty||room.Expires<=now||
             !room.Members.Any(p=>p.Id==actor))return null;
         var url=config["ParallelDimensions:Media:Url"];
         var key=config["ParallelDimensions:Media:ApiKey"];
@@ -30,7 +32,7 @@ public static class DimensionMedia
         var body=Encode(JsonSerializer.SerializeToUtf8Bytes(new{
             iss=key,sub=identity,nbf=now.ToUnixTimeSeconds(),exp=expires.ToUnixTimeSeconds(),
             jti=Guid.NewGuid().ToString("N"),
-            video=new{roomJoin=true,room="mysticego-dimension-"+room.Id.ToString("N"),canPublish=true,
+            video=new{roomJoin=true,room=RoomName(room.Id,room.MediaEpoch),canPublish=true,
                 canPublishSources=sources,canSubscribe=true,canPublishData=false,canUpdateOwnMetadata=false}
         }));
         var data=header+"."+body;
