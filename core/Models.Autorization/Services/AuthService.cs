@@ -52,6 +52,71 @@ public sealed class AuthService : IAuthService
         return response;
     }
 
+    // Internal pilot ceremony only; no HTTP route until enrollment, all login paths and
+    // distributed password-rate limits have been accepted. One challenge/window per account.
+    public async Task<string?> BeginMfaLoginAsync(string login,string password,string realm,DateTimeOffset now,CancellationToken ct)
+    {
+        if(string.IsNullOrWhiteSpace(login)||login.Length>160||string.IsNullOrEmpty(password)||
+           password.Length>1024||string.IsNullOrWhiteSpace(realm)||realm.Length>256)return null;
+        var user=await _db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Login==login&&x.IsActive,ct);
+        if(user is null||!_hasher.Verify(password,user.PasswordHash))return null;
+        var factor=await _db.Set<AccountTotpFactor>().AsNoTracking()
+            .SingleOrDefaultAsync(x=>x.UserId==user.Id&&x.Enabled,ct);
+        if(factor is null)return null;
+        var challenge=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var hash=HashRefreshToken(realm+":"+challenge);
+        var fingerprint=HashRefreshToken(user.PasswordHash);
+        var expires=now.UtcDateTime.AddMinutes(5);
+        var inserted=await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO mfa_login_challenges ("UserId","FactorId","ChallengeHash","CredentialFingerprint","ExpiresUtc","Attempts","Consumed")
+            SELECT {user.Id},{factor.FactorId},{hash},{fingerprint},{expires},{0},{false}
+            WHERE EXISTS (SELECT 1 FROM users WHERE "Id"={user.Id} AND "IsActive"={true} AND "PasswordHash"={user.PasswordHash})
+              AND EXISTS (SELECT 1 FROM account_totp_factors WHERE "UserId"={user.Id} AND "FactorId"={factor.FactorId} AND "Enabled"={true})
+            ON CONFLICT ("UserId") DO UPDATE SET
+                "FactorId"=excluded."FactorId","ChallengeHash"=excluded."ChallengeHash",
+                "CredentialFingerprint"=excluded."CredentialFingerprint","ExpiresUtc"=excluded."ExpiresUtc",
+                "Attempts"=0,"Consumed"={false}
+            WHERE mfa_login_challenges."ExpiresUtc"<={now.UtcDateTime}
+            """,ct);
+        if(inserted!=1)return null;
+        _log.LogInformation("auth.mfa.challenge.created");
+        return challenge;
+    }
+
+    public async Task<AuthResponse?> CompleteMfaLoginAsync(string challenge,string? code,string realm,
+        Microsoft.AspNetCore.DataProtection.IDataProtectionProvider protection,DateTimeOffset now,
+        string? ip,string? userAgent,CancellationToken ct)
+    {
+        if(challenge is not {Length:64}||challenge.Any(c=>!(c is >= '0' and <= '9' or >= 'A' and <= 'F'))||
+            string.IsNullOrWhiteSpace(realm)||realm.Length>256)return null;
+        var hash=HashRefreshToken(realm+":"+challenge);
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        // Reserve an attempt before checking the code. A failed verification commits the attempt.
+        // The row lock serializes concurrent completions and the per-account window cannot be reset early.
+        var reserved=await _db.Set<MfaLoginChallenge>()
+            .Where(x=>x.ChallengeHash==hash&&!x.Consumed&&x.ExpiresUtc>now.UtcDateTime&&x.Attempts<5)
+            .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Attempts,x=>x.Attempts+1),ct);
+        if(reserved!=1)return null;
+        var row=await _db.Set<MfaLoginChallenge>().AsNoTracking().SingleAsync(x=>x.ChallengeHash==hash,ct);
+        var user=await _db.Users.Include(u=>u.UserRoles).ThenInclude(ur=>ur.Role)
+            .SingleOrDefaultAsync(x=>x.Id==row.UserId&&x.IsActive,ct);
+        if(user is null||HashRefreshToken(user.PasswordHash)!=row.CredentialFingerprint||
+            !await new TotpFactorLedger(_db,protection,realm).VerifyAndConsumeAsync(row.UserId,code,now,ct,row.FactorId))
+        {
+            await tx.CommitAsync(ct);
+            _log.LogWarning("auth.mfa.challenge.rejected");
+            return null;
+        }
+        var consumed=await _db.Set<MfaLoginChallenge>().Where(x=>x.ChallengeHash==hash&&!x.Consumed)
+            .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Consumed,true),ct);
+        if(consumed!=1)return null;
+        user.LastLoginAt=now.UtcDateTime;
+        var response=await BuildAuthResponseAsync(user,ip,userAgent,ct);
+        await tx.CommitAsync(ct);
+        _log.LogInformation("auth.mfa.challenge.succeeded");
+        return response;
+    }
+
     public async Task<AuthResponse?> RefreshAsync(
         string refreshToken, string? ip, string? userAgent, CancellationToken ct)
     {
