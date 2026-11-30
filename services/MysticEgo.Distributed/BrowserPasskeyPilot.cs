@@ -40,15 +40,16 @@ public static class BrowserPasskeyPilot
         return true;
     }
 
-    private static async Task Manage(HttpContext c,IHttpClientFactory clients,string auth,string? origin,string action)
+    public static async Task Manage(HttpContext c,IHttpClientFactory clients,string auth,string? origin,string action)
     {
         c.Response.Headers.CacheControl="no-store";
-        if(!BrowserMfaPilot.Available(c,origin,true)||!BrowserMfaPilot.IsLocalAuth(auth))
+        if(!BrowserMfaPilot.Available(c,origin,true)||!BrowserMfaPilot.IsLocalAuth(auth)||new Uri(origin!).Host!="localhost"||
+            action is not ("list" or "begin" or "complete" or "revoke"))
         {c.Response.StatusCode=404;return;}
         if(c.Request.Headers["X-Mystic-Browser"].ToString()!="1"||
             (action!="list"&&(!BrowserSessionGateway.OriginAllowed(origin,c.Request.Headers.Origin.ToString(),c.Request.Host.Value)||!c.Request.HasJsonContentType())))
         {c.Response.StatusCode=403;return;}
-        if(!System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(c.Request.Headers.Authorization.ToString(),out var bearer)||
+        if(c.Request.Headers.Authorization.Count!=1||!System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(c.Request.Headers.Authorization.ToString(),out var bearer)||
             bearer.Scheme!="Bearer"||string.IsNullOrEmpty(bearer.Parameter))
         {c.Response.StatusCode=401;return;}
         if(c.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} size)
