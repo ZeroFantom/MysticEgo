@@ -34,6 +34,8 @@ public static class Bootstrap
         builder.Services.AddSetup();
         builder.Services.AddControllers().AddApplicationPart(typeof(NodeController).Assembly);
         builder.Services.AddHttpClient();
+        builder.Services.AddHttpClient("mysticego-browser-mfa-pilot",c=>{c.Timeout=TimeSpan.FromSeconds(15);c.MaxResponseContentBufferSize=65536;})
+            .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
         if(builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
         {
             _=LiveAccountSession.Endpoint(opt.AuthUrl);
