@@ -39,6 +39,14 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS account_totp_factors (
+                "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
+                "FactorId" {guid} NOT NULL,
+                "ProtectedSeed" varchar(2048) NOT NULL,
+                "LastCounter" bigint NOT NULL,
+                "Enabled" {boolean} NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_account_totp_factors_FactorId" ON account_totp_factors ("FactorId");
             CREATE TABLE IF NOT EXISTS workload_key_states (
                 "IdentityId" {guid} NOT NULL PRIMARY KEY REFERENCES managed_identities("Id") ON DELETE CASCADE,
                 "Revision" bigint NOT NULL,
