@@ -40,6 +40,20 @@ public sealed class AccountSessionsController(AuthDbContext db) : BaseApiControl
         return Ok(new {id=SessionId,active=true,legacy=SessionId is null});
     }
 
+    // Strict check for services using a validated, forwarded account bearer token.
+    // No arbitrary session lookup and no response identity/metadata.
+    [HttpGet("validate")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("auth-sensitive")]
+    [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+    [Models.Commands.SkipTool]
+    public async Task<IActionResult> ValidateCurrent(CancellationToken ct)
+    {
+        Response.Headers.CacheControl="no-store";
+        if(!await AccountSessionState.IsActiveAsync(db,User,DateTime.UtcNow,ct))
+            return Unauthorized();
+        return NoContent();
+    }
+
     [HttpPost("{id:guid}/revoke")]
     public async Task<IActionResult> Revoke(Guid id,CancellationToken ct)
     {
