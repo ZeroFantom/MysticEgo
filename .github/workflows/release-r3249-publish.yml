@@ -1,0 +1,169 @@
+name: Publish verified MysticEgo R3.2.49
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed main commit used by the successful candidate
+        required: true
+        type: string
+      candidate_run_id:
+        description: Successful R3.2.49 full candidate workflow run ID
+        required: true
+        type: string
+      android_version_code:
+        description: Android version code used by the verified candidate
+        required: true
+        type: number
+      device_acceptance:
+        description: Owner confirms real Android device acceptance and distribution prerequisites
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mysticego-release-r3249-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.device_acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: android-release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v1.0.0-beta.7-r3.2.49
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+      ANDROID_CODE: ${{ inputs.android_version_code }}
+    steps:
+      - name: Verify approved candidate provenance
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$CANDIDATE_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$ANDROID_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          (( ANDROID_CODE >= 2 && ANDROID_CODE <= 2100000000 ))
+          test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN_ID" > "$RUNNER_TEMP/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN_ID/artifacts" > "$RUNNER_TEMP/artifacts.json"
+          python3 - "$RUNNER_TEMP/run.json" "$RUNNER_TEMP/artifacts.json" <<'PY'
+          import json, os, re, sys
+          run=json.load(open(sys.argv[1]))
+          data=json.load(open(sys.argv[2]))
+          sha=os.environ["EXPECTED_SHA"]
+          repo=os.environ["GITHUB_REPOSITORY"].lower()
+          assert run["id"]==int(os.environ["CANDIDATE_RUN_ID"])
+          assert run["workflow_id"]==434409871 and run["path"]==".github/workflows/release-r3249-candidate.yml"
+          assert run["event"]=="workflow_dispatch" and run["head_branch"]=="main"
+          assert run["head_sha"]==sha and run["status"]=="completed" and run["conclusion"]=="success"
+          assert run["repository"]["full_name"].lower()==repo and run["head_repository"]["full_name"].lower()==repo
+          matches=[a for a in data["artifacts"] if a["name"]=="mysticego-r3249-signed-candidate-"+sha]
+          assert len(matches)==1
+          a=matches[0]
+          assert not a["expired"] and a["size_in_bytes"]>0 and re.fullmatch(r"sha256:[0-9a-f]{64}",a.get("digest",""))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.expected_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mysticego-r3249-signed-candidate-${{ inputs.expected_sha }}
+          path: ${{ runner.temp }}/release-candidate
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
+      - name: Verify exact candidate inventory and digests
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/release-candidate"
+          python3 ops/desktop-releases/verify-candidate.py source --root . --tag "$TAG"
+          python3 - "$root" <<'PY'
+          import hashlib, os, pathlib, re, sys
+          root=pathlib.Path(sys.argv[1])
+          assets={"MysticEgo_BETA7_R3.2.49.zip","MysticEgo-Orchestra-linux-x64.zip",
+                  "MysticEgo-Mobile-Android.apk","SHA256SUMS-android.txt","SHA256SUMS-desktop.txt"}
+          assets.update(f"MysticEgo-{p}-{osname}-x64.zip" for p in ("Desktop","CloudDesk") for osname in ("win","linux"))
+          assets.update(f"MysticEgo-{p}-{suffix}" for p in ("AgentDesktop","AuditDesktop","CloudDesk","LocalDesktop")
+                        for suffix in ("win-x64.exe","linux-x64.run"))
+          assert len(assets)==17
+          metadata={"SHA256SUMS-candidate.txt","COMMIT.txt","VERSION.txt","ANDROID-VERSION-CODE.txt","INHERITED-BEFORE-OVERLAY.json"}
+          assert {p.name for p in root.iterdir()}==assets|metadata
+          assert all(p.is_file() and not p.is_symlink() and p.stat().st_size>0 for p in root.iterdir())
+          for name, env in (("COMMIT.txt","EXPECTED_SHA"),("VERSION.txt","TAG"),("ANDROID-VERSION-CODE.txt","ANDROID_CODE")):
+              assert (root/name).read_text().strip()==os.environ[env]
+          actual={}
+          for line in (root/"SHA256SUMS-candidate.txt").read_text().splitlines():
+              m=re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)",line)
+              assert m and m[2] in assets and m[2] not in actual
+              actual[m[2]]=m[1]
+          assert set(actual)==assets
+          for name, digest in actual.items():
+              with (root/name).open("rb") as stream:
+                  assert hashlib.file_digest(stream,"sha256").hexdigest()==digest, name
+          PY
+          mkdir "$RUNNER_TEMP/android-verify"
+          cp "$root/"{MysticEgo-Mobile-Android.apk,SHA256SUMS-android.txt,COMMIT.txt,VERSION.txt,ANDROID-VERSION-CODE.txt} "$RUNNER_TEMP/android-verify/"
+          python3 ops/desktop-releases/verify-candidate.py android --root "$RUNNER_TEMP/android-verify" --tag "$TAG" --sha "$EXPECTED_SHA" --code "$ANDROID_CODE"
+          (cd "$root" && sha256sum -c SHA256SUMS-desktop.txt && sha256sum -c SHA256SUMS-android.txt)
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "build-tools;36.0.0"
+      - name: Reverify Android signature and version
+        env:
+          EXPECTED_CERT: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_CERT" =~ ^[a-fA-F0-9]{64}$ ]]
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="$RUNNER_TEMP/release-candidate/MysticEgo-Mobile-Android.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/cert.txt"
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert.txt")
+          [[ "${actual,,}" == "${EXPECTED_CERT,,}" ]]
+          test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt")" = 1
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='ru.isdarkline.mysticego' versionCode='$ANDROID_CODE' versionName='$TAG'" "$RUNNER_TEMP/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+      - name: Create draft, verify uploaded assets and publish
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test -z "$(git ls-remote --tags origin "refs/tags/$TAG")"
+          root="$RUNNER_TEMP/release-candidate"
+          mapfile -t names < <(awk '{print $2}' "$root/SHA256SUMS-candidate.txt")
+          test "${#names[@]}" = 17
+          assets=()
+          for name in "${names[@]}"; do assets+=("$root/$name"); done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$EXPECTED_SHA" --draft --prerelease --title "MysticEgo R3.2.49" --notes-file docs/releases/beta7-r3.2.49.md
+          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp > "$RUNNER_TEMP/releases.json"
+          python3 - "$RUNNER_TEMP/releases.json" "$root" <<'PY'
+          import json, os, pathlib, sys
+          pages=json.load(open(sys.argv[1]))
+          matches=[r for page in pages for r in page if r["tag_name"]==os.environ["TAG"]]
+          assert len(matches)==1
+          r=matches[0]
+          assert r["draft"] and r["prerelease"] and r["target_commitish"]==os.environ["EXPECTED_SHA"]
+          manifest=dict((name,digest) for digest,name in (line.split() for line in (pathlib.Path(sys.argv[2])/"SHA256SUMS-candidate.txt").read_text().splitlines()))
+          uploaded={a["name"]:a for a in r["assets"]}
+          assert set(uploaded)==set(manifest)
+          for name,digest in manifest.items():
+              assert uploaded[name]["state"]=="uploaded" and uploaded[name]["digest"]=="sha256:"+digest, name
+          PY
+          test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          test -z "$(git ls-remote --tags origin "refs/tags/$TAG")"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name=="MysticEgo-Mobile-Android.apk") | .browser_download_url'
