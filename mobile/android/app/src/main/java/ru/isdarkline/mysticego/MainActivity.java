@@ -128,13 +128,13 @@ public final class MainActivity extends ComponentActivity {
         android.content.res.Configuration layout = getResources().getConfiguration();
         int columns = Math.min(4,MobileLayout.actionColumns(layout.screenWidthDp, layout.fontScale));
         bar.setColumnCount(columns);
-        bar.setPadding(dp(8), dp(2), dp(8), dp(6));
+        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
         TextView title = new TextView(this);
         workspaceTitle=title;
         workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
         MysticUi.title(title,"MysticEgo · "+workspace,20);
         title.setPadding(dp(12), 0, dp(4), 0);
-        title.setMinHeight(dp(36));
+        title.setMinHeight(dp(52));
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
         title.setGravity(Gravity.CENTER_VERTICAL);
         Button[] actions = {
@@ -372,7 +372,7 @@ public final class MainActivity extends ComponentActivity {
         return caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)&&!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
     }
     private String operatorText(String value){
-        if(value==null||value.isBlank())return "Неизвестно";
+        if(value==null||value.trim().isEmpty())return "Неизвестно";
         String clean=value.replaceAll("\\p{Cntrl}","");return clean.substring(0,Math.min(100,clean.length()));
     }
     private void showNetwork(){
