@@ -1,16 +1,50 @@
 {
+  "stickerPacks": [
+    {"id": "cats", "title": "Коты эфира"},
+    {"id": "chibi", "title": "Чиби эфира"}
+  ],
   "stickers": [
-    { "id": "9d60b14e-7eea-40ec-ab15-c304db815b59", "file": "ether-cat-hello.webp", "title": "Привет!" },
-    { "id": "06475cc0-ed11-4c27-a321-589df4b6dd5f", "file": "ether-cat-thanks.webp", "title": "Спасибо!" },
-    { "id": "b517518f-9c5b-4117-a3d0-e896d6fb7e73", "file": "ether-cat-cheer.webp", "title": "Ура!" },
-    { "id": "dab571eb-5ce3-480a-a382-2544df0d4e01", "file": "ether-cat-sleep.webp", "title": "Спокойной ночи" },
-    { "id": "a3815821-5128-43ab-96a2-26ca67c25e93", "file": "ether-cat-surprise.webp", "title": "Вот это да!" },
-    { "id": "b08e4855-ef06-42e0-922d-e99fc601e72a", "file": "ether-cat-focus.webp", "title": "Внимание" }
+    {"id": "9d60b14e-7eea-40ec-ab15-c304db815b59", "file": "ether-cat-hello.webp", "title": "Привет!", "pack": "cats"},
+    {"id": "06475cc0-ed11-4c27-a321-589df4b6dd5f", "file": "ether-cat-thanks.webp", "title": "Спасибо!", "pack": "cats"},
+    {"id": "b517518f-9c5b-4117-a3d0-e896d6fb7e73", "file": "ether-cat-cheer.webp", "title": "Ура!", "pack": "cats"},
+    {"id": "dab571eb-5ce3-480a-a382-2544df0d4e01", "file": "ether-cat-sleep.webp", "title": "Спокойной ночи", "pack": "cats"},
+    {"id": "a3815821-5128-43ab-96a2-26ca67c25e93", "file": "ether-cat-surprise.webp", "title": "Вот это да!", "pack": "cats"},
+    {"id": "b08e4855-ef06-42e0-922d-e99fc601e72a", "file": "ether-cat-focus.webp", "title": "Внимание", "pack": "cats"},
+    {"id": "a87a6e88-1084-4f20-94ee-6e8536fa89fd", "file": "ether-cat-laugh.webp", "title": "Уморил!", "pack": "cats"},
+    {"id": "1a39dc5c-08fd-47c8-be9c-4c86d67a630a", "file": "ether-cat-heart.webp", "title": "Сердечко", "pack": "cats"},
+    {"id": "238f4213-b90b-4f41-ae94-f6a2b58b06ec", "file": "ether-cat-grump.webp", "title": "Фыр-фыр!", "pack": "cats"},
+    {"id": "e25912ac-2ee6-4900-99cb-a45a60074abf", "file": "ether-cat-question.webp", "title": "Что такое?", "pack": "cats"},
+    {"id": "de69533a-235d-4b72-9009-d44f411c9a39", "file": "ether-cat-sorry.webp", "title": "Прости", "pack": "cats"},
+    {"id": "1489e0df-f93e-48d3-bf35-03b17125d118", "file": "ether-cat-cocoa.webp", "title": "Какао", "pack": "cats"},
+    {"id": "959f695b-1b67-464e-880c-c32e97733d8a", "file": "ether-cat-morning.webp", "title": "Доброе утро!", "pack": "cats"},
+    {"id": "81b677df-38ef-4f6e-8079-5cf61d603e3d", "file": "ether-cat-sad.webp", "title": "Мне грустно", "pack": "cats"},
+    {"id": "179ffe32-b1ae-49df-907d-cdb6c4eca4ad", "file": "ether-cat-clap.webp", "title": "Аплодирую", "pack": "cats"},
+    {"id": "56bec13a-809b-42ba-be36-7ae56f86f2bf", "file": "ether-cat-agree.webp", "title": "Согласен!", "pack": "cats"},
+    {"id": "f6985226-1104-4489-99eb-3565c117ebba", "file": "ether-cat-cozy.webp", "title": "Уютно", "pack": "cats"},
+    {"id": "41b0751a-603d-4dd1-9b66-bbf63746580e", "file": "ether-cat-think.webp", "title": "Думаю", "pack": "cats"},
+    {"id": "f89cfa29-918d-4ecf-968a-888b4ba8bcf1", "file": "ether-chibi-mica-wave.webp", "title": "Приветик!", "pack": "chibi"},
+    {"id": "bc1c523b-8ecf-4ac8-b9ab-441c81ce5199", "file": "ether-chibi-mica-flowers.webp", "title": "Цветы для тебя", "pack": "chibi"},
+    {"id": "aa6e894a-4218-42b1-a61c-b00107b0e1a2", "file": "ether-chibi-mica-please.webp", "title": "Пожалуйста!", "pack": "chibi"},
+    {"id": "e487807c-6e6c-456e-8702-9f2ec0c43ff8", "file": "ether-chibi-mica-blush.webp", "title": "Смущаюсь", "pack": "chibi"},
+    {"id": "82b8f847-cba9-4c75-a27f-8db31bacf6a0", "file": "ether-chibi-mica-nap.webp", "title": "Сны на луне", "pack": "chibi"},
+    {"id": "0f11b4da-1716-4a33-8c36-d6ca337cb17a", "file": "ether-chibi-mica-star.webp", "title": "Лови звезду!", "pack": "chibi"},
+    {"id": "06360d74-2451-4c7d-90c4-3e02c0b2b6c9", "file": "ether-chibi-ember-wow.webp", "title": "Ого!", "pack": "chibi"},
+    {"id": "1a90c723-b715-4ff0-abd8-77bb145f9a3b", "file": "ether-chibi-ember-ready.webp", "title": "Я справлюсь!", "pack": "chibi"},
+    {"id": "1e364176-354b-4ed7-b206-5355a59d093c", "file": "ether-chibi-ember-victory.webp", "title": "Победа!", "pack": "chibi"},
+    {"id": "f9e33f77-f4ba-4c71-b4d7-d60b792497e1", "file": "ether-chibi-ember-doubt.webp", "title": "Подозрительно…", "pack": "chibi"},
+    {"id": "0424a827-ffa9-4a93-a5af-2692ecfb74e3", "file": "ether-chibi-ember-pout.webp", "title": "Я надулся", "pack": "chibi"},
+    {"id": "10b71db7-708e-49f7-b053-c6860b028ef1", "file": "ether-chibi-ember-hug.webp", "title": "Обнимашки!", "pack": "chibi"},
+    {"id": "b6d60bb1-58dc-44dc-ad63-c1d4cedc365e", "file": "ether-chibi-traveller-kiss.webp", "title": "Воздушный поцелуй", "pack": "chibi"},
+    {"id": "20e9a6ba-8313-4309-864e-24af252abbd9", "file": "ether-chibi-traveller-read.webp", "title": "Читаю", "pack": "chibi"},
+    {"id": "51a0c76e-9ece-4bc6-a487-b63949bffdb9", "file": "ether-chibi-traveller-gasp.webp", "title": "Ах!", "pack": "chibi"},
+    {"id": "a16ff00a-21f4-41b6-861e-0438a4d1439b", "file": "ether-chibi-traveller-tea.webp", "title": "Чайная пауза", "pack": "chibi"},
+    {"id": "3754c9f2-c6df-4ba1-9797-97094771c68e", "file": "ether-chibi-traveller-laugh.webp", "title": "Ха-ха!", "pack": "chibi"},
+    {"id": "e6736415-03d7-46ba-9fda-0cde1555df67", "file": "ether-chibi-traveller-approve.webp", "title": "Отлично!", "pack": "chibi"}
   ],
   "portraits": [
-    { "file": "ether-portrait-v1-cartographer.webp", "title": "Картограф" },
-    { "file": "ether-portrait-v1-archivist.webp", "title": "Архивариус" },
-    { "file": "ether-portrait-v1-traveller.webp", "title": "Странница" },
-    { "file": "ether-portrait-v1-keeper.webp", "title": "Хранитель" }
+    {"file": "ether-portrait-v1-cartographer.webp", "title": "Картограф"},
+    {"file": "ether-portrait-v1-archivist.webp", "title": "Архивариус"},
+    {"file": "ether-portrait-v1-traveller.webp", "title": "Странница"},
+    {"file": "ether-portrait-v1-keeper.webp", "title": "Хранитель"}
   ]
 }

@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {ImagePlus,Sparkles,Sticker as StickerIcon,Trash2} from 'lucide-react';
 import {useApp,useRemote} from '../app/context';
 import {useLocale} from '../app/presentation';
-import {etherStickers,findEtherSticker} from '../art/ether/catalog';
+import {etherStickerPacks,findEtherSticker} from '../art/ether/catalog';
 import {ErrorBanner} from './primitives';
 import {createSticker,stickerAccents,type StickerAccent} from './createSticker';
 type Sticker={id:string;title:string;width:number;height:number};
@@ -36,16 +36,17 @@ type SendSticker = {send:(id:string)=>void};
 
 export function StickerPicker({send}:SendSticker){
   const t=useLocale();
-  const [pack,setPack]=useState<'ether'|'personal'>('ether');
+  const [pack,setPack]=useState<(typeof etherStickerPacks)[number]|null>(etherStickerPacks[0]??null);
   return <section className="sticker-picker" aria-label={t('Стикеры')}>
     <div className="sticker-pack-menu" role="group" aria-label={t('Наборы стикеров')}>
-      <button type="button" className="btn secondary" aria-pressed={pack==='ether'} onClick={()=>setPack('ether')}>{t('Коты эфира')}</button>
-      <button type="button" className="btn secondary" aria-pressed={pack==='personal'} onClick={()=>setPack('personal')}>{t('Мои стикеры')}</button>
+      {etherStickerPacks.map(item=><button key={item.id} type="button" className="btn secondary"
+          aria-pressed={pack?.id===item.id} onClick={()=>setPack(item)}>{t(item.title)}</button>)}
+      <button type="button" className="btn secondary" aria-pressed={pack===null} onClick={()=>setPack(null)}>{t('Мои стикеры')}</button>
     </div>
-    {pack==='ether'?<div className="sticker-grid ether-sticker-grid">
-      {etherStickers.map(item=><button key={item.id} type="button" className="sticker-send"
+    {pack?<div key={pack.id} className="sticker-grid ether-sticker-grid" role="group" aria-label={t(pack.title)}>
+      {pack.stickers.map(item=><button key={item.id} type="button" className="sticker-send"
           aria-label={t(item.title)} title={t(item.title)} onClick={()=>send(item.id)}>
-        <img className="sticker-image" src={item.src} alt="" draggable={false}/>
+        <img className="sticker-image" src={item.src} alt="" loading="lazy" decoding="async" draggable={false}/>
       </button>)}
     </div>:<PersonalStickerLibrary send={send}/>}
   </section>;

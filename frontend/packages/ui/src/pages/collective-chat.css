@@ -132,7 +132,10 @@ button.chat-thread:active {transform:scale(.98)}
   background:var(--raised);
   box-shadow:inset 0 -2px var(--accent);
 }
-.ether-sticker-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+.sticker-picker .ether-sticker-grid {
+  max-height:min(220px,34dvh);
+  overscroll-behavior:contain;
+}
 .ether-sticker-grid .sticker-send {
   min-height:58px;
   border:1px solid var(--line);

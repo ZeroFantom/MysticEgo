@@ -12,6 +12,12 @@ internal static class EtherArtSmoke
         const string prefix = "/api/v1/collective/";
         const string portrait = "/assets/ether-portrait-v1-cartographer.webp";
         var stockId = Guid.Parse("9d60b14e-7eea-40ec-ab15-c304db815b59");
+        var stockIds = new[]
+        {
+            stockId,
+            Guid.Parse("41b0751a-603d-4dd1-9b66-bbf63746580e"),
+            Guid.Parse("e6736415-03d7-46ba-9fda-0cde1555df67"),
+        };
         var messagePath = prefix + "messages/" + recipient;
         var imagePath = prefix + "stickers/" + stockId + "/image";
 
@@ -48,16 +54,20 @@ internal static class EtherArtSmoke
         {
             Id = Guid.NewGuid(), Sender = actor.ToString(), Recipient = recipient.ToString(), Status = "accepted",
         });
-        using (var sent = await http.PostAsJsonAsync(messagePath, new { stickerId = stockId }))
-            Check(sent.IsSuccessStatusCode, "stock sticker sends directly");
+        foreach (var stickerId in stockIds)
+        {
+            using var sent = await http.PostAsJsonAsync(messagePath, new { stickerId });
+            Check(sent.IsSuccessStatusCode, $"built-in sticker {stickerId} sends directly");
+            using var served = await http.GetAsync(prefix + "stickers/" + stickerId + "/image");
+            Check(served.IsSuccessStatusCode && served.Content.Headers.ContentType?.MediaType == "image/webp",
+                $"older clients can fetch built-in sticker {stickerId} by ID");
+        }
         using (var saved = await http.GetFromJsonAsync<JsonDocument>(prefix + "stickers"))
             Check(saved?.RootElement.GetArrayLength() == 0, "stock stickers consume no personal collection slots");
         using (var missing = await http.PostAsJsonAsync(messagePath, new { stickerId = Guid.NewGuid() }))
             Check(missing.StatusCode == HttpStatusCode.NotFound, "unknown sticker IDs are rejected");
 
         using var stock = await http.GetAsync(imagePath);
-        Check(stock.IsSuccessStatusCode && stock.Content.Headers.ContentType?.MediaType == "image/webp",
-            "older clients can fetch the built-in WebP by ID");
         using var image = new ByteArrayContent(await stock.Content.ReadAsByteArrayAsync());
         image.Headers.ContentType = new("application/octet-stream");
         using var upload = await http.PostAsync(prefix + "stickers?name=personal", image);
@@ -70,14 +80,17 @@ internal static class EtherArtSmoke
         try
         {
             using var chat = await http.GetFromJsonAsync<JsonDocument>(prefix + "messages/" + actor);
-            Check(chat?.RootElement.EnumerateArray().Any(item => item.GetProperty("stickerId").GetGuid() == stockId) == true,
-                "recipient reads the stock sticker in history");
+            var received = chat?.RootElement.EnumerateArray()
+                .Where(item => item.TryGetProperty("stickerId", out var value) && value.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetProperty("stickerId").GetGuid()).ToHashSet();
+            Check(received is not null && stockIds.All(received.Contains),
+                "recipient reads the original, cat and chibi stickers in history");
             using var denied = await http.GetAsync(privatePath);
             Check(denied.StatusCode == HttpStatusCode.NotFound, "unshared personal image is private");
             using var send = await http.PostAsJsonAsync(prefix + "messages/" + actor, new { stickerId = privateId });
             Check(send.StatusCode == HttpStatusCode.NotFound, "another account cannot send a private sticker");
         }
         finally { http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", actorToken); }
-        Console.WriteLine("Ether art: profile presets, stock stickers, personal sticker isolation passed");
+        Console.WriteLine("Ether art: profile presets, cat and chibi packs, personal sticker isolation passed");
     }
 }
