@@ -35,16 +35,24 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
     }
     private IQueryable<AccountPasskey> Keys(Guid owner)=>db.Set<AccountPasskey>().Where(x=>x.UserId==owner&&x.Realm==realm&&x.RpId==RpId);
     private static byte[] Handle(Guid owner)=>owner.ToByteArray();
-    public async Task<Ticket?> BeginAsync(Guid owner,Guid session,string password,bool register,DateTimeOffset now,CancellationToken ct)
+    public async Task<Ticket?> BeginAsync(Guid owner,Guid session,string password,bool register,DateTimeOffset now,CancellationToken ct,
+        IDataProtectionProvider? protection=null,string? code=null)
     {
         if(!Valid(owner,session,password))return null;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return null;
-        var user=await Account(owner,session,password,now,ct);
-        if(user is null)return null;
         var utc=now.UtcDateTime;
-        if(await db.Set<PasskeyCeremony>().AnyAsync(x=>x.UserId==owner&&x.WindowEndsUtc>utc,ct))return null;
-        if(register&&await db.Set<AccountPasskey>().CountAsync(x=>x.UserId==owner,ct)>=20)return null;
+        if(register&&!await ReserveManagementAttempt(owner,session,utc,ct))return null;
+        var user=await Account(owner,session,password,now,ct);
+        if(user is null){await tx.CommitAsync(ct);return null;}
+        if(await db.Set<PasskeyCeremony>().AnyAsync(x=>x.UserId==owner&&x.WindowEndsUtc>utc,ct))
+        {await tx.CommitAsync(ct);return null;}
+        if(register&&await db.Set<AccountPasskey>().CountAsync(x=>x.UserId==owner,ct)>=20)
+        {await tx.CommitAsync(ct);return null;}
+        var factor=await db.Set<AccountTotpFactor>().AsNoTracking().SingleOrDefaultAsync(x=>x.UserId==owner,ct);
+        if(register&&factor is not null&&(protection is null||
+            !await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(owner,code,now,ct,factor.FactorId)))
+        {await tx.CommitAsync(ct);return null;}
         var keys=await Keys(owner).Where(x=>register||x.RevokedUtc==null).AsNoTracking().ToListAsync(ct);
         var descriptors=keys.Select(x=>new PublicKeyCredentialDescriptor(Convert.FromBase64String(x.CredentialId))).ToArray();
         if(!register&&descriptors.Length==0)return null;
@@ -60,11 +68,31 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
         var id=Guid.NewGuid();var expires=utc.AddMinutes(2);
         await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
         db.Set<PasskeyCeremony>().Add(new PasskeyCeremony{UserId=owner,Id=id,SessionId=session,Realm=realm,
-            Origin=origin,Purpose=register?"register":"assert",OptionsJson=options,CredentialFingerprint=Fingerprint(user.PasswordHash),
+            Origin=origin,Purpose=register?"register":"assert",OptionsJson=options,CredentialFingerprint=LoginFingerprint(user,factor),
             ExpiresUtc=expires,WindowEndsUtc=utc.AddMinutes(5)});
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
         return new(id,options,expires);
     }
+
+    // Shared durable attempt budget with TOTP retirement. Requires account lock.
+    private async Task<bool> ReserveManagementAttempt(Guid owner,Guid session,DateTime utc,CancellationToken ct)
+    {
+        if(!await MfaSessionPolicy.Assured(db,db.RefreshTokens.AsNoTracking())
+            .AnyAsync(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>utc&&t.User!.IsActive,ct))return false;
+        return await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO mfa_lifecycle_windows ("UserId","ExpiresUtc","Attempts")
+            VALUES ({owner},{utc.AddMinutes(5)},{1})
+            ON CONFLICT ("UserId") DO UPDATE SET
+                "ExpiresUtc"=CASE WHEN mfa_lifecycle_windows."ExpiresUtc"<={utc} THEN excluded."ExpiresUtc" ELSE mfa_lifecycle_windows."ExpiresUtc" END,
+                "Attempts"=CASE WHEN mfa_lifecycle_windows."ExpiresUtc"<={utc} THEN 1 ELSE mfa_lifecycle_windows."Attempts"+1 END
+            WHERE mfa_lifecycle_windows."ExpiresUtc"<={utc} OR mfa_lifecycle_windows."Attempts"<5
+            """,ct)==1;
+    }
+
+    public sealed record KeySummary(string CredentialHash,DateTime CreatedUtc,DateTime? RevokedUtc);
+    public async Task<KeySummary[]> ListAsync(Guid owner,CancellationToken ct)
+        =>await Keys(owner).AsNoTracking().OrderByDescending(x=>x.CreatedUtc)
+            .Select(x=>new KeySummary(x.CredentialHash,x.CreatedUtc,x.RevokedUtc)).Take(20).ToArrayAsync(ct);
 
     // Internal lifecycle only. Lost-key retirement is not account recovery. A protected
     // account must prove its current TOTP again, not just present an older assured session.
@@ -75,11 +103,12 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
             credentialHash.Any(c=>c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))return false;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct)||
-            await Account(owner,session,password,now,ct) is null)return false;
+            !await ReserveManagementAttempt(owner,session,now.UtcDateTime,ct))return false;
+        if(await Account(owner,session,password,now,ct) is null){await tx.CommitAsync(ct);return false;}
         var key=Keys(owner).Where(x=>x.CredentialHash==credentialHash&&x.RevokedUtc==null);
-        if(!await key.AnyAsync(ct))return false;
+        if(!await key.AnyAsync(ct)){await tx.CommitAsync(ct);return false;}
         if(await MfaSessionPolicy.HasFactorHistoryAsync(db,owner,ct)&&
-            !await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(owner,code,now,ct))return false;
+            !await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(owner,code,now,ct)){await tx.CommitAsync(ct);return false;}
         if(await key.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,(DateTime?)now.UtcDateTime),ct)!=1)return false;
         await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&!x.Consumed)
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
@@ -94,12 +123,14 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
         if(!Valid(owner,session,password)||id==Guid.Empty||responseJson is not {Length:>0 and <=65536})return false;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return false;
+        if(register&&!await ReserveManagementAttempt(owner,session,now.UtcDateTime,ct))return false;
         var user=await Account(owner,session,password,now,ct);
-        if(user is null)return false;
+        if(user is null){await tx.CommitAsync(ct);return false;}
+        var factor=await db.Set<AccountTotpFactor>().AsNoTracking().SingleOrDefaultAsync(x=>x.UserId==owner,ct);
         var pending=db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&x.Id==id&&x.SessionId==session&&
             x.Realm==realm&&x.Origin==origin&&x.Purpose==(register?"register":"assert")&&!x.Consumed&&x.ExpiresUtc>now.UtcDateTime);
         var row=await pending.AsNoTracking().SingleOrDefaultAsync(ct);
-        if(row is null||row.CredentialFingerprint!=Fingerprint(user.PasswordHash))return false;
+        if(row is null||row.CredentialFingerprint!=LoginFingerprint(user,factor)){await tx.CommitAsync(ct);return false;}
         // A matched response uses up the ceremony even on verification failure.
         if(await pending.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct)!=1)return false;
         bool ok=false;
