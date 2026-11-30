@@ -102,17 +102,28 @@ internal static class WorkloadTrustSmoke
             Require(await With(registered,Proof())==null,"Unregistered revision issued a token");
             await Apply(registered);await Apply(registered);
             Require(await Exchange(Proof())==null,"Legacy revision bypassed registration");
-            Require(await With(registered,Proof())!=null,"Registered key denied");
+            async Task<bool> Active(WorkloadTrust revision,WorkloadAccess token)
+            {
+                await using var db=new AuthDbContext(options);
+                return await revision.IsActiveAsync(db,token.AccessToken,audience,scope,default);
+            }
+            Require(!await Active(registered,issued),"Unversioned token accepted by live validation");
+            var registeredToken=await With(registered,Proof())??throw new Exception("Registered key denied");
+            Require(await Active(registered,registeredToken),"Current key token failed live validation");
             var rotated=Revision(2,replacement);
             await Conflict(Revision(3,replacement));
             await Apply(rotated);
             Require(await With(registered,Proof())==null&&await With(rotated,Proof())==null,
                 "Retired key accepted on an old or new replica");
-            Require(await With(rotated,Proof(other))!=null,"Replacement key denied");
+            Require(!await Active(registered,registeredToken)&&!await Active(rotated,registeredToken),
+                "Rotated key token remained live on a stale or current replica");
+            var rotatedToken=await With(rotated,Proof(other))??throw new Exception("Replacement key denied");
+            Require(await Active(rotated,rotatedToken),"Replacement token failed live validation");
             await Conflict(registered);
             await Conflict(Revision(2,nodePath));
             var revoked=Revision(3,replacement,true);
             await Apply(revoked);await Apply(revoked);
+            Require(!await Active(rotated,rotatedToken)&&!await Active(revoked,rotatedToken),"Revoked key token remained live");
             Require(await With(rotated,Proof(other))==null&&await With(revoked,Proof(other))==null,"Revoked key issued token");
             await Conflict(Revision(4,replacement));
             // Test final whole-identity disablement independently of key revocation.
@@ -121,10 +132,12 @@ internal static class WorkloadTrustSmoke
             File.WriteAllText(recoveryPath,recovery.ExportSubjectPublicKeyInfoPem());
             var recovered=Revision(4,recoveryPath);
             await Apply(recovered);
-            Require(await With(recovered,Proof(recovery))!=null,"Explicit recovery with new key denied");
+            var recoveredToken=await With(recovered,Proof(recovery))??throw new Exception("Explicit recovery with new key denied");
+            Require(await Active(recovered,recoveredToken),"Recovered token failed live validation");
             await using(var db=new AuthDbContext(options))
                 await db.ManagedIdentities.Where(x=>x.Id==id).ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false));
             Require(await With(recovered,Proof(recovery))==null,"Revoked workload identity issued a token");
+            Require(!await Active(recovered,recoveredToken),"Disabled identity token remained live");
             Console.WriteLine("Workload trust smoke passed (proof, replay, audience/scope separation, key revisions, rotation and revocation)");
         }
         finally{try{dir.Delete(true);}catch{}}
