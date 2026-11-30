@@ -37,6 +37,7 @@ import {NodeApi,type NodeMode} from '@mysticego/sdk';
 import {CTX,useApp,useRemote,type PersonalAccount} from './context';
 import {ProfilePage,ProfileAvatar} from '../pages/Profile';
 import {Collective} from '../pages/Collective';
+import {ParallelDimensions} from '../pages/ParallelDimensions';
 import {PlayerCard} from '../pages/PlayerCard';
 import {PlayerPrivacyPage,PlayerPrivacyNotice} from '../pages/PlayerPrivacy';
 import {AuditCalls} from '../pages/AuditCalls';
@@ -101,6 +102,7 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
     ]},
     {name:'Личное пространство',items:[
       {to:'/collective',label:'Коллектив',icon:UsersRound},
+      ...(mode==='audit'?[{to:'/dimensions',label:'Параллельные измерения',icon:UsersRound}]:[]),
       ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:UsersRound},{to:'/streams',label:'Трансляции',icon:Radio}]:[]),
       ...(device?[{to:'/system',label:'Мой компьютер',icon:HardDrive}]:[]),
       ...(device||mode==='audit'?[
@@ -283,6 +285,7 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="/player-privacy" element={<PlayerPrivacyPage key={preferenceScope}/>}/>
         {mode==='orchestra'&&<Route path="/orchestra-update" element={<ProjectBranches/>}/>}
         <Route path="/collective" element={<Collective/>}/>
+        {mode==='audit'&&<Route path="/dimensions" element={<ParallelDimensions key={preferenceScope}/>}/>}
         <Route path="/players/:id" element={<PlayerCard key={preferenceScope}/>}/>
         {mode==='audit'&&<Route path="/calls" element={<AuditCalls/>}/>}
         {mode==='audit'&&<Route path="/streams" element={<StreamDirectory/>}/>}
