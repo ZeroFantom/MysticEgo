@@ -5,3 +5,7 @@ PaymentSecretCipher использует AES-256-GCM, случайный 96-би
 ## Persistent pilot
 
 PaymentVaultStorage persists encrypted envelopes only, with optimistic revision checks, single writer, up to 2000 scopes and revocation tombstones. Replacing an envelope requires the current revision and a supplied cipher. This is not automatic master-key migration. Status reports revision, stored flag and key ID only; no HTTP/DI/credential provisioning. Revocation does not invalidate plaintext already acquired, nor erase backups. Database rollback detection, key ring, merchant authorization, real provider tests and role-scoped UI remain pending. SQLite restart regression added.
+
+## Read-only status API
+
+PaymentVault__StatusEnabled defaults off and additionally requires CreatorFunding, PaymentOrders and MerchantAssignments enabled. Operator non-device session sees own active assignments only. No key ID, revision, ciphertext or plaintext is returned. Creator Hub displays stored/not stored/unavailable; stored is not proof of merchant ownership or provider readiness. Shared web UI covers Android WebView and Audit Desktop where API is reachable. Plasma launcher and CloudDesk live status remain pending. No credential ingestion or payment execution.
