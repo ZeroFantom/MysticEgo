@@ -18,7 +18,9 @@ internal static class ParallelDimensionsSmoke
         var extra=new ParallelDimensions.Person(Guid.NewGuid(),"Extra");
         Check(!rooms.Invite(id,b.Id,extra)&&rooms.Invite(id,a.Id,extra)&&!rooms.Invite(id,a.Id,extra),"owner-only invitations");
         Check(rooms.Read(id,extra.Id) is null&&rooms.Accept(id,extra.Id),"invitation acceptance");
+        var previousEpoch=rooms.Read(id,a.Id)!.MediaEpoch;
         Check(!rooms.Remove(id,b.Id,extra.Id)&&rooms.Remove(id,a.Id,extra.Id)&&rooms.Read(id,extra.Id) is null,"owner removal");
+        Check(rooms.Read(id,a.Id)!.MediaEpoch!=previousEpoch&&!rooms.ActiveMediaRooms().Contains(DimensionMedia.RoomName(id,previousEpoch)),"removal rotates media epoch");
         var config=new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection().Build();
         var view=rooms.Read(id,a.Id)!;
         Check(DimensionMedia.Issue(config,view,a.Id,c.Now,true,true) is null,"disabled media default");
@@ -32,7 +34,7 @@ internal static class ParallelDimensionsSmoke
         byte[] Decode(string part)=>Convert.FromBase64String(part.Replace('-','+').Replace('_','/')+new string('=',(4-part.Length%4)%4));
         using var payload=System.Text.Json.JsonDocument.Parse(Decode(parts[1]));
         var root=payload.RootElement;var grant=root.GetProperty("video");
-        Check(root.GetProperty("iss").GetString()=="fixture_key"&&root.GetProperty("sub").GetString()!=a.Id.ToString()&&grant.GetProperty("room").GetString()=="mysticego-dimension-"+id.ToString("N"),"room scoped opaque identity");
+        Check(root.GetProperty("iss").GetString()=="fixture_key"&&root.GetProperty("sub").GetString()!=a.Id.ToString()&&grant.GetProperty("room").GetString()==DimensionMedia.RoomName(id,view.MediaEpoch),"room scoped opaque identity");
         Check(grant.GetProperty("canPublishSources").GetArrayLength()==1&&grant.GetProperty("canPublishSources")[0].GetString()=="microphone"&&!grant.GetProperty("canPublishData").GetBoolean()&&!grant.TryGetProperty("roomAdmin",out _),"least privilege grant");
         var signature=System.Security.Cryptography.HMACSHA256.HashData(System.Text.Encoding.UTF8.GetBytes(new string('s',48)),System.Text.Encoding.ASCII.GetBytes(parts[0]+"."+parts[1]));
         Check(signature.SequenceEqual(Decode(parts[2])),"JWT signature");
@@ -40,8 +42,10 @@ internal static class ParallelDimensionsSmoke
         config["ParallelDimensions:Media:Url"]="ws://media.example.invalid";
         Check(DimensionMedia.Issue(config,view,a.Id,c.Now,true,true) is null,"no insecure production endpoint");
 
+        var beforeLeave=rooms.Read(id,a.Id)!.MediaEpoch;
         Check(rooms.Leave(id,b.Id)&&rooms.Read(id,b.Id) is null&&!rooms.Send(id,b.Id,"after leave"),"leave revokes room");
-        Check(rooms.Leave(id,a.Id)&&rooms.Read(id,a.Id) is null,"owner closes");
+        Check(rooms.Read(id,a.Id)!.MediaEpoch!=beforeLeave,"departure rotates media epoch");
+        Check(rooms.Leave(id,a.Id)&&rooms.Read(id,a.Id) is null&&rooms.ActiveMediaRooms().Length==0,"owner closes");
         id=rooms.Create(a,"Expiry",[b])!.Value;c.Now=c.Now.AddHours(13);rooms.Sweep();
         Check(rooms.List(a.Id).Length==0&&rooms.Read(id,a.Id) is null,"room and scene expiry");
     }
