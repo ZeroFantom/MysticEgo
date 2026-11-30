@@ -18,7 +18,13 @@ public interface IExecutionAdmission
     Task<bool> AllowAsync(Guid clientId,CancellationToken ct);
 }
 
-public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
+// Server-side result invalidation only: does not promise that remote side effects have stopped.
+public interface IExecutionRevocation
+{
+    int RevokeConnection(string connectionId);
+}
+
+public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionRevocation
     where THub : Hub<IAgentClient>
 {
     private readonly IHubContext<THub, IAgentClient> _hub;
@@ -28,9 +34,12 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
     private readonly IExecutionAdmission? _admission;
 
     // ExecutionId → (tcs, progress)
-    private readonly ConcurrentDictionary<
-        Guid,
-        (Guid ClientId, string ConnectionId, CommandId CommandId, TaskCompletionSource<CommandExecutionResult> Tcs, IProgress<CommandProgress>? Progress)> _pending = new();
+    private sealed record Pending(Guid ClientId,string ConnectionId,CommandId CommandId,
+        TaskCompletionSource<CommandExecutionResult> Tcs,IProgress<CommandProgress>? Progress);
+    private readonly ConcurrentDictionary<Guid,Pending> _pending = new();
+
+    private bool RemoveOwned(Guid executionId,Pending pending)=>
+        ((ICollection<KeyValuePair<Guid,Pending>>)_pending).Remove(new(executionId,pending));
 
     public int PendingCount => _pending.Count;
 
@@ -76,7 +85,8 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
         var tcs = new TaskCompletionSource<CommandExecutionResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        if (!_pending.TryAdd(request.ExecutionId, (clientId, client.ConnectionId, request.CommandId, tcs, progress)))
+        var pending=new Pending(clientId,client.ConnectionId,request.CommandId,tcs,progress);
+        if (!_pending.TryAdd(request.ExecutionId,pending))
             return Failure(request, "duplicate_execution",
                 $"ExecutionId {request.ExecutionId} уже выполняется.");
 
@@ -87,30 +97,40 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
 
             using var reg = timeoutCts.Token.Register(() =>
             {
-                if (_pending.TryRemove(request.ExecutionId, out var p))
-                    p.Tcs.TrySetResult(Failure(request, "timeout",
-                        $"Клиент не ответил за {timeout.TotalSeconds:F1} c."));
+                if(RemoveOwned(request.ExecutionId,pending))
+                    tcs.TrySetResult(Failure(request,ct.IsCancellationRequested?"caller_cancelled":"timeout",
+                        "Server stopped waiting; remote execution outcome unknown."));
             });
 
             try
             {
-                await _hub.Clients
-                    .Client(client.ConnectionId)
-                    .ExecuteCommand(request)
-                    .ConfigureAwait(false);
+                if(!tcs.Task.IsCompleted)
+                {
+                    var send=_hub.Clients.Client(client.ConnectionId).ExecuteCommand(request);
+                    // A client-result invocation may stay open even after the dispatcher result is revoked.
+                    if(await Task.WhenAny(send,tcs.Task).ConfigureAwait(false)==send)
+                        await send.ConfigureAwait(false); // Preserve separate ReportExecution result contract.
+                    else
+                        _=ObserveLateSend(send);
+                }
             }
-            catch (Exception ex)
+            catch(Exception)
             {
-                _log.LogWarning(ex,
-                    "Ошибка отправки {CommandId} клиенту {ClientId}",
-                    request.CommandId.Value, clientId);
-                _pending.TryRemove(request.ExecutionId, out _);
-                return Failure(request, "send_failed", ex.Message);
+                if(RemoveOwned(request.ExecutionId,pending))
+                {
+                    _log.LogWarning("command.dispatch.transport-failed");
+                    tcs.TrySetResult(Failure(request,"send_failed","Transport failed; remote execution outcome unknown."));
+                }
             }
 
             return await tcs.Task.ConfigureAwait(false);
         }
-        finally { _pending.TryRemove(request.ExecutionId, out _); }
+        finally { RemoveOwned(request.ExecutionId,pending); }
+    }
+
+    private static async Task ObserveLateSend(Task send)
+    {
+        try{await send.ConfigureAwait(false);}catch(Exception){/* Outcome already finalized; no raw transport error. */}
     }
 
     public async Task<CommandExecutionResult> DispatchToAnyAsync(
@@ -135,6 +155,21 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
             .ConfigureAwait(false);
     }
 
+    public int RevokeConnection(string connectionId)
+    {
+        var count=0;
+        foreach(var entry in _pending)
+        {
+            if(entry.Value.ConnectionId!=connectionId)continue;
+            // Atomic key AND value removal prevents a replacement execution from being removed.
+            if(!RemoveOwned(entry.Key,entry.Value))continue;
+            entry.Value.Tcs.TrySetResult(CommandExecutionResult.Fail(entry.Key,entry.Value.CommandId,
+                "peer_connection_revoked","Peer connection no longer authorized; execution outcome unknown.",TimeSpan.Zero));
+            count++;
+        }
+        return count;
+    }
+
     public bool CompleteFrom(Guid clientId, string connectionId, CommandExecutionResult result)
     {
         if (result is null || result.ExecutionId == Guid.Empty) return false;
@@ -142,8 +177,8 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
             p.ClientId != clientId ||
             p.ConnectionId != connectionId ||
             p.CommandId != result.CommandId) return false;
-        if (!_pending.TryRemove(result.ExecutionId, out var removed)) return false;
-        removed.Tcs.TrySetResult(result);
+        if (!RemoveOwned(result.ExecutionId,p)) return false;
+        p.Tcs.TrySetResult(result);
         return true;
     }
 

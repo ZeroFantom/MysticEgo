@@ -31,6 +31,7 @@ if(args.Length!=0)
 await IdentityRuntimeSmoke.Run();
 await LiveAccountSessionSmoke.Run();
 await DistributedRevocationSmoke.Run();
+await ScopedPeerConnectionSmoke.Run();
 await BrowserMfaPilotSmoke.Run();
 NodeJwtTrustSmoke.Run();
 ScopedPeerAdmissionSmoke.Run();
