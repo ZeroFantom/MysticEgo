@@ -74,7 +74,7 @@ public sealed class TotpEnrollmentLedger(AuthDbContext db,IDataProtectionProvide
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         var pending=db.Set<TotpEnrollment>().Where(x=>x.UserId==owner&&x.SessionId==session&&x.FactorId==factor&&
             x.Realm==realm&&x.ExpiresUtc>now.UtcDateTime&&!x.Consumed&&x.Attempts<5);
-        var reserved=await pending.Where(x=>Active(owner,session,now.UtcDateTime).Any())
+        var reserved=await pending.Where(x=>db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>now.UtcDateTime&&t.User!.IsActive))
             .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Attempts,x=>x.Attempts+1),ct);
         if(reserved!=1)return false;
         var row=await db.Set<TotpEnrollment>().AsNoTracking().SingleAsync(x=>x.UserId==owner,ct);
