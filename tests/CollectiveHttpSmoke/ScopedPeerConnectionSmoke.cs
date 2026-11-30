@@ -32,13 +32,13 @@ internal static class ScopedPeerConnectionSmoke
         public int PendingCount=>0;
         public int RevokeConnection(string id){Revoked.TryAdd(id,0);return 0;}
         public bool CompleteFrom(Guid id,string connection,Models.Commands.SignalR.CommandExecutionResult result)=>false;
-        public bool ReportFrom(Guid id,string connection,Models.Commands.SignalR.CommandProgress progress)=>false;
+        public bool ReportFrom(Guid id,string connection,CommandProgress progress)=>false;
         public Task<Models.Commands.SignalR.CommandExecutionResult> DispatchAsync(Guid id,
             Models.Commands.SignalR.CommandExecutionRequest request,TimeSpan timeout,
-            IProgress<Models.Commands.SignalR.CommandProgress>? progress=null,CancellationToken ct=default)=>throw new NotSupportedException();
+            IProgress<CommandProgress>? progress=null,CancellationToken ct=default)=>throw new NotSupportedException();
         public Task<Models.Commands.SignalR.CommandExecutionResult> DispatchToAnyAsync(
             Models.Commands.SignalR.CommandExecutionRequest request,TimeSpan timeout,
-            IProgress<Models.Commands.SignalR.CommandProgress>? progress=null,CancellationToken ct=default)=>throw new NotSupportedException();
+            IProgress<CommandProgress>? progress=null,CancellationToken ct=default)=>throw new NotSupportedException();
     }
 
     public sealed class FixtureHub:Hub
