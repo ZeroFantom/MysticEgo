@@ -15,3 +15,18 @@
 | Local/Agent | No finance records | Role boundary; no new permissions |
 
 PaymentOrders, CreatorFunding and Funding feature gates remain off by default. No real payment integration or native credential transfer. A launcher is not a native live-data widget. For future live widgets use explicit scoped authentication and minimal projection, no global tokens in QML. Before closing a feature record the tested versions/platforms and actual evidence or open gaps.
+
+## MFA account security (#208; core PR #202 / clients PR #209)
+
+Read-only MFA state comes from Auth GET /api/auth/mfa/status through existing authenticated gateway. Requires live account session, no service/device token, no factor ID/seed or challenge returned. Enrollment remains unavailable; missing endpoint/error is unknown, not "not enrolled". Client panel keyed to account scope; no local status grant. Shared form remains local HTTPS development pilot only.
+
+| Client | Implementation | Acceptance gap |
+| --- | --- | --- |
+| Audit / Orchestra Web | Shared MFA sign-in pilot and read-only account security panel | Combined core/client HTTPS test, localization, account switch, responsive and accessibility checks pending |
+| Android | Fixed audit-security and orchestra-security routes; native tools item opens trusted first-party WebView | JVM route tests added; signed APK/device/WebView test and native MFA session ceremony pending |
+| Audit / Agent Desktop Windows/Linux | Account security launcher opens configured HTTPS origin in system browser with fixed role-specific path; no token or challenge handoff | Packaged client test, browser separate login; native account MFA entry not implemented |
+| Local Desktop | Account security launcher opens configured Global HTTPS /account-security | Actual Global route/role acceptance and native MFA entry pending |
+| KDE Plasma 6 Audit / Orchestra | Fixed HTTPS account-security launcher links | Launcher only, no status telemetry, QML tokens or native MFA; actual Plasma test pending |
+| CloudDesk | Existing Orchestra browser entry; no new authority or personal factor management | Topology login MFA and deployment readiness remain separate work |
+ 
+No production MFA enrollment or activation. Do not equate opening browser with authenticated desktop session. No new credential transfer via deep links. Server-side account authorization remains authoritative. Never run real MFA/KYC verification during automated health checks.
