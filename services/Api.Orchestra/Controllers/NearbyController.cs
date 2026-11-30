@@ -74,39 +74,48 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
             return new(Available,true,new(p.Kind,p.Label,m.Alias,m.Expires,peers.Length,m.Revealed is not null,messages));
         }
     }
-    public bool Send(Guid actor,string? text){
+    public void Sweep(){lock(gate){Prune(clock.GetUtcNow());}}
+    public bool Send(Guid actor,string alias,string? text){
         var value=text?.Trim()??"";
         if(value.Length is <1 or >500||value.Any(char.IsControl))return false;
         lock(gate){
             var now=clock.GetUtcNow();Prune(now);
-            if(!members.TryGetValue(actor,out var m)||m.LastMessage is { } last&&now-last<TimeSpan.FromSeconds(2))return false;
+            if(!members.TryGetValue(actor,out var m)||m.Alias!=alias||m.LastMessage is { } last&&now-last<TimeSpan.FromSeconds(2))return false;
             var list=rooms[m.Room];list.Add(new(Guid.NewGuid(),m.Alias,value,now));
             if(list.Count>100)list.RemoveAt(0);
             members[actor]=m with {LastMessage=now};return true;
         }
     }
-    public bool Reveal(Guid actor,string? nickname){
+    public bool Reveal(Guid actor,string alias,string? nickname){
         if(nickname is not null&&(nickname.Length is <1 or >80||nickname.Any(char.IsControl)))return false;
         lock(gate){
-            Prune(clock.GetUtcNow());if(!members.TryGetValue(actor,out var m))return false;
+            Prune(clock.GetUtcNow());if(!members.TryGetValue(actor,out var m)||m.Alias!=alias)return false;
             members[actor]=m with {Revealed=nickname};return true;
         }
     }
 }
+public sealed class NearbyCleanup(NearbyRooms rooms):BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken){
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(15));
+        while(await timer.WaitForNextTickAsync(stoppingToken))rooms.Sweep();
+    }
+}
+
 [ApiController,Authorize(Policy="operator"),Route("api/v1/collective/nearby"),ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 public sealed class NearbyController(NearbyRooms rooms,SocialService social):ControllerBase
 {
     private Guid? Actor()=>User.Identity?.IsAuthenticated==true&&!User.HasClaim("token_use","device")&&Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)&&id!=Guid.Empty?id:null;
     public sealed record OptIn(bool Enabled);
-    public sealed record TextInput(string Text);
-    public sealed record RevealInput(bool RevealNickname);
+    public sealed record TextInput(string Alias,string Text);
+    public sealed record RevealInput(string Alias,bool RevealNickname);
     [HttpGet,SkipTool]public IActionResult Read()=>Actor() is Guid id?Ok(rooms.Read(id)):Forbid();
     [HttpPost("preference"),SkipTool,RequestSizeLimit(1024)]public IActionResult Preference(OptIn input)
         =>Actor() is Guid id?(rooms.SetEnabled(id,input.Enabled)?NoContent():Conflict()):Forbid();
     [HttpPost("renew"),SkipTool,RequestSizeLimit(2048)]public IActionResult Renew(NearbyProof.Ticket input)
         =>Actor() is Guid id?(rooms.Renew(id,input)?NoContent():Forbid()):Forbid();
     [HttpPost("message"),SkipTool,RequestSizeLimit(4096)]public IActionResult Send(TextInput input)
-        =>Actor() is Guid id?(rooms.Send(id,input.Text)?NoContent():Conflict()):Forbid();
+        =>Actor() is Guid id?(rooms.Send(id,input.Alias,input.Text)?NoContent():Conflict()):Forbid();
     [HttpPost("identity"),SkipTool,RequestSizeLimit(1024)]public async Task<IActionResult> Reveal(RevealInput input,CancellationToken ct){
         if(Actor() is not Guid id)return Forbid();
         string? nickname=null;
@@ -115,6 +124,6 @@ public sealed class NearbyController(NearbyRooms rooms,SocialService social):Con
             if(profile is null||profile.AccountId!=id)return NotFound();
             nickname=profile.GameNickname;
         }
-        return rooms.Reveal(id,nickname)?NoContent():Conflict();
+        return rooms.Reveal(id,input.Alias,nickname)?NoContent():Conflict();
     }
 }
