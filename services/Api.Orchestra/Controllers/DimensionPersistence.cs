@@ -2,7 +2,7 @@ using Models.Data;
 
 namespace MysticEgo.Api.Orchestra.Controllers;
 
-[Entity("mysticego.collective.dimension",1)]
+[Entity("mysticego.collective.dimension",2)]
 public sealed class DimensionRecord
 {
     [EntityKey] public Guid Id {get;set;}
@@ -11,8 +11,9 @@ public sealed class DimensionRecord
     public ParallelDimensions.Avatar[] Members {get;set;}=[];
     public ParallelDimensions.Person[] Invited {get;set;}=[];
     public ParallelDimensions.Message[] Messages {get;set;}=[];
+    public DimensionEnvironment? Environment {get;set;}
     private static bool Text(string? value,int max)=>value is {Length:>0}&&value.Length<=max&&!value.Any(char.IsControl);
-    public bool Valid()=>Id!=Guid.Empty&&Owner!=Guid.Empty&&Text(Name,80)&&
+    public bool Valid()=>(Environment is null||Environment.Valid())&&Id!=Guid.Empty&&Owner!=Guid.Empty&&Text(Name,80)&&
         Members is {Length:>=1 and <=8}&&Invited is {Length:<=7}&&Members.Length+Invited.Length<=8&&
         Members.All(m=>m is not null&&m.Id!=Guid.Empty&&Text(m.Name,120)&&double.IsFinite(m.X)&&double.IsFinite(m.Z)&&double.IsFinite(m.Yaw)&&Math.Abs(m.X)<=5&&Math.Abs(m.Z)<=5&&Math.Abs(m.Yaw)<=360&&m.Palette is ("scout" or "violet" or "amber"))&&
         Invited.All(m=>m is not null&&m.Id!=Guid.Empty&&Text(m.Name,120))&&
