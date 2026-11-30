@@ -94,6 +94,7 @@ internal static class TotpSmoke
         Require(!await Verify(owner.Id,Code(counter+2),now.AddSeconds(60)),"Inactive account accepted");
         Console.WriteLine("TOTP smoke passed (encrypted seed binding, replay, concurrency and disabled factor/account)");
         await ChallengeProvider(options);
+        await EnrollmentProvider(options);
     }
     private static async Task ChallengeProvider(DbContextOptions<AuthDbContext> options)
     {
@@ -153,5 +154,84 @@ internal static class TotpSmoke
             await db.Users.Where(x=>x.Id==user.Id).ExecuteUpdateAsync(set=>set.SetProperty(x=>x.PasswordHash,hasher.Hash("new-fixture-password")));
         Require(await Complete(challenge,Code(now),now)==null,"Password change did not invalidate challenge");
         Console.WriteLine("MFA challenge smoke passed (password proof, budget, expiry, concurrent completion and credential change)");
+    }
+    private static async Task EnrollmentProvider(DbContextOptions<AuthDbContext> options)
+    {
+        var protection=new EphemeralDataProtectionProvider();
+        var hasher=new VersionedPasswordHasher();
+        const string realm="totp-enrollment-fixture",password="fixture-enrollment-password";
+        var user=new User{Login="totp-enrollment-owner",PasswordHash=hasher.Hash(password)};
+        var other=new User{Login="totp-enrollment-other",PasswordHash=user.PasswordHash};
+        var session=Guid.NewGuid();var second=Guid.NewGuid();var unrelated=Guid.NewGuid();
+        var now=DateTimeOffset.UtcNow;
+        await using(var db=new AuthDbContext(options))
+        {
+            db.Users.AddRange(user,other);
+            db.RefreshTokens.AddRange(new RefreshToken{UserId=user.Id,SessionId=session,Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)},
+                new RefreshToken{UserId=user.Id,SessionId=second,Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)},
+                new RefreshToken{UserId=other.Id,SessionId=unrelated,Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)});
+            await db.SaveChangesAsync();
+        }
+        async Task<TotpEnrollmentLedger.Setup?> Begin(Guid sid,string credential=password)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new TotpEnrollmentLedger(db,protection,hasher,realm).BeginAsync(user.Id,sid,credential,now,default);
+        }
+        async Task<bool> Confirm(Guid sid,Guid factor,string code,string credential=password,string context=realm)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new TotpEnrollmentLedger(db,protection,hasher,context).ConfirmAsync(user.Id,sid,factor,credential,code,now,default);
+        }
+        void Require(bool ok,string message){if(!ok)throw new Exception(message);}
+        byte[] Decode(string value)
+        {
+            const string alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+            var bytes=new List<byte>();var bits=0;var buffer=0;
+            foreach(var c in value)
+            {
+                var digit=alphabet.IndexOf(c);
+                if(digit<0)throw new Exception("Invalid Base32 seed");
+                buffer=(buffer<<5)|digit;bits+=5;
+                if(bits>=8){bits-=8;bytes.Add((byte)(buffer>>bits));}
+                buffer&=(1<<bits)-1;
+            }
+            return bytes.ToArray();
+        }
+        string Code(TotpEnrollmentLedger.Setup setup)
+        {
+            var seed=Decode(setup.SecretBase32);
+            Require(seed.Length==Totp.SeedBytes,"Enrollment seed size");
+            return Totp.Compute(seed,now.ToUnixTimeSeconds()/30).ToString("D6",CultureInfo.InvariantCulture);
+        }
+        Require(await Begin(unrelated)==null&&await Begin(session,"wrong-password")==null,"Foreign session or wrong password created enrollment");
+        var first=await Begin(session)??throw new Exception("Enrollment not prepared");
+        Require(await Begin(second)==null,"Pending enrollment overwritten by another session");
+        await using(var db=new AuthDbContext(options))
+        {
+            var stored=await db.Set<TotpEnrollment>().SingleAsync(x=>x.UserId==user.Id);
+            Require(stored.ProtectedSeed!=first.SecretBase32&&!await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==user.Id),"Unconfirmed factor activated");
+        }
+        Require(!await Confirm(second,first.FactorId,Code(first))&&!await Confirm(session,first.FactorId,Code(first),context:"foreign"),"Enrollment context bypass");
+        for(var i=0;i<5;i++)Require(!await Confirm(session,first.FactorId,"invalid"),"Invalid setup code accepted");
+        Require(!await Confirm(session,first.FactorId,Code(first))&&await Begin(session)==null,"Enrollment attempt budget bypass");
+        now=now.AddMinutes(6);
+        Require(!await Confirm(session,first.FactorId,Code(first)),"Expired enrollment accepted");
+        var setup=await Begin(session)??throw new Exception("New enrollment window unavailable");
+        var code=Code(setup);
+        var results=await Task.WhenAll(Confirm(session,setup.FactorId,code),Confirm(session,setup.FactorId,code));
+        Require(results.Count(x=>x)==1,"Concurrent enrollment did not activate exactly once");
+        await using(var db=new AuthDbContext(options))
+        {
+            var active=await db.Set<AccountTotpFactor>().SingleAsync(x=>x.UserId==user.Id);
+            var pending=await db.Set<TotpEnrollment>().SingleAsync(x=>x.UserId==user.Id);
+            Require(active.Enabled&&active.FactorId==setup.FactorId&&pending.Consumed&&pending.ProtectedSeed=="","Invalid committed enrollment");
+            Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==user.Id)&&await db.RefreshTokens.AnyAsync(x=>x.UserId==other.Id),"Session revocation isolation failed");
+            Require(!await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(user.Id,code,now,default),"Setup code reused at login");
+            db.RefreshTokens.Add(new RefreshToken{UserId=user.Id,SessionId=session,Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)});
+            await db.SaveChangesAsync();
+        }
+        now=now.AddMinutes(6);
+        Require(await Begin(session)==null,"Existing MFA factor replaced by enrollment");
+        Console.WriteLine("MFA enrollment smoke passed (session binding, attempt budget, confirmation, replay and isolated session revocation)");
     }
 }
