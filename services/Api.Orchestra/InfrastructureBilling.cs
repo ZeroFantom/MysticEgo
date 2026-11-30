@@ -12,6 +12,7 @@ public sealed class InfrastructureBilling(TimewebApiClient cloud, IConfiguration
     private readonly SemaphoreSlim gate = new(1,1);
     private BillingSnapshot? cached;
     private DateTimeOffset nextAttempt;
+    private string? bindingHash;
     public bool Configured => config.GetValue("Timeweb:Billing:Enabled",false) &&
         Guid.TryParse(config["DevelopmentTeam:OwnerId"],out var owner) && owner != Guid.Empty &&
         !string.IsNullOrWhiteSpace(config["Timeweb:Billing:Token"]);
@@ -38,8 +39,10 @@ public sealed class InfrastructureBilling(TimewebApiClient cloud, IConfiguration
         if(!Configured)return (null,false);
         await gate.WaitAsync(ct);
         try {
+            var binding=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(config["DevelopmentTeam:OwnerId"]+"|"+config["Timeweb:Billing:Token"])));
+            if(bindingHash!=binding){cached=null;nextAttempt=default;bindingHash=binding;}
             var now=DateTimeOffset.UtcNow;
-            if(now<nextAttempt)return (cached,cached is not null&&now-cached.At>TimeSpan.FromSeconds(60));
+            if(now<nextAttempt)return (cached,cached is null||now-cached.At>TimeSpan.FromSeconds(60));
             nextAttempt=now.AddSeconds(60);
             try {
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
