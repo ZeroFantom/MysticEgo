@@ -291,6 +291,18 @@ namespace Models.Autorization.Data
                 e.HasIndex(x=>new{x.Target,x.ExpiresUtc});
                 e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
             });
+            mb.Entity<DarkIdentityRootChallenge>(e =>
+            {
+                e.ToTable("dark_identity_root_challenges");
+                e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.Id).IsUnique();
+                e.Property(x=>x.Realm).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.Kind).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.Fingerprint).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.OperationDigest).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.Nonce).HasMaxLength(64).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<DarkIdentityRootKey>(e =>
             {
                 e.ToTable("dark_identity_root_keys");
