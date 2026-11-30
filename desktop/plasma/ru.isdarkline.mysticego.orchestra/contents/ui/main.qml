@@ -9,7 +9,6 @@ PlasmoidItem {
     compactRepresentation: PC3.ToolButton {
         icon.name: "network-server"
         text: "MysticEgo Orchestra"
-        display: PC3.ToolButton.IconOnly
         onClicked: root.expanded = !root.expanded
         Accessible.name: text
     }
