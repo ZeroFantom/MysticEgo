@@ -26,7 +26,7 @@ internal static class DarkIdentityRootSmoke
     public static async Task RunProvider(DbContextOptions<AuthDbContext> options)
     {
         using var signer=RSA.Create(2048);
-        using var pinned=RSA.Create();pinned.ImportSubjectPublicKeyInfo(signer.ExportSubjectPublicKeyInfo(),out _);
+        var pinnedBytes=signer.ExportSubjectPublicKeyInfo();
         using var foreign=RSA.Create(2048);
         using var mobile=ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var card=ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -53,6 +53,7 @@ internal static class DarkIdentityRootSmoke
             =>Convert.ToBase64String(key.SignData(DarkIdentityRootProvisioning.Possession(g,kind),HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
         async Task<bool> Try(DarkIdentityRootProvisioning.Grant g,string? approval=null,string? mobileProof=null,string? cardProof=null,string expected=realm,DateTimeOffset? time=null)
         {
+            using var pinned=RSA.Create();pinned.ImportSubjectPublicKeyInfo(pinnedBytes,out _);
             await using var db=new AuthDbContext(options);
             return await new DarkIdentityRootProvisioning(db,pinned).ProvisionAsync(g,approval??Approve(g),
                 mobileProof??Prove(g,"mobile",mobile),cardProof??Prove(g,"darkcard",card),expected,time??now,default);
