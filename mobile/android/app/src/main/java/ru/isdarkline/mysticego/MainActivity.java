@@ -384,6 +384,7 @@ public final class MainActivity extends ComponentActivity {
                 case 7:chooseRift();break;
                 case 8:web.loadUrl(MobileRoutes.resolve("mysticego://open/audit-creator"));break;
                 case 9:web.loadUrl(MobileRoutes.resolve("mysticego://open/orchestra-funding"));break;
+                case 10:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"orchestra-security":"audit-security")));break;
             }
         }).setNegativeButton("Закрыть",null).show();
     }
