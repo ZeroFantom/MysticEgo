@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Models.Autorization.Security;
+using Models.Autorization.Data;
+using Models.Autorization.Extensions;
 using Models.Autorization.Services;
 
 namespace Api.Auth;
@@ -11,6 +13,9 @@ public static class PasskeyPilotApi
 {
     public sealed record BeginRequest(string Login);
     public sealed record CompleteRequest(Guid Challenge,JsonElement Assertion,string? Code);
+    public sealed record RegisterBegin(string Password,string? Code);
+    public sealed record RegisterComplete(Guid Challenge,string Password,JsonElement Attestation);
+    public sealed record RevokeRequest(string CredentialHash,string Password,string? Code);
     public static bool Map(WebApplication app)
     {
         if(!app.Configuration.GetValue<bool>("Authorization:PasskeyPilot:Enabled"))return false;
@@ -49,6 +54,52 @@ public static class PasskeyPilotApi
             return result is null?Results.Unauthorized():Results.Ok(result);
         }).AllowAnonymous().RequireRateLimiting("auth-sensitive")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(73728));
+        async Task<(Guid Owner,Guid Session)?> Account(HttpContext c,AuthDbContext db,CancellationToken ct)
+        {
+            if(c.User.HasClaim("token_use","device")||c.User.HasClaim("token_use","service")||
+                c.User.GetUserId() is not Guid owner||!accounts.Contains(owner)||
+                !Guid.TryParse(c.User.FindFirst("mystic_session")?.Value,out var sid)||
+                !await AccountSessionState.IsActiveAsync(db,c.User,DateTime.UtcNow,ct))return null;
+            return (owner,sid);
+        }
+        app.MapGet("/api/auth/passkey/manage/list",async (HttpContext c,AuthDbContext db,IPasswordHasher hasher,CancellationToken ct)=>
+        {
+            if(!Local(c))return (IResult)Results.NotFound();
+            var account=await Account(c,db,ct);
+            if(account is not {} a)return Results.Unauthorized();
+            return Results.Ok(await new PasskeyLedger(db,hasher,realm,origin).ListAsync(a.Owner,ct));
+        }).RequireAuthorization().RequireRateLimiting("auth-sensitive");
+        app.MapPost("/api/auth/passkey/manage/begin",async (HttpContext c,RegisterBegin request,AuthDbContext db,
+            IPasswordHasher hasher,IDataProtectionProvider protection,CancellationToken ct)=>
+        {
+            if(!Local(c))return (IResult)Results.NotFound();
+            var account=await Account(c,db,ct);
+            if(account is not {} a)return Results.Unauthorized();
+            var ticket=await new PasskeyLedger(db,hasher,realm,origin).BeginAsync(a.Owner,a.Session,request.Password,true,
+                DateTimeOffset.UtcNow,ct,protection,request.Code);
+            if(ticket is null)return Results.Unauthorized();
+            using var options=JsonDocument.Parse(ticket.OptionsJson);
+            return Results.Ok(new{challenge=ticket.Id,options=options.RootElement.Clone(),expiresInSeconds=120});
+        }).RequireAuthorization().RequireRateLimiting("auth-sensitive").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
+        app.MapPost("/api/auth/passkey/manage/complete",async (HttpContext c,RegisterComplete request,AuthDbContext db,
+            IPasswordHasher hasher,CancellationToken ct)=>
+        {
+            if(!Local(c))return (IResult)Results.NotFound();
+            var account=await Account(c,db,ct);
+            if(account is not {} a)return Results.Unauthorized();
+            if(request.Attestation.ValueKind!=JsonValueKind.Object)return Results.BadRequest();
+            return await new PasskeyLedger(db,hasher,realm,origin).CompleteAsync(a.Owner,a.Session,request.Challenge,
+                request.Password,true,request.Attestation.GetRawText(),DateTimeOffset.UtcNow,ct)?Results.NoContent():Results.Unauthorized();
+        }).RequireAuthorization().RequireRateLimiting("auth-sensitive").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(73728));
+        app.MapPost("/api/auth/passkey/manage/revoke",async (HttpContext c,RevokeRequest request,AuthDbContext db,
+            IPasswordHasher hasher,IDataProtectionProvider protection,CancellationToken ct)=>
+        {
+            if(!Local(c))return (IResult)Results.NotFound();
+            var account=await Account(c,db,ct);
+            if(account is not {} a)return Results.Unauthorized();
+            return await new PasskeyLedger(db,hasher,realm,origin).RevokeAsync(a.Owner,a.Session,request.Password,
+                request.CredentialHash,protection,request.Code,DateTimeOffset.UtcNow,ct)?Results.NoContent():Results.Unauthorized();
+        }).RequireAuthorization().RequireRateLimiting("auth-sensitive").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
         return true;
     }
 }
