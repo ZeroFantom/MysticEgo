@@ -17,10 +17,11 @@ import java.util.ArrayList;
 public final class PhoneActivity extends ComponentActivity {
     private EditText number;
     private TextView status;
-    private static final int CONTACTS=501, CALL=502;
+    private static final int CONTACTS=501, CALL=502, EXPORT=503;
+    private String pendingCard;
     private String pendingNumber;
     static boolean validNumber(String value){
-        return value!=null&&value.matches("[+]?[0-9]{1,20}");
+        return PhoneContactCard.validNumber(value);
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -61,6 +62,16 @@ public final class PhoneActivity extends ComponentActivity {
             if(checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED)showContacts();
             else requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},CONTACTS);
         });root.addView(contacts);
+        Button export=new Button(this);export.setText("Сохранить контакт · vCard");MysticUi.button(export,false);
+        export.setOnClickListener(v->exportContact());root.addView(export);
+        Button add=new Button(this);add.setText("Добавить номер в контакты Android");MysticUi.button(add,false);
+        add.setOnClickListener(v->{
+            String target=number.getText().toString().trim().replaceAll("[ ().-]","");
+            if(!validNumber(target)){status.setText("Введите номер.");return;}
+            Intent insert=new Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI);
+            insert.putExtra(ContactsContract.Intents.Insert.PHONE,target);
+            try{startActivity(insert);}catch(android.content.ActivityNotFoundException ex){status.setText("Редактор контактов недоступен.");}
+        });root.addView(add);
         status=new TextView(this);MysticUi.body(status,"Контакты остаются на телефоне. Обычный звонок тарифицируется оператором.");
         status.setPadding(0,pad,0,pad);root.addView(status);
         Button settings=new Button(this);settings.setText("Системные приложения по умолчанию");MysticUi.button(settings,false);settings.setOnClickListener(v->{
@@ -101,6 +112,34 @@ public final class PhoneActivity extends ComponentActivity {
             if(index>=0){number.setText(numbers.get(index));dialog.dismiss();}
         });
         dialog.show();
+    }
+    private void exportContact(){
+        String target=number.getText().toString().trim().replaceAll("[ ().-]","");
+        if(!validNumber(target)){status.setText("Введите номер для экспорта.");return;}
+        EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Имя контакта (необязательно)");
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});
+        new AlertDialog.Builder(this).setTitle("Сохранить один контакт").setMessage("В файл попадут только введённое имя и номер "+target+". Выберите место сохранения самостоятельно.").setView(name)
+            .setPositiveButton("Выбрать файл",(d,w)->{
+                try{
+                    pendingCard=PhoneContactCard.encode(name.getText().toString(),target);
+                    Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/vcard");
+                    create.putExtra(Intent.EXTRA_TITLE,"mysticego-contact.vcf");
+                    startActivityForResult(create,EXPORT);
+                }catch(RuntimeException ex){pendingCard=null;status.setText("Не удалось подготовить контакт.");}
+            }).setNegativeButton("Отмена",null).show();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=EXPORT)return;
+        String card=pendingCard;pendingCard=null;
+        if(result!=RESULT_OK||data==null||card==null)return;
+        Uri uri=data.getData();
+        if(uri==null||!"content".equals(uri.getScheme()))return;
+        try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+            if(out==null)throw new java.io.IOException();
+            out.write(card.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            status.setText("Контакт сохранён. Откройте vCard в приложении контактов на другом устройстве.");
+        }catch(java.io.IOException|SecurityException ex){status.setText("Не удалось сохранить контакт.");}
     }
     private void confirmCall(){
         String target=number.getText().toString().trim().replaceAll("[ ().-]","");
