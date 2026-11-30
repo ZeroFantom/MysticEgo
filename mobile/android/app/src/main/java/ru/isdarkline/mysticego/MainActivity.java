@@ -126,7 +126,7 @@ public final class MainActivity extends ComponentActivity {
 
         GridLayout bar = new GridLayout(this);
         android.content.res.Configuration layout = getResources().getConfiguration();
-        int columns = Math.min(4,MobileLayout.actionColumns(layout.screenWidthDp, layout.fontScale));
+        int columns = layout.screenWidthDp>=340&&layout.fontScale<=1.25f?4:2;
         bar.setColumnCount(columns);
         bar.setPadding(dp(8), dp(8), dp(8), dp(8));
         TextView title = new TextView(this);
@@ -153,7 +153,12 @@ public final class MainActivity extends ComponentActivity {
             cell.setMargins(dp(2), 0, dp(2), 0);
             bar.addView(action, cell);
         }
+        android.widget.ProgressBar progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MysticUi.ACCENT));
+        progress.setVisibility(android.view.View.INVISIBLE);
+        root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         web = new WebView(this);
+        web.setBackgroundColor(MysticUi.BACK);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -195,6 +200,7 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView view,int value){progress.setProgress(value);progress.setVisibility(value<100?android.view.View.VISIBLE:android.view.View.INVISIBLE);}
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(()->askMediaPermission(request));
             }
@@ -350,19 +356,30 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void chooseWorkspace(){
-        new android.app.AlertDialog.Builder(this).setTitle("Пространство MysticEgo")
-            .setItems(new String[]{"Audit — игра и общение","Orchestra — управление студией","Agent — локальная сеть (подготовка)"},(d,i)->{
-                if(i==2){
+        LinearLayout choices=new LinearLayout(this);choices.setOrientation(LinearLayout.VERTICAL);choices.setPadding(dp(18),dp(10),dp(18),dp(8));
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Пространство MysticEgo").setNegativeButton("Отмена",null).create();
+        String[][] modes={{"Audit","Играть, общаться, создавать и смотреть трансляции",MobileWorkspace.AUDIT},{"Orchestra","Управлять студией и её инфраструктурой",MobileWorkspace.ORCHESTRA},{"Agent / Local","Локальные ПК · "+(wifiConnected()?"Wi-Fi подключён":"Wi-Fi не подключён"),"agent"}};
+        for(String[] mode:modes){
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(12),dp(14),dp(12));card.setBackground(MysticUi.card(this,MysticUi.SURFACE,18));
+            TextView label=new TextView(this);MysticUi.title(label,mode[0]+(workspace.equals(mode[2])?" · текущее":""),18);card.addView(label);
+            TextView desc=new TextView(this);MysticUi.body(desc,mode[1]);card.addView(desc);
+            Button select=new Button(this);select.setText(mode[2].equals("agent")?"Проверить доступность":"Открыть "+mode[0]);MysticUi.button(select,workspace.equals(mode[2]));
+            LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-1,-2);btn.topMargin=dp(8);card.addView(select,btn);
+            select.setOnClickListener(v->{
+                dialog.dismiss();
+                if(mode[2].equals("agent")){
                     new android.app.AlertDialog.Builder(this).setTitle("Agent · Local")
-                        .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
-                        .setPositiveButton("Закрыть",null).show();return;
+                    .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
+                    .setPositiveButton("Закрыть",null).show();return;
                 }
-                workspace=i==1?MobileWorkspace.ORCHESTRA:MobileWorkspace.AUDIT;
+                workspace=MobileWorkspace.normalize(mode[2]);
                 getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace).apply();
-                workspaceTitle.setText("MysticEgo · "+workspace);
-                MysticUi.appear(workspaceTitle);
+                workspaceTitle.setText("MysticEgo · "+workspace);MysticUi.appear(workspaceTitle);
                 web.loadUrl(MobileWorkspace.home(workspace));
-            }).setNegativeButton("Отмена",null).show();
+            });
+            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);item.bottomMargin=dp(8);choices.addView(card,item);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(choices);dialog.setView(scroll);dialog.show();
     }
     private boolean wifiConnected(){
         android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
