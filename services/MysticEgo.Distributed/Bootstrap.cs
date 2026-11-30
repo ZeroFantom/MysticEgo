@@ -83,26 +83,7 @@ public static class Bootstrap
         if(app.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
         {
             var endpoint=LiveAccountSession.Endpoint(node.AuthUrl);
-            app.Use(async (context,next)=>
-            {
-                // Pilot only for authenticated account-session traffic. Device and legacy policies remain separate.
-                if(context.User.Identity?.IsAuthenticated==true&&context.User.HasClaim(c=>c.Type=="mystic_session")&&
-                   !context.User.HasClaim("token_use","device")&&
-                   context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is null)
-                {
-                    using var client=context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("mysticego-live-session");
-                    var authorization=context.Request.Headers.Authorization;
-                    var result=await LiveAccountSession.CheckAsync(client,endpoint,authorization.Count==1?authorization[0]:null,context.RequestAborted);
-                    if(result!=LiveSessionResult.Active)
-                    {
-                        app.Logger.LogWarning("auth.session.remote-validation {Outcome}",result);
-                        context.Response.Headers.CacheControl="no-store";
-                        context.Response.StatusCode=result==LiveSessionResult.Rejected?StatusCodes.Status401Unauthorized:StatusCodes.Status503ServiceUnavailable;
-                        return;
-                    }
-                }
-                await next(context);
-            });
+            app.UseLiveAccountBoundary(endpoint);
         }
         app.UseAuthorization();
         // Validate the selected database before reporting service readiness.

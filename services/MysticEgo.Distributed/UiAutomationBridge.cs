@@ -97,7 +97,7 @@ public sealed class UiAutomationBridge(IConfiguration configuration, IHttpClient
     }
 }
 
-[ApiController, Authorize]
+[ApiController, Authorize, RequireCurrentAccount]
 [Route("api/v1/managed/ui-automation")]
 public sealed class UiAutomationController(NodeOptions node, UiAutomationBridge bridge, IAssistantAccessPolicy assistant) : ControllerBase
 {

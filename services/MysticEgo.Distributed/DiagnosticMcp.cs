@@ -146,7 +146,7 @@ public sealed class DiagnosticMcpService(IMcpDispatcher dispatcher, ICapabilityS
     private static McpCallToolResult Output(object value) => McpCallToolResult.Ok(JsonSerializer.Serialize(value));
 }
 
-[ApiController, Authorize(Policy = "operator"), Route("mcp")]
+[ApiController, Authorize(Policy = "operator"), RequireCurrentAccount, Route("mcp")]
 public sealed class DiagnosticsMcpController(NodeOptions node, INodeAccessPolicy access, IAssistantAccessPolicy assistant, DiagnosticMcpService service) : ControllerBase
 {
     [HttpPost, RequestSizeLimit(32768)]

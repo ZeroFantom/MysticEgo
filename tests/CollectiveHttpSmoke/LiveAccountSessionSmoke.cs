@@ -52,6 +52,33 @@ internal static class LiveAccountSessionSmoke
             if(await LiveAccountSession.CheckAsync(client,endpoint,"Bearer fixture.jwt.signature",default)!=LiveSessionResult.Unavailable)
                 throw new Exception("Network failure did not fail closed");
         }
+        // Strict account boundaries must not fall through on missing, duplicate or wrong token claims.
+        System.Security.Claims.ClaimsPrincipal Principal(bool auth,params (string Type,string Value)[] claims)=>
+            new(new System.Security.Claims.ClaimsIdentity(claims.Select(x=>new System.Security.Claims.Claim(x.Type,x.Value)),auth?"fixture":null));
+        var sid=Guid.NewGuid().ToString();
+        var session=("mystic_session",sid);
+        void Expect(System.Security.Claims.ClaimsPrincipal user,bool strict,bool anonymous,LiveAccountBoundary.Decision expected)
+        {
+            if(LiveAccountBoundary.Decide(user,strict,anonymous)!=expected)throw new Exception("Incorrect live boundary decision");
+        }
+        var valid=Principal(true,session);
+        Expect(valid,true,false,LiveAccountBoundary.Decision.Validate);
+        Expect(Principal(true,session,("token_use","account")),true,false,LiveAccountBoundary.Decision.Validate);
+        Expect(Principal(false,session),true,false,LiveAccountBoundary.Decision.Reject);
+        Expect(Principal(true),true,false,LiveAccountBoundary.Decision.Reject);
+        Expect(Principal(true,session,session),true,false,LiveAccountBoundary.Decision.Reject);
+        Expect(Principal(true,("mystic_session","invalid")),true,false,LiveAccountBoundary.Decision.Reject);
+        Expect(Principal(true,("mystic_session",Guid.Empty.ToString())),true,false,LiveAccountBoundary.Decision.Reject);
+        foreach(var kind in new[]{"device","service","unknown"})
+            Expect(Principal(true,session,("token_use",kind)),true,false,LiveAccountBoundary.Decision.Reject);
+        Expect(Principal(true,session,("token_use","account"),("token_use","account")),true,false,LiveAccountBoundary.Decision.Reject);
+        Expect(valid,true,true,LiveAccountBoundary.Decision.Reject);
+        Expect(valid,false,true,LiveAccountBoundary.Decision.Skip);
+        Expect(Principal(true),false,false,LiveAccountBoundary.Decision.Skip);
+        Expect(Principal(true,session,("token_use","device")),false,false,LiveAccountBoundary.Decision.Skip);
+        Expect(valid,false,false,LiveAccountBoundary.Decision.Validate);
+        foreach(var controller in new[]{typeof(DiagnosticsMcpController),typeof(UiAutomationController)})
+            if(!controller.IsDefined(typeof(RequireCurrentAccountAttribute),true))throw new Exception("Sensitive controller missing live account boundary");
         Console.WriteLine("Live session smoke passed (trusted HTTPS origin, status mapping, malformed bearer and network failure)");
     }
 }
