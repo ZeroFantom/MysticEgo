@@ -89,5 +89,72 @@ internal static class DarkIdentityRootSmoke
                 !await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id),"Provisioning altered candidate or issued session");
         }
         Console.WriteLine("DarkIdentity root provisioning smoke passed (pinned approval, distinct root proofs, replay and candidate isolation)");
+        var factorId=Guid.NewGuid();
+        var digest=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("synthetic-recovery-operation"))).ToLowerInvariant();
+        var foreignDigest=new string('b',64);
+        await using(var db=new AuthDbContext(options))
+        {
+            db.Set<AccountTotpFactor>().Add(new AccountTotpFactor{UserId=owner.Id,FactorId=factorId,Enabled=false});
+            await db.SaveChangesAsync();
+        }
+        async Task<DarkIdentityRootChallengeLedger.Ticket?> Begin(string kind,string? operation=null,string context=realm,Guid? account=null,Guid? factor=null)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new DarkIdentityRootChallengeLedger(db,context).BeginAsync(account??owner.Id,factor??factorId,kind,operation??digest,now,default);
+        }
+        async Task<bool> Complete(DarkIdentityRootChallengeLedger.Ticket ticket,string kind,string signature,
+            string? operation=null,string context=realm,Guid? account=null,Guid? factor=null)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new DarkIdentityRootChallengeLedger(db,context).VerifyAndConsumeAsync(account??owner.Id,
+                factor??factorId,ticket.Id,kind,operation??digest,signature,now,default);
+        }
+        string Sign(DarkIdentityRootChallengeLedger.Ticket ticket,ECDsa key)
+            =>Convert.ToBase64String(key.SignData(Convert.FromBase64String(ticket.PayloadBase64),
+                HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+        Require(await Begin("darkring")==null&&await Begin("mobile",context:"foreign")==null&&
+            await Begin("mobile",account:other.Id)==null&&await Begin("mobile",factor:Guid.NewGuid())==null,
+            "Unsupported root context created a challenge");
+        var ticket=await Begin("mobile")??throw new Exception("Root challenge missing");
+        var signature=Sign(ticket,mobile);
+        Require(await Begin("darkcard")==null,"Root challenge reset by switching key");
+        Require(!await Complete(ticket,"mobile",signature,operation:foreignDigest)&&
+            !await Complete(ticket,"mobile",signature,context:"foreign")&&
+            !await Complete(ticket,"mobile",signature,account:other.Id)&&
+            !await Complete(ticket,"mobile",signature,factor:Guid.NewGuid()),"Root proof transferred between operations");
+        Require(!await Complete(ticket,"mobile",Sign(ticket,candidate)),"Candidate signed root challenge");
+        Require(!await Complete(ticket,"mobile",Sign(ticket,card)),"Wrong root signed challenge");
+        for(var i=0;i<3;i++)Require(!await Complete(ticket,"mobile","invalid"),"Invalid proof accepted");
+        Require(!await Complete(ticket,"mobile",signature)&&await Begin("mobile")==null,"Root attempt window reset");
+        now=now.AddMinutes(6);
+        Require(!await Complete(ticket,"mobile",signature),"Expired proof accepted");
+        var cardTicket=await Begin("darkcard")??throw new Exception("Independent card challenge missing");
+        var cardSignature=Sign(cardTicket,card);
+        var proofs=await Task.WhenAll(Complete(cardTicket,"darkcard",cardSignature),Complete(cardTicket,"darkcard",cardSignature));
+        Require(proofs.Count(x=>x)==1,"Root proof was not consumed exactly once");
+        Require(!await Complete(cardTicket,"darkcard",cardSignature),"Consumed root proof replayed");
+        now=now.AddMinutes(6);
+        var revoked=await Begin("mobile")??throw new Exception("Revocation fixture missing");
+        await using(var db=new AuthDbContext(options))
+            await db.Set<DarkIdentityRootKey>().Where(x=>x.UserId==owner.Id&&x.Kind=="mobile")
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,now.UtcDateTime));
+        Require(!await Complete(revoked,"mobile",Sign(revoked,mobile)),"Revoked root proof accepted");
+        now=now.AddMinutes(6);
+        Require(await Begin("mobile")==null,"Revoked root created new challenge");
+        var stale=await Begin("darkcard")??throw new Exception("Factor replacement fixture missing");
+        await using(var db=new AuthDbContext(options))
+        {
+            await db.Set<AccountTotpFactor>().Where(x=>x.UserId==owner.Id)
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.FactorId,Guid.NewGuid()));
+        }
+        Require(!await Complete(stale,"darkcard",Sign(stale,card)),"Old factor proof accepted after replacement");
+        await using(var db=new AuthDbContext(options))
+        {
+            Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id)&&
+                await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==owner.Id&&!x.Enabled),
+                "Diagnostic root proof issued session or enabled factor");
+        }
+        Console.WriteLine("DarkIdentity root challenge smoke passed (operation binding, independent Card, replay, attempts and revocation)");
+
     }
 }
