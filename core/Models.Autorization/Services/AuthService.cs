@@ -44,10 +44,12 @@ public sealed class AuthService : IAuthService
 
         if (user is null || !user.IsActive) return null;
         if (!_hasher.Verify(password, user.PasswordHash)) return null;
+        if(!await MfaSessionPolicy.AllowsAsync(_db,user.Id,null,ct))return null;
 
         user.LastLoginAt = DateTime.UtcNow;
         var response = await BuildAuthResponseAsync(user, ip, userAgent, ct);
 
+        if(response is null)return null;
         _log.LogInformation("Login OK: {Login} ({UserId})", user.Login, user.Id);
         return response;
     }
@@ -111,7 +113,8 @@ public sealed class AuthService : IAuthService
             .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Consumed,true),ct);
         if(consumed!=1)return null;
         user.LastLoginAt=now.UtcDateTime;
-        var response=await BuildAuthResponseAsync(user,ip,userAgent,ct);
+        var response=await BuildAuthResponseAsync(user,ip,userAgent,ct,verifiedFactor:row.FactorId);
+        if(response is null)return null;
         await tx.CommitAsync(ct);
         _log.LogInformation("auth.mfa.challenge.succeeded");
         return response;
@@ -133,6 +136,7 @@ public sealed class AuthService : IAuthService
         }
         if (stored.ExpiresAt <= DateTime.UtcNow || stored.User is null || !stored.User.IsActive)
             return null;
+        if(!await MfaSessionPolicy.AllowsAsync(_db,stored.UserId,stored.MfaFactorId,ct))return null;
 
         if (_opt.Session.DetectRefreshReplay)
         {
@@ -146,7 +150,7 @@ public sealed class AuthService : IAuthService
                     .ExecuteDeleteAsync(ct);
         }
 
-        AuthResponse response;
+        AuthResponse? response;
         try { response = await BuildAuthResponseAsync(stored.User, ip, userAgent, ct, stored); }
         catch (DbUpdateConcurrencyException)
         {
@@ -164,6 +168,7 @@ public sealed class AuthService : IAuthService
             return null;
         }
 
+        if(response is null)return null;
         _log.LogInformation("auth.session.refresh.succeeded");
         return response;
     }
@@ -211,6 +216,7 @@ public sealed class AuthService : IAuthService
         var hash=HashRefreshToken(refreshToken);
         var stored=await _db.RefreshTokens.AsNoTracking().Include(t=>t.User).FirstOrDefaultAsync(t=>t.Token==hash,ct);
         if(stored is null||stored.ExpiresAt<=DateTime.UtcNow||stored.User?.IsActive!=true)return null;
+        if(await MfaSessionPolicy.HasFactorHistoryAsync(_db,stored.UserId,ct))return null;
         return _pairing.Create(stored.UserId,hash,challenge,DateTimeOffset.UtcNow);
     }
 
@@ -221,6 +227,7 @@ public sealed class AuthService : IAuthService
         var stored=await _db.RefreshTokens.Include(t=>t.User).ThenInclude(u=>u!.UserRoles).ThenInclude(ur=>ur.Role)
             .FirstOrDefaultAsync(t=>t.Token==g.SourceHash&&t.UserId==g.UserId,ct);
         if(stored is null||stored.ExpiresAt<=DateTime.UtcNow||stored.User?.IsActive!=true)return null;
+        if(await MfaSessionPolicy.HasFactorHistoryAsync(_db,stored.UserId,ct))return null;
         _log.LogInformation("Desktop browser pairing redeemed: {UserId}",g.UserId);
         return await BuildAuthResponseAsync(stored.User,ip,userAgent,ct);
     }
@@ -241,16 +248,17 @@ public sealed class AuthService : IAuthService
         if (account is null) return null;
         var user = await _db.Users.Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
             .SingleOrDefaultAsync(u => u.Id == account.Value && u.IsActive, ct);
-        if (user is null) return null;
+        if (user is null||await MfaSessionPolicy.HasFactorHistoryAsync(_db,user.Id,ct)) return null;
         user.LastLoginAt = DateTime.UtcNow;
         var response = await BuildAuthResponseAsync(user, ip, userAgent, ct, externalProof: proof);
         await tx.CommitAsync(ct);
         return response;
     }
 
-    private async Task<AuthResponse> BuildAuthResponseAsync(
-        User user, string? ip, string? userAgent, CancellationToken ct, RefreshToken? existing = null, ExternalIdentityKey? externalProof = null)
+    private async Task<AuthResponse?> BuildAuthResponseAsync(
+        User user, string? ip, string? userAgent, CancellationToken ct, RefreshToken? existing = null, ExternalIdentityKey? externalProof = null, Guid? verifiedFactor = null)
     {
+        if(!await MfaSessionPolicy.AllowsAsync(_db,user.Id,existing?.MfaFactorId??verifiedFactor,ct))return null;
         var roleCodes = user.UserRoles.Select(ur => ur.Role.Code).ToList();
 
         var roleIds = user.UserRoles.Select(x=>x.RoleId).ToArray();
@@ -259,7 +267,7 @@ public sealed class AuthService : IAuthService
         var refresh = _jwt.GenerateRefreshToken();
 
         var now = DateTime.UtcNow;
-        var session = existing ?? new RefreshToken { UserId = user.Id, CreatedAt = now };
+        var session = existing ?? new RefreshToken { UserId = user.Id, CreatedAt = now, MfaFactorId = verifiedFactor };
         session.SessionId ??= Guid.NewGuid();
         if (existing is not null && _opt.Session.DetectRefreshReplay)
         {
