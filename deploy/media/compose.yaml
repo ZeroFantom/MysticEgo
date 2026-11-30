@@ -1,0 +1,15 @@
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.21.4
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1935:1935/tcp"
+      - "127.0.0.1:8888:8888/tcp"
+      - "127.0.0.1:8889:8889/tcp"
+      - "127.0.0.1:8189:8189/udp"
+    volumes:
+      - ./state/mediamtx.yml:/mediamtx.yml:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
