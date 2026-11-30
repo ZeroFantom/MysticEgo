@@ -64,6 +64,7 @@ public sealed class DarkIdentityRootProvisioning(AuthDbContext db,RSA provisione
         var roots=db.Set<DarkIdentityRootKey>();
         if(await roots.AnyAsync(x=>x.UserId==grant.Owner||x.ProvisioningId==grant.Id||
             x.Fingerprint==mobile||x.Fingerprint==card,ct)||
+           await db.Set<DarkIdentityRootHistory>().AnyAsync(x=>x.ProvisioningId==grant.Id||x.Fingerprint==mobile||x.Fingerprint==card,ct)||
            await db.DarkIdentityKeys.AnyAsync(x=>x.Fingerprint==mobile||x.Fingerprint==card,ct))
             return false;
         // Never promote a candidate, even one belonging to the same owner.
@@ -72,6 +73,9 @@ public sealed class DarkIdentityRootProvisioning(AuthDbContext db,RSA provisione
                 Fingerprint=mobile,PublicKey=grant.MobilePublicKey,ProvisioningId=grant.Id,CreatedUtc=now.UtcDateTime},
             new DarkIdentityRootKey{UserId=grant.Owner,Kind="darkcard",Realm=grant.Realm,
                 Fingerprint=card,PublicKey=grant.CardPublicKey,ProvisioningId=grant.Id,CreatedUtc=now.UtcDateTime});
+        db.Set<DarkIdentityRootHistory>().AddRange(
+            new DarkIdentityRootHistory{Fingerprint=mobile,UserId=grant.Owner,Kind="mobile",ProvisioningId=grant.Id,CreatedUtc=now.UtcDateTime},
+            new DarkIdentityRootHistory{Fingerprint=card,UserId=grant.Owner,Kind="darkcard",ProvisioningId=grant.Id,CreatedUtc=now.UtcDateTime});
         try{await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return true;}
         catch(DbUpdateException){db.ChangeTracker.Clear();return false;}
     }
