@@ -23,6 +23,7 @@ using Microsoft.Data.Sqlite;
 
 await LiveAccountSessionSmoke.Run();
 NodeJwtTrustSmoke.Run();
+ScopedPeerAdmissionSmoke.Run();
 FundingLedgerSmoke.Run();
 CreatorFundingSmoke.Run();
 await YooPaymentSmoke.Run();
