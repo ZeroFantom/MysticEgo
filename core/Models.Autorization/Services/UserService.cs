@@ -144,6 +144,8 @@ public sealed class UserService : IUserService
         Guid callerId, Guid id, bool active, CancellationToken ct)
     {
         var caller = await _access.GetUserAccessAsync(callerId, ct);
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,id,ct))return false;
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
         if (user is null) return false;
 
@@ -152,7 +154,7 @@ public sealed class UserService : IUserService
         user.IsActive = active;
         user.UpdatedAt = DateTime.UtcNow;
 
-        if (!active && _opt.Session.RevokeTokensOnDeactivate)
+        if (!active && (_opt.Session.RevokeTokensOnDeactivate||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct)))
         {
             var tokens = await _db.RefreshTokens
                 .Where(t => t.UserId == id).ToListAsync(ct);
@@ -160,6 +162,7 @@ public sealed class UserService : IUserService
         }
 
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         _access.InvalidateUser(id);
         return true;
     }
@@ -168,6 +171,8 @@ public sealed class UserService : IUserService
         Guid callerId, Guid id, string newPassword, CancellationToken ct)
     {
         var caller = await _access.GetUserAccessAsync(callerId, ct);
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,id,ct))return false;
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
         if (user is null) return false;
 
@@ -177,7 +182,7 @@ public sealed class UserService : IUserService
         user.PasswordHash = _hasher.Hash(newPassword);
         user.UpdatedAt = DateTime.UtcNow;
 
-        if (_opt.Session.RevokeTokensOnPasswordChange)
+        if (_opt.Session.RevokeTokensOnPasswordChange||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct))
         {
             var tokens = await _db.RefreshTokens
                 .Where(t => t.UserId == id).ToListAsync(ct);
@@ -185,12 +190,15 @@ public sealed class UserService : IUserService
         }
 
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return true;
     }
 
     public async Task<bool> ChangePasswordSelfAsync(
         Guid id, string currentPwd, string newPassword, CancellationToken ct)
     {
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,id,ct))return false;
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
         if (user is null) return false;
 
@@ -202,7 +210,7 @@ public sealed class UserService : IUserService
         user.PasswordHash = _hasher.Hash(newPassword);
         user.UpdatedAt = DateTime.UtcNow;
 
-        if (_opt.Session.RevokeTokensOnPasswordChange)
+        if (_opt.Session.RevokeTokensOnPasswordChange||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct))
         {
             var tokens = await _db.RefreshTokens
                 .Where(t => t.UserId == id).ToListAsync(ct);
@@ -210,6 +218,7 @@ public sealed class UserService : IUserService
         }
 
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return true;
     }
 
