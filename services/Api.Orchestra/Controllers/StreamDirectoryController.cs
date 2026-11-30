@@ -24,7 +24,7 @@ public sealed class StreamAnnouncement
 public sealed class StreamDirectory(NodeState state,TimeProvider clock)
 {
     private readonly SemaphoreSlim gate=new(1,1);
-    public sealed record Input(string Provider,string Channel,string Title);
+    public sealed record Input(string Provider,string Channel,string Title,bool Consent);
     public sealed record Card(string Provider,string Channel,string Title,string Url,DateTimeOffset UpdatedAt,DateTimeOffset ExpiresAt);
     public sealed record Own(Card? Announcement,bool Published,bool ModerationBlocked);
     public static string? ChannelUrl(string? provider,string? channel)
@@ -52,7 +52,7 @@ public sealed class StreamDirectory(NodeState state,TimeProvider clock)
     public async Task<Own> Publish(Guid actor,Input input,CancellationToken ct)
     {
         var title=input.Title?.Trim()??"";
-        if(actor==Guid.Empty||ChannelUrl(input.Provider,input.Channel) is null||
+        if(!input.Consent||actor==Guid.Empty||ChannelUrl(input.Provider,input.Channel) is null||
            title.Length is <2 or >120||title.Any(char.IsControl))throw new ArgumentException("Invalid announcement");
         await gate.WaitAsync(ct);
         try{
@@ -82,6 +82,9 @@ public sealed class StreamDirectory(NodeState state,TimeProvider clock)
             state.Log(actor.ToString("D"),"stream.unpublish",actor.ToString("D"),true);
         }finally{gate.Release();}
     }
+    public async Task<object[]> ModerationList(CancellationToken ct)
+        =>(await state.Data.ListAsync<StreamAnnouncement>(1000,ct)).OrderByDescending(x=>x.UpdatedAt)
+            .Select(x=>(object)new {accountId=x.Id,announcement=Project(x),published=Active(x),x.ModerationBlocked}).ToArray();
     // Moderation is installation-scoped. This does not ban the global account.
     public async Task<bool> Moderate(Guid actor,Guid target,bool block,CancellationToken ct)
     {
@@ -119,12 +122,14 @@ public sealed class StreamDirectoryController(StreamDirectory directory,Developm
         if(Actor() is not Guid id)return Forbid();
         await directory.Unpublish(id,ct);return NoContent();
     }
+    private bool IsOwner(Guid id)=>team.IsOwner(User)&&Guid.TryParse(config["DevelopmentTeam:OwnerId"],out var owner)&&owner==id;
+    [HttpGet("moderation")]
+    public async Task<IActionResult> Moderation(CancellationToken ct)=>Actor() is Guid id&&IsOwner(id)?Ok(await directory.ModerationList(ct)):Forbid();
     public sealed record ModerationInput(bool Block);
     [HttpPost("moderation/{target:guid}"),RequestSizeLimit(1024)]
     public async Task<IActionResult> Moderate(Guid target,ModerationInput input,CancellationToken ct)
     {
-        if(Actor() is not Guid id||!team.IsOwner(User)||
-           !Guid.TryParse(config["DevelopmentTeam:OwnerId"],out var owner)||owner!=id)return Forbid();
+        if(Actor() is not Guid id||!IsOwner(id))return Forbid();
         return await directory.Moderate(id,target,input.Block,ct)?NoContent():NotFound();
     }
 }
