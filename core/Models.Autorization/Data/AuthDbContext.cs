@@ -77,6 +77,14 @@ namespace Models.Autorization.Data
                 e.Property(x=>x.BodyDigest).HasMaxLength(64).IsRequired();
                 e.HasIndex(x=>x.AttemptId);
             });
+            mb.Entity<IdentityMetricHour>(e =>
+            {
+                e.ToTable("identity_metric_hours");
+                e.HasKey(x=>new{x.HourUtc,x.Outcome,x.ErrorCode,x.DurationBand});
+                e.Property(x=>x.Outcome).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.ErrorCode).HasMaxLength(32).IsRequired();
+                e.Property(x=>x.DurationBand).HasMaxLength(16).IsRequired();
+            });
             mb.Entity<KycWebhookWork>(e =>
             {
                 e.ToTable("kyc_webhook_work");

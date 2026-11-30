@@ -14,7 +14,8 @@ internal static class KycWorkerSmoke
     public static async Task RunProvider(DbContextOptions<AuthDbContext> options,SyntheticKycProvider provider,Guid attempt,DateTime now)
     {
         void Require(bool ok,string msg){if(!ok)throw new Exception(msg);}
-        var clock=new Clock(now);
+        // Match receipt intake precision and leave a full second before claim, on both providers.
+        var clock=new Clock(new DateTime(now.Ticks-now.Ticks%10,DateTimeKind.Utc));
         async Task Add(string id,Guid ownerAttempt)
         {
             await using var db=new AuthDbContext(options);
@@ -38,8 +39,9 @@ internal static class KycWorkerSmoke
             return await new KycWebhookWorker(db,provider,clock).RunOnceAsync(default);
         }
         await Add("worker-race",attempt);
+        clock.Now=clock.Now.AddSeconds(1);
         var claims=await Task.WhenAll(Claim(),Claim());
-        Require(claims.Count(x=>x is not null)==1,"Multiple workers claimed same lease");
+        Require(claims.Count(x=>x is not null)==1,"Expected one current lease; actual "+claims.Count(x=>x is not null));
         var old=claims.Single(x=>x is not null)!;
         Require(await Claim()==null,"Active lease stolen");
         clock.Now=clock.Now.AddMinutes(2).AddSeconds(1);
@@ -71,6 +73,19 @@ internal static class KycWorkerSmoke
             Require(await db.Set<KycWebhookReceipt>().AnyAsync(x=>x.EventId=="worker-race"&&x.ProcessedUtc!=null)&&
                 await db.Set<KycWebhookReceipt>().AnyAsync(x=>x.EventId=="worker-dead"&&x.ProcessedUtc==null),
                 "Receipt completion boundary failed");
+        }
+        await using(var db=new AuthDbContext(options))
+        {
+            var history=await new IdentityObservabilityLedger(db).ReadAsync(clock.Now,default);
+            Require(history.Hours.Length==24&&history.Hours.Sum(x=>x.Completed)==1&&
+                history.Hours.Sum(x=>x.Retrying)==5&&history.Hours.Sum(x=>x.Dead)==2&&
+                history.Errors.Single(x=>x.Code=="reconcile-failure").Count==6&&
+                history.Errors.Single(x=>x.Code=="obsolete-attempt").Count==1&&
+                history.Durations.Sum(x=>x.Count)==8&&history.Quarantined=="1-9",
+                "Hourly metric outcome counts or quarantine boundary failed");
+            var json=System.Text.Json.JsonSerializer.Serialize(history);
+            Require(!json.Contains("worker-race")&&!json.Contains("worker-dead")&&!json.Contains(provider.ProviderId)&&
+                !json.Contains(attempt.ToString()),"Metrics leaked identity reference");
         }
         Console.WriteLine("KYC worker smoke passed (CAS lease, restart, stale owner, backoff, dead letter, safe error codes)");
     }

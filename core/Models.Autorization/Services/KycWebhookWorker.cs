@@ -23,11 +23,21 @@ public sealed class KycWebhookWorker(AuthDbContext db,IKycProvider provider,Time
         if(provider.ProviderId is not {Length:>0 and <=64}||!provider.ProviderId.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_'))
             throw new InvalidOperationException("Invalid worker provider");
         var now=Now();
-        // Recover abandoned final attempts without endlessly leasing them.
-        await Work().Where(x=>x.State==Leased&&x.LeaseUntilUtc<=now&&x.AttemptCount>=MaxAttempts)
-            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.State,Dead).SetProperty(x=>x.LeaseId,(Guid?)null)
-                .SetProperty(x=>x.LeaseUntilUtc,(DateTime?)null).SetProperty(x=>x.LastErrorCode,"lease-expired")
-                .SetProperty(x=>x.UpdatedUtc,now),ct);
+        // Recover abandoned final attempts, recording exactly one terminal metric per CAS.
+        var exhausted=Work().Where(x=>x.State==Leased&&x.LeaseUntilUtc<=now&&x.AttemptCount>=MaxAttempts);
+        var expired=await exhausted.AsNoTracking().OrderBy(x=>x.LeaseUntilUtc).Take(16)
+            .Select(x=>x.EventId).ToArrayAsync(ct);
+        foreach(var eventId in expired)
+        {
+            await using var tx=await db.Database.BeginTransactionAsync(ct);
+            var changed=await exhausted.Where(x=>x.EventId==eventId)
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.State,Dead).SetProperty(x=>x.LeaseId,(Guid?)null)
+                    .SetProperty(x=>x.LeaseUntilUtc,(DateTime?)null).SetProperty(x=>x.LastErrorCode,"lease-expired")
+                    .SetProperty(x=>x.UpdatedUtc,now),ct);
+            if(changed==1)await new IdentityObservabilityLedger(db).RecordAsync(now,"dead","lease-expired","unknown",ct);
+            await tx.CommitAsync(ct);
+        }
+        await new IdentityObservabilityLedger(db).PruneAsync(now,ct);
         // Lazily materialize accepted, unprocessed receipts. A crash between intake and queue insert is recoverable.
         // INSERT ... ON CONFLICT prevents duplicate work on both supported providers.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -63,15 +73,16 @@ public sealed class KycWebhookWorker(AuthDbContext db,IKycProvider provider,Time
 
     public async Task<Result> ProcessAsync(Lease lease,CancellationToken ct)
     {
+        var started=clock.GetTimestamp();
         if(!await Owned(lease,Now()).AnyAsync(ct))return Result.LeaseLost;
         var receipt=await Receipts().AsNoTracking().SingleOrDefaultAsync(x=>x.EventId==lease.EventId,ct);
         if(receipt is null)return Result.LeaseLost;
-        if(receipt.ProcessedUtc!=null)return await Finish(lease,true,"",ct);
+        if(receipt.ProcessedUtc!=null)return await Finish(lease,true,"",started,ct);
         var binding=await db.Set<KycProviderEvidence>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.AttemptId==receipt.AttemptId&&x.ProviderId==provider.ProviderId,ct);
         if(binding is null||!await db.Set<AccountKycState>().AnyAsync(s=>s.UserId==binding.UserId&&s.AttemptId==binding.AttemptId&&
             db.Users.Any(u=>u.Id==s.UserId&&u.IsActive),ct))
-            return await Finish(lease,false,"obsolete-attempt",ct,true);
+            return await Finish(lease,false,"obsolete-attempt",started,ct,true);
         string error;
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -79,7 +90,7 @@ public sealed class KycWebhookWorker(AuthDbContext db,IKycProvider provider,Time
         {
             var result=await new KycReconciliationLedger(db,provider).ReconcileAsync(binding.UserId,binding.AttemptId,Now(),timeout.Token);
             if(result is KycReconciliationLedger.Result.Recorded or KycReconciliationLedger.Result.Unchanged)
-                return await Finish(lease,true,"",ct);
+                return await Finish(lease,true,"",started,ct);
             error=result switch
             {
                 KycReconciliationLedger.Result.Unavailable=>"source-unavailable",
@@ -91,10 +102,10 @@ public sealed class KycWebhookWorker(AuthDbContext db,IKycProvider provider,Time
         catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
         catch(OperationCanceledException){error="source-timeout";}
         catch(Exception){error="reconcile-failure";} // never persist exception messages, provider payload or stack
-        return await Finish(lease,false,error,ct);
+        return await Finish(lease,false,error,started,ct);
     }
 
-    private async Task<Result> Finish(Lease lease,bool success,string error,CancellationToken ct,bool permanent=false)
+    private async Task<Result> Finish(Lease lease,bool success,string error,long started,CancellationToken ct,bool permanent=false)
     {
         var now=Now();var terminal=!success&&(permanent||lease.Attempt>=MaxAttempts);
         var state=success?Completed:terminal?Dead:Queued;
@@ -107,6 +118,8 @@ public sealed class KycWebhookWorker(AuthDbContext db,IKycProvider provider,Time
         if(success)
             await Receipts().Where(x=>x.EventId==lease.EventId&&x.ProcessedUtc==null)
                 .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ProcessedUtc,(DateTime?)now),ct);
+        await new IdentityObservabilityLedger(db).RecordAsync(now,success?"completed":terminal?"dead":"retrying",
+            error,IdentityObservabilityLedger.Duration(clock.GetElapsedTime(started)),ct);
         await tx.CommitAsync(ct);
         return success?Result.Completed:terminal?Result.Dead:Result.Retrying;
     }
