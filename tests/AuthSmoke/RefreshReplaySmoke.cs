@@ -6,6 +6,7 @@ using Models.Autorization.Domain.Entities;
 using Models.Autorization.Security;
 using Models.Autorization.Services;
 using System.Security.Cryptography;
+using System.Security.Claims;
 using System.Text;
 
 internal static class RefreshReplaySmoke
@@ -37,7 +38,11 @@ internal static class RefreshReplaySmoke
         var initial=await Login(owner.Login);
         var independent=await Login(owner.Login);
         var unrelated=await Login(other.Login);
-        var session=Guid.Parse(jwt.ValidateToken(initial.AccessToken)!.FindFirst("mystic_session")!.Value);
+        var principal=jwt.ValidateToken(initial.AccessToken)!;
+        var session=Guid.Parse(principal.FindFirst("mystic_session")!.Value);
+        await using(var db=new AuthDbContext(dbOptions))
+            if(!await AccountSessionState.IsActiveAsync(db,principal,DateTime.UtcNow,default))
+                throw new Exception("Live PostgreSQL session rejected");
         Models.Autorization.Contracts.Responses.AuthResponse?[] rotations;
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using(var first=new AuthDbContext(dbOptions))
@@ -55,6 +60,8 @@ internal static class RefreshReplaySmoke
             var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(initial.RefreshToken)));
             if(await db.ConsumedRefreshTokens.CountAsync(x=>x.TokenHash==hash&&x.UserId==owner.Id&&x.SessionId==session)!=1)
                 throw new Exception("Concurrent refresh receipt missing or duplicated");
+            if(await AccountSessionState.IsActiveAsync(db,principal,DateTime.UtcNow,timeout.Token))
+                throw new Exception("Authoritative check accepted revoked PostgreSQL session");
             if(await db.RefreshTokens.AnyAsync(x=>x.SessionId==session))
                 throw new Exception("Concurrent replay did not revoke the session");
             if(await Service(db).RefreshAsync(successor.RefreshToken,null,null,timeout.Token)!=null)
@@ -97,6 +104,20 @@ internal static class RefreshReplaySmoke
             var initial=await Login(owner.Login);
             var independent=await Login(owner.Login);
             var unrelated=await Login(other.Login);
+            var principal=jwt.ValidateToken(initial.AccessToken)!;
+            await using(var db=new AuthDbContext(dbOptions))
+            {
+                var now=DateTime.UtcNow;
+                if(!await AccountSessionState.IsActiveAsync(db,principal,now,default))
+                    throw new Exception("Live account session rejected");
+                var legacyPrincipal=jwt.ValidateToken(jwt.GenerateAccessToken(owner,[]).Token)!;
+                var wrongOwner=jwt.ValidateToken(jwt.GenerateAccessToken(other,[],sessionId:Guid.Parse(principal.FindFirst("mystic_session")!.Value)).Token)!;
+                var device=new ClaimsPrincipal(new ClaimsIdentity(principal.Claims.Append(new Claim("token_use","device")),"fixture"));
+                var duplicate=new ClaimsPrincipal(new ClaimsIdentity(principal.Claims.Append(principal.FindFirst("mystic_session")!),"fixture"));
+                foreach(var denied in new[]{legacyPrincipal,wrongOwner,device,duplicate,new ClaimsPrincipal()})
+                    if(await AccountSessionState.IsActiveAsync(db,denied,now,default))
+                        throw new Exception("Strict session boundary accepted invalid account");
+            }
             Models.Autorization.Contracts.Responses.AuthResponse rotated;
             await using(var db=new AuthDbContext(dbOptions))
                 rotated=await Service(db).RefreshAsync(initial.RefreshToken,null,null,default)??throw new Exception("First rotation failed");
@@ -111,6 +132,8 @@ internal static class RefreshReplaySmoke
                 if(await db.RefreshTokens.CountAsync()!=3)throw new Exception("Unknown token revoked a session");
                 if(await Service(db).RefreshAsync(initial.RefreshToken,null,null,default)!=null)
                     throw new Exception("Replayed token accepted");
+                if(await AccountSessionState.IsActiveAsync(db,principal,DateTime.UtcNow,default))
+                    throw new Exception("Authoritative check accepted revoked SQLite session");
                 if(await db.RefreshTokens.CountAsync()!=2||await db.RefreshTokens.AnyAsync(x=>x.SessionId==receipt.SessionId))
                     throw new Exception("Replay did not revoke only the affected session");
             }
