@@ -41,6 +41,13 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<WorkloadProofReceipt>(e =>
+            {
+                e.ToTable("workload_proof_receipts");
+                e.HasKey(x=>new{x.IdentityId,x.Nonce});
+                e.HasIndex(x=>x.ExpiresUtc);
+                e.HasOne<ManagedIdentity>().WithMany().HasForeignKey(x=>x.IdentityId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<ManagedIdentity>(e => { e.ToTable("managed_identities"); e.HasKey(x=>x.Id); e.Property(x=>x.Name).HasMaxLength(160).IsRequired(); e.Property(x=>x.Kind).HasMaxLength(16).IsRequired(); e.Property(x=>x.SecretHash).HasMaxLength(200).IsRequired(); e.HasIndex(x=>x.Kind); });
 
             mb.Entity<TelegramMiniSession>(e =>
