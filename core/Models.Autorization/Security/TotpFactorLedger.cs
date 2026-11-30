@@ -30,8 +30,10 @@ public sealed class TotpFactorLedger(AuthDbContext db,IDataProtectionProvider pr
     public async Task<bool> VerifyAndConsumeAsync(Guid userId,string? code,DateTimeOffset now,CancellationToken ct,Guid? expectedFactorId=null)
     {
         if(userId==Guid.Empty||code is not {Length:6}||code.Any(c=>c is <'0' or >'9'))return false;
-        var factor=await db.Set<AccountTotpFactor>().AsNoTracking()
-            .SingleOrDefaultAsync(x=>x.UserId==userId&&x.Enabled&&(!expectedFactorId.HasValue||x.FactorId==expectedFactorId.Value)&&db.Users.Any(u=>u.Id==userId&&u.IsActive),ct);
+        var query=db.Set<AccountTotpFactor>().AsNoTracking()
+            .Where(x=>x.UserId==userId&&x.Enabled&&db.Users.Any(u=>u.Id==userId&&u.IsActive));
+        if(expectedFactorId is Guid expected)query=query.Where(x=>x.FactorId==expected);
+        var factor=await query.SingleOrDefaultAsync(ct);
         if(factor is null||factor.ProtectedSeed is not {Length:>0 and <=2048})return false;
         byte[]? seed=null;
         long? counter;
