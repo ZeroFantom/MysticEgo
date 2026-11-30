@@ -18,6 +18,7 @@ JwtKeyRingSmoke.Run();
 SignedPublicTrustSmoke.Run();
 await WorkloadTrustSmoke.Run();
 await TotpSmoke.Run();
+AuthKeyRingSmoke.Run();
 
 // Minimal runnable signing/verification regression smoke test; independent of Auth HTTP server.
 var dir=Path.Combine(Path.GetTempPath(),"mysticego-test-"+Guid.NewGuid().ToString("N"));
