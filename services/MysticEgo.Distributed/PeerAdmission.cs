@@ -5,13 +5,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace MysticEgo.Distributed;
 
-public sealed class PeerAdmission(NodeOptions node, IdentityTokenSource identity, IHttpClientFactory clients)
+public sealed class PeerAdmission(NodeOptions node, IdentityTokenSource identity, IHttpClientFactory clients, ScopedPeerAdmissionClient? scoped=null)
 {
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> known = new();
 
     public async Task<bool> Allow(Guid agent, CancellationToken ct)
     {
         if (!node.Managed) return true;
+        if(scoped is not null)return await scoped.Allow(agent,ct);
         if (!Guid.TryParse(node.IdentityId, out var own) || !Uri.TryCreate(node.OrchestraUrl, UriKind.Absolute, out var central))
             return false;
         if (known.TryGetValue(agent, out var previous) && previous > DateTimeOffset.UtcNow.AddMinutes(-1)) return true;
