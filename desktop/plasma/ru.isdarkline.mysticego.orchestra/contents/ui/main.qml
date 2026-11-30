@@ -26,7 +26,7 @@ PlasmoidItem {
             Layout.fillWidth: true
         }
         Repeater {
-            model: [{"label":"Orchestra","url":"https://orchestra.isdarkline.ru/"},{"label":"Инфраструктура","url":"https://orchestra.isdarkline.ru/infrastructure/capacity"},{"label":"Timeweb","url":"https://orchestra.isdarkline.ru/infrastructure/billing"},{"label":"Студии и клоны","url":"https://orchestra.isdarkline.ru/infrastructure/studios"}]
+            model: [{"label":"Orchestra","url":"https://orchestra.isdarkline.ru/"},{"label":"Инфраструктура","url":"https://orchestra.isdarkline.ru/infrastructure/capacity"},{"label":"Timeweb","url":"https://orchestra.isdarkline.ru/infrastructure/billing"},{"label":"Финансы проекта (владелец)","url":"https://orchestra.isdarkline.ru/infrastructure/funding"},{"label":"Студии и клоны","url":"https://orchestra.isdarkline.ru/infrastructure/studios"}]
             delegate: PC3.Button {
                 required property var modelData
                 text: modelData.label

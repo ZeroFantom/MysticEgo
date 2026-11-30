@@ -371,7 +371,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showTools(){
-        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом"};
+        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra"};
         new android.app.AlertDialog.Builder(this).setTitle("Инструменты MysticEgo").setItems(tools,(d,i)->{
             switch(i){
                 case 0:if(web.canGoBack())web.goBack();break;
@@ -382,6 +382,8 @@ public final class MainActivity extends ComponentActivity {
                 case 5:startActivity(new Intent(this,DarkIdentityActivity.class));break;
                 case 6:showNetwork();break;
                 case 7:chooseRift();break;
+                case 8:web.loadUrl(MobileRoutes.resolve("mysticego://open/audit-creator"));break;
+                case 9:web.loadUrl(MobileRoutes.resolve("mysticego://open/orchestra-funding"));break;
             }
         }).setNegativeButton("Закрыть",null).show();
     }

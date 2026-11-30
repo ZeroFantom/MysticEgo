@@ -29,6 +29,7 @@ export function AuditHome(){
    <div className="two-col">
     <article className="panel stack"><h3><Radio size={18}/> Смотреть трансляции</h3><p>Каталог добровольных объявлений Twitch и YouTube текущей Orchestra. Статус эфира пока не подтверждается площадками.</p><Link className="btn secondary" to="/streams">Открыть трансляции</Link></article>
     <article className="panel stack"><h3><Clapperboard size={18}/> Вести трансляцию</h3><p>Опубликуйте объявление эфира. Автоматический запуск вещания ещё в разработке.</p><Link className="btn secondary" to="/streams">Объявить эфир</Link><Link className="btn secondary" to="/avatars">Подготовить аватар</Link></article>
+    <article className="panel stack"><h3><Radio size={18}/> Creator Hub</h3><p>Личные цели поддержки, заказы и ссылки OBS. Доступность проверяется сервером.</p><Link className="btn secondary" to="/creator-hub">Открыть кабинет автора</Link></article>
     <article className="panel stack"><h3><Building2 size={18}/> Организации</h3><p>Текущие подключения и заявки. Это не каталог независимых студий федерации.</p><Link className="btn secondary" to="/organizations">Открыть организации</Link></article>
     <article className="panel stack"><h3><ShieldCheck size={18}/> Единый аккаунт</h3><p>Цель: один аккаунт для всех официальных студий. Пока действует авторизация текущего сервера; новая федеративная сессия не выдаётся.</p><Link className="btn secondary" to="/account-security">Безопасность аккаунта</Link></article>
    </div>
