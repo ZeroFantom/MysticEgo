@@ -29,7 +29,17 @@ public sealed class DarkIdentityRootChallengeLedger(AuthDbContext db,string real
     {
         if(!Valid(owner,factor,kind,operationDigest))return null;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
-        if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct)||
+        if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return null;
+        var ticket=await BeginLockedAsync(owner,factor,kind,operationDigest,now,ct);
+        if(ticket is not null)await tx.CommitAsync(ct);
+        return ticket;
+    }
+
+    // Only call inside the owning account lifecycle transaction.
+    internal async Task<Ticket?> BeginLockedAsync(Guid owner,Guid factor,string kind,string operationDigest,DateTimeOffset now,CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)throw new InvalidOperationException("Root challenge requires transaction");
+        if(!Valid(owner,factor,kind,operationDigest)||
            !await db.Users.AnyAsync(x=>x.Id==owner&&x.IsActive,ct)||
            !await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==owner&&x.FactorId==factor,ct))return null;
         var root=await db.Set<DarkIdentityRootKey>().AsNoTracking()
@@ -54,7 +64,6 @@ public sealed class DarkIdentityRootChallengeLedger(AuthDbContext db,string real
             WHERE dark_identity_root_challenges."WindowEndsUtc"<={utc}
             """,ct);
         if(changed!=1)return null;
-        await tx.CommitAsync(ct);
         return new(row.Id,Convert.ToBase64String(Payload(row)),row.ExpiresUtc);
     }
 
@@ -66,6 +75,18 @@ public sealed class DarkIdentityRootChallengeLedger(AuthDbContext db,string real
         if(id==Guid.Empty||!Valid(owner,factor,kind,operationDigest))return false;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return false;
+        var result=await VerifyAndConsumeLockedAsync(owner,factor,id,kind,operationDigest,signature,now,ct);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
+    // Internal composed ceremony only. Caller owns the same account lock and transaction.
+    // A false additional proof still consumes a matching attempt but not the challenge.
+    internal async Task<bool> VerifyAndConsumeLockedAsync(Guid owner,Guid factor,Guid id,string kind,string operationDigest,
+        string? signature,DateTimeOffset now,CancellationToken ct,bool additionalProofValid=true)
+    {
+        if(db.Database.CurrentTransaction is null)throw new InvalidOperationException("Root challenge requires transaction");
+        if(id==Guid.Empty||!Valid(owner,factor,kind,operationDigest))return false;
         var utc=now.UtcDateTime;
         var pending=db.Set<DarkIdentityRootChallenge>().Where(x=>x.UserId==owner&&x.Id==id&&x.FactorId==factor&&
             x.Realm==realm&&x.Kind==kind&&x.OperationDigest==operationDigest&&x.ExpiresUtc>utc&&
@@ -78,16 +99,14 @@ public sealed class DarkIdentityRootChallengeLedger(AuthDbContext db,string real
         if(root is null||!DarkIdentityProof.CanonicalKey(root.PublicKey,out var fingerprint)||fingerprint!=row.Fingerprint||
             !await db.Users.AnyAsync(x=>x.Id==owner&&x.IsActive,ct)||
             !await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==owner&&x.FactorId==factor,ct)||
-            !DarkIdentityProof.Verify(root.PublicKey,Payload(row),signature))
-        {await tx.CommitAsync(ct);return false;}
+            !DarkIdentityProof.Verify(root.PublicKey,Payload(row),signature)||!additionalProofValid)
+            return false;
         // The attempt reservation may have reached five, so do not reapply the pre-reservation budget.
         var consumed=await db.Set<DarkIdentityRootChallenge>().Where(x=>x.UserId==owner&&x.Id==id&&!x.Consumed&&
             db.Set<DarkIdentityRootKey>().Any(k=>k.UserId==owner&&k.Kind==kind&&k.Realm==realm&&
                 k.ProvisioningId==row.ProvisioningId&&k.Fingerprint==row.Fingerprint&&k.PublicKey==root.PublicKey&&k.RevokedUtc==null)&&
             db.Set<AccountTotpFactor>().Any(f=>f.UserId==owner&&f.FactorId==factor))
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true),ct);
-        if(consumed!=1){await tx.CommitAsync(ct);return false;}
-        await tx.CommitAsync(ct);
-        return true;
+        return consumed==1;
     }
 }
