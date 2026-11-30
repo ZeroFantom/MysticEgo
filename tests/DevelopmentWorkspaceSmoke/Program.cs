@@ -64,7 +64,25 @@ var billingClient=new TimewebApiClient(new FakeFactory(handler),billingConfig);
 Check(!new InfrastructureBilling(billingClient,billingConfig).Configured,"Billing allowed without explicit owner ID");
 try{await billingClient.GetBilling("servers/42/start",default);throw new Exception("Billing mutation accepted");}catch(ArgumentException){}
 Check(handler.Calls==1,"Rejected billing route reached transport");
-Console.WriteLine("Workspace signature, coalescing, reconciliation, GitHub transport, billing projection and branch comparison checks passed.");
+// Studio identity is independent of source repository and physical instance.
+var studioId=Guid.NewGuid();var instanceId=Guid.NewGuid();var replicaId=Guid.NewGuid();
+IConfiguration StudioConfig(Guid studio,Guid instance,Guid primary,string role)=>new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
+ ["Studio:Id"]=studio.ToString(),["Studio:InstanceId"]=instance.ToString(),["Studio:PrimaryInstanceId"]=primary.ToString(),["Studio:Role"]=role
+}).Build();
+var primaryTopology=StudioTopology.Read(StudioConfig(studioId,instanceId,instanceId,"primary"));
+primaryTopology.EnsureRunnable();primaryTopology.ValidateNode(instanceId.ToString());
+Check(primaryTopology.Configured&&primaryTopology.Role=="primary","Primary classification failed");
+var replicaTopology=StudioTopology.Read(StudioConfig(studioId,replicaId,instanceId,"replica"));
+Check(replicaTopology.StudioId==primaryTopology.StudioId&&replicaTopology.InstanceId!=primaryTopology.InstanceId&&!replicaTopology.ReplicaSupported,"Replica classification failed");
+void RejectTopology(Action action,string message){try{action();}catch(InvalidOperationException){return;}throw new Exception(message);}
+RejectTopology(replicaTopology.EnsureRunnable,"Replica must not start a second writer");
+RejectTopology(()=>StudioTopology.Read(StudioConfig(studioId,replicaId,instanceId,"primary")),"Inconsistent primary allowed");
+RejectTopology(()=>primaryTopology.ValidateNode(replicaId.ToString()),"Mismatched node ID accepted");
+RejectTopology(()=>StudioTopology.Read(StudioConfig(studioId,instanceId,instanceId,"replica")),"Self-parent replica accepted");
+var other=StudioTopology.Read(StudioConfig(Guid.NewGuid(),replicaId,replicaId,"primary"));
+Check(other.StudioId!=primaryTopology.StudioId&&other.Role=="primary","Independent studio classification failed");
+Check(!StudioTopology.Read(new ConfigurationBuilder().Build()).Configured,"Legacy deployment silently classified");
+Console.WriteLine("Workspace, billing and studio topology contract checks passed.");
 
 sealed class FakeFactory(FakeHandler handler):IHttpClientFactory
 {
