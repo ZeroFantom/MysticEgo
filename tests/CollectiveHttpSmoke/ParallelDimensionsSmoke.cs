@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using MysticEgo.Api.Orchestra.Controllers;
 internal static class ParallelDimensionsSmoke
 {
@@ -18,7 +19,7 @@ internal static class ParallelDimensionsSmoke
         Check(!rooms.Invite(id,b.Id,extra)&&rooms.Invite(id,a.Id,extra)&&!rooms.Invite(id,a.Id,extra),"owner-only invitations");
         Check(rooms.Read(id,extra.Id) is null&&rooms.Accept(id,extra.Id),"invitation acceptance");
         Check(!rooms.Remove(id,b.Id,extra.Id)&&rooms.Remove(id,a.Id,extra.Id)&&rooms.Read(id,extra.Id) is null,"owner removal");
-        var config=new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+        var config=new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection().Build();
         var view=rooms.Read(id,a.Id)!;
         Check(DimensionMedia.Issue(config,view,a.Id,c.Now,true,true) is null,"disabled media default");
         config["ParallelDimensions:Media:Enabled"]="true";
