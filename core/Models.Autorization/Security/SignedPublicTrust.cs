@@ -86,6 +86,20 @@ public sealed class SignedPublicTrust
         if(expected.Count!=0)throw new InvalidOperationException("Missing trust package field");
     }
 
+    // Read-only validation before serving the package; never serve arbitrary file contents.
+    public void VerifyForServing(byte[] package)
+    {
+        var publication=Parse(package);
+        ValidateExpiry(publication);
+    }
+
+    private void ValidateExpiry(Publication publication)
+    {
+        var now=clock.GetUtcNow().ToUnixTimeSeconds();
+        if(publication.ExpiresUnix<=now||publication.ExpiresUnix>now+86400)
+            throw new InvalidOperationException("Trust publication expired or exceeds validity window");
+    }
+
     public void Accept(byte[] package)
     {
         lock(gate)
@@ -93,9 +107,7 @@ public sealed class SignedPublicTrust
             try
             {
                 var next=Parse(package);
-                var now=clock.GetUtcNow().ToUnixTimeSeconds();
-                if(next.ExpiresUnix<=now||next.ExpiresUnix>now+86400)
-                    throw new InvalidOperationException("Trust publication expired or exceeds validity window");
+                ValidateExpiry(next);
                 if(current is { } prior&&(next.Manifest.Generation<prior.Manifest.Generation||
                     (next.Manifest.Generation==prior.Manifest.Generation&&
                     (!CryptographicOperations.FixedTimeEquals(next.Manifest.Digest,prior.Manifest.Digest)||
