@@ -75,12 +75,18 @@ public static class ServiceCollectionExtensions
                 o.Events = new JwtBearerEvents { OnTokenValidated = async context =>
                 {
                     var principal=context.Principal;
-                    if(principal?.FindFirst("mystic_session") is not { } claim) return; // Legacy and device tokens retain existing policy.
-                    if(!Guid.TryParse(claim.Value,out var sid)||principal.GetUserId() is not Guid uid)
-                    { context.Fail("Invalid account session"); return; }
+                    if(principal is null){context.Fail("Missing principal");return;}
+                    if(principal.HasClaim("token_use","device"))return; // Separate device policy.
                     var db=context.HttpContext.RequestServices.GetRequiredService<AuthDbContext>();
-                    if(!await db.RefreshTokens.AsNoTracking().AnyAsync(t=>t.SessionId==sid&&t.UserId==uid&&t.ExpiresAt>DateTime.UtcNow&&t.User!.IsActive,context.HttpContext.RequestAborted))
-                        context.Fail("Account session revoked or expired");
+                    var ct=context.HttpContext.RequestAborted;
+                    if(principal.FindFirst("mystic_session") is null)
+                    {
+                        if(principal.GetUserId() is Guid uid&&await MfaSessionPolicy.HasFactorHistoryAsync(db,uid,ct))
+                            context.Fail("MFA account session required");
+                        return;
+                    }
+                    if(!await AccountSessionState.IsActiveAsync(db,principal,DateTime.UtcNow,ct))
+                        context.Fail("Account session revoked, expired or missing MFA assurance");
                 }};
                 o.TokenValidationParameters = JwtSigningKeys.ValidationParameters(opt.Jwt);
             });
