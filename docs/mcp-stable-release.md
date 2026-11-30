@@ -35,3 +35,5 @@
 6. Полный прогон и релизная приёмка. Реальные провайдеры/деньги/данные остаются отдельными воротами.
 
 Состояние: Epic открыт. Первый срез — source inventory/gate + proposal schema и регрессионные тесты. Полный API, FlaUI, recorder/replay, AI codegen и runtime evidence ещё не реализованы.
+
+01.12 — regression correction: use neutral synthetic profile-summary semantic target in positive tests, retain sensitive card rejection (including payment/DarkIdentity card). No change to proposal validator or permissions. Core security completion precedes expansion of #213.
