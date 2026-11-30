@@ -41,6 +41,28 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<AccountPasskey>(e =>
+            {
+                e.ToTable("account_passkeys");e.HasKey(x=>x.CredentialHash);
+                e.Property(x=>x.CredentialHash).HasMaxLength(64);
+                e.Property(x=>x.Realm).HasMaxLength(128);
+                e.Property(x=>x.RpId).HasMaxLength(253);
+                e.Property(x=>x.CredentialId).HasMaxLength(2048);
+                e.Property(x=>x.PublicKey).HasMaxLength(4096);
+                e.HasIndex(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<PasskeyCeremony>(e =>
+            {
+                e.ToTable("passkey_ceremonies");e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.Id).IsUnique();
+                e.Property(x=>x.Realm).HasMaxLength(128);
+                e.Property(x=>x.Origin).HasMaxLength(512);
+                e.Property(x=>x.Purpose).HasMaxLength(16);
+                e.Property(x=>x.OptionsJson).HasMaxLength(65536);
+                e.Property(x=>x.CredentialFingerprint).HasMaxLength(64);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<MfaPasswordWindow>(e =>
             {
                 e.ToTable("mfa_password_windows");
