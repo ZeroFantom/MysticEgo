@@ -14,6 +14,7 @@ public static class AccountSecuritySchema
                 ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "SessionId" uuid NULL;
                 ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "LastSeenUtc" timestamp with time zone NULL;
                 ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "MfaFactorId" uuid NULL;
+                ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "PasskeyCredentialHash" varchar(64) NULL;
                 """,ct);
         }
         else
@@ -31,6 +32,7 @@ public static class AccountSecuritySchema
                     while(await reader.ReadAsync(ct))columns.Add(reader.GetString(1));
                 }
                 if(!columns.Contains("SessionId"))await db.Database.ExecuteSqlRawAsync("ALTER TABLE refresh_tokens ADD COLUMN \"SessionId\" TEXT NULL",ct);
+                if(!columns.Contains("PasskeyCredentialHash"))await db.Database.ExecuteSqlRawAsync("ALTER TABLE refresh_tokens ADD COLUMN \"PasskeyCredentialHash\" TEXT NULL",ct);
                 if(!columns.Contains("MfaFactorId"))await db.Database.ExecuteSqlRawAsync("ALTER TABLE refresh_tokens ADD COLUMN \"MfaFactorId\" TEXT NULL",ct);
                 if(!columns.Contains("LastSeenUtc"))await db.Database.ExecuteSqlRawAsync("ALTER TABLE refresh_tokens ADD COLUMN \"LastSeenUtc\" TEXT NULL",ct);
             }
