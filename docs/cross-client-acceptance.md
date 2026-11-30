@@ -118,3 +118,7 @@ dotnet run --project tools/MysticEgo.Installer -c Release -- --lm-check --model-
 ```
 
 Explicit live probe uses existing local LM Studio 127.0.0.1:1234 with MYSTICEGO_LMSTUDIO_TOKEN if already supplied by local environment. No token creation, installation, model downloads/loading, auth changes or tool execution. Reports fixed status/family/auth-configured only, no raw error or token; requires exact synthetic response. Synthetic transport regression verifies loaded instance selection, Qwen3 OpenAI and Qwen3.5 native replies, auth rejection without fallback, unloaded model, unexpected response and tool proposal shape. This is separate from the already passed real diagnostic MCP tests; no actual AI→MCP end-to-end execution or real model verified in CI. Do not disable authorization or create tokens via undocumented endpoints.
+
+## Mandatory stable-release expansion (#213)
+
+Owner approved an exception to feature freeze: comprehensive MCP coverage, developer gateway, browser/native recording and replay, AI-proposed tested API/MCP generation. See [mandatory acceptance criteria](mcp-stable-release.md). Stable release remains blocked until runtime inventory, reviewed coverage evidence and physical acceptance are complete. Source-candidate inventory and proposal schema do not establish runtime coverage.
