@@ -1,5 +1,15 @@
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  "Очередь событий KYC": ["KYC event backlog","KYC 事件积压","KYC 이벤트 대기열"],
+  "Задержанные события KYC": ["Delayed KYC events","延迟的 KYC 事件","지연된 KYC 이벤트"],
+  "Ожидающие сверки KYC": ["Unreconciled KYC evidence","待核对的 KYC 证据","대조 대기 중인 KYC 증거"],
+  "Провайдер KYC": ["KYC provider","KYC 服务商","KYC 제공업체"],
+  "Обработчик Webhooks": ["Webhook worker","Webhook 处理器","Webhook 처리기"],
+  "Не настроено": ["Not configured","未配置","설정되지 않음"],
+  "Локальная диагностика только для владельца. Реальные провайдеры и обработчик не подключены.": ["Local owner-only diagnostics. Real providers and worker are not connected.","仅供所有者使用的本地诊断。尚未连接真实服务商和处理器。","소유자 전용 로컬 진단입니다. 실제 제공업체와 처리기는 연결되지 않았습니다."],
+  "Запросите технический снимок.": ["Request a technical snapshot.","请求技术快照。","기술 스냅샷을 요청하세요."],
+  "Технический снимок получен.": ["Technical snapshot received.","已获取技术快照。","기술 스냅샷을 받았습니다."],
+  "Диапазоны очереди приблизительные. Это не данные о личности и не проверка доступности провайдера.": ["Backlog ranges are approximate. They are not identity data or a provider availability check.","积压范围为近似值，不是身份数据或服务商可用性检查。","대기열 범위는 근사치입니다. 신원 데이터나 제공업체 가용성 검사가 아닙니다."],
   "Проверка не начата": ["Verification not started","尚未开始验证","인증을 시작하지 않음"],
   "Ожидает проверки": ["Verification pending","等待验证","인증 대기 중"],
   "Требуется рассмотрение": ["Review required","需要审核","검토 필요"],

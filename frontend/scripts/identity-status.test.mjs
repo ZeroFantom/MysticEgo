@@ -56,3 +56,20 @@ test('native handoffs keep fixed account-security paths without opening KYC itse
  const cloud=await read('tools/MysticEgo.CloudDesk/desktop/main.cjs');
  assert.ok(cloud.includes("shell.openExternal('https://orchestra.isdarkline.ru/account-security')"));
 });
+
+import {parseOperationsSnapshot,readOperations} from '../packages/ui/src/app/identityOperations.ts';
+import {createRequire} from 'node:module';
+const {identityOperationsUrl}=createRequire(import.meta.url)('../../tools/MysticEgo.CloudDesk/desktop/identity-operations.cjs');
+test('operations contract has fixed bands, no identity fields or fabricated health',async()=>{
+ const good={mode:'diagnostic-pilot',webhookBacklog:'1-9',staleWebhookBacklog:'none',unreconciledEvidence:'100+',providerHealth:'not-configured',workerHealth:'not-configured'};
+ assert.deepEqual(parseOperationsSnapshot(good),good);
+ for(const bad of [{...good,personId:'secret'},{...good,providerHealth:'healthy'},{...good,webhookBacklog:'secret'},null])assert.equal(parseOperationsSnapshot(bad),null);
+ const signal=new AbortController().signal;
+ assert.deepEqual(await readOperations(async(path,o)=>{assert.equal(path,'/api/v1/orchestra/identity-operations/status');assert.equal(o.credentials,'omit');assert.equal(o.redirect,'error');assert.equal(o.cache,'no-store');assert.deepEqual(o.headers,{Authorization:'Bearer fixture','X-Mystic-Browser':'1'});return Response.json(good)},'fixture',signal),good);
+ assert.equal(await readOperations(async()=>new Response('private',{status:403}),'fixture',signal),null);
+});
+test('CloudDesk operations handoff only explicit unpackaged local HTTPS origin',()=>{
+ for(const v of ['https://localhost:7443','https://127.0.0.1:7443/'])assert.equal(identityOperationsUrl(false,v),new URL(v).origin+'/infrastructure/capacity');
+ for(const v of ['http://localhost:7443','https://localhost.evil.invalid','https://user@localhost','https://localhost/path','https://localhost?token=secret','https://localhost/#secret',undefined])assert.equal(identityOperationsUrl(false,v),null);
+ assert.equal(identityOperationsUrl(true,'https://localhost:7443'),null);
+});
