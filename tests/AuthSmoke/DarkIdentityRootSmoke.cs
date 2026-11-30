@@ -155,6 +155,62 @@ internal static class DarkIdentityRootSmoke
                 "Diagnostic root proof issued session or enabled factor");
         }
         Console.WriteLine("DarkIdentity root challenge smoke passed (operation binding, independent Card, replay, attempts and revocation)");
+        // Mobile was revoked above. The surviving Card can authorize replacement, but
+        // neither an unrelated key nor an old signed request can change the root pair.
+        DarkIdentityProof.CanonicalKey(Pub(mobile),out var oldMobile);
+        DarkIdentityProof.CanonicalKey(Pub(card),out var oldCard);
+        DarkIdentityProof.CanonicalKey(Pub(unused),out var newMobile);
+        var replacementChange=new DarkIdentityRootLifecycle.Change(Guid.NewGuid(),owner.Id,realm,"replace","mobile",
+            grant.Id,oldMobile,true,grant.Id,oldCard,Pub(unused),now.ToUnixTimeSeconds(),now.ToUnixTimeSeconds()+120);
+        string ApproveChange(DarkIdentityRootLifecycle.Change x,RSA? key=null)
+            =>Convert.ToBase64String((key??signer).SignData(DarkIdentityRootLifecycle.Payload(x),HashAlgorithmName.SHA256,RSASignaturePadding.Pss));
+        string ProveChange(DarkIdentityRootLifecycle.Change x,string role,ECDsa key)
+            =>Convert.ToBase64String(key.SignData(DarkIdentityRootLifecycle.Proof(x,role),HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+        async Task<bool> Apply(DarkIdentityRootLifecycle.Change x,string approval,string survivor,string? replacementProof)
+        {
+            using var pinned=RSA.Create();pinned.ImportSubjectPublicKeyInfo(pinnedBytes,out _);
+            await using var db=new AuthDbContext(options);
+            return await new DarkIdentityRootLifecycle(db,pinned,realm).ApplyAsync(x,approval,survivor,replacementProof,now,default);
+        }
+        var approved=ApproveChange(replacementChange);
+        var survived=ProveChange(replacementChange,"surviving-root",card);
+        var possessed=ProveChange(replacementChange,"replacement-root",unused);
+        Require(!await Apply(replacementChange,ApproveChange(replacementChange,foreign),survived,possessed),"Foreign approver authorized root change");
+        Require(!await Apply(replacementChange,approved,ProveChange(replacementChange,"surviving-root",candidate),possessed),"Candidate authorized root change");
+        Require(!await Apply(replacementChange,approved,survived,null),"Replacement without possession accepted");
+        Require(!await Apply(replacementChange with{TargetRevoked=false},approved,survived,possessed),"Revocation state not signed");
+        await using(var db=new AuthDbContext(options))
+        {
+            db.RefreshTokens.AddRange(new RefreshToken{UserId=owner.Id,SessionId=Guid.NewGuid(),Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)},
+                new RefreshToken{UserId=other.Id,SessionId=Guid.NewGuid(),Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)});
+            await db.SaveChangesAsync();
+        }
+        var changes=await Task.WhenAll(Apply(replacementChange,approved,survived,possessed),Apply(replacementChange,approved,survived,possessed));
+        Require(changes.Count(x=>x)==1,"Concurrent root replacement was not exactly once");
+        Require(!await Apply(replacementChange,approved,survived,possessed),"Root replacement replay accepted");
+        await using(var db=new AuthDbContext(options))
+        {
+            var updated=await db.Set<DarkIdentityRootKey>().SingleAsync(x=>x.UserId==owner.Id&&x.Kind=="mobile");
+            Require(updated.Fingerprint==newMobile&&updated.ProvisioningId==replacementChange.Id&&updated.RevokedUtc==null,"Replacement root not committed");
+            Require(await db.Set<DarkIdentityRootHistory>().AnyAsync(x=>x.Fingerprint==oldMobile)&&
+                await db.Set<DarkIdentityRootHistory>().AnyAsync(x=>x.Fingerprint==newMobile),"Root fingerprint history missing");
+            Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id)&&await db.RefreshTokens.AnyAsync(x=>x.UserId==other.Id),"Root replacement revoked wrong sessions");
+            Require(await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==owner.Id&&!x.Enabled),"Root replacement changed MFA");
+        }
+        var reuse=replacementChange with{Id=Guid.NewGuid(),TargetGeneration=replacementChange.Id,
+            TargetFingerprint=newMobile,TargetRevoked=false,ReplacementPublicKey=Pub(mobile)};
+        Require(!await Apply(reuse,ApproveChange(reuse),ProveChange(reuse,"surviving-root",card),ProveChange(reuse,"replacement-root",mobile)),"Historical root reused");
+        var revoke=new DarkIdentityRootLifecycle.Change(Guid.NewGuid(),owner.Id,realm,"revoke","darkcard",grant.Id,oldCard,false,
+            replacementChange.Id,newMobile,null,now.ToUnixTimeSeconds(),now.ToUnixTimeSeconds()+120);
+        var revokeApproval=ApproveChange(revoke);var revokeProof=ProveChange(revoke,"surviving-root",unused);
+        Require(await Apply(revoke,revokeApproval,revokeProof,null),"Surviving Mobile could not revoke Card");
+        Require(!await Apply(revoke,revokeApproval,revokeProof,null),"Root revocation replay accepted");
+        var finalRoot=new DarkIdentityRootLifecycle.Change(Guid.NewGuid(),owner.Id,realm,"revoke","mobile",replacementChange.Id,newMobile,false,
+            grant.Id,oldCard,null,now.ToUnixTimeSeconds(),now.ToUnixTimeSeconds()+120);
+        Require(!await Apply(finalRoot,ApproveChange(finalRoot),ProveChange(finalRoot,"surviving-root",card),null),"Revoked Card removed final active root");
+        now=now.AddMinutes(6);
+        Require(await Begin("darkcard")==null,"Revoked Card issued new challenge");
+        Console.WriteLine("DarkIdentity root lifecycle smoke passed (signed replacement, history, concurrent changes, session revocation and last root protection)");
 
     }
 }
