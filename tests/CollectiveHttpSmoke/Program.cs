@@ -21,6 +21,7 @@ using MysticEgo.Api.Orchestra;
 using MysticEgo.WorldAI;
 using Microsoft.Data.Sqlite;
 
+ParallelDimensionsSmoke.Run();
 SpiritualConnectionSmoke.Run();
 WorldPresenceSmoke.Run();
 SpiritualCommunicationSmoke.Run();
