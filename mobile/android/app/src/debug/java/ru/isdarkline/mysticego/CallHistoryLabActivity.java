@@ -166,6 +166,35 @@ public final class CallHistoryLabActivity extends ComponentActivity {
             default -> "Другой вызов";
         };
     }
+    private android.content.SharedPreferences aliases(){return getSharedPreferences("phone-lab-local-aliases",MODE_PRIVATE);}
+    private void profileDialog(String number){
+        if(!permitted())return;
+        LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
+        int pad=MysticUi.dp(this,16);fields.setPadding(pad,pad,pad,pad);
+        EditText tag=new EditText(this);tag.setSingleLine(true);tag.setHint("Личная подпись / тег");tag.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        tag.setText(aliases().getString("tag:"+number,""));fields.addView(tag);
+        EditText id=new EditText(this);id.setSingleLine(true);id.setHint("ID игрока MysticEgo (UUID)");id.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(36)});
+        id.setText(aliases().getString("id:"+number,""));fields.addView(id);
+        TextView note=new TextView(this);MysticUi.body(note,"Личная связь, заданная вами вручную. Не подтверждает владельца номера. Хранится на этом устройстве, не передаётся другим аккаунтам или в федерацию. Открытие карточки передаёт только ID игрока.");fields.addView(note);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Игровая карточка и тег").setView(fields)
+            .setPositiveButton("Сохранить и открыть",null).setNeutralButton("Удалить связь",(d,w)->{if(permitted()){aliases().edit().remove("tag:"+number).remove("id:"+number).apply();showFiltered();}})
+            .setNegativeButton("Отмена",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!permitted()){dialog.dismiss();return;}
+            String raw=id.getText().toString().trim(),label=tag.getText().toString().trim();
+            if(label.codePoints().anyMatch(Character::isISOControl)){tag.setError("Недопустимые символы");return;}
+            String canonical="";
+            if(!raw.isEmpty()){
+                try{canonical=java.util.UUID.fromString(raw).toString();if(!canonical.equalsIgnoreCase(raw)||canonical.equals("00000000-0000-0000-0000-000000000000"))throw new IllegalArgumentException();}
+                catch(IllegalArgumentException ex){id.setError("Введите точный ID игрока");return;}
+            }
+            aliases().edit().putString("tag:"+number,label).putString("id:"+number,canonical).apply();
+            dialog.dismiss();showFiltered();
+            if(!canonical.isEmpty())try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(MobileRoutes.ORIGIN+"/audit-portal/players/"+canonical)));}
+            catch(android.content.ActivityNotFoundException ex){status.setText("Нет приложения для открытия карточки.");}
+        }));
+        dialog.show();
+    }
     private void appendEntry(LinearLayout parent,CallHistoryGroups.Entry e,boolean separate){
         LinearLayout card=separate?card():new LinearLayout(this);
         if(!separate){card.setOrientation(LinearLayout.VERTICAL);parent.addView(card);}
@@ -175,6 +204,10 @@ public final class CallHistoryLabActivity extends ComponentActivity {
         if(number!=null){
             Button dial=new Button(this);dial.setText("Открыть номер");MysticUi.button(dial,false);
             dial.setOnClickListener(v->{if(permitted())startActivity(new Intent(this,PhoneActivity.class).setAction(Intent.ACTION_DIAL).setData(Uri.fromParts("tel",number,null)));else load();});card.addView(dial);
+            String localTag=aliases().getString("tag:"+number,"");
+            if(!localTag.isEmpty()){TextView tag=new TextView(this);MysticUi.body(tag,"Мой тег: "+localTag);card.addView(tag);}
+            Button profile=new Button(this);profile.setText("Игровой профиль / личный тег");MysticUi.button(profile,false);
+            profile.setOnClickListener(v->profileDialog(number));card.addView(profile);
         }
     }
 }
