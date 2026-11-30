@@ -55,27 +55,49 @@ public sealed class AuthService : IAuthService
     public async Task<AuthResponse?> RefreshAsync(
         string refreshToken, string? ip, string? userAgent, CancellationToken ct)
     {
+        if (!ValidRefreshInput(refreshToken)) return null;
         var hash = HashRefreshToken(refreshToken);
         var stored = await _db.RefreshTokens
             .Include(t => t.User).ThenInclude(u => u!.UserRoles).ThenInclude(ur => ur.Role)
             .FirstOrDefaultAsync(t => t.Token == hash, ct);
 
-        if (stored is null
-            || stored.ExpiresAt <= DateTime.UtcNow
-            || stored.User is null
-            || !stored.User.IsActive)
+        if (stored is null)
+        {
+            if (_opt.Session.DetectRefreshReplay) await RevokeReplayedSessionAsync(hash, ct);
+            return null;
+        }
+        if (stored.ExpiresAt <= DateTime.UtcNow || stored.User is null || !stored.User.IsActive)
             return null;
 
         AuthResponse response;
         try { response = await BuildAuthResponseAsync(stored.User, ip, userAgent, ct, stored); }
-        catch (DbUpdateConcurrencyException) { return null; }
+        catch (DbUpdateConcurrencyException)
+        {
+            // SaveChanges rolls back both the token rotation and its receipt on a lost race.
+            _db.ChangeTracker.Clear();
+            if (_opt.Session.DetectRefreshReplay) await RevokeReplayedSessionAsync(hash, ct);
+            return null;
+        }
 
-        _log.LogInformation("Refresh OK: {Login}", stored.User.Login);
+        _log.LogInformation("auth.session.refresh.succeeded");
         return response;
+    }
+
+    private async Task RevokeReplayedSessionAsync(string hash, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var receipt = await _db.ConsumedRefreshTokens.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.TokenHash == hash && x.ExpiresUtc > now, ct);
+        if (receipt is null) return;
+        var revoked = await _db.RefreshTokens
+            .Where(x => x.UserId == receipt.UserId && x.SessionId == receipt.SessionId)
+            .ExecuteDeleteAsync(ct);
+        _log.LogWarning("auth.session.refresh.replay {RevokedSessions}", revoked);
     }
 
     public async Task<bool> LogoutAsync(string refreshToken, CancellationToken ct)
     {
+        if (!ValidRefreshInput(refreshToken)) return false;
         var hash = HashRefreshToken(refreshToken);
         var stored = await _db.RefreshTokens
             .FirstOrDefaultAsync(t => t.Token == hash, ct);
@@ -153,6 +175,17 @@ public sealed class AuthService : IAuthService
         var now = DateTime.UtcNow;
         var session = existing ?? new RefreshToken { UserId = user.Id, CreatedAt = now };
         session.SessionId ??= Guid.NewGuid();
+        if (existing is not null && _opt.Session.DetectRefreshReplay)
+        {
+            // The receipt and concurrency-checked rotation commit in the same SaveChanges transaction.
+            _db.ConsumedRefreshTokens.Add(new ConsumedRefreshToken
+            {
+                TokenHash = existing.Token,
+                UserId = existing.UserId,
+                SessionId = session.SessionId.Value,
+                ExpiresUtc = existing.ExpiresAt
+            });
+        }
         session.Token = HashRefreshToken(refresh);
         session.ExpiresAt = now.AddDays(_opt.Jwt.RefreshTokenDays);
         session.LastSeenUtc = now;
@@ -180,6 +213,7 @@ public sealed class AuthService : IAuthService
         };
     }
 
+    private static bool ValidRefreshInput(string? token) => !string.IsNullOrWhiteSpace(token) && token.Length <= 4096;
     private static string HashRefreshToken(string raw)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
     internal static UserDto ToUserDto(User u) => new()
     {
