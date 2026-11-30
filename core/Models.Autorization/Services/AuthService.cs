@@ -61,19 +61,31 @@ public sealed class AuthService : IAuthService
 
     // Internal pilot ceremony only; no HTTP route until enrollment, all login paths and
     // distributed password-rate limits have been accepted. One challenge/window per account.
-    public async Task<string?> BeginMfaLoginAsync(string login,string password,string realm,DateTimeOffset now,CancellationToken ct)
+    public async Task<string?> BeginMfaLoginAsync(string login,string password,string realm,DateTimeOffset now,CancellationToken ct,IReadOnlySet<Guid>? pilotAccounts=null)
     {
         if(string.IsNullOrWhiteSpace(login)||login.Length>160||string.IsNullOrEmpty(password)||
            password.Length>1024||string.IsNullOrWhiteSpace(realm)||realm.Length>256)return null;
         var owner=await _db.Users.AsNoTracking().Where(x=>x.Login==login).Select(x=>(Guid?)x.Id).SingleOrDefaultAsync(ct);
-        if(owner is null)return null;
+        if(owner is null||(pilotAccounts is not null&&!pilotAccounts.Contains(owner.Value)))return null;
         await using var tx=await _db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return null;
         var user=await _db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==owner.Value&&x.Login==login&&x.IsActive,ct);
-        if(user is null||!_hasher.Verify(password,user.PasswordHash))return null;
+        if(user is null)return null;
+        var utc=now.UtcDateTime;
+        var reserved=await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO mfa_password_windows ("UserId","ExpiresUtc","Attempts")
+            VALUES ({owner.Value},{utc.AddMinutes(5)},{1})
+            ON CONFLICT ("UserId") DO UPDATE SET
+                "ExpiresUtc"=CASE WHEN mfa_password_windows."ExpiresUtc"<={utc} THEN excluded."ExpiresUtc" ELSE mfa_password_windows."ExpiresUtc" END,
+                "Attempts"=CASE WHEN mfa_password_windows."ExpiresUtc"<={utc} THEN 1 ELSE mfa_password_windows."Attempts"+1 END
+            WHERE mfa_password_windows."ExpiresUtc"<={utc} OR mfa_password_windows."Attempts"<5
+            """,ct);
+        if(reserved!=1)return null;
+        if(!await MfaSessionPolicy.HasFactorHistoryAsync(_db,user.Id,ct)||!_hasher.Verify(password,user.PasswordHash))
+        {await tx.CommitAsync(ct);return null;}
         var factor=await _db.Set<AccountTotpFactor>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.UserId==user.Id&&x.Enabled,ct);
-        if(factor is null)return null;
+        if(factor is null){await tx.CommitAsync(ct);return null;}
         var challenge=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var hash=HashRefreshToken(realm+":"+challenge);
         var fingerprint=HashRefreshToken(user.PasswordHash);
@@ -89,7 +101,7 @@ public sealed class AuthService : IAuthService
                 "Attempts"=0,"Consumed"={false}
             WHERE mfa_login_challenges."ExpiresUtc"<={now.UtcDateTime}
             """,ct);
-        if(inserted!=1)return null;
+        if(inserted!=1){await tx.CommitAsync(ct);return null;}
         await tx.CommitAsync(ct);
         _log.LogInformation("auth.mfa.challenge.created");
         return challenge;
@@ -97,14 +109,14 @@ public sealed class AuthService : IAuthService
 
     public async Task<AuthResponse?> CompleteMfaLoginAsync(string challenge,string? code,string realm,
         Microsoft.AspNetCore.DataProtection.IDataProtectionProvider protection,DateTimeOffset now,
-        string? ip,string? userAgent,CancellationToken ct)
+        string? ip,string? userAgent,CancellationToken ct,IReadOnlySet<Guid>? pilotAccounts=null)
     {
         if(challenge is not {Length:64}||challenge.Any(c=>!(c is >= '0' and <= '9' or >= 'A' and <= 'F'))||
             string.IsNullOrWhiteSpace(realm)||realm.Length>256)return null;
         var hash=HashRefreshToken(realm+":"+challenge);
         var owner=await _db.Set<MfaLoginChallenge>().AsNoTracking().Where(x=>x.ChallengeHash==hash)
             .Select(x=>(Guid?)x.UserId).SingleOrDefaultAsync(ct);
-        if(owner is null)return null;
+        if(owner is null||(pilotAccounts is not null&&!pilotAccounts.Contains(owner.Value)))return null;
         await using var tx=await _db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return null;
         // Reserve an attempt before checking the code. A failed verification commits the attempt.
