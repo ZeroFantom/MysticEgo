@@ -117,6 +117,25 @@ public sealed class CollectiveController(
     public async Task<IActionResult> People([FromQuery] string? q, CancellationToken ct) =>
         Ok((await social.FindPeople((q ?? "").Trim(), Actor(), ct)).Select(Card));
 
+    // A minimal game card, not a disclosure of Auth credentials or private profile fields.
+    [HttpGet("players/{id:guid}"),SkipTool,ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+    public async Task<IActionResult> Player(Guid id,CancellationToken ct)
+    {
+        var actor=Actor();
+        if(id==Guid.Empty)return NotFound();
+        var profile=await social.FindProfile(id.ToString(),ct);
+        if(profile is null||profile.AccountId!=id)return NotFound();
+        if(actor!=id&&!profile.Discoverable){
+            var a=actor.ToString();var b=id.ToString();
+            var contacts=(FriendRequest[])await social.Friends(a,ct);
+            if(!contacts.Any(x=>x.Status=="accepted"&&((x.Sender==a&&x.Recipient==b)||(x.Sender==b&&x.Recipient==a))))return NotFound();
+        }
+        var soul=await souls.Get(id.ToString(),ct);
+        var progress=soul is null?null:GameProgress.Calculate(soul);
+        return Ok(new {id, nickname=profile.GameNickname,displayName=profile.DisplayName,
+            rank=progress?.Rank,level=progress?.Level});
+    }
+
     [HttpGet("contacts")]
     public async Task<IActionResult> Contacts(CancellationToken ct)
     {
