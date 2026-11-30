@@ -36,6 +36,8 @@ builder.Services.AddHostedService<MessengerDiscoveryWorker>();
 builder.Services.AddSingleton<MiniSoulIdentity>();
 builder.Services.AddAvatar(AvatarNode.Orchestra);
 builder.Services.AddSocial();
+builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Controllers.NearbyRooms(builder.Configuration,TimeProvider.System));
+builder.Services.AddHostedService<MysticEgo.Api.Orchestra.Controllers.NearbyCleanup>();
 builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Controllers.ParallelDimensions(TimeProvider.System));
 builder.Services.AddHostedService<MysticEgo.Api.Orchestra.Controllers.ParallelCleanup>();
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.PlayerPrivacyService>();
