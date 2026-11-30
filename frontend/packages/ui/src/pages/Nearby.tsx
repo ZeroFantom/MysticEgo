@@ -1,0 +1,45 @@
+import {useState} from 'react';
+import {Link} from 'react-router-dom';
+import {useApp,useRemote} from '../app/context';
+import {Header,Panel,ErrorBanner} from '../components/primitives';
+import {Wifi,ShieldCheck,UsersRound} from 'lucide-react';
+type Message={id:string;alias:string;text:string;at:string;nickname?:string|null};
+type Room={kind:'public'|'private'|'corporate';label:string;alias:string;expires:string;participants:number;revealed:boolean;messages:Message[]};
+type Status={available:boolean;enabled:boolean;room?:Room|null};
+const root='/collective/nearby';
+const kinds={public:'Публичный',private:'Частный',corporate:'Корпоративный'};
+export function Nearby(){
+ const {api,preferenceScope}=useApp();
+ const remote=useRemote(()=>api.request<Status>(root),[api,preferenceScope],3000,true);
+ const [text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
+ const value=remote.error?null:remote.value;
+ const room=value?.room&&Date.parse(value.room.expires)>Date.now()?value.room:null;
+ async function act(path:string,body:unknown){
+  if(busy)return;setBusy(true);setError('');
+  try{await api.request(root+'/'+path,{method:'POST',body:JSON.stringify(body)});if(path==='message')setText('');setConfirm(false);remote.reload()}
+  catch(e){setError(String(e))}finally{setBusy(false)}
+ }
+ return <>
+  <Header title="Рядом" description="Временные чаты подтверждённых локальных сетей."/>
+  <ErrorBanner text={error||remote.error}/>
+  <Panel title="Чаты реальных локаций">
+   <p><Wifi size={18} aria-hidden="true"/> Комната появляется автоматически, когда доверенный клиент обновляет подтверждение вашей сети.</p>
+   <p className="footnote">Другие участники не получают ID аккаунта, номер телефона, MAC или SSID. Сервер проверяет аккаунт; не обещаем анонимность перед оператором. Не публикуйте личные данные в сообщениях.</p>
+   {value?.enabled?<button className="btn secondary" disabled={busy} onClick={()=>void act('preference',{enabled:false})}>Отключить чаты рядом и выйти</button>:value?.available?<button className="btn" disabled={busy} onClick={()=>void act('preference',{enabled:true})}>Разрешить автоматическое присоединение</button>:<p>{remote.loading?'Проверяем доступность…':'Служба Nearby недоступна или не настроена.'}</p>}
+  </Panel>
+  {room?<Panel title={room.label} aside={<small>{kinds[room.kind]} · <UsersRound size={14}/> {room.participants}</small>}>
+   <p>Вы: <strong>{room.alias}</strong>{room.revealed?' · Никнейм открыт':''}</p>
+   <p className="footnote">Подтверждение действует до {new Date(room.expires).toLocaleTimeString()}. При уходе из сети комната исчезнет.</p>
+   <div className="row-actions">
+    {room.revealed?<button className="btn secondary" disabled={busy} onClick={()=>void act('identity',{revealNickname:false})}>Скрыть никнейм</button>:<button className="btn secondary" disabled={busy} onClick={()=>setConfirm(!confirm)}>Открыть личность</button>}
+    <Link className="btn secondary" to="/profile">Мой профиль</Link>
+   </div>
+   {confirm&&!room.revealed&&<div className="panel stack"><strong>Показать игровой никнейм участникам этой комнаты?</strong><p>Только никнейм, не телефон, ФИО, ID или ссылка на профиль. Можно снова скрыть, но участники могут запомнить увиденное.</p><button className="btn" disabled={busy} onClick={()=>void act('identity',{revealNickname:true})}>Показать никнейм</button><button className="btn secondary" onClick={()=>setConfirm(false)}>Отмена</button></div>}
+   <div className="stack" aria-label="Сообщения">
+    {room.messages.map(m=><article key={m.id} className="panel stack"><strong>{m.nickname||m.alias}</strong>{m.nickname&&<small>{m.alias}</small>}<p style={{overflowWrap:'anywhere',whiteSpace:'pre-wrap'}}>{m.text}</p><small>{new Date(m.at).toLocaleTimeString()}</small></article>)}
+    {!room.messages.length&&<p>Пока нет сообщений.</p>}
+   </div>
+   <form className="stack" onSubmit={e=>{e.preventDefault();void act('message',{text})}}><label>Сообщение<input value={text} maxLength={500} onChange={e=>setText(e.target.value)}/></label><button className="btn" disabled={busy||!text.trim()}>Отправить</button></form>
+  </Panel>:value?.enabled&&<Panel title="Ожидаем локальную сеть"><p><ShieldCheck size={18}/> Нет действительного подтверждения сети. Эта версия требует настроенного доверенного Local и клиента получения подтверждения; автоматический поиск шлюза Android пока не подключён.</p></Panel>}
+ </>;
+}
