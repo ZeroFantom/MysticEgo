@@ -30,3 +30,7 @@ Read-only MFA state comes from Auth GET /api/auth/mfa/status through existing au
 | CloudDesk | Existing Orchestra browser entry; no new authority or personal factor management | Topology login MFA and deployment readiness remain separate work |
  
 No production MFA enrollment or activation. Do not equate opening browser with authenticated desktop session. No new credential transfer via deep links. Server-side account authorization remains authoritative. Never run real MFA/KYC verification during automated health checks.
+
+## Passkeys local browser login (#210; core PR #202 / clients PR #209)
+
+Shared PasskeySignIn.tsx is capability-gated to secure HTTPS localhost, same-origin configured Auth address, WebAuthn API availability and passkeyPilot status. Browser calls navigator.credentials.get with required UV, exact localhost RP, bounded challenge/credential descriptors; sends serialized assertion and optional TOTP (server requires it for protected accounts), no password, no refresh token or ceremony UUID in JS. Existing session restoration and account match checks used; competing sign-in choices hidden while form active. Cancellation clears pilot cookie, not server cooldown. Synthetic test accounts only. No UI enrollment/revocation, native Android Credential Manager, production asset links, Windows/Linux device or Plasma acceptance claimed. Shared UI build and actual browser TLS/WebAuthn integration still pending; CI queued or not yet reported. No public activation.
