@@ -32,6 +32,15 @@ internal static class KycLifecycleSmoke
         var starts=await Task.WhenAll(Call(l=>l.StartAsync(user.Id,0,now,default)),Call(l=>l.StartAsync(user.Id,0,now,default)));
         Require(starts.Count(x=>x.HasValue)==1,"Concurrent enrollment created duplicate attempts");
         var attempt=starts.Single(x=>x.HasValue)!.Value;
+        await KycProviderSmoke.Run(attempt);
+        Require((await Call(l=>l.ReadAsync(user.Id,now,default)))?.State==KycLifecycleLedger.Pending,
+            "Provider fixture changed Auth lifecycle without reconciliation");
+        await using(var db=new AuthDbContext(options))
+        {
+            Require(!await db.Set<PersonAccountBinding>().AnyAsync(x=>x.UserId==user.Id)&&
+                !await db.RefreshTokens.AnyAsync(x=>x.UserId==user.Id),
+                "Provider fixture issued identity or session");
+        }
         Require(!await Call(l=>l.ResolveVerifiedAsync(user.Id,attempt,1,person,now,now.AddDays(1),default)),
             "Direct pending-to-verified transition accepted");
         Require(!await Call(l=>l.ReviewAsync(other.Id,attempt,1,now,default)),"Cross-account attempt accepted");
