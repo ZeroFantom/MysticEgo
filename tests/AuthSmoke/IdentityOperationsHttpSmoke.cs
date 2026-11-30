@@ -79,10 +79,33 @@ internal static class IdentityOperationsHttpSmoke
                 root.GetProperty("providerHealth").GetString()=="not-configured"&&
                 root.GetProperty("workerHealth").GetString()=="not-configured","Unexpected operations response");
         }
+        const string metricsRoute="/api/auth/workloads/identity-operations/metrics";
+        foreach(var denied in new string?[]{null,account,other,"invalid"})
+            using(var response=await Get(denied,path:metricsRoute))
+                Require(response.StatusCode==HttpStatusCode.Unauthorized,"Metrics accepted wrong credential");
+        using(var response=await Get(token,path:metricsRoute+"?provider=fixture"))
+            Require(response.StatusCode==HttpStatusCode.BadRequest,"Metrics accepted selector");
+        using(var response=await Get(token,"Origin","https://foreign.invalid",metricsRoute))
+            Require(response.StatusCode==HttpStatusCode.NotFound,"Metrics accepted browser origin");
+        using(var response=await Get(token,path:metricsRoute))
+        {
+            Require(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl?.NoStore==true,"Scoped metrics read failed");
+            using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var root=json.RootElement;
+            Require(root.EnumerateObject().Count()==6&&root.GetProperty("mode").GetString()=="diagnostic-pilot"&&
+                root.GetProperty("hours").GetArrayLength()==24&&root.GetProperty("errors").GetArrayLength()==8&&
+                root.GetProperty("durations").GetArrayLength()==4&&root.GetProperty("workerHealth").GetString()=="not-configured",
+                "Unexpected metrics schema");
+            foreach(var hour in root.GetProperty("hours").EnumerateArray())
+                Require(hour.EnumerateObject().Count()==4&&hour.TryGetProperty("hourUtc",out _)&&hour.TryGetProperty("completed",out _)&&
+                    hour.TryGetProperty("retrying",out _)&&hour.TryGetProperty("dead",out _),"Hourly metrics leaked unexpected fields");
+        }
         await using(var db=new AuthDbContext(options))
             await db.Set<WorkloadKeyState>().Where(x=>x.IdentityId==id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Revoked,true));
         using(var response=await Get(token))
             Require(response.StatusCode==HttpStatusCode.Unauthorized,"Revoked workload key retained operations access");
+        using(var response=await Get(token,path:metricsRoute))
+            Require(response.StatusCode==HttpStatusCode.Unauthorized,"Revoked workload key retained metrics access");
         await app.StopAsync();
         Console.WriteLine("Identity operations HTTP smoke passed (scope, account rejection, local boundary, key revocation)");
     }

@@ -15,7 +15,7 @@ public static class IdentityOperationsPilotApi
     {
         if(!app.Configuration.GetValue<bool>("Authorization:IdentityOperationsPilot:Enabled"))return false;
         if(!app.Environment.IsDevelopment())throw new InvalidOperationException("Identity operations pilot requires Development");
-        app.MapGet("/api/auth/workloads/identity-operations/status",async (HttpContext c,AuthDbContext db,CancellationToken ct)=>
+        async Task<IResult> Read(HttpContext c,AuthDbContext db,CancellationToken ct,bool metrics)
         {
             c.Response.Headers.CacheControl="no-store";c.Response.Headers.Pragma="no-cache";
             if(c.Connection.RemoteIpAddress is not {} ip||!IPAddress.IsLoopback(ip)||c.Request.Host.Host!="127.0.0.1"||
@@ -31,14 +31,20 @@ public static class IdentityOperationsPilotApi
             try
             {
                 if(!await trust.IsActiveAsync(db,supplied.Parameter,Audience,Scope,ct))return Results.Unauthorized();
-                var result=await new IdentityOperationsLedger(db).ReadAsync(DateTime.UtcNow,ct);
+                var now=DateTime.UtcNow;
+                object result=metrics?await new IdentityObservabilityLedger(db).ReadAsync(now,ct):
+                    await new IdentityOperationsLedger(db).ReadAsync(now,ct);
                 // Recheck the workload registration after collecting the technical snapshot.
                 if(!await trust.IsActiveAsync(db,supplied.Parameter,Audience,Scope,ct))return Results.Unauthorized();
                 return Results.Ok(result);
             }
             catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
             catch(Exception){return Results.StatusCode(503);}
-        }).AllowAnonymous().RequireRateLimiting("auth-sensitive");
+        }
+        app.MapGet("/api/auth/workloads/identity-operations/status",(HttpContext c,AuthDbContext db,CancellationToken ct)=>Read(c,db,ct,false))
+            .AllowAnonymous().RequireRateLimiting("auth-sensitive");
+        app.MapGet("/api/auth/workloads/identity-operations/metrics",(HttpContext c,AuthDbContext db,CancellationToken ct)=>Read(c,db,ct,true))
+            .AllowAnonymous().RequireRateLimiting("auth-sensitive");
         // AllowAnonymous only bypasses the ACCOUNT bearer middleware: dedicated workload validation above is mandatory.
         return true;
     }
