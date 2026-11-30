@@ -1,5 +1,9 @@
 using Models.Commands;
 using System.Security.Claims;
+using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Options;
+using Models.Autorization.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MysticEgo.Distributed;
@@ -145,17 +149,49 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
     [HttpGet("{parent:guid}/{agent:guid}")]
     public IActionResult Verify(Guid parent, Guid agent)
     {
+        if(HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Managed:RequireScopedPeerAdmission"))
+            return Forbid();
         if (!Guid.TryParse(User.FindFirstValue("identity_id"), out var device) || device != parent) return Forbid();
+        return VerifyTopology(parent,agent,User.IsInRole("local"),User.IsInRole("global"));
+    }
+
+    // Intentionally bypass the account/device bearer scheme: only a separately validated
+    // service token, exact audience/scope and current topology may authorize this action.
+    [HttpGet("scoped/{parent:guid}/{agent:guid}"), AllowAnonymous, SkipTool]
+    [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+    public IActionResult VerifyScoped(Guid parent,Guid agent,[FromServices] IConfiguration config,
+        [FromServices] IOptionsMonitor<JwtBearerOptions> bearer)
+    {
+        if(!config.GetValue<bool>("Managed:EnableScopedPeerAdmission")&&
+           !config.GetValue<bool>("Managed:RequireScopedPeerAdmission"))return NotFound();
+        Response.Headers.CacheControl="no-store";
+        var header=Request.Headers.Authorization;
+        if(header.Count!=1||!AuthenticationHeaderValue.TryParse(header[0],out var supplied)||
+            !supplied.Scheme.Equals("Bearer",StringComparison.OrdinalIgnoreCase)||string.IsNullOrEmpty(supplied.Parameter))
+            return Unauthorized();
+        var trust=bearer.Get(JwtBearerDefaults.AuthenticationScheme).TokenValidationParameters;
+        if(!config.GetValue<bool>("Authorization:Jwt:EnableKeyRing")||trust.IssuerSigningKeyResolver is null||
+            string.IsNullOrWhiteSpace(trust.ValidIssuer))return StatusCode(503);
+        var identity=WorkloadTrust.ValidateWithResolver(supplied.Parameter,trust.ValidIssuer,
+            ScopedPeerAdmissionClient.Audience,ScopedPeerAdmissionClient.Scope,trust.IssuerSigningKeyResolver);
+        if(identity is null)return Unauthorized();
+        if(identity!=parent)return StatusCode(403);
+        // Current registered topology, not caller-provided roles, determines allowed relationships.
+        return VerifyTopology(parent,agent,true,true);
+    }
+
+    private IActionResult VerifyTopology(Guid parent,Guid agent,bool local,bool global)
+    {
         var owner = network.Find(parent);
         var target = network.Find(agent);
-        if (owner is not { Enabled: true } || target is not { Kind: "agent", Enabled: true }) return Forbid();
+        if (owner is not { Enabled: true } || target is not { Kind: "agent", Enabled: true }) return StatusCode(403);
         var valid = owner.Kind switch
         {
-            "local" => User.IsInRole("local") && target.ParentId == owner.Id,
-            "global" => User.IsInRole("global") && network.Organization(target)?.Id == owner.Id,
+            "local" => local && target.ParentId == owner.Id,
+            "global" => global && network.Organization(target)?.Id == owner.Id,
             _ => false
         };
-        return valid ? NoContent() : Forbid();
+        return valid ? NoContent() : StatusCode(403);
     }
 }
 
