@@ -40,6 +40,7 @@ var legacy = new System.Collections.Generic.Dictionary<string, string[]>
     ["services/MysticEgo.Distributed/BrowserSessionGateway.cs"] = ["GET /api/auth/browser/status", "GET /api/auth/browser/external/telegram/status", "POST /api/auth/browser/external/telegram/start", "GET /api/auth/browser/external/telegram/callback", "GET /api/auth/browser/external/vk/status", "POST /api/auth/browser/external/vk/start", "GET /api/auth/browser/external/vk/callback", "POST /api/auth/browser/ + action"],
     // Explicit isolated local browser transport; no domain authority or wildcard routes.
     ["services/MysticEgo.Distributed/BrowserPasskeyPilot.cs"] = ["POST /api/auth/browser/passkey/begin", "POST /api/auth/browser/passkey/complete", "POST /api/auth/browser/passkey/cancel", "GET /api/auth/browser/passkey/manage/list", "POST /api/auth/browser/passkey/manage/begin", "POST /api/auth/browser/passkey/manage/complete", "POST /api/auth/browser/passkey/manage/revoke"],
+    ["services/MysticEgo.Distributed/BrowserKycStatusPilot.cs"] = ["GET /api/auth/browser/kyc/status"],
     ["services/MysticEgo.Distributed/BrowserMfaPilot.cs"] = ["POST /api/auth/browser/mfa/begin", "POST /api/auth/browser/mfa/complete", "POST /api/auth/browser/mfa/cancel"],
     ["services/MysticEgo.Distributed/AuthGateway.cs"] = [
         "POST /api/auth/ + action", "GET /api/auth/credential-policy", "GET /api/auth/presentation", "POST /api/auth/presentation",
@@ -63,6 +64,12 @@ foreach(var f in Directory.GetFiles(Path.Combine(root,"services"),"*.cs",SearchO
     Check(remaining.Count==0,"All expected bootstrap routes retained: "+relative);
     Check(true,"Attribute MVC routes: "+relative);
 }
+
+var kycRelay=Read("services/MysticEgo.Distributed/BrowserKycStatusPilot.cs");
+Check(kycRelay.Contains("BrowserSession:KycStatusPilot:Enabled")&&kycRelay.Contains("IsDevelopment()")&&
+    kycRelay.Contains("IsLocalOrigin(origin)")&&kycRelay.Contains("IsLocalAuth(node.AuthUrl)")&&
+    kycRelay.Contains(".RequireAuthorization()")&&!kycRelay.Contains(".AllowAnonymous()")&&
+    !kycRelay.Contains(".MapPost("),"KYC relay remains an explicit local read-only authorized transport");
 
 var queue = new MysticEgo.Distributed.AvatarHandoffQueue();
 Check(queue.Request("owner", new("shell", .5)) is null, "Reject unknown avatar motion");
