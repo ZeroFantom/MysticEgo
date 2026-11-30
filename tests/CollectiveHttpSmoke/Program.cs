@@ -23,6 +23,7 @@ using Microsoft.Data.Sqlite;
 
 FundingLedgerSmoke.Run();
 CreatorFundingSmoke.Run();
+CreatorOverlaySmoke.Run();
 await CreatorFundingPersistenceSmoke.Run();
 await FundingPersistenceSmoke.Run();
 ParallelDimensionsSmoke.Run();
