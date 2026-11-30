@@ -21,9 +21,12 @@ public static class MfaSessionPolicy
             factor.Enabled&&verifiedFactor.HasValue&&verifiedFactor.Value==factor.FactorId;
     }
 
+    public static Task<bool> PasskeyActiveAsync(AuthDbContext db,Guid owner,string? hash,CancellationToken ct)
+        =>hash is null?Task.FromResult(true):db.Set<AccountPasskey>().AnyAsync(k=>k.UserId==owner&&k.CredentialHash==hash&&k.RevokedUtc==null,ct);
+
     // Translate the assurance predicate as part of the live session query, not from stale claims.
     public static IQueryable<RefreshToken> Assured(AuthDbContext db,IQueryable<RefreshToken> sessions)
-        =>sessions.Where(t=>
+        =>sessions.Where(t=>(t.PasskeyCredentialHash==null||db.Set<AccountPasskey>().Any(k=>k.UserId==t.UserId&&k.CredentialHash==t.PasskeyCredentialHash&&k.RevokedUtc==null))&&(
             (!t.MfaFactorId.HasValue&&!db.Set<AccountTotpFactor>().Any(f=>f.UserId==t.UserId))||
-            (t.MfaFactorId.HasValue&&db.Set<AccountTotpFactor>().Any(f=>f.UserId==t.UserId&&f.Enabled&&f.FactorId==t.MfaFactorId)));
+            (t.MfaFactorId.HasValue&&db.Set<AccountTotpFactor>().Any(f=>f.UserId==t.UserId&&f.Enabled&&f.FactorId==t.MfaFactorId))));
 }
