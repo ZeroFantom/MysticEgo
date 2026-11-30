@@ -86,6 +86,7 @@ builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Configuration["Soul:StoragePath"]=Path.Combine(tmp,"souls");
 builder.Services.AddSingleton(new NodeOptions{NodeId="test",DataPath=Path.Combine(tmp,"node.db")});
 builder.Services.AddSingleton<NodeState>();builder.Services.AddSocial();builder.Services.AddSoul();
+builder.Services.AddSingleton(new AuditCallRegistry(TimeProvider.System));
 builder.Services.AddSingleton(sp=>new StreamDirectory(sp.GetRequiredService<NodeState>(),TimeProvider.System));
 builder.Services.AddHttpClient();builder.Services.AddScoped<CollectiveVoice>();builder.Services.AddSingleton<StickerStore>();
 builder.Configuration["WorldAI:StoragePath"] = Path.Combine(tmp, "world-ai");
@@ -114,6 +115,11 @@ try{
  http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",Token(actor.ToString()));
  const string route="/api/v1/collective/";
  async Task<JsonElement> Read(string path){using var r=await http.GetAsync(route+path);var body=await r.Content.ReadAsStringAsync();Check(r.IsSuccessStatusCode,path+" "+r.StatusCode+" "+body);return JsonDocument.Parse(body).RootElement.Clone();}
+ var disabledNotice=await Read("calls/notice");
+ Check(!disabledNotice.GetProperty("enabled").GetBoolean()&&disabledNotice.GetProperty("call").ValueKind==JsonValueKind.Null,"disabled call notice");
+ http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",Token(actor.ToString(),"audit","device"));
+ using(var deviceNotice=await http.GetAsync(route+"calls/notice"))Check(deviceNotice.StatusCode==System.Net.HttpStatusCode.Forbidden,"device call notice rejected");
+ http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",Token(actor.ToString()));
  Check(EntityMetadata.Describe<StreamAnnouncement>().Id=="mysticego.collective.stream.announcement","stream schema identity");
  // Public announcements are explicit, owner-scoped and use only canonical platform links.
  Check(StreamDirectory.ChannelUrl("twitch","Some_Channel")=="https://www.twitch.tv/some_channel","canonical Twitch link");
