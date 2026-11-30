@@ -67,6 +67,10 @@ MCP открывает действия согласно роли и текущ�
 
 В документе описаны VRoid Hub, мультипровайдерная генерация, VTuber, OBS, улучшение моделей, интерактивные трансляции Ether and Chaos и правила лицензирования. Готовность отдельных сценариев описана в [руководстве по аватарам](docs/avatar-creation.md).
 
+![Обзор Orchestra с тестовыми данными в тёмной теме](docs/design/screens/orchestra-overview.webp)
+
+*Панель Orchestra на демонстрационных данных браузерной проверки.*
+
 ## Установка
 
 1. Откройте [GitHub Releases](https://github.com/ZeroFantom/MysticEgo/releases) и скачайте установщик нужного приложения для Windows или Linux.

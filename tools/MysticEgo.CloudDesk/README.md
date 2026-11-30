@@ -37,6 +37,13 @@ Backend проверяет протокол, роль, обе пары иден�
 
 См. [PORTABLE.md](PORTABLE.md) для установки и системных требований. Нативная защита файлов Windows, DPAPI и SSH-терминал. Проверка отпечатков сохраняется, пароль SSH не записывается на диск. Полная проверка с реальными VPS выполняется отдельно.
 
+## Изменения прежних версий
+
+Здесь сохранены технические заметки по старым сборкам. Для работы со стендами перейдите к [описанию CloudDesk Labs](../../docs/clouddesk-test-labs.md).
+
+<details>
+<summary>Развернуть историю версий 0.2–0.4</summary>
+
 ## 0.4.6 — область DNS-записей и повторная очистка
 
 Исправлено удаление отдельных DNS-записей: полное имя поддомена и родительская зона сверяются свежими GET-запросами v2. Удаляется только подтверждённый ID с совпадающими именем, типом и данными. `dns_record_not_found` считается успехом только после подтверждения отсутствия записи.
@@ -81,7 +88,7 @@ Backend проверяет протокол, роль, обе пары иден�
 
 Источники проверены в приватном репозитории ZeroFantom/MysticEgo, main: `services/Api.Orchestra/Controllers/ManagedNetworkController.cs`, `services/Api.Orchestra/ManagedNetwork.cs`, `services/Api.Orchestra/StationRegistry.cs`, `services/MysticEgo.Distributed/NodeControllers.cs`, `services/MysticEgo.Distributed/AuthGateway.cs`, `tools/MysticEgo.Installer/LabHost.cs`, `shared/StationProfile.cs`.
 
-Контракт: GET `/health/live` (реальный ID), POST `/api/auth/login`, `/api/auth/refresh`, GET `/api/v1/managed/context` и `/api/v1/managed/topology` (operator). Последний отдаёт ManagedNodeStatus: node с Id, Kind, ParentId, Enabled, PublicUrl. report с Seen, Healthy, Error и Link.LatencyMs/MeasuredAt.
+Контракт: GET `/health/live` (реальный ID), POST `/api/auth/login`, `/api/auth/refresh`, GET `/api/v1/managed/context` и `/api/v1/managed/topology` (operator). Ответ ManagedNodeStatus содержит два блока. В блоке `node` указаны Id, Kind, ParentId, Enabled и PublicUrl. Блок `report` содержит Seen, Healthy, Error и Link.LatencyMs/MeasuredAt.
 
 Реестр содержит все доступные текущей учётной записи роли, включая Global, Local, Agent и Audit. Сведения приходят из центрального реестра, куда реальные станции отправляют check-in. Прямой опрос приватных адресов Global/Local не нужен и не осуществляется.
 
@@ -252,7 +259,9 @@ HTTP 409 `location_not_available` от POST /api/v1/servers — явный от�
 
 Реальные облачные операции не выполнялись.
 
-### Тестовые стенды (предпросмотр R3.2.47)
+</details>
+
+## Тестовые стенды (предпросмотр R3.2.47)
 
 Новая вкладка подбирает совместимые VPS по каталогу Timeweb и строит пять планов с TTL 15 минут, списком проверок, этапами и оценкой VPS. До подтверждения полной стоимости и внедрения независимого контроллера очистки запуск аренды отключён. [Пресеты, ограничения и требования к исполнительному контуру](../../docs/clouddesk-test-labs.md).
 
