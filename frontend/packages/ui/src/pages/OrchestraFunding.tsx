@@ -1,4 +1,5 @@
 import {useRef,useState} from 'react';
+import {MerchantAdministration} from './MerchantAdministration';
 import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 
@@ -46,6 +47,7 @@ export function OrchestraFunding(){
  return <>
  <Header title="Финансы проекта" description="Закрытый реестр владельца Orchestra. Только внутренний учёт."/>
  <ErrorBanner text={error||report.error}/>
+ <MerchantAdministration key={preferenceScope}/>
  <Panel title="Финансовый отчёт" aside={<button type="button" className="btn secondary" onClick={report.reload} disabled={busy||report.loading}>Обновить</button>}>
  {report.loading?<p role="status">Загрузка…</p>:!data?<p>Реестр недоступен или отключён.</p>:<>
  <dl>{Object.entries({Поступления:data.totals.gross,Возвраты:data.totals.refunds,Комиссии:data.totals.fees,'Налоговый резерв':data.totals.reserve,Распределено:data.totals.allocated,'Свободный остаток':data.totals.available}).map(([label,n])=><div key={label}><dt>{label}</dt><dd>{money(n)}</dd></div>)}</dl>
