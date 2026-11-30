@@ -2,17 +2,18 @@ import {useState,useEffect,useCallback} from 'react';
 import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 import {DimensionScene,type ScenePeer} from '../avatar/DimensionScene';
+import {DimensionMediaPanel} from '../avatar/DimensionMediaPanel';
 import {RoomModelShare} from '../avatar/RoomModelShare';
 import {SceneStudio} from '../avatar/SceneStudio';
 import {defaultEnvironment,themeNames,objectNames,type Environment} from '../avatar/dimensionEnvironment';
 import {Link} from 'react-router-dom';
 type Summary={id:string;name:string;invitation:boolean;members:number;expires:string;permanent?:boolean};
-type Room={id:string;name:string;owner:boolean;expires:string;permanent?:boolean;environment?:Environment;members:ScenePeer[];messages:{id:string;sender:string;text:string;at:string}[]};
+type Room={id:string;name:string;owner:boolean;expires:string;permanent?:boolean;environment?:Environment;mediaEpoch?:string;members:ScenePeer[];messages:{id:string;sender:string;text:string;at:string}[]};
 type Contact={status:string;person:{id:string;nickname:string}};
 const root='/collective/dimensions';
 export function ParallelDimensions(){
  const {api,preferenceScope,session}=useApp();
- const list=useRemote(()=>api.request<{enabled:boolean;permanentAvailable?:boolean;sceneStudioAvailable?:boolean;interactionsAvailable?:boolean;personalModelsAvailable?:boolean;rooms:Summary[]}>(root),[api,preferenceScope],3000,true);
+ const list=useRemote(()=>api.request<{enabled:boolean;permanentAvailable?:boolean;sceneStudioAvailable?:boolean;interactionsAvailable?:boolean;personalModelsAvailable?:boolean;mediaAvailable?:boolean;rooms:Summary[]}>(root),[api,preferenceScope],3000,true);
  const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts'),[api,preferenceScope]);
  const me=useRemote(()=>api.request<{game:{id:string}}>('/collective/me'),[api,preferenceScope]);
  const [selected,setSelected]=useState(''),[name,setName]=useState(''),[friends,setFriends]=useState<string[]>([]),[text,setText]=useState('');
@@ -67,7 +68,7 @@ export function ParallelDimensions(){
     <label>Пригласить ещё друга<select value={invite} onChange={e=>setInvite(e.target.value)}><option value="">Выберите друга</option>{(contacts.value??[]).filter(x=>x.status==='accepted'&&!active.members.some(p=>p.id===x.person.id)).map(x=><option key={x.person.id} value={x.person.id}>{x.person.nickname}</option>)}</select></label>
     <button className="btn secondary" disabled={busy||!invite||active.members.length>=8}>Отправить приглашение</button>
    </form>}
-   <p className="footnote">Групповое аудио и видео пока не подключены. Личные звонки доступны в разделе <Link to="/calls">Звонки</Link>.</p>
+   {mine&&active.mediaEpoch&&list.value.mediaAvailable&&!list.error?<DimensionMediaPanel key={preferenceScope+':'+active.id+':'+active.mediaEpoch} admit={(camera,screen)=>api.request<{serverUrl:string;participantToken:string;expiresAt:string}>(root+'/'+active.id+'/media',{method:'POST',body:JSON.stringify({consent:true,camera,screen})})}/>:<p className="footnote">Групповая медиасвязь недоступна. Личные звонки — <Link to="/calls">Звонки</Link>.</p>}
    {active.messages.map(m=><article key={m.id} className="panel stack"><strong>{active.members.find(p=>p.id===m.sender)?.name??'Покинувший участник'}</strong><p style={{overflowWrap:'anywhere'}}>{m.text}</p><small>{new Date(m.at).toLocaleTimeString()}</small></article>)}
    <form className="stack" onSubmit={e=>{e.preventDefault();void act('/'+active.id+'/message',{text},()=>setText(''))}}><label>Сообщение<input value={text} maxLength={500} onChange={e=>setText(e.target.value)}/></label><button className="btn" disabled={busy||!text.trim()}>Отправить</button></form>
   </Panel>
