@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {useSearchParams} from 'react-router-dom';
+import {Link,useSearchParams} from 'react-router-dom';
 import {QRCodeSVG} from 'qrcode.react';
 import {QrCode} from 'lucide-react';
 import {ANDROID_ORIGIN} from '../app/androidLaunch';
@@ -273,7 +273,7 @@ export function Collective(){
             {people.value?.map(person=>{
               const existing=rows.find(x=>x.person.id===person.id);
               return <div className="chat-thread" key={person.id}><ProfileAvatar name={person.nickname} url={person.avatarUrl}/>
-                <div className="chat-thread-info"><strong>{person.nickname}</strong><small>{person.displayName}</small></div>
+                <div className="chat-thread-info"><strong><Link to={'/players/'+person.id}>{person.nickname}</Link></strong><small>{person.displayName}</small></div>
                 {existing?.status==='accepted'?<button className="icon-btn" aria-label={'Чат '+person.nickname} onClick={()=>select(person)}><MessageCircle size={17}/></button>:
                   <button className="icon-btn" disabled={busy||Boolean(existing)} onClick={()=>void contact(person)} aria-label={'Добавить '+person.nickname}>
                     {existing?<Check size={17}/>:<UserPlus size={17}/>}</button>}
@@ -303,7 +303,7 @@ export function Collective(){
       </aside>
       <section className="panel messenger chat-room" aria-label={selected?'Чат '+selected.nickname:'Сообщения'}>
         <header className="messenger-header">{selected?<><button type="button" className="icon-btn chat-back" onClick={()=>select(null)} aria-label="К списку чатов"><ArrowLeft size={20}/></button>
-          <ProfileAvatar name={currentPerson?.nickname??selected.nickname} url={currentPerson?.avatarUrl??selected.avatarUrl}/><div className="chat-heading"><h2>{currentPerson?.nickname??selected.nickname}</h2>{currentPerson?.statusText&&<p className="social-status">{currentPerson.statusText}</p>}</div></>:<><MessageCircle size={19}/><h2>Сообщения</h2></>}</header>
+          <ProfileAvatar name={currentPerson?.nickname??selected.nickname} url={currentPerson?.avatarUrl??selected.avatarUrl}/><div className="chat-heading"><h2><Link to={'/players/'+selected.id}>{currentPerson?.nickname??selected.nickname}</Link></h2>{currentPerson?.statusText&&<p className="social-status">{currentPerson.statusText}</p>}</div></>:<><MessageCircle size={19}/><h2>Сообщения</h2></>}</header>
         <div className="message-list" ref={listRef} onScroll={event=>{const area=event.currentTarget;nearBottom.current=area.scrollHeight-area.scrollTop-area.clientHeight<64;if(nearBottom.current)setJump(false)}}>
           {selected&&messages.error&&<ErrorBanner text={messages.error}/>}
           {!selected&&<div className="empty chat-idle"><MessageCircle size={34}/><p>Выбери чат, чтобы открыть переписку.</p></div>}
