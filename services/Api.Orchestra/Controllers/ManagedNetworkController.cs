@@ -159,8 +159,8 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
     // service token, exact audience/scope and current topology may authorize this action.
     [HttpGet("scoped/{parent:guid}/{agent:guid}"), AllowAnonymous, SkipTool]
     [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
-    public IActionResult VerifyScoped(Guid parent,Guid agent,[FromServices] IConfiguration config,
-        [FromServices] IOptionsMonitor<JwtBearerOptions> bearer)
+    public async Task<IActionResult> VerifyScoped(Guid parent,Guid agent,[FromServices] IConfiguration config,
+        [FromServices] IOptionsMonitor<JwtBearerOptions> bearer,CancellationToken ct=default)
     {
         if(!config.GetValue<bool>("Managed:EnableScopedPeerAdmission")&&
            !config.GetValue<bool>("Managed:RequireScopedPeerAdmission"))return NotFound();
@@ -176,6 +176,18 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
             ScopedPeerAdmissionClient.Audience,ScopedPeerAdmissionClient.Scope,trust.IssuerSigningKeyResolver);
         if(identity is null)return Unauthorized();
         if(identity!=parent)return StatusCode(403);
+        if(config.GetValue<bool>("Managed:RequireLiveWorkloadTrust")||
+           config.GetValue<bool>("Managed:RequireScopedPeerAdmission"))
+        {
+            Uri endpoint;
+            try{endpoint=new Uri(LiveAccountSession.Endpoint(config["Node:AuthUrl"]??""),"/api/auth/workloads/validate-peer");}
+            catch(InvalidOperationException){return StatusCode(503);}
+            using var client=HttpContext.RequestServices.GetRequiredService<IHttpClientFactory>()
+                .CreateClient("mysticego-live-workload");
+            var result=await LiveAccountSession.CheckAsync(client,endpoint,header[0],ct);
+            if(result!=LiveSessionResult.Active)
+                return StatusCode(result==LiveSessionResult.Rejected?401:503);
+        }
         // Current registered topology, not caller-provided roles, determines allowed relationships.
         return VerifyScopedTopology(parent,agent);
     }
