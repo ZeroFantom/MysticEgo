@@ -407,6 +407,24 @@ await ProviderProofSmoke.Run();
 
 await ExternalOAuthSmoke.Run();
 await CreatorOAuthSmoke.Run();
+var phoneIndexKey=new string('a',64);
+var phoneSubject=Api.Auth.Controllers.PhoneVerification.Subject("+46701234567",phoneIndexKey);
+if(!Api.Auth.Controllers.PhoneVerification.NumberValid("+46701234567")||
+   new[]{"46701234567","+01234567","+12345","+1234567890123456","+46701234567\n","*100#","tel:+46701234567"}.Any(Api.Auth.Controllers.PhoneVerification.NumberValid)||
+   phoneSubject.Length!=64||phoneSubject.Contains("46701234567")||
+   phoneSubject==Api.Auth.Controllers.PhoneVerification.Subject("+46701234568",phoneIndexKey)||
+   phoneSubject==Api.Auth.Controllers.PhoneVerification.Subject("+46701234567",new string('b',64))||
+   !new ExternalIdentityKey("phone","verified-phone:v1",phoneSubject).Valid||
+   new ExternalIdentityKey("phone","verified-phone:v1","+46701234567").Valid||
+   new ExternalIdentityKey("phone","other",phoneSubject).Valid)
+    throw new Exception("Phone proof format and keyed index regression");
+using(var phoneDisabled=new Api.Auth.Controllers.PhoneVerification(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),TimeProvider.System))
+{
+    if(phoneDisabled.Enabled||await phoneDisabled.Start(Guid.NewGuid(),Guid.NewGuid(),"+46701234567",default) is not null||
+       await phoneDisabled.Confirm(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),"123456",default) is not null)
+        throw new Exception("Phone verification enabled without provider configuration");
+}
+
 
 await OAuthCallbackSmoke.Run();
 
