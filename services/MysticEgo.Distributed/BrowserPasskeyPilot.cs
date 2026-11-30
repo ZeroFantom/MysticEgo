@@ -29,7 +29,51 @@ public static class BrowserPasskeyPilot
             Handle(c,clients,node.AuthUrl,origin,"complete")).AllowAnonymous();
         app.MapPost("/api/auth/browser/passkey/cancel",(HttpContext c,IHttpClientFactory clients)=>
             Handle(c,clients,node.AuthUrl,origin,"cancel")).AllowAnonymous();
+        app.MapGet("/api/auth/browser/passkey/manage/list",(HttpContext c,IHttpClientFactory clients)=>
+            Manage(c,clients,node.AuthUrl,origin,"list")).RequireAuthorization();
+        app.MapPost("/api/auth/browser/passkey/manage/begin",(HttpContext c,IHttpClientFactory clients)=>
+            Manage(c,clients,node.AuthUrl,origin,"begin")).RequireAuthorization();
+        app.MapPost("/api/auth/browser/passkey/manage/complete",(HttpContext c,IHttpClientFactory clients)=>
+            Manage(c,clients,node.AuthUrl,origin,"complete")).RequireAuthorization();
+        app.MapPost("/api/auth/browser/passkey/manage/revoke",(HttpContext c,IHttpClientFactory clients)=>
+            Manage(c,clients,node.AuthUrl,origin,"revoke")).RequireAuthorization();
         return true;
+    }
+
+    private static async Task Manage(HttpContext c,IHttpClientFactory clients,string auth,string? origin,string action)
+    {
+        c.Response.Headers.CacheControl="no-store";
+        if(!BrowserMfaPilot.Available(c,origin,true)||!BrowserMfaPilot.IsLocalAuth(auth))
+        {c.Response.StatusCode=404;return;}
+        if(c.Request.Headers["X-Mystic-Browser"].ToString()!="1"||
+            (action!="list"&&(!BrowserSessionGateway.OriginAllowed(origin,c.Request.Headers.Origin.ToString(),c.Request.Host.Value)||!c.Request.HasJsonContentType())))
+        {c.Response.StatusCode=403;return;}
+        if(!System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(c.Request.Headers.Authorization.ToString(),out var bearer)||
+            bearer.Scheme!="Bearer"||string.IsNullOrEmpty(bearer.Parameter))
+        {c.Response.StatusCode=401;return;}
+        if(c.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} size)
+            size.MaxRequestBodySize=action=="complete"?73728:4096;
+        using var timer=CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted);
+        timer.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var client=clients.CreateClient("mysticego-browser-mfa-pilot");
+            using var request=new HttpRequestMessage(action=="list"?HttpMethod.Get:HttpMethod.Post,
+                auth.TrimEnd('/')+"/api/auth/passkey/manage/"+action);
+            request.Headers.Authorization=bearer;
+            if(action!="list")
+            {
+                request.Content=new StreamContent(c.Request.Body);
+                request.Content.Headers.ContentType=new("application/json");
+            }
+            using var result=await client.SendAsync(request,timer.Token);
+            c.Response.StatusCode=(int)result.StatusCode;
+            if(!result.IsSuccessStatusCode||result.StatusCode==System.Net.HttpStatusCode.NoContent)return;
+            c.Response.ContentType="application/json";
+            await result.Content.CopyToAsync(c.Response.Body,timer.Token);
+        }
+        catch(Exception ex) when(ex is HttpRequestException||ex is OperationCanceledException&&!c.RequestAborted.IsCancellationRequested)
+        {if(!c.Response.HasStarted)c.Response.StatusCode=502;}
     }
     public static async Task Handle(HttpContext c,IHttpClientFactory clients,string auth,string? origin,string action)
     {
