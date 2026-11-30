@@ -4,6 +4,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MobileRoutesTest {
+    @Test public void workspaceNavigationIsFixed() {
+        assertEquals(MobileRoutes.HOME,MobileWorkspace.home("unknown"));
+        assertEquals(MobileRoutes.ORIGIN+"/",MobileWorkspace.home("orchestra"));
+        assertEquals("audit",MobileWorkspace.fromPage(MobileRoutes.HOME));
+        assertEquals("orchestra",MobileWorkspace.fromPage(MobileRoutes.ORIGIN+"/profile"));
+        assertEquals("audit",MobileWorkspace.fromPage("https://evil.invalid/"));
+    }
     @Test public void supportedRoutes() {
         for (var entry : MobileRoutes.ROUTES.entrySet())
             assertEquals(MobileRoutes.ORIGIN + entry.getValue(), MobileRoutes.resolve("mysticego://open/" + entry.getKey()));
