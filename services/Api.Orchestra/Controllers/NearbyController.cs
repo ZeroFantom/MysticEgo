@@ -12,10 +12,11 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
 {
     private readonly object gate=new();
     private sealed record Policy(Guid Id,string Kind,string Label,string Key,Guid[] Allowed);
-    private sealed record Member(Guid Account,Guid Room,string Alias,DateTimeOffset Expires,string? Revealed=null,DateTimeOffset? LastMessage=null);
+    private sealed record Member(Guid Account,Guid Room,string Alias,DateTimeOffset Expires,string? Revealed=null,DateTimeOffset? LastMessage=null,double X=0,double Z=0,double Yaw=0,string Palette="violet",DateTimeOffset? LastMove=null);
     private sealed record Message(Guid Id,string Alias,string Text,DateTimeOffset At);
     public sealed record MessageView(Guid Id,string Alias,string Text,DateTimeOffset At,string? Nickname);
-    public sealed record RoomView(string Kind,string Label,string Alias,DateTimeOffset Expires,int Participants,bool Revealed,MessageView[] Messages);
+    public sealed record ScenePeer(string Id,string Name,double X,double Z,double Yaw,string Palette);
+    public sealed record RoomView(string Kind,string Label,string Alias,DateTimeOffset Expires,int Participants,bool Revealed,MessageView[] Messages,ScenePeer[] Scene);
     public sealed record Status(bool Available,bool Enabled,RoomView? Room);
     private readonly HashSet<Guid> enabled=[];
     private readonly Dictionary<Guid,Member> members=[];
@@ -66,7 +67,7 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
             if(old is not null&&expiry<=old.Expires)return false;
             if(old is null&&members.Count>=500||!rooms.ContainsKey(p.Id)&&rooms.Count>=100)return false;
             var alias="Странник-"+Guid.NewGuid().ToString("N")[..12];
-            members[actor]=new(actor,p.Id,alias,expiry);
+            members[actor]=new(actor,p.Id,alias,expiry,X:Random.Shared.NextDouble()*8-4,Z:Random.Shared.NextDouble()*8-4);
             rooms.TryAdd(p.Id,[]);Prune(now);return true;
         }
     }
@@ -86,7 +87,7 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
             if(old is not null&&!openRooms.Contains(old.Room))return false;
             if(old is null&&members.Count>=500||!rooms.ContainsKey(room)&&rooms.Count>=100)return false;
             var alias="Странник-"+Guid.NewGuid().ToString("N")[..12];
-            members[actor]=new(actor,room,alias,now.AddSeconds(90));openRooms.Add(room);rooms.TryAdd(room,[]);Prune(now);return true;
+            members[actor]=new(actor,room,alias,now.AddSeconds(90),X:Random.Shared.NextDouble()*8-4,Z:Random.Shared.NextDouble()*8-4);openRooms.Add(room);rooms.TryAdd(room,[]);Prune(now);return true;
         }
     }
     public Status Read(Guid actor){
@@ -95,7 +96,7 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
             if(!members.TryGetValue(actor,out var m)||GetPolicy(m.Room) is not { } p)return new(Available,enabled.Contains(actor),null);
             var peers=members.Values.Where(x=>x.Room==m.Room).ToArray();
             var messages=rooms[m.Room].Select(x=>new MessageView(x.Id,x.Alias,x.Text,x.At,peers.FirstOrDefault(q=>q.Alias==x.Alias)?.Revealed)).ToArray();
-            return new(Available,true,new(p.Kind,p.Label,m.Alias,m.Expires,peers.Length,m.Revealed is not null,messages));
+            return new(Available,true,new(p.Kind,p.Label,m.Alias,m.Expires,peers.Length,m.Revealed is not null,messages,peers.OrderByDescending(q=>q.Account==actor).ThenBy(q=>q.Alias,StringComparer.Ordinal).Take(8).Select(q=>new ScenePeer(q.Alias,q.Alias,q.X,q.Z,q.Yaw,q.Palette)).ToArray()));
         }
     }
     public void Sweep(){lock(gate){Prune(clock.GetUtcNow());}}
@@ -108,6 +109,14 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
             var list=rooms[m.Room];list.Add(new(Guid.NewGuid(),m.Alias,value,now));
             if(list.Count>100)list.RemoveAt(0);
             members[actor]=m with {LastMessage=now};return true;
+        }
+    }
+    public bool Move(Guid actor,string alias,double x,double z,double yaw,string palette){
+        if(!double.IsFinite(x)||!double.IsFinite(z)||!double.IsFinite(yaw)||Math.Abs(x)>5||Math.Abs(z)>5||Math.Abs(yaw)>360||palette is not ("scout" or "violet" or "amber"))return false;
+        lock(gate){
+            var now=clock.GetUtcNow();Prune(now);
+            if(!members.TryGetValue(actor,out var m)||m.Alias!=alias||m.LastMove is { } last&&now-last<TimeSpan.FromMilliseconds(200))return false;
+            members[actor]=m with {X=x,Z=z,Yaw=yaw,Palette=palette,LastMove=now};return true;
         }
     }
     public bool Reveal(Guid actor,string alias,string? nickname){
@@ -132,6 +141,7 @@ public sealed class NearbyController(NearbyRooms rooms,SocialService social):Con
     private Guid? Actor()=>User.Identity?.IsAuthenticated==true&&!User.HasClaim("token_use","device")&&Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)&&id!=Guid.Empty?id:null;
     public sealed record OptIn(bool Enabled);
     public sealed record WifiObservation(string Fingerprint);
+    public sealed record PoseInput(string Alias,double X,double Z,double Yaw,string Palette);
     public sealed record TextInput(string Alias,string Text);
     public sealed record RevealInput(string Alias,bool RevealNickname);
     [HttpGet,SkipTool]public IActionResult Read()=>Actor() is Guid id?Ok(rooms.Read(id)):Forbid();
@@ -148,6 +158,8 @@ public sealed class NearbyController(NearbyRooms rooms,SocialService social):Con
         =>Actor() is Guid id?(rooms.RenewOpenWifi(id,input.Fingerprint)?NoContent():Forbid()):Forbid();
     [HttpPost("message"),SkipTool,RequestSizeLimit(4096)]public IActionResult Send(TextInput input)
         =>Actor() is Guid id?(rooms.Send(id,input.Alias,input.Text)?NoContent():Conflict()):Forbid();
+    [HttpPost("pose"),SkipTool,RequestSizeLimit(1024)]public IActionResult Pose(PoseInput input)
+        =>Actor() is Guid id?(rooms.Move(id,input.Alias,input.X,input.Z,input.Yaw,input.Palette)?NoContent():Conflict()):Forbid();
     [HttpPost("identity"),SkipTool,RequestSizeLimit(1024)]public async Task<IActionResult> Reveal(RevealInput input,CancellationToken ct){
         if(Actor() is not Guid id)return Forbid();
         string? nickname=null;
