@@ -39,6 +39,13 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS workload_proof_receipts (
+                "IdentityId" {guid} NOT NULL REFERENCES managed_identities("Id") ON DELETE CASCADE,
+                "Nonce" {guid} NOT NULL,
+                "ExpiresUtc" {timestamp} NOT NULL,
+                PRIMARY KEY ("IdentityId","Nonce")
+            );
+            CREATE INDEX IF NOT EXISTS "IX_workload_proof_receipts_ExpiresUtc" ON workload_proof_receipts ("ExpiresUtc");
             CREATE TABLE IF NOT EXISTS consumed_refresh_tokens (
                 "TokenHash" varchar(64) NOT NULL PRIMARY KEY,
                 "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
