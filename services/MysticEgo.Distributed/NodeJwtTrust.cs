@@ -15,11 +15,22 @@ public static class NodeJwtTrust
     {
         var options=new JwtOptions();
         configuration.GetSection("Authorization:Jwt").Bind(options);
-        if(!options.EnableKeyRing)return;
+        var manifestPath=configuration["Node:JwtPublicTrustManifestPath"];
+        if(!options.EnableKeyRing)
+        {
+            if(!string.IsNullOrWhiteSpace(manifestPath))
+                throw new InvalidOperationException("Public trust manifest requires enabled RSA key ring");
+            return;
+        }
         if(!string.IsNullOrWhiteSpace(options.PrivateKeyPath))
             throw new InvalidOperationException("Resource node must not hold an Auth signing key");
         // Validate configuration before starting the node.
         var trust=JwtSigningKeys.ValidationParameters(options);
+        if(!string.IsNullOrWhiteSpace(manifestPath))
+        {
+            var manifest=new RsaPublicTrustManifest(manifestPath);
+            trust.IssuerSigningKeyResolver=(_,_,kid,_)=>manifest.Resolve(kid);
+        }
         services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
             bearer=>Apply(bearer,trust));
     }
