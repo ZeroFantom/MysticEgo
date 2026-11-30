@@ -119,13 +119,21 @@ async function verifyBrowser(role,base,password,width){
   const label=role+(base?'-portal':'')+'-'+width;
   checkpoint='screenshot';
   await page.screenshot({path:join(out,label+'.png'),animations:'disabled',timeout:10000,mask:[page.locator('input[type=password], .session-agent')]});
-  checkpoint='logout';
+  checkpoint='logout-open-menu';
   const account=page.locator('.account-trigger');
   await account.click();
+  const popover=page.locator('.account-popover[data-motion-open="true"]');
+  await popover.waitFor({state:'visible',timeout:10000});
+  // AccountMenu has exactly one button; use its semantic structure, not the current account language.
+  const exitButton=popover.locator('button');
+  assert.equal(await exitButton.count(),1);
+  checkpoint='logout-click';
   const logout=page.waitForResponse(r=>responseFor(r,'/api/auth/logout','POST'),{timeout:20000});
   logout.catch(()=>{});
-  await page.locator('.account-popover button').filter({hasText:'Выйти'}).click();
+  await exitButton.click();
+  checkpoint='logout-response';
   assert.ok((await logout).ok(),'Logout failed');
+  checkpoint='logout-form';
   await page.locator('#auth-login').waitFor({state:'visible',timeout:20000});
  }finally{await context.close()}
 }

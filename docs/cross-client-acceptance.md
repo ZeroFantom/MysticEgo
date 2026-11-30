@@ -108,3 +108,13 @@ First six-role startup workflow 46530208044 passed (actual application startup a
 ## Distributed command and MCP acceptance — first read-only slice
 
 92ed814: 18/19 workflows passed. Real startup and all four direct announcement checks passed; Firefox first mobile Orchestra scenario failed, old script logged only scenario label. Fresh-browser privacy modal was not handled (probable blocker, not confirmed by old log). Now explicitly dismiss optional discovery via UI, handle optional release dialog, record fixed checkpoints without raw errors, run browser cases independently. Add fixed read-only system.info dispatch from Local and Global to the actual owned fixture Agent (direct SignalR links, not a proven four-hop Orchestra relay); require same agent identity, published capability, anonymous denial and successful result. Orchestra diagnostic MCP tools/list, node.status, unknown tool rejection and anonymous denial, no model-generated or mutating tools. No hardware inventory or raw response in reports. AI/LM Studio not started or contacted; model inference remains separate. New CI pending.
+
+## Local model contract and explicit live check
+
+ad32e23: real startup, four node announcements, Local/Global system.info and Orchestra read-only MCP all passed. All twelve real Firefox cases reached logout, failed there; prior localized label was brittle, now use the single button in the opened AccountMenu and separate checkpoints (menu/click/response/form). No auth relaxation. Android Preview dependency download failed HTTP 429; both release workflows passed. New CI pending.
+
+```bash
+dotnet run --project tools/MysticEgo.Installer -c Release -- --lm-check --model-role orchestra
+```
+
+Explicit live probe uses existing local LM Studio 127.0.0.1:1234 with MYSTICEGO_LMSTUDIO_TOKEN if already supplied by local environment. No token creation, installation, model downloads/loading, auth changes or tool execution. Reports fixed status/family/auth-configured only, no raw error or token; requires exact synthetic response. Synthetic transport regression verifies loaded instance selection, Qwen3 OpenAI and Qwen3.5 native replies, auth rejection without fallback, unloaded model, unexpected response and tool proposal shape. This is separate from the already passed real diagnostic MCP tests; no actual AI→MCP end-to-end execution or real model verified in CI. Do not disable authorization or create tokens via undocumented endpoints.

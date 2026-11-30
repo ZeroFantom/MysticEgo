@@ -51,6 +51,7 @@ try
         listener.Start();
         ExpectThrow<IOException>(()=>AcceptanceLab.CheckPorts(new[]{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}),"acceptance refuses occupied port");
     }
+    await LocalModelContractSmoke.Run();
     Console.WriteLine("All installer profile smoke tests passed.");
 }
 finally{Directory.Delete(scratch,recursive:true);}

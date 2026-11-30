@@ -11,6 +11,12 @@ using System.Text.RegularExpressions;
 Console.InputEncoding = System.Text.Encoding.UTF8;
 Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 var earlyFlags=Parse(args);
+if(earlyFlags.ContainsKey("lm-check"))
+{
+    if(earlyFlags.Keys.Any(x=>x!="lm-check"&&x!="model-role"))
+    {Console.Error.WriteLine("LM check permits only --model-role.");Environment.ExitCode=2;return;}
+    Environment.ExitCode=await LocalModelAcceptance.RunAsync(earlyFlags.GetValueOrDefault("model-role")??"agent");return;
+}
 if(earlyFlags.ContainsKey("acceptance-lab")||earlyFlags.ContainsKey("acceptance-check"))
 {
     try{if(!earlyFlags.ContainsKey("acceptance-lab"))throw new ArgumentException("--acceptance-check requires --acceptance-lab");AcceptanceLab.Validate(earlyFlags);}
