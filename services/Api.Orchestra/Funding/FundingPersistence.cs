@@ -25,6 +25,13 @@ public sealed class FundingPersistence(DynamicEntityStore store)
         if(row.Id!=LedgerId||row.Events is null||row.Events.Length>PilotLimit)throw new InvalidOperationException("Invalid stored funding record");
         return FundingLedger.Restore(row.Events);
     }
+    public sealed record Report(FundingTotals Totals,FundingEvent[] History);
+    public async Task<Report> Read(CancellationToken ct=default)
+    {
+        await gate.WaitAsync(ct);
+        try{var ledger=await Load(ct);return new(ledger.Totals(),ledger.Snapshot());}
+        finally{gate.Release();}
+    }
     public async Task<FundingTotals> Totals(CancellationToken ct=default)
     {
         await gate.WaitAsync(ct);

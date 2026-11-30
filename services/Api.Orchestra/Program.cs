@@ -53,6 +53,7 @@ builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Controllers.AuditCallR
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.StickerStore>();
 builder.Services.AddSingleton<ManagedNetwork>();
 builder.Services.AddSingleton<DevelopmentTeam>();
+builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.FundingPersistence(sp.GetRequiredService<NodeState>().Data));
 builder.Services.AddSingleton<WorkspaceGitHubClient>();
 builder.Services.AddSingleton<DevelopmentWorkspace>();
 builder.Services.AddSingleton<WorkspaceThreads>();
