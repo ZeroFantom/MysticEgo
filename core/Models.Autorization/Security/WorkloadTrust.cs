@@ -145,9 +145,32 @@ public sealed class WorkloadTrust
         var claims=new[]{new Claim(JwtRegisteredClaimNames.Sub,proof.IdentityId.ToString("D")),
             new Claim(JwtRegisteredClaimNames.Jti,Guid.NewGuid().ToString("D")),
             new Claim("token_use","service"),new Claim("scope",proof.Scope),
-            new Claim("identity_id",proof.IdentityId.ToString("D"))};
+            new Claim("identity_id",proof.IdentityId.ToString("D")),
+            new Claim("workload_key_id",grant.KeyId),new Claim("workload_key_revision",grant.Revision.ToString(CultureInfo.InvariantCulture),ClaimValueTypes.Integer64)};
         var token=new JwtSecurityToken(jwt.Issuer,grant.Audience,claims,now.UtcDateTime,expires,JwtSigningKeys.SigningKey(jwt));
         return new(new JwtSecurityTokenHandler().WriteToken(token),expires);
+    }
+
+    /// <summary>Authoritative online check for the specific signed service token.
+    /// No arbitrary identity lookup. Only registered, active positive revisions are accepted.
+    /// The caller must still check resource-specific authorization.</summary>
+    public async Task<bool> IsActiveAsync(AuthDbContext db,string token,string audience,string scope,CancellationToken ct)
+    {
+        if(string.IsNullOrEmpty(token)||token.Length>16384)return false;
+        var resolver=JwtSigningKeys.ValidationParameters(jwt).IssuerSigningKeyResolver;
+        if(resolver is null||ValidateWithResolver(token,jwt.Issuer,audience,scope,resolver) is not Guid identity||
+           !grants.TryGetValue(identity,out var grant)||grant.Revoked||grant.Revision<=0||
+           grant.Audience!=audience||!grant.Scopes.Contains(scope))return false;
+        // The exact same immutable token was signature-validated immediately above.
+        var payload=new JwtSecurityTokenHandler().ReadJwtToken(token);
+        var revisions=payload.Claims.Where(x=>x.Type=="workload_key_revision").ToArray();
+        var keys=payload.Claims.Where(x=>x.Type=="workload_key_id").ToArray();
+        if(revisions.Length!=1||keys.Length!=1||
+           !long.TryParse(revisions[0].Value,NumberStyles.None,CultureInfo.InvariantCulture,out var revision)||
+           revision!=grant.Revision||keys[0].Value!=grant.KeyId)return false;
+        return await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
+            .AnyAsync(x=>x.IdentityId==identity&&x.Revision==revision&&x.KeyId==grant.KeyId&&!x.Revoked&&
+                db.ManagedIdentities.Any(d=>d.Id==identity&&d.Enabled),ct);
     }
 
     /// <summary>Dedicated consumer validation. Never use the ordinary account/device scheme for service tokens.</summary>
