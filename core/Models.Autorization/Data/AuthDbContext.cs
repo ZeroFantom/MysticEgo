@@ -41,6 +41,15 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<KycIdentityDecision>(e =>
+            {
+                e.ToTable("kyc_identity_decisions");
+                e.HasKey(x=>x.AttemptId);
+                e.Property(x=>x.AttemptId).ValueGeneratedNever();
+                e.HasIndex(x=>x.ReviewCaseId).IsUnique();
+                e.HasIndex(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<KycWebhookReceipt>(e =>
             {
                 e.ToTable("kyc_webhook_receipts");

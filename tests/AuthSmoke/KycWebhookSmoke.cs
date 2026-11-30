@@ -90,6 +90,7 @@ internal static class KycWebhookSmoke
                 !await db.RefreshTokens.AnyAsync(x=>x.UserId==user.Id),"Webhook granted authority");
         }
         CryptographicOperations.ZeroMemory(key);
+        await KycIdentityResolutionSmoke.RunProvider(options);
         Console.WriteLine("KYC webhook smoke passed (raw HMAC, domain/time, deduplication, durable retry and authoritative read)");
     }
 }

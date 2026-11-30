@@ -43,6 +43,18 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS kyc_identity_decisions (
+                "AttemptId" {guid} NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "PersonId" {guid} NOT NULL,
+                "ReviewCaseId" {guid} NOT NULL,
+                "ReviewerId" {guid} NOT NULL,
+                "EvidenceVersion" bigint NOT NULL,
+                "DecidedUtc" {timestamp} NOT NULL,
+                "ValidUntilUtc" {timestamp} NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_kyc_identity_decisions_ReviewCaseId" ON kyc_identity_decisions ("ReviewCaseId");
+            CREATE INDEX IF NOT EXISTS "IX_kyc_identity_decisions_UserId" ON kyc_identity_decisions ("UserId");
             CREATE TABLE IF NOT EXISTS kyc_webhook_receipts (
                 "ProviderId" varchar(64) NOT NULL,
                 "EventId" varchar(128) NOT NULL,
