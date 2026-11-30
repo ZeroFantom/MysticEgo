@@ -27,6 +27,7 @@ internal static class MfaHttpSmoke
         {
             var owner=new User{Login="mfa-http-owner"};
             var passOwner=new User{Login="passkey-http-owner"};
+            var manageOwner=new User{Login="passkey-http-management"};
             var passSid=Guid.NewGuid();
             using var passKey=ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var passId=RandomNumberGenerator.GetBytes(32);
@@ -42,6 +43,7 @@ internal static class MfaHttpSmoke
                 ["Authorization:PasskeyPilot:Realm"]=realm,
                 ["Authorization:PasskeyPilot:Origin"]=passOrigin,
                 ["Authorization:PasskeyPilot:Accounts:0"]=passOwner.Id.ToString(),
+                ["Authorization:PasskeyPilot:Accounts:1"]=manageOwner.Id.ToString(),
                 ["Authorization:MfaPilot:Enabled"]="true",
                 ["Authorization:DataProtection:Enabled"]="true",
                 ["Authorization:MfaPilot:Realm"]=realm,
@@ -65,7 +67,7 @@ internal static class MfaHttpSmoke
             Api.Auth.MfaStatusApi.Map(app);
             if(!Api.Auth.MfaPilotApi.Map(app))throw new Exception("MFA pilot was not mapped");
             if(!Api.Auth.PasskeyPilotApi.Map(app))throw new Exception("Passkey pilot not mapped");
-            string excludedChallenge;
+            string excludedChallenge,manageToken;
             await using(var scope=app.Services.CreateAsyncScope())
             {
                 var db=scope.ServiceProvider.GetRequiredService<AuthDbContext>();
@@ -83,7 +85,8 @@ internal static class MfaHttpSmoke
                 }
                 await db.SaveChangesAsync();
                 passOwner.PasswordHash=hasher.Hash(password);
-                db.Users.Add(passOwner);
+                manageOwner.PasswordHash=hasher.Hash(password);
+                db.Users.AddRange(passOwner,manageOwner);
                 db.RefreshTokens.Add(new RefreshToken{UserId=passOwner.Id,SessionId=passSid,Token=Guid.NewGuid().ToString("N"),
                     ExpiresAt=DateTime.UtcNow.AddDays(1)});
                 await db.SaveChangesAsync();
@@ -97,6 +100,8 @@ internal static class MfaHttpSmoke
                 excludedChallenge=await scope.ServiceProvider.GetRequiredService<AuthService>()
                     .BeginMfaLoginAsync(excluded.Login,password,realm,DateTimeOffset.UtcNow,default)
                     ??throw new Exception("Excluded account fixture challenge missing");
+                manageToken=(await scope.ServiceProvider.GetRequiredService<AuthService>().LoginAsync(manageOwner.Login,password,null,null,default))?.AccessToken
+                    ??throw new Exception("Passkey management fixture session missing");
             }
             await app.StartAsync();
             using var client=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};
@@ -185,6 +190,53 @@ internal static class MfaHttpSmoke
                 Require(denied.StatusCode==HttpStatusCode.Unauthorized,"Excluded account reached passkey management");
             }
             Console.WriteLine("Passkey HTTP smoke passed (local gate, synthetic WebAuthn, allowlist and replay)");
+            async Task<HttpResponseMessage> Manage(string action,string? token,object? payload=null)
+            {
+                using var request=new HttpRequestMessage(payload is null?HttpMethod.Get:HttpMethod.Post,"/api/auth/passkey/manage/"+action);
+                if(token is not null)request.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
+                if(payload is not null)request.Content=JsonContent.Create(payload);
+                return await client.SendAsync(request);
+            }
+            using(var rejected=await Manage("list",null))
+                Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Anonymous passkey list accepted");
+            using(var rejected=await Manage("list",session.RootElement.GetProperty("accessToken").GetString()))
+                Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Excluded account accessed management");
+            using(var empty=await Manage("list",manageToken))
+            {
+                using var rows=JsonDocument.Parse(await empty.Content.ReadAsStringAsync());
+                Require(empty.IsSuccessStatusCode&&rows.RootElement.GetArrayLength()==0,"Foreign credential leaked into list");
+            }
+            using(var denied=await Manage("begin",manageToken,new{password="wrong"}))
+                Require(denied.StatusCode==HttpStatusCode.Unauthorized,"Wrong password began registration");
+            using var register=await Manage("begin",manageToken,new{password});
+            Require(register.IsSuccessStatusCode&&register.Headers.CacheControl?.NoStore==true,"Passkey management begin failed");
+            using var registerJson=JsonDocument.Parse(await register.Content.ReadAsStringAsync());
+            var registerRoot=registerJson.RootElement;
+            var regTicket=new PasskeyLedger.Ticket(registerRoot.GetProperty("challenge").GetGuid(),
+                registerRoot.GetProperty("options").GetRawText(),DateTime.UtcNow.AddMinutes(2));
+            using var newKey=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var newId=RandomNumberGenerator.GetBytes(32);
+            using var attestation=JsonDocument.Parse(PasskeyCryptoSmoke.Registration(regTicket,newKey,newId,passOrigin,"localhost"));
+            var registerBody=new{challenge=regTicket.Id,password,attestation=attestation.RootElement};
+            using(var denied=await Manage("complete",passSession.RootElement.GetProperty("accessToken").GetString(),registerBody))
+                Require(denied.StatusCode==HttpStatusCode.Unauthorized,"Foreign session completed registration");
+            using(var registered=await Manage("complete",manageToken,registerBody))
+                Require(registered.StatusCode==HttpStatusCode.NoContent,"Passkey management registration failed");
+            using(var replay=await Manage("complete",manageToken,registerBody))
+                Require(replay.StatusCode==HttpStatusCode.Unauthorized,"Passkey management replay accepted");
+            var hash=Convert.ToHexString(SHA256.HashData(newId)).ToLowerInvariant();
+            using(var own=await Manage("list",manageToken))
+            {
+                using var rows=JsonDocument.Parse(await own.Content.ReadAsStringAsync());
+                Require(own.IsSuccessStatusCode&&rows.RootElement.GetArrayLength()==1&&
+                    rows.RootElement[0].GetProperty("credentialHash").GetString()==hash&&
+                    rows.RootElement[0].EnumerateObject().Count()==3,"Passkey summary contained unexpected fields");
+            }
+            using(var revoked=await Manage("revoke",manageToken,new{credentialHash=hash,password}))
+                Require(revoked.StatusCode==HttpStatusCode.NoContent,"Passkey management revoke failed");
+            using(var rejected=await Manage("list",manageToken))
+                Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Revoked session still accessed passkey management");
+            Console.WriteLine("Passkey management HTTP smoke passed (own list, registration, replay, revocation and live session)");
             await app.StopAsync();
             Console.WriteLine("MFA HTTP smoke passed (local gate, account allowlist, password budget, no early tokens, completion and replay)");
         }
