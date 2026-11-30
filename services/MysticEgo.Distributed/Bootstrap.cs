@@ -2,6 +2,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Models.Autorization.Security;
 using Models.Commands.Mcp;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Models.Commands.SignalR.Hub;
@@ -31,6 +34,12 @@ public static class Bootstrap
         builder.Services.AddSetup();
         builder.Services.AddControllers().AddApplicationPart(typeof(NodeController).Assembly);
         builder.Services.AddHttpClient();
+        if(builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
+        {
+            _=LiveAccountSession.Endpoint(opt.AuthUrl);
+            builder.Services.AddHttpClient("mysticego-live-session",client=>client.Timeout=TimeSpan.FromSeconds(3))
+                .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+        }
         builder.Services.AddHttpClient("mysticego-logged-api", client => client.Timeout = TimeSpan.FromSeconds(140))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
         builder.Services.AddOptionalServices();
@@ -65,8 +74,33 @@ public static class Bootstrap
                 new Microsoft.Extensions.FileProviders.PhysicalFileProvider(bundle), ContentTypeProvider = types });
         }
         app.UseRouting();
-        app.UseCors("ui");app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();
+        app.UseCors("ui");app.UseRateLimiter();app.UseAuthentication();
         var node = app.Services.GetRequiredService<NodeOptions>();
+        if(app.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
+        {
+            var endpoint=LiveAccountSession.Endpoint(node.AuthUrl);
+            app.Use(async (context,next)=>
+            {
+                // Pilot only for authenticated account-session traffic. Device and legacy policies remain separate.
+                if(context.User.Identity?.IsAuthenticated==true&&context.User.HasClaim(c=>c.Type=="mystic_session")&&
+                   !context.User.HasClaim("token_use","device")&&
+                   context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is null)
+                {
+                    using var client=context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("mysticego-live-session");
+                    var authorization=context.Request.Headers.Authorization;
+                    var result=await LiveAccountSession.CheckAsync(client,endpoint,authorization.Count==1?authorization[0]:null,context.RequestAborted);
+                    if(result!=LiveSessionResult.Active)
+                    {
+                        app.Logger.LogWarning("auth.session.remote-validation {Outcome}",result);
+                        context.Response.Headers.CacheControl="no-store";
+                        context.Response.StatusCode=result==LiveSessionResult.Rejected?StatusCodes.Status401Unauthorized:StatusCodes.Status503ServiceUnavailable;
+                        return;
+                    }
+                }
+                await next(context);
+            });
+        }
+        app.UseAuthorization();
         // Validate the selected database before reporting service readiness.
         _ = app.Services.GetRequiredService<NodeState>();
         app.UseCentralConnection(node);
