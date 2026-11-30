@@ -1,7 +1,7 @@
 namespace MysticEgo.Api.Orchestra.Controllers;
 
 /// <summary>Room-scoped, data-only scene layout. No uploaded code, external assets or URLs.</summary>
-public sealed record SceneObject(Guid Id,string Kind,double X,double Z,int Yaw);
+public sealed record SceneObject(Guid Id,string Kind,double X,double Z,int Yaw,bool Active=true);
 public sealed record DimensionEnvironment(string Theme,long Revision,SceneObject[] Objects)
 {
     public static DimensionEnvironment Default()=>new("astral",0,[]);
