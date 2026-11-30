@@ -3,7 +3,7 @@ import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 import {DimensionScene,type ScenePeer} from '../avatar/DimensionScene';
 import {SceneStudio} from '../avatar/SceneStudio';
-import {defaultEnvironment,themeNames,type Environment} from '../avatar/dimensionEnvironment';
+import {defaultEnvironment,themeNames,objectNames,type Environment} from '../avatar/dimensionEnvironment';
 import {Link} from 'react-router-dom';
 type Summary={id:string;name:string;invitation:boolean;members:number;expires:string;permanent?:boolean};
 type Room={id:string;name:string;owner:boolean;expires:string;permanent?:boolean;environment?:Environment;members:ScenePeer[];messages:{id:string;sender:string;text:string;at:string}[]};
@@ -11,7 +11,7 @@ type Contact={status:string;person:{id:string;nickname:string}};
 const root='/collective/dimensions';
 export function ParallelDimensions(){
  const {api,preferenceScope}=useApp();
- const list=useRemote(()=>api.request<{enabled:boolean;permanentAvailable?:boolean;sceneStudioAvailable?:boolean;rooms:Summary[]}>(root),[api,preferenceScope],3000,true);
+ const list=useRemote(()=>api.request<{enabled:boolean;permanentAvailable?:boolean;sceneStudioAvailable?:boolean;interactionsAvailable?:boolean;rooms:Summary[]}>(root),[api,preferenceScope],3000,true);
  const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts'),[api,preferenceScope]);
  const me=useRemote(()=>api.request<{game:{id:string}}>('/collective/me'),[api,preferenceScope]);
  const [selected,setSelected]=useState(''),[name,setName]=useState(''),[friends,setFriends]=useState<string[]>([]),[text,setText]=useState('');
@@ -27,7 +27,7 @@ export function ParallelDimensions(){
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  function move(dx:number,dz:number,yaw?:number,palette?:ScenePeer['palette']){
-  if(!mine||!active)return;
+  if(!mine||!active||mine.seatId)return;
   void act('/'+active.id+'/pose',{x:Math.max(-5,Math.min(5,mine.x+dx)),z:Math.max(-5,Math.min(5,mine.z+dz)),yaw:yaw??mine.yaw,palette:palette??mine.palette});
  }
  return <>
@@ -66,8 +66,20 @@ export function ParallelDimensions(){
    {active.owner&&list.value.sceneStudioAvailable&&<button className="btn secondary" disabled={busy} onClick={()=>{setScene(false);setEditing(x=>!x)}}>{editing?'Закрыть редактор':'Scene Studio · Настроить окружение'}</button>}
    {editing&&active.owner&&list.value.sceneStudioAvailable?<SceneStudio key={active.id} environment={active.environment??defaultEnvironment} peers={active.members} busy={busy} onCancel={()=>setEditing(false)} onSave={draft=>void act('/'+active.id+'/environment',draft,()=>{setEditing(false);setScene(true)})}/>:scene&&<DimensionScene key={active.id} peers={active.members} environment={active.environment}/>} 
    {mine&&<div className="stack">
-    <div className="row-actions">{[[-.6,0,'Влево'],[0,-.6,'Вперёд'],[0,.6,'Назад'],[.6,0,'Вправо']].map(([x,z,label])=><button key={label} className="btn secondary" disabled={busy} onClick={()=>move(Number(x),Number(z))}>{label}</button>)}<button className="btn secondary" disabled={busy} onClick={()=>move(0,0,(mine.yaw+45)%360)}>Повернуться</button></div>
-    <label>VRM Scout<select value={mine.palette} disabled={busy} onChange={e=>move(0,0,undefined,e.target.value as ScenePeer['palette'])}><option value="violet">Лавандовый</option><option value="scout">Эфирный</option><option value="amber">Янтарный</option></select></label>
+    <div className="row-actions">{[[-.6,0,'Влево'],[0,-.6,'Вперёд'],[0,.6,'Назад'],[.6,0,'Вправо']].map(([x,z,label])=><button key={label} className="btn secondary" disabled={busy||!!mine.seatId} onClick={()=>move(Number(x),Number(z))}>{label}</button>)}<button className="btn secondary" disabled={busy} onClick={()=>move(0,0,(mine.yaw+45)%360)}>Повернуться</button></div>
+    <label>VRM Scout<select value={mine.palette} disabled={busy||!!mine.seatId} onChange={e=>move(0,0,undefined,e.target.value as ScenePeer['palette'])}><option value="violet">Лавандовый</option><option value="scout">Эфирный</option><option value="amber">Янтарный</option></select></label>
+   </div>}
+   {scene&&!editing&&mine&&list.value.interactionsAvailable&&<div className="stack">
+    <h3>Взаимодействие с окружением</h3>
+    {mine.seatId?<button className="btn" disabled={busy} onClick={()=>void act('/'+active.id+'/interact',{objectId:mine.seatId,action:'stand',revision:active.environment?.revision??0})}>Встать</button>:<>
+     <p>Подойдите к предмету, чтобы взаимодействовать.</p>
+     {(active.environment?.objects??[]).filter(o=>['bench','lantern','crystal'].includes(o.kind)).map(o=>{
+      const near=Math.hypot(o.x-mine.x,o.z-mine.z)<=1.5;
+      const occupied=active.members.some(p=>p.seatId===o.id);
+      const action=o.kind==='bench'?'sit':o.active===false?'activate':'deactivate';
+      return <div className="row-actions" key={o.id}><span>{objectNames[o.kind]} · {o.kind==='bench'?(occupied?'Занято':'Свободно'):o.active===false?'Выключено':'Включено'}</span><button className="btn secondary" disabled={busy||!near||o.kind==='bench'&&occupied} onClick={()=>void act('/'+active.id+'/interact',{objectId:o.id,action,revision:active.environment?.revision??0})}>{!near?'Подойдите ближе':o.kind==='bench'?'Сесть':action==='activate'?'Включить':'Выключить'}</button></div>
+     })}
+    </>}
    </div>}
    <p>Позиции синхронизируются между участниками комнаты; доступ к личным VRM не предоставляется автоматически.</p>
   </Panel>
