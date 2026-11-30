@@ -24,6 +24,8 @@ internal static class FundingPersistenceSmoke
             Check(await restored.Allocate(allocation)==ImportResult.Duplicate,"allocation replay");
             Check(await restored.Allocate(new(Guid.NewGuid(),"Development",1))==ImportResult.InsufficientFunds,"deficit blocks new allocations");
             Check((await restored.History()).Length==3,"duplicates do not append");
+            var report=await restored.Read();
+            Check(report.History.Length==3&&report.Totals.Available==-5800,"consistent report");
         }
         finally{try{Directory.Delete(tmp,true);}catch(IOException){}}
     }
