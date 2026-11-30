@@ -7,7 +7,7 @@ namespace Models.Autorization.Services;
 public sealed record ExternalIdentityKey(string Provider, string Realm, string Subject)
 {
     /// <summary>Canonical configured provider/namespace plus an opaque verified subject.</summary>
-    public bool Valid => (Provider is "telegram" or "vk" or "google" or "github") &&
+    public bool Valid => (Provider is "telegram" or "vk" or "google" or "github" or "twitch" or "youtube" or "discord") &&
         ValidPart(Realm) && ValidPart(Subject);
     private static bool ValidPart(string? value) =>
         !string.IsNullOrEmpty(value) && value.Length <= 128 &&

@@ -9,10 +9,10 @@ import './external-accounts.css';
 type Key={provider:string;realm:string;subject:string};
 type Identity=Key&{linkedUtc:string};
 type BotOption={provider:ExternalProvider;realm:string};
-type Data={telegramLinkEnabled:boolean;vkLinkEnabled:boolean;googleLinkEnabled?:boolean;githubLinkEnabled?:boolean;messengerLinks?:BotOption[];identities:Identity[]};
+type Data={telegramLinkEnabled:boolean;vkLinkEnabled:boolean;googleLinkEnabled?:boolean;githubLinkEnabled?:boolean;twitchLinkEnabled?:boolean;youtubeLinkEnabled?:boolean;discordLinkEnabled?:boolean;messengerLinks?:BotOption[];identities:Identity[]};
 type Audit={provider:string;realm:string;action:string;occurredUtc:string;revokedSessions:number};
 type Pending={provider:LinkProvider;code:string;url?:string;bot?:boolean;realm?:string;expires:number};
-const providerName=(p:string)=>p==='telegram'?'Telegram':p==='vk'?'VK ID':p==='google'?'Google':p==='github'?'GitHub':p;
+const providerName=(p:string)=>p==='telegram'?'Telegram':p==='vk'?'VK ID':p==='google'?'Google':p==='github'?'GitHub':p==='twitch'?'Twitch':p==='youtube'?'YouTube':p==='discord'?'Discord':p;
 export function ExternalAccountsPanel({developer=false,showWhenUnavailable=false}:{developer?:boolean;showWhenUnavailable?:boolean}={}){
  const {session,preferenceScope,setSession}=useApp(),t=useLocale(),{value:locale}=usePresentation();
  const [data,setData]=useState<Data|null>(null),[audit,setAudit]=useState<Audit[]>([]);
@@ -75,8 +75,8 @@ export function ExternalAccountsPanel({developer=false,showWhenUnavailable=false
   if(id===epoch.current)setSession({...previous,token:'',refreshToken:undefined,browserSession:undefined,username:undefined});
  }
  const bots=(data?.messengerLinks??[]).filter(b=>(b.provider==='telegram'||b.provider==='vk')&&/^bot:[1-9][0-9]{0,19}$/.test(b.realm)&&!data?.identities.some(x=>x.provider===b.provider&&x.realm===b.realm));
- const providers:LinkProvider[]=developer?['github']:['google','telegram','vk'];
- const enabled=(p:LinkProvider)=>p==='telegram'?data?.telegramLinkEnabled:p==='vk'?data?.vkLinkEnabled:p==='google'?data?.googleLinkEnabled:data?.githubLinkEnabled;
+ const providers:LinkProvider[]=developer?['github']:['google','telegram','vk','twitch','youtube','discord'];
+ const enabled=(p:LinkProvider)=>p==='telegram'?data?.telegramLinkEnabled:p==='vk'?data?.vkLinkEnabled:p==='google'?data?.googleLinkEnabled:p==='twitch'?data?.twitchLinkEnabled:p==='youtube'?data?.youtubeLinkEnabled:p==='discord'?data?.discordLinkEnabled:data?.githubLinkEnabled;
  const linked=(p:LinkProvider)=>data?.identities.find(x=>x.provider===p&&!x.realm.startsWith('bot:'));
  const available=providers.filter(p=>enabled(p)&&!linked(p));
  const visibleIdentities=data?.identities.filter(x=>developer?x.provider==='github':x.provider!=='github')??[];
@@ -88,7 +88,7 @@ export function ExternalAccountsPanel({developer=false,showWhenUnavailable=false
    <p>{t(developer?'Личный GitHub не заменяет серверный токен репозитория и не выдаёт права разработчика.':'Внешние аккаунты связаны с вашим существующим аккаунтом MysticEgo. Они не создают нового персонажа.')}</p>
    {!eligible&&<p>{t('Привязка доступна через защищённую веб-панель HTTPS.')}</p>}
    {eligible&&!data&&<button className="btn secondary" onClick={()=>void run(refresh)}>{t('Обновить')}</button>}
-   <div className="external-provider-grid">{providers.map(p=>{const identity=linked(p);return <article key={p} className="external-provider-card" data-linked={!!identity}><div className="external-provider-heading"><span className="external-provider-mark" data-provider={p} aria-hidden="true">{p==='github'?'GH':p==='google'?'G':p==='telegram'?'TG':'VK'}</span><div><strong>{providerName(p)}</strong><small>{t(identity?'Подключён':!data?'Нет данных':enabled(p)?'Не подключён':'Недоступно')}</small></div></div>{identity?<><small>{t('Проверенный идентификатор')}: {identity.subject}</small><small>{new Date(identity.linkedUtc).toLocaleString(locale.language)}</small></>:null}
+   <div className="external-provider-grid">{providers.map(p=>{const identity=linked(p);return <article key={p} className="external-provider-card" data-linked={!!identity}><div className="external-provider-heading"><span className="external-provider-mark" data-provider={p} aria-hidden="true">{p==='github'?'GH':p==='google'?'G':p==='telegram'?'TG':p==='twitch'?'TW':p==='youtube'?'YT':p==='discord'?'DC':'VK'}</span><div><strong>{providerName(p)}</strong><small>{t(identity?'Подключён':!data?'Нет данных':enabled(p)?'Не подключён':'Недоступно')}</small></div></div>{identity?<><small>{t('Проверенный идентификатор')}: {identity.subject}</small><small>{new Date(identity.linkedUtc).toLocaleString(locale.language)}</small></>:null}
    {identity?<button className="btn secondary" disabled={busy||!!pending} onClick={()=>{setRemove(identity);setPassword('')}}>{t('Отвязать')}</button>:<button className="btn secondary" disabled={!eligible||!enabled(p)||busy||!!pending||!!remove} onClick={()=>{setSelected(p);setPassword('')}}>{t('Подключить')}</button>}</article>})}</div>
    <div className="external-provider-grid">{visibleIdentities.filter(row=>row.realm.startsWith('bot:')).map(row=><article className="panel" key={JSON.stringify([row.provider,row.realm,row.subject])}><strong>{providerName(row.provider)}{row.realm.startsWith('bot:')?' · '+t('Чат-бот'):''}</strong><p>{row.subject}</p><small>{new Date(row.linkedUtc).toLocaleString(locale.language)}</small><div><button className="btn secondary" disabled={busy||!!pending} onClick={()=>{setRemove(row);setPassword('')}}>{t('Отвязать')}</button></div></article>)}</div>
    {!developer&&!remove&&!pending&&bots.length>0&&<section className="panel stack">
