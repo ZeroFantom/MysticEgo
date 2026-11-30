@@ -14,9 +14,14 @@ on:
         description: Approved Android version code greater than every distributed APK
         required: true
         type: number
+      signed_android_run_id:
+        description: Successful protected Android signed release candidate run ID for the exact main SHA
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: mysticego-release-r3249-candidate
@@ -30,6 +35,7 @@ jobs:
       EXPECTED_SHA: ${{ inputs.expected_sha }}
       PREVIOUS_DIGEST: ${{ inputs.previous_bundle_sha256 }}
       ANDROID_CODE: ${{ inputs.android_version_code }}
+      ANDROID_RUN_ID: ${{ inputs.signed_android_run_id }}
     steps:
       - name: Check exact main revision and input format before building
         run: |
@@ -40,6 +46,28 @@ jobs:
           [[ "$PREVIOUS_DIGEST" =~ ^[0-9a-f]{64}$ ]]
           [[ "$ANDROID_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
           (( ANDROID_CODE >= 2 && ANDROID_CODE <= 2100000000 ))
+          [[ "$ANDROID_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+      - name: Verify protected Android run provenance
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ANDROID_RUN_ID" > "$RUNNER_TEMP/android-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ANDROID_RUN_ID/artifacts" > "$RUNNER_TEMP/android-artifacts.json"
+          python3 - "$RUNNER_TEMP/android-run.json" "$RUNNER_TEMP/android-artifacts.json" <<'PY'
+          import json, os, re, sys
+          run=json.load(open(sys.argv[1]))
+          artifacts=json.load(open(sys.argv[2]))
+          sha=os.environ["EXPECTED_SHA"]
+          repo=os.environ["GITHUB_REPOSITORY"].lower()
+          assert run["id"]==int(os.environ["ANDROID_RUN_ID"])
+          assert run["workflow_id"]==434409870 and run["path"]==".github/workflows/android-signed-candidate.yml"
+          assert run["event"]=="workflow_dispatch" and run["head_branch"]=="main"
+          assert run["head_sha"]==sha and run["status"]=="completed" and run["conclusion"]=="success"
+          assert run["repository"]["full_name"].lower()==repo and run["head_repository"]["full_name"].lower()==repo
+          assert artifacts["total_count"]==1
+          artifact=artifacts["artifacts"][0]
+          assert artifact["name"]=="signed-android-"+sha and not artifact["expired"]
+          assert artifact["size_in_bytes"]>0 and re.fullmatch(r"sha256:[0-9a-f]{64}",artifact.get("digest",""))
+          PY
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.expected_sha }}
@@ -118,19 +146,12 @@ jobs:
           python3 -m py_compile ops/infrastructure/install.py
           python3 tests/InfrastructureLocalSocketSmoke.py
           bash -n tools/MysticEgo.CloudDesk/profiles/orchestra-r3.sh
-  signed-android:
-    needs: preflight
-    uses: ./.github/workflows/android-signed-candidate.yml
-    with:
-      expected_sha: ${{ inputs.expected_sha }}
-      release_tag: v1.0.0-beta.7-r3.2.49
-      android_version_code: ${{ inputs.android_version_code }}
-    secrets: inherit
   package:
     if: github.ref == 'refs/heads/main'
-    needs: [preflight, platform, database, signed-android]
+    needs: [preflight, platform, database]
     permissions:
       contents: read
+      actions: read
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -170,13 +191,13 @@ jobs:
           PY
           )
           test "$digest" = "$PREVIOUS_DIGEST"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$previous" --jq .sha)" = 9bbaadce97dd3dbd1420975f38e3e406fe147951
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$previous" --jq .sha)" = 6b663ade1a0b7cce7e80e86f176adb6e99d5153a
           gh release download "$previous" --pattern "$asset"
           printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -
           unzip -q "$asset" -d bundle
           # Fetch the verified predecessor's tree without persisting credentials.
           # Checkout for this job needs history for the source deletion inventory.
-          python3 ops/desktop-releases/candidate-overlay.py --root bundle/MysticEgo --previous 9bbaadce97dd3dbd1420975f38e3e406fe147951 --report "$RUNNER_TEMP/inherited-bundle.json"
+          python3 ops/desktop-releases/candidate-overlay.py --root bundle/MysticEgo --previous 6b663ade1a0b7cce7e80e86f176adb6e99d5153a --report "$RUNNER_TEMP/inherited-bundle.json"
           git archive --format=tar HEAD | tar -xf - -C bundle/MysticEgo
       - name: Build CloudDesk and web panels
         run: |
@@ -363,6 +384,9 @@ jobs:
         with:
           name: signed-android-${{ inputs.expected_sha }}
           path: ${{ runner.temp }}/signed-android
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.signed_android_run_id }}
       - name: Validate signed Android candidate metadata
         run: |
           python3 ops/desktop-releases/verify-candidate.py android --root "$RUNNER_TEMP/signed-android" --tag "$TAG" --sha "$EXPECTED_SHA" --code "$ANDROID_CODE"
