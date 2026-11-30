@@ -22,6 +22,7 @@ using MysticEgo.WorldAI;
 using Microsoft.Data.Sqlite;
 
 ParallelDimensionsSmoke.Run();
+NearbySmoke.Run();
 DimensionModelSmoke.Run();
 await DimensionPersistenceSmoke.Run();
 SpiritualConnectionSmoke.Run();

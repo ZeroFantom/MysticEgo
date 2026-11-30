@@ -38,6 +38,7 @@ import {CTX,useApp,useRemote,type PersonalAccount} from './context';
 import {ProfilePage,ProfileAvatar} from '../pages/Profile';
 import {Collective} from '../pages/Collective';
 import {ParallelDimensions} from '../pages/ParallelDimensions';
+import {Nearby,NearbyNotice,RiftWifiReceiver} from '../pages/Nearby';
 import {PlayerCard} from '../pages/PlayerCard';
 import {PlayerPrivacyPage,PlayerPrivacyNotice} from '../pages/PlayerPrivacy';
 import {AuditCalls} from '../pages/AuditCalls';
@@ -102,7 +103,7 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
     ]},
     {name:'Личное пространство',items:[
       {to:'/collective',label:'Коллектив',icon:UsersRound},
-      ...(mode==='audit'?[{to:'/dimensions',label:'Параллельные измерения',icon:UsersRound}]:[]),
+      ...(mode==='audit'?[{to:'/dimensions',label:'Параллельные измерения',icon:UsersRound},{to:'/nearby',label:'Пространственный разлом',icon:UsersRound}]:[]),
       ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:UsersRound},{to:'/streams',label:'Трансляции',icon:Radio}]:[]),
       ...(device?[{to:'/system',label:'Мой компьютер',icon:HardDrive}]:[]),
       ...(device||mode==='audit'?[
@@ -270,7 +271,7 @@ function Workspace({logout}:{logout:()=>void}){
         <div className="breadcrumb"><span>{t(modes[mode].name)}</span><ChevronRight size={14}/><strong>{t(current)}</strong></div>
         <div className="top-actions"><InterfaceControl/><MaintenanceNotices enabled={mode==='orchestra'&&developer.value?.owner===true}/><ThemeToggle scope={preferenceScope}/><AccountMenu logout={logout}/><NotificationsFloat/></div>
       </header>
-      <main className="content">{mode==='audit'&&<AuditCallNotice key={preferenceScope}/>}<PlayerPrivacyNotice key={preferenceScope}/><DeviceActions key={preferenceScope}/>{android&&pathname==='/'&&<section className="mobile-home-hero"><span>MYSTICEGO / MOBILE</span><h1>{t('Личное пространство')}</h1><p>{t('Ваши устройства, коллектив и персональный ассистент.')}</p><Link to="/assistant" className="btn"><Sparkles size={17}/>{t('Ассистент')}</Link></section>}<AnimatedArea><Routes>
+      <main className="content">{mode==='audit'&&<AuditCallNotice key={preferenceScope}/>}<PlayerPrivacyNotice key={preferenceScope}/>{mode==='audit'&&<RiftWifiReceiver key={'rift-'+preferenceScope}/>}{mode==='audit'&&pathname!=='/nearby'&&<NearbyNotice key={preferenceScope}/>}<DeviceActions key={preferenceScope}/>{android&&pathname==='/'&&<section className="mobile-home-hero"><span>MYSTICEGO / MOBILE</span><h1>{t('Личное пространство')}</h1><p>{t('Ваши устройства, коллектив и персональный ассистент.')}</p><Link to="/assistant" className="btn"><Sparkles size={17}/>{t('Ассистент')}</Link></section>}<AnimatedArea><Routes>
         <Route path="/" element={mode==='orchestra'||mode==='global'||mode==='local'?<OrchestraOverview/>:mode==='audit'?<AuditHome/>:<Overview/>}/>
         {['audit','orchestra'].includes(mode)&&<Route path="/development-team" element={<DevelopmentTeam/>}/>}
         {mode==='orchestra'&&<Route path="/development-workspace" element={cloudDownloads?<DevelopmentWorkspace/>:<p>{t('Development team access required.')}</p>}/>}
@@ -285,7 +286,8 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="/player-privacy" element={<PlayerPrivacyPage key={preferenceScope}/>}/>
         {mode==='orchestra'&&<Route path="/orchestra-update" element={<ProjectBranches/>}/>}
         <Route path="/collective" element={<Collective/>}/>
-        {mode==='audit'&&<Route path="/dimensions" element={<ParallelDimensions key={preferenceScope}/>}/>}
+        {mode==='audit'&&<Route path="/dimensions" element={<ParallelDimensions key={preferenceScope}/>}/>} 
+        {mode==='audit'&&<Route path="/nearby" element={<Nearby key={preferenceScope}/>}/>}
         <Route path="/players/:id" element={<PlayerCard key={preferenceScope}/>}/>
         {mode==='audit'&&<Route path="/calls" element={<AuditCalls/>}/>}
         {mode==='audit'&&<Route path="/streams" element={<StreamDirectory/>}/>}

@@ -39,6 +39,10 @@ import com.google.zxing.integration.android.IntentResult;
 /** Minimal Android client. Auth remains inside the trusted first-party web application. */
 public final class MainActivity extends ComponentActivity {
     private WebView web;
+    private RiftWifi rift;
+    private static final int RIFT_PERMISSION=312;
+    private TextView workspaceTitle;
+    private String workspace=MobileWorkspace.AUDIT;
     private static final String INIT_VERSION = "mobile-init-1";
     private static final int CAMERA_REQUEST = 310;
     private CheckBox initAcceptance;
@@ -47,12 +51,15 @@ public final class MainActivity extends ComponentActivity {
     private PermissionRequest mediaRequest;
     private android.app.AlertDialog localActionDialog;
     private long lastLocalAction;
-    private String mediaResource;
+    private String[] mediaResources;
+    private String mediaPage;
+    private boolean mediaRuntimePending;
     private static final int MEDIA_REQUEST=311;
     private static final String RELEASES = "https://github.com/ZeroFantom/MysticEgo/releases";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        rift=new RiftWifi(this,()->web);
         getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true){
             @Override public void handleOnBackPressed(){
                 if(web!=null&&web.canGoBack())web.goBack();
@@ -100,9 +107,23 @@ public final class MainActivity extends ComponentActivity {
         });layout.addView(proceed);scroll.addView(layout);setContentView(scroll);
     }
 
+    private void chooseRift(){
+        boolean enabled=getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false);
+        new android.app.AlertDialog.Builder(this).setTitle("Пространственный разлом")
+            .setMessage("При открытом приложении определяем текущую открытую Wi-Fi точку. Хеш идентификатора точки передаётся официальному серверу для поиска комнаты, может быть сопоставлен с локацией. Нет доступа к GPS, сканирования соседних сетей или фонового сбора. Отдельно включите участие в разделе Audit. Android требует разрешение местоположения для BSSID.")
+            .setPositiveButton(enabled?"Отключить":"Разрешить",(d,i)->{
+                getPreferences(MODE_PRIVATE).edit().putBoolean("rift_wifi",!enabled).apply();
+                if(enabled){rift.stop();return;}
+                if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},RIFT_PERMISSION);
+                else rift.start();
+                if(web!=null)web.loadUrl(MobileRoutes.ORIGIN+"/audit-portal/nearby");
+            }).setNegativeButton("Отмена",null).show();
+    }
+    @Override protected void onResume(){super.onResume();if(rift!=null&&getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false))rift.start();}
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(requestCode,permissions,results);
-        if(requestCode==MEDIA_REQUEST){finishMediaPermission();return;}
+        if(requestCode==RIFT_PERMISSION){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED&&getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false))rift.start();return;}
+        if(requestCode==MEDIA_REQUEST){mediaRuntimePending=false;finishMediaPermission();return;}
         if(requestCode==CAMERA_REQUEST && initCamera!=null){cameraReviewed=true;initCamera.setText(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED?"Камера: разрешена":"Камера: не разрешена");}
     }
 
@@ -110,7 +131,7 @@ public final class MainActivity extends ComponentActivity {
         initCamera=null;initAcceptance=null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(23, 19, 39));
+        root.setBackground(MysticUi.backdrop());
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -124,25 +145,22 @@ public final class MainActivity extends ComponentActivity {
 
         GridLayout bar = new GridLayout(this);
         android.content.res.Configuration layout = getResources().getConfiguration();
-        int columns = MobileLayout.actionColumns(layout.screenWidthDp, layout.fontScale);
+        int columns = layout.screenWidthDp>=340&&layout.fontScale<=1.25f?4:2;
         bar.setColumnCount(columns);
-        bar.setPadding(dp(8), dp(2), dp(8), dp(6));
+        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
         TextView title = new TextView(this);
-        title.setText("MysticEgo");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(18);
+        workspaceTitle=title;
+        workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
+        MysticUi.title(title,"MysticEgo · "+workspace,20);
         title.setPadding(dp(12), 0, dp(4), 0);
-        title.setMinHeight(dp(36));
+        title.setMinHeight(dp(52));
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
         title.setGravity(Gravity.CENTER_VERTICAL);
         Button[] actions = {
-            button("←", "Назад", () -> { if (web.canGoBack()) web.goBack(); else web.loadUrl(MobileRoutes.HOME); }),
-            button("⌂", "Главная", () -> web.loadUrl(MobileRoutes.HOME)),
-            button("QR", "Сканировать QR входа или контакта", this::scanQr),
-            button("AI", "Выбор вычислений ИИ", this::chooseInference),
-            button("MCP", "Mobile Agent", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
-            button("KEY", "DarkIdentity: проверка ключа", () -> startActivity(new Intent(this, DarkIdentityActivity.class))),
-            button("↻", "Обновить страницу", () -> web.reload())
+            button("Главная", "Главная текущего пространства", () -> web.loadUrl(MobileWorkspace.home(workspace))),
+            button("Телефон", "Телефон и контакты", () -> startActivity(new Intent(this, PhoneActivity.class))),
+            button("Режим", "Выбрать Audit или Orchestra", this::chooseWorkspace),
+            button("Ещё", "Дополнительные инструменты MysticEgo", this::showTools)
         };
         for (int index = 0; index < actions.length; index++) {
             Button action = actions[index];
@@ -154,9 +172,12 @@ public final class MainActivity extends ComponentActivity {
             cell.setMargins(dp(2), 0, dp(2), 0);
             bar.addView(action, cell);
         }
-        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-
+        android.widget.ProgressBar progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MysticUi.ACCENT));
+        progress.setVisibility(android.view.View.INVISIBLE);
+        root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         web = new WebView(this);
+        web.setBackgroundColor(MysticUi.BACK);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -198,11 +219,12 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView view,int value){progress.setProgress(value);progress.setVisibility(value<100?android.view.View.VISIBLE:android.view.View.INVISIBLE);}
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(()->askMediaPermission(request));
             }
             @Override public void onPermissionRequestCanceled(PermissionRequest request) {
-                if(mediaRequest==request){mediaRequest=null;mediaResource=null;}
+                if(mediaRequest==request){mediaRequest=null;mediaResources=null;mediaPage=null;}
             }
             @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
                 callback.invoke(origin, false, false);
@@ -212,6 +234,7 @@ public final class MainActivity extends ComponentActivity {
         web.setDownloadListener((url, agent, disposition, mime, length) ->
             Toast.makeText(this, "Downloads are not supported in this preview", Toast.LENGTH_SHORT).show());
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         root.requestApplyInsets();
         openIntent(getIntent());
@@ -249,26 +272,37 @@ public final class MainActivity extends ComponentActivity {
     private void askMediaPermission(PermissionRequest request) {
         String[] resources=request.getResources();
         if(web==null||!hasWindowFocus()||!MobileRoutes.trustedPage(web.getUrl())||
-            !MobileRoutes.trustedPage(request.getOrigin().toString())||resources.length!=1||mediaRequest!=null){
+            !MobileRoutes.trustedPage(request.getOrigin().toString())||resources.length<1||resources.length>2||mediaRequest!=null||mediaRuntimePending){
             request.deny();return;
         }
-        String resource=resources[0];
-        String permission=PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)?Manifest.permission.CAMERA:
-            PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)?Manifest.permission.RECORD_AUDIO:null;
-        if(permission==null){request.deny();return;}
-        mediaRequest=request;mediaResource=resource;
+        java.util.LinkedHashSet<String> permissions=new java.util.LinkedHashSet<>();
+        for(String resource:resources){
+            String permission=PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)?Manifest.permission.CAMERA:
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)?Manifest.permission.RECORD_AUDIO:null;
+            if(permission==null||!permissions.add(permission)){request.deny();return;}
+        }
+        mediaRequest=request;mediaResources=resources.clone();mediaPage=web.getUrl();
         new android.app.AlertDialog.Builder(this).setTitle("MysticEgo · Разрешение")
-            .setMessage(permission.equals(Manifest.permission.CAMERA)?"Разрешить камеру для текущей AR-сцены?":"Разрешить запись голоса для текущего запроса?")
-            .setPositiveButton("Разрешить",(d,w)->{if(mediaRequest!=request)return;if(checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED)finishMediaPermission();else requestPermissions(new String[]{permission},MEDIA_REQUEST);})
-            .setNegativeButton("Отмена",(d,w)->denyMediaPermission()).setOnCancelListener(d->denyMediaPermission()).show();
+            .setMessage(permissions.size()==2?"Разрешить камеру и микрофон для текущего видеозвонка?":permissions.contains(Manifest.permission.CAMERA)?"Разрешить камеру для текущего запроса?":"Разрешить микрофон для текущего запроса?")
+            .setPositiveButton("Разрешить",(d,w)->{
+                if(mediaRequest!=request)return;
+                if(web==null||!java.util.Objects.equals(mediaPage,web.getUrl())){denyMediaPermission();return;}
+                String[] missing=permissions.stream().filter(p->checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED).toArray(String[]::new);
+                if(missing.length==0)finishMediaPermission();else{mediaRuntimePending=true;requestPermissions(missing,MEDIA_REQUEST);}
+            }).setNegativeButton("Отмена",(d,w)->{if(mediaRequest==request)denyMediaPermission();})
+            .setOnCancelListener(d->{if(mediaRequest==request)denyMediaPermission();}).show();
     }
     private void finishMediaPermission(){
-        PermissionRequest request=mediaRequest;String resource=mediaResource;
-        mediaRequest=null;mediaResource=null;if(request==null||resource==null)return;
-        String permission=PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)?Manifest.permission.CAMERA:Manifest.permission.RECORD_AUDIO;
-        if(web!=null&&MobileRoutes.trustedPage(web.getUrl())&&MobileRoutes.trustedPage(request.getOrigin().toString())&&checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED)request.grant(new String[]{resource});else request.deny();
+        PermissionRequest request=mediaRequest;String[] resources=mediaResources;String page=mediaPage;
+        mediaRequest=null;mediaResources=null;mediaPage=null;if(request==null||resources==null)return;
+        if(web==null||isFinishing()||isDestroyed()||!java.util.Objects.equals(page,web.getUrl())||!MobileRoutes.trustedPage(web.getUrl())||!MobileRoutes.trustedPage(request.getOrigin().toString())){request.deny();return;}
+        for(String resource:resources){
+            String permission=PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)?Manifest.permission.CAMERA:Manifest.permission.RECORD_AUDIO;
+            if(checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED){request.deny();return;}
+        }
+        request.grant(resources);
     }
-    private void denyMediaPermission(){if(mediaRequest!=null){mediaRequest.deny();mediaRequest=null;mediaResource=null;}}
+    private void denyMediaPermission(){if(mediaRequest!=null){PermissionRequest request=mediaRequest;mediaRequest=null;mediaResources=null;mediaPage=null;request.deny();}}
 
     private String safeModel() {
         String model=(Build.MANUFACTURER+" "+Build.MODEL).replaceAll("[^A-Za-z0-9._ -]", "_").trim().replace(' ', '_');
@@ -297,7 +331,7 @@ public final class MainActivity extends ComponentActivity {
     private Button button(String text, String description, Runnable action) {
         Button result = new Button(this);
         result.setText(text); result.setContentDescription(description);
-        result.setMinWidth(dp(48)); result.setMinimumWidth(dp(48));
+        MysticUi.button(result,false);
         result.setOnClickListener(view -> action.run());
         return result;
     }
@@ -336,9 +370,79 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
+    private void showTools(){
+        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом"};
+        new android.app.AlertDialog.Builder(this).setTitle("Инструменты MysticEgo").setItems(tools,(d,i)->{
+            switch(i){
+                case 0:if(web.canGoBack())web.goBack();break;
+                case 1:web.reload();break;
+                case 2:scanQr();break;
+                case 3:chooseInference();break;
+                case 4:startActivity(new Intent(this,MobileAgentActivity.class));break;
+                case 5:startActivity(new Intent(this,DarkIdentityActivity.class));break;
+                case 6:showNetwork();break;
+                case 7:chooseRift();break;
+            }
+        }).setNegativeButton("Закрыть",null).show();
+    }
+
+    private void chooseWorkspace(){
+        LinearLayout choices=new LinearLayout(this);choices.setOrientation(LinearLayout.VERTICAL);choices.setPadding(dp(18),dp(10),dp(18),dp(8));
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Пространство MysticEgo").setNegativeButton("Отмена",null).create();
+        String[][] modes={{"Audit","Играть, общаться, создавать и смотреть трансляции",MobileWorkspace.AUDIT},{"Orchestra","Управлять студией и её инфраструктурой",MobileWorkspace.ORCHESTRA},{"Agent / Local","Локальные ПК · "+(wifiConnected()?"Wi-Fi подключён":"Wi-Fi не подключён"),"agent"}};
+        for(String[] mode:modes){
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(12),dp(14),dp(12));card.setBackground(MysticUi.card(this,MysticUi.SURFACE,18));
+            TextView label=new TextView(this);MysticUi.title(label,mode[0]+(workspace.equals(mode[2])?" · текущее":""),18);card.addView(label);
+            TextView desc=new TextView(this);MysticUi.body(desc,mode[1]);card.addView(desc);
+            Button select=new Button(this);select.setText(mode[2].equals("agent")?"Проверить доступность":"Открыть "+mode[0]);MysticUi.button(select,workspace.equals(mode[2]));
+            LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-1,-2);btn.topMargin=dp(8);card.addView(select,btn);
+            select.setOnClickListener(v->{
+                dialog.dismiss();
+                if(mode[2].equals("agent")){
+                    new android.app.AlertDialog.Builder(this).setTitle("Agent · Local")
+                    .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
+                    .setPositiveButton("Закрыть",null).show();return;
+                }
+                workspace=MobileWorkspace.normalize(mode[2]);
+                getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace).apply();
+                workspaceTitle.setText("MysticEgo · "+workspace);MysticUi.appear(workspaceTitle);
+                web.loadUrl(MobileWorkspace.home(workspace));
+            });
+            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);item.bottomMargin=dp(8);choices.addView(card,item);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(choices);dialog.setView(scroll);dialog.show();
+    }
+    private boolean wifiConnected(){
+        android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+        if(manager==null)return false;
+        android.net.Network network=manager.getActiveNetwork();
+        android.net.NetworkCapabilities caps=network==null?null:manager.getNetworkCapabilities(network);
+        return caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)&&!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+    }
+    private String operatorText(String value){
+        if(value==null||value.trim().isEmpty())return "Неизвестно";
+        String clean=value.replaceAll("\\p{Cntrl}","");return clean.substring(0,Math.min(100,clean.length()));
+    }
+    private void showNetwork(){
+        android.telephony.TelephonyManager tm=getSystemService(android.telephony.TelephonyManager.class);
+        String report="Активная сеть: "+(wifiConnected()?"Wi-Fi":"Другая или недоступна");
+        if(tm!=null)try{
+            report+="\nОператор SIM: "+operatorText(tm.getSimOperatorName())+
+                "\nТекущий оператор: "+operatorText(tm.getNetworkOperatorName())+
+                "\nСтрана SIM: "+operatorText(tm.getSimCountryIso())+
+                "\nСтрана сети: "+operatorText(tm.getNetworkCountryIso());
+        }catch(SecurityException|UnsupportedOperationException ignored){report+="\nСведения об операторе недоступны.";}
+        new android.app.AlertDialog.Builder(this).setTitle("Сведения о связи").setMessage(report+"\n\nДанные только на экране. Они не подтверждают владение номером. Привязка номера требует отдельной проверки.")
+            .setPositiveButton("Закрыть",null).show();
+    }
+
     private void openIntent(Intent intent) {
         String data = intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.getDataString() : null;
-        web.loadUrl(MobileRoutes.resolve(data));
+        if(data==null){web.loadUrl(MobileWorkspace.home(workspace));return;}
+        String target=MobileRoutes.resolve(data);
+        workspace=MobileWorkspace.fromPage(target);
+        workspaceTitle.setText("MysticEgo · "+workspace);
+        web.loadUrl(target);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -348,6 +452,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
 
+    @Override protected void onPause(){if(rift!=null)rift.stop();super.onPause();}
     @Override protected void onStop() {
         if(localActionDialog!=null)localActionDialog.dismiss();
         denyMediaPermission();
@@ -356,6 +461,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        if(rift!=null)rift.stop();
         denyMediaPermission();
         if (web != null) {
             web.stopLoading();
