@@ -32,6 +32,8 @@ internal static class PersonAccountBindingSmoke
         var now=DateTime.UtcNow;
         await using(var db=new AuthDbContext(options))
         {
+            // Age evidence has a foreign key to the binding table on PostgreSQL.
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE person_age_evidence");
             await db.Database.ExecuteSqlRawAsync("DROP TABLE person_account_bindings");
             await AccountSecuritySchema.UpgradeAsync(db,default);
             await AccountSecuritySchema.UpgradeAsync(db,default);

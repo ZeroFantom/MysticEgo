@@ -78,6 +78,7 @@ internal static class KycIdentityResolutionSmoke
             AgeAssurancePolicy.Evaluate(null,canonical,18,1,instant)==AgePredicate.Unknown,
             "Age evidence boundary failed");
         await AgeEvidenceSmoke.RunProvider(options,canonical,user.Id,now);
+        await KycRecoverySmoke.RunProvider(options,user.Id,canonical,reviewer.Id,session,now.AddMinutes(5));
         Console.WriteLine("KYC identity resolution and age predicate smoke passed (reviewer, evidence, canonical binding, replay, threshold/expiry)");
     }
 }

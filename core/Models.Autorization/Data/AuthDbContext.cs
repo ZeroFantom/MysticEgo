@@ -41,6 +41,16 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<KycRecoveryDecision>(e =>
+            {
+                e.ToTable("kyc_recovery_decisions");
+                e.HasKey(x=>x.CaseId);
+                e.Property(x=>x.CaseId).ValueGeneratedNever();
+                e.HasIndex(x=>x.PreviousAttemptId).IsUnique();
+                e.HasIndex(x=>x.NewAttemptId).IsUnique();
+                e.HasIndex(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<PersonAgeEvidence>(e =>
             {
                 e.ToTable("person_age_evidence");
