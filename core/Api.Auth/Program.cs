@@ -136,6 +136,32 @@ public static class Program
         app.MapGet("/api/auth/credential-policy", (Models.Autorization.Configuration.AuthorizationOptions options) =>
             Results.Ok(Models.Autorization.Security.CredentialPolicy.Describe(options.PasswordPolicy))).AllowAnonymous();
 
+        var publicationPath=app.Configuration["Authorization:TrustPublication:PackagePath"];
+        var provisionerPath=app.Configuration["Authorization:TrustPublication:ProvisionerPublicKeyPath"];
+        if(!string.IsNullOrWhiteSpace(publicationPath)||!string.IsNullOrWhiteSpace(provisionerPath))
+        {
+            if(string.IsNullOrWhiteSpace(publicationPath)||string.IsNullOrWhiteSpace(provisionerPath)||
+               !Path.IsPathFullyQualified(publicationPath)||!Path.IsPathFullyQualified(provisionerPath))
+                throw new InvalidOperationException("Invalid trust publication paths");
+            var jwt=app.Services.GetRequiredService<Models.Autorization.Configuration.JwtOptions>();
+            var publication=new SignedPublicTrust(File.ReadAllText(provisionerPath),jwt.Issuer,jwt.Audience,publicationPath);
+            app.MapGet("/api/auth/trust/publication",(HttpContext context)=>
+            {
+                context.Response.Headers.CacheControl="no-store";
+                try
+                {
+                    var bytes=SignedPublicTrust.ReadBounded(publicationPath);
+                    publication.VerifyForServing(bytes);
+                    return Results.Bytes(bytes,"application/json");
+                }
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidOperationException or
+                    JsonException or System.Security.Cryptography.CryptographicException or ArgumentException or FormatException or OverflowException)
+                {
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                }
+            }).AllowAnonymous().RequireRateLimiting("auth-sensitive");
+        }
+
         app.MapGet("/health", () => Results.Json(new
         {
             status = "ok",
