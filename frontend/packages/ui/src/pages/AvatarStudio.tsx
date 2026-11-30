@@ -7,6 +7,7 @@ import {AvatarStage,type AvatarMotion} from '../avatar/AvatarStage';
 import {createMotionVrma,type GeneratedMotion} from '../avatar/createWaveVrma';
 const generatedMotions:GeneratedMotion[]=['wave','nod','walk','sit','perch','idle','dance','talk','lean','bump','listen'];
 import {createStarterVrm} from '../avatar/createStarterVrm';
+import {AvatarLicenseInspector} from '../avatar/AvatarLicenseInspector';
 import {inferVisualMood,useAvatarVoice,useMusicBeat} from '../avatar/avatarAudio';
 import {startVoiceInput} from '../avatar/avatarSpeechInput';
 import {useFaceTracking} from '../avatar/faceTracking';
@@ -177,6 +178,7 @@ export function AvatarStudio(){
            </select></label>)}</div></details>
          <button className="btn" disabled={busy||!library||!selection||selection==='org'}>{organization?'Опубликовать тему':'Сохранить аватар'}</button>
        </form>
+       <AvatarLicenseInspector/>
        <details className="avatar-generator">
          <summary>Локальная модель «Скаут»</summary>
          <p className="footnote">Стилизованный робот с гуманоидными суставами и пятью формами рта для липсинка. Собирается в браузере из шаблона.</p>
