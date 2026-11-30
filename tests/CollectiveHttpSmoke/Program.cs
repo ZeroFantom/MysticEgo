@@ -59,6 +59,26 @@ Check(!callRegistry.Accept(invitation.Id,caller)&&callRegistry.Accept(invitation
 Check(callRegistry.Signal(invitation.Id,caller,"offer","v=0\r\nfixture")&&!callRegistry.Signal(invitation.Id,caller,"offer","v=0\r\nfixture"),"one offer");
 Check(callRegistry.Active(callee)?.RemoteSdp=="v=0\r\nfixture","offer to intended recipient");
 Check(callRegistry.Signal(invitation.Id,callee,"answer","v=0\r\nanswer")&&callRegistry.Active(caller)?.RemoteSdp=="v=0\r\nanswer","answer to caller");
+var turnNow=DateTimeOffset.UtcNow;
+var accepted=callRegistry.Active(caller)!;
+var direct=new ConfigurationBuilder().Build();
+Check(AuditTurn.Create(direct,accepted,caller,turnNow)?.IceTransportPolicy=="all","explicit legacy direct mode");
+var turnSecret=new string('x',48);
+var relay=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
+ ["AuditCalls:Turn:Mode"]="relay",["AuditCalls:Turn:Urls"]="turn:relay.example.invalid:3478?transport=udp,turns:relay.example.invalid:5349?transport=tcp",
+ ["AuditCalls:Turn:Secret"]=turnSecret
+}).Build();
+var ice=AuditTurn.Create(relay,accepted,caller,turnNow)!;
+var server=ice.IceServers.Single();
+Check(ice.IceTransportPolicy=="relay"&&server.Urls.Length==2&&ice.ExpiresAt==accepted.Expires.AddMinutes(5),"relay transport and deadline");
+Check(server.Credential==Convert.ToBase64String(HMACSHA1.HashData(Encoding.UTF8.GetBytes(turnSecret),Encoding.UTF8.GetBytes(server.Username))),"coturn credential HMAC");
+Check(!server.Username.Contains(caller.ToString("N"))&&server.Username!=AuditTurn.Create(relay,accepted,callee,turnNow)!.IceServers[0].Username,"opaque per-participant tag");
+Check(AuditTurn.Create(relay,accepted with {Phase="ringing"},caller,turnNow) is null,"no ICE before accept");
+Check(AuditTurn.Create(relay,accepted,caller,accepted.Expires) is null,"no expired ICE");
+foreach(var bad in new[]{"https://example.invalid:443","turn:example.invalid:0","turn:example.invalid:65536","turn:user@host:3478","turns:host:5349?transport=udp","turn:host:3478?foo=bar"})
+ Check(!AuditTurn.ValidUrl(bad),"invalid TURN endpoint accepted");
+relay["AuditCalls:Turn:Secret"]="";
+Check(AuditTurn.Create(relay,accepted,caller,turnNow) is null,"broken relay config must not fall back");
 Check(!callRegistry.End(invitation.Id,stranger)&&callRegistry.End(invitation.Id,callee)&&callRegistry.Active(caller) is null,"call termination");
 var key=Encoding.UTF8.GetBytes("isolated-collective-test-secret-32-bytes");
 var builder=WebApplication.CreateBuilder();
