@@ -112,7 +112,7 @@ public final class MainActivity extends ComponentActivity {
         initCamera=null;initAcceptance=null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(23, 19, 39));
+        root.setBackground(MysticUi.backdrop());
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -126,30 +126,22 @@ public final class MainActivity extends ComponentActivity {
 
         GridLayout bar = new GridLayout(this);
         android.content.res.Configuration layout = getResources().getConfiguration();
-        int columns = MobileLayout.actionColumns(layout.screenWidthDp, layout.fontScale);
+        int columns = Math.min(4,MobileLayout.actionColumns(layout.screenWidthDp, layout.fontScale));
         bar.setColumnCount(columns);
         bar.setPadding(dp(8), dp(2), dp(8), dp(6));
         TextView title = new TextView(this);
         workspaceTitle=title;
         workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
-        title.setText("MysticEgo · "+workspace);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(18);
+        MysticUi.title(title,"MysticEgo · "+workspace,20);
         title.setPadding(dp(12), 0, dp(4), 0);
         title.setMinHeight(dp(36));
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
         title.setGravity(Gravity.CENTER_VERTICAL);
         Button[] actions = {
-            button("←", "Назад", () -> { if (web.canGoBack()) web.goBack(); else web.loadUrl(MobileWorkspace.home(workspace)); }),
-            button("⌂", "Главная", () -> web.loadUrl(MobileWorkspace.home(workspace))),
-            button("MODE", "Выбрать Audit или Orchestra", this::chooseWorkspace),
-            button("SIM", "Сведения о связи и SIM", this::showNetwork),
-            button("TEL", "Телефон и контакты", () -> startActivity(new Intent(this, PhoneActivity.class))),
-            button("QR", "Сканировать QR входа или контакта", this::scanQr),
-            button("AI", "Выбор вычислений ИИ", this::chooseInference),
-            button("MCP", "Mobile Agent (сопряжение телефона)", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
-            button("KEY", "DarkIdentity: проверка ключа", () -> startActivity(new Intent(this, DarkIdentityActivity.class))),
-            button("↻", "Обновить страницу", () -> web.reload())
+            button("Главная", "Главная текущего пространства", () -> web.loadUrl(MobileWorkspace.home(workspace))),
+            button("Телефон", "Телефон и контакты", () -> startActivity(new Intent(this, PhoneActivity.class))),
+            button("Режим", "Выбрать Audit или Orchestra", this::chooseWorkspace),
+            button("Ещё", "Дополнительные инструменты MysticEgo", this::showTools)
         };
         for (int index = 0; index < actions.length; index++) {
             Button action = actions[index];
@@ -161,8 +153,6 @@ public final class MainActivity extends ComponentActivity {
             cell.setMargins(dp(2), 0, dp(2), 0);
             bar.addView(action, cell);
         }
-        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-
         web = new WebView(this);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = web.getSettings();
@@ -219,6 +209,7 @@ public final class MainActivity extends ComponentActivity {
         web.setDownloadListener((url, agent, disposition, mime, length) ->
             Toast.makeText(this, "Downloads are not supported in this preview", Toast.LENGTH_SHORT).show());
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         root.requestApplyInsets();
         openIntent(getIntent());
@@ -304,7 +295,7 @@ public final class MainActivity extends ComponentActivity {
     private Button button(String text, String description, Runnable action) {
         Button result = new Button(this);
         result.setText(text); result.setContentDescription(description);
-        result.setMinWidth(dp(48)); result.setMinimumWidth(dp(48));
+        MysticUi.button(result,false);
         result.setOnClickListener(view -> action.run());
         return result;
     }
@@ -343,6 +334,21 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
+    private void showTools(){
+        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM"};
+        new android.app.AlertDialog.Builder(this).setTitle("Инструменты MysticEgo").setItems(tools,(d,i)->{
+            switch(i){
+                case 0:if(web.canGoBack())web.goBack();break;
+                case 1:web.reload();break;
+                case 2:scanQr();break;
+                case 3:chooseInference();break;
+                case 4:startActivity(new Intent(this,MobileAgentActivity.class));break;
+                case 5:startActivity(new Intent(this,DarkIdentityActivity.class));break;
+                case 6:showNetwork();break;
+            }
+        }).setNegativeButton("Закрыть",null).show();
+    }
+
     private void chooseWorkspace(){
         new android.app.AlertDialog.Builder(this).setTitle("Пространство MysticEgo")
             .setItems(new String[]{"Audit — игра и общение","Orchestra — управление студией","Agent — локальная сеть (подготовка)"},(d,i)->{
@@ -354,6 +360,7 @@ public final class MainActivity extends ComponentActivity {
                 workspace=i==1?MobileWorkspace.ORCHESTRA:MobileWorkspace.AUDIT;
                 getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace).apply();
                 workspaceTitle.setText("MysticEgo · "+workspace);
+                MysticUi.appear(workspaceTitle);
                 web.loadUrl(MobileWorkspace.home(workspace));
             }).setNegativeButton("Отмена",null).show();
     }
