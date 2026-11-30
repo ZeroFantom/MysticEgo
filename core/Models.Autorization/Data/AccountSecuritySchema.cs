@@ -41,6 +41,32 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS account_passkeys (
+                "CredentialHash" varchar(64) NOT NULL PRIMARY KEY,
+                "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
+                "Realm" varchar(128) NOT NULL,
+                "RpId" varchar(253) NOT NULL,
+                "CredentialId" varchar(2048) NOT NULL,
+                "PublicKey" varchar(4096) NOT NULL,
+                "SignCount" bigint NOT NULL,
+                "CreatedUtc" {timestamp} NOT NULL,
+                "RevokedUtc" {timestamp} NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_account_passkeys_UserId" ON account_passkeys ("UserId");
+            CREATE TABLE IF NOT EXISTS passkey_ceremonies (
+                "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
+                "Id" {guid} NOT NULL,
+                "SessionId" {guid} NOT NULL,
+                "Realm" varchar(128) NOT NULL,
+                "Origin" varchar(512) NOT NULL,
+                "Purpose" varchar(16) NOT NULL,
+                "OptionsJson" TEXT NOT NULL,
+                "CredentialFingerprint" varchar(64) NOT NULL,
+                "ExpiresUtc" {timestamp} NOT NULL,
+                "WindowEndsUtc" {timestamp} NOT NULL,
+                "Consumed" {boolean} NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_passkey_ceremonies_Id" ON passkey_ceremonies ("Id");
             CREATE TABLE IF NOT EXISTS dark_identity_mfa_recoveries (
                 "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
                 "ChallengeId" {guid} NOT NULL,
