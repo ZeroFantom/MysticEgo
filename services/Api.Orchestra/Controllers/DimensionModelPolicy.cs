@@ -40,6 +40,26 @@ public static class DimensionModelPolicy
                 !buffers[0].TryGetProperty("byteLength",out var length)||!length.TryGetInt32(out var declared)||declared<1||declared>bytes.Length-end-8||bytes.Length-end-8-declared>3)return null;
             foreach(var (key,max) in new[]{("nodes",256),("meshes",64),("materials",64),("skins",8),("accessors",512),("bufferViews",512)})
                 if(root.TryGetProperty(key,out var values)&&(values.ValueKind!=JsonValueKind.Array||values.GetArrayLength()>max))return null;
+            if(root.TryGetProperty("nodes",out var nodes)){
+                var parent=new int[nodes.GetArrayLength()];Array.Fill(parent,-1);
+                for(var i=0;i<parent.Length;i++){
+                    if(!nodes[i].TryGetProperty("children",out var children))continue;
+                    if(children.ValueKind!=JsonValueKind.Array)return null;
+                    foreach(var child in children.EnumerateArray()){
+                        if(!child.TryGetInt32(out var n)||n<0||n>=parent.Length||n==i||parent[n]!=-1)return null;
+                        parent[n]=i;
+                    }
+                }
+                for(var i=0;i<parent.Length;i++){
+                    var seen=new HashSet<int>();for(var j=i;j!=-1;j=parent[j])if(!seen.Add(j))return null;
+                }
+            }
+            if(root.TryGetProperty("meshes",out var meshes)){
+                var count=0;foreach(var m in meshes.EnumerateArray()){
+                    if(!m.TryGetProperty("primitives",out var primitives)||primitives.ValueKind!=JsonValueKind.Array)return null;
+                    count+=primitives.GetArrayLength();if(count>128)return null;
+                }
+            }
             if(root.TryGetProperty("accessors",out var accessors)){
                 long count=0;
                 foreach(var a in accessors.EnumerateArray()){
