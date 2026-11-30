@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Models.Commands;
@@ -18,8 +20,11 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
     private readonly HashSet<Guid> enabled=[];
     private readonly Dictionary<Guid,Member> members=[];
     private readonly Dictionary<Guid,List<Message>> rooms=[];
+    private readonly HashSet<Guid> openRooms=[];
+    public bool OpenWifiAvailable=>Available&&config.GetValue<bool>("Nearby:OpenWifiEnabled")&&NearbyProof.ValidKey(config["Nearby:OpenWifiKey"]);
     public bool Available=>config.GetValue<bool>("Nearby:Enabled");
     private Policy? GetPolicy(Guid room){
+        if(openRooms.Contains(room))return OpenWifiAvailable?new(room,"public","Пространственный разлом · Wi-Fi","",[]):null;
         var section=config.GetSection("Nearby:Rooms:"+room.ToString("D"));
         var kind=section["Kind"];var label=section["Label"];var key=section["Key"];
         if(kind is not ("public" or "private" or "corporate")||label is not {Length:>0 and <=80}||label.Any(char.IsControl)||!NearbyProof.ValidKey(key))return null;
@@ -36,7 +41,7 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
     private void Prune(DateTimeOffset now){
         foreach(var id in members.Where(x=>x.Value.Expires<=now||!Available||GetPolicy(x.Value.Room) is not { } p||!Permitted(p,x.Key)).Select(x=>x.Key).ToArray())members.Remove(id);
         foreach(var room in rooms.Keys.ToArray()){
-            if(!members.Values.Any(x=>x.Room==room))rooms.Remove(room);
+            if(!members.Values.Any(x=>x.Room==room)){rooms.Remove(room);openRooms.Remove(room);}
             else rooms[room].RemoveAll(m=>m.At<now.AddMinutes(-10));
         }
     }
@@ -63,6 +68,25 @@ public sealed class NearbyRooms(IConfiguration config,TimeProvider clock)
             var alias="Странник-"+Guid.NewGuid().ToString("N")[..12];
             members[actor]=new(actor,p.Id,alias,expiry);
             rooms.TryAdd(p.Id,[]);Prune(now);return true;
+        }
+    }
+    // Unverified client observation: never grants entry to a managed or privileged room.
+    public bool RenewOpenWifi(Guid actor,string? fingerprint){
+        if(!NearbyProof.ValidKey(fingerprint))return false;
+        lock(gate){
+            var now=clock.GetUtcNow();Prune(now);
+            if(!OpenWifiAvailable||!enabled.Contains(actor))return false;
+            var mac=HMACSHA256.HashData(Convert.FromHexString(config["Nearby:OpenWifiKey"]!),Encoding.UTF8.GetBytes("open-wifi:v1:"+fingerprint!.ToLowerInvariant()));
+            var room=new Guid(mac.AsSpan(0,16));
+            // Namespace collision must fail closed, never override a managed room.
+            if(room==Guid.Empty||config.GetSection("Nearby:Rooms:"+room.ToString("D")).Exists()||rooms.ContainsKey(room)&&!openRooms.Contains(room))return false;
+            if(members.TryGetValue(actor,out var old)&&old.Room==room){
+                members[actor]=old with {Expires=now.AddSeconds(90)};return true;
+            }
+            if(old is not null&&!openRooms.Contains(old.Room))return false;
+            if(old is null&&members.Count>=500||!rooms.ContainsKey(room)&&rooms.Count>=100)return false;
+            var alias="Странник-"+Guid.NewGuid().ToString("N")[..12];
+            members[actor]=new(actor,room,alias,now.AddSeconds(90));openRooms.Add(room);rooms.TryAdd(room,[]);Prune(now);return true;
         }
     }
     public Status Read(Guid actor){
@@ -107,6 +131,7 @@ public sealed class NearbyController(NearbyRooms rooms,SocialService social):Con
 {
     private Guid? Actor()=>User.Identity?.IsAuthenticated==true&&!User.HasClaim("token_use","device")&&Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)&&id!=Guid.Empty?id:null;
     public sealed record OptIn(bool Enabled);
+    public sealed record WifiObservation(string Fingerprint);
     public sealed record TextInput(string Alias,string Text);
     public sealed record RevealInput(string Alias,bool RevealNickname);
     [HttpGet,SkipTool]public IActionResult Read()=>Actor() is Guid id?Ok(rooms.Read(id)):Forbid();
@@ -119,6 +144,8 @@ public sealed class NearbyController(NearbyRooms rooms,SocialService social):Con
         =>Actor() is Guid id?(rooms.SetEnabled(id,input.Enabled)?NoContent():Conflict()):Forbid();
     [HttpPost("renew"),SkipTool,RequestSizeLimit(2048)]public IActionResult Renew(NearbyProof.Ticket input)
         =>Actor() is Guid id?(rooms.Renew(id,input)?NoContent():Forbid()):Forbid();
+    [HttpPost("wifi"),SkipTool,RequestSizeLimit(1024)]public IActionResult Wifi(WifiObservation input)
+        =>Actor() is Guid id?(rooms.RenewOpenWifi(id,input.Fingerprint)?NoContent():Forbid()):Forbid();
     [HttpPost("message"),SkipTool,RequestSizeLimit(4096)]public IActionResult Send(TextInput input)
         =>Actor() is Guid id?(rooms.Send(id,input.Alias,input.Text)?NoContent():Conflict()):Forbid();
     [HttpPost("identity"),SkipTool,RequestSizeLimit(1024)]public async Task<IActionResult> Reveal(RevealInput input,CancellationToken ct){
