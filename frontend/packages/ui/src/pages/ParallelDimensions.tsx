@@ -14,11 +14,11 @@ export function ParallelDimensions(){
  const me=useRemote(()=>api.request<{game:{id:string}}>('/collective/me'),[api,preferenceScope]);
  const [selected,setSelected]=useState(''),[name,setName]=useState(''),[friends,setFriends]=useState<string[]>([]),[text,setText]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
- const [scene,setScene]=useState(false);
+ const [scene,setScene]=useState(false),[invite,setInvite]=useState('');
  const room=useRemote(()=>selected?api.request<Room>(root+'/'+selected):Promise.resolve(null),[api,preferenceScope,selected],1200,true);
  const active=!room.error&&room.value?.id===selected&&Date.parse(room.value.expires)>Date.now()?room.value:null;
  const mine=active?.members.find(p=>p.id===me.value?.game.id);
- useEffect(()=>{setText('');setScene(false)},[selected,preferenceScope]);
+ useEffect(()=>{setText('');setScene(false);setInvite('')},[selected,preferenceScope]);
  async function act(path:string,body?:unknown,after?:(data:unknown)=>void){
   if(busy)return;setBusy(true);setError('');
   try{const result=await api.request(root+path,{method:'POST',...(body===undefined?{}:{body:JSON.stringify(body)})});after?.(result);list.reload();room.reload()}
@@ -47,7 +47,11 @@ export function ParallelDimensions(){
  </Panel>
  {active&&<>
   <Panel title={active.name} aside={<button className="btn secondary" disabled={busy} onClick={()=>{if(window.confirm(active.owner?'Закрыть комнату для всех?':'Покинуть комнату?'))void act('/'+active.id+'/leave',undefined,()=>setSelected(''))}}>{active.owner?'Закрыть измерение':'Выйти'}</button>}>
-   <div className="row-actions">{active.members.map(p=><Link key={p.id} to={'/players/'+p.id}>{p.name}</Link>)}</div>
+   <div className="stack">{active.members.map(p=><div key={p.id} className="row-actions"><Link to={'/players/'+p.id}>{p.name}</Link>{active.owner&&mine&&p.id!==mine.id&&<button className="btn secondary" disabled={busy} onClick={()=>{if(window.confirm('Удалить участника из измерения?'))void act('/'+active.id+'/remove/'+p.id)}}>Удалить</button>}</div>)}</div>
+   {active.owner&&<form className="stack" onSubmit={e=>{e.preventDefault();if(invite)void act('/'+active.id+'/invite',{friend:invite},()=>setInvite(''))}}>
+    <label>Пригласить ещё друга<select value={invite} onChange={e=>setInvite(e.target.value)}><option value="">Выберите друга</option>{(contacts.value??[]).filter(x=>x.status==='accepted'&&!active.members.some(p=>p.id===x.person.id)).map(x=><option key={x.person.id} value={x.person.id}>{x.person.nickname}</option>)}</select></label>
+    <button className="btn secondary" disabled={busy||!invite||active.members.length>=8}>Отправить приглашение</button>
+   </form>}
    <p className="footnote">Групповое аудио и видео пока не подключены. Личные звонки доступны в разделе <Link to="/calls">Звонки</Link>.</p>
    {active.messages.map(m=><article key={m.id} className="panel stack"><strong>{active.members.find(p=>p.id===m.sender)?.name??'Покинувший участник'}</strong><p style={{overflowWrap:'anywhere'}}>{m.text}</p><small>{new Date(m.at).toLocaleTimeString()}</small></article>)}
    <form className="stack" onSubmit={e=>{e.preventDefault();void act('/'+active.id+'/message',{text},()=>setText(''))}}><label>Сообщение<input value={text} maxLength={500} onChange={e=>setText(e.target.value)}/></label><button className="btn" disabled={busy||!text.trim()}>Отправить</button></form>
