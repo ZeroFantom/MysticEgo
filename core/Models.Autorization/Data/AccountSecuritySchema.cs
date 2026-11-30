@@ -41,6 +41,16 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS dark_identity_mfa_recoveries (
+                "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
+                "ChallengeId" {guid} NOT NULL,
+                "OldFactorId" {guid} NOT NULL,
+                "NewFactorId" {guid} NOT NULL,
+                "ProtectedSeed" varchar(2048) NOT NULL,
+                "CredentialFingerprint" varchar(64) NOT NULL,
+                "ExpiresUtc" {timestamp} NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_dark_identity_mfa_recoveries_ChallengeId" ON dark_identity_mfa_recoveries ("ChallengeId");
             CREATE TABLE IF NOT EXISTS dark_identity_root_challenges (
                 "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
                 "Id" {guid} NOT NULL,
