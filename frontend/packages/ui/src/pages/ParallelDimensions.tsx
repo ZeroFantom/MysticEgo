@@ -1,0 +1,66 @@
+import {useState,useEffect} from 'react';
+import {useApp,useRemote} from '../app/context';
+import {Header,Panel,ErrorBanner} from '../components/primitives';
+import {DimensionScene,type ScenePeer} from '../avatar/DimensionScene';
+import {Link} from 'react-router-dom';
+type Summary={id:string;name:string;invitation:boolean;members:number;expires:string};
+type Room={id:string;name:string;owner:boolean;expires:string;members:ScenePeer[];messages:{id:string;sender:string;text:string;at:string}[]};
+type Contact={status:string;person:{id:string;nickname:string}};
+const root='/collective/dimensions';
+export function ParallelDimensions(){
+ const {api,preferenceScope}=useApp();
+ const list=useRemote(()=>api.request<{enabled:boolean;rooms:Summary[]}>(root),[api,preferenceScope],3000,true);
+ const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts'),[api,preferenceScope]);
+ const me=useRemote(()=>api.request<{game:{id:string}}>('/collective/me'),[api,preferenceScope]);
+ const [selected,setSelected]=useState(''),[name,setName]=useState(''),[friends,setFriends]=useState<string[]>([]),[text,setText]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [scene,setScene]=useState(false);
+ const room=useRemote(()=>selected?api.request<Room>(root+'/'+selected):Promise.resolve(null),[api,preferenceScope,selected],1200,true);
+ const active=!room.error&&room.value?.id===selected&&Date.parse(room.value.expires)>Date.now()?room.value:null;
+ const mine=active?.members.find(p=>p.id===me.value?.game.id);
+ useEffect(()=>{setText('');setScene(false)},[selected,preferenceScope]);
+ async function act(path:string,body?:unknown,after?:(data:unknown)=>void){
+  if(busy)return;setBusy(true);setError('');
+  try{const result=await api.request(root+path,{method:'POST',...(body===undefined?{}:{body:JSON.stringify(body)})});after?.(result);list.reload();room.reload()}
+  catch(e){setError(String(e))}finally{setBusy(false)}
+ }
+ function move(dx:number,dz:number,yaw?:number,palette?:ScenePeer['palette']){
+  if(!mine||!active)return;
+  void act('/'+active.id+'/pose',{x:Math.max(-5,Math.min(5,mine.x+dx)),z:Math.max(-5,Math.min(5,mine.z+dz)),yaw:yaw??mine.yaw,palette:palette??mine.palette});
+ }
+ return <>
+ <Header title="Параллельные измерения" description="Личные комнаты друзей: чат и совместное пространство."/>
+ <ErrorBanner text={error||list.error||room.error}/>
+ {!list.value?.enabled?<Panel title="Недоступно"><p>Служба пока отключена или недоступна.</p></Panel>:<>
+ <Panel title="Создать измерение">
+  <form className="stack" onSubmit={e=>{e.preventDefault();void act('',{name,friends},result=>{const id=(result as {id?:string})?.id;if(id)setSelected(id);setName('');setFriends([])})}}>
+   <label>Название<input value={name} maxLength={80} required onChange={e=>setName(e.target.value)}/></label>
+   <p>Выберите до семи друзей. Они должны принять приглашение; при вступлении участники увидят игровой никнейм и ID аккаунта.</p>
+   {(contacts.value??[]).filter(x=>x.status==='accepted').map(x=><label key={x.person.id}><input type="checkbox" checked={friends.includes(x.person.id)} disabled={busy||friends.length>=7&&!friends.includes(x.person.id)} onChange={e=>setFriends(old=>e.target.checked?[...old,x.person.id]:old.filter(id=>id!==x.person.id))}/> {x.person.nickname}</label>)}
+   <button className="btn" disabled={busy||!name.trim()||!friends.length}>Создать комнату</button>
+  </form>
+ </Panel>
+ <Panel title="Мои измерения">
+  {list.value.rooms.map(r=><article className="panel stack" key={r.id}><strong>{r.name}</strong><small>{r.members} участников · до {new Date(r.expires).toLocaleString()}</small>
+  {r.invitation?<><p>Вас пригласили. Вступление открывает ваш игровой никнейм и ID участникам.</p><div className="row-actions"><button className="btn" disabled={busy} onClick={()=>void act('/'+r.id+'/accept',undefined,()=>setSelected(r.id))}>Вступить</button><button className="btn secondary" disabled={busy} onClick={()=>void act('/'+r.id+'/leave')}>Отклонить</button></div></>:<button className="btn secondary" onClick={()=>setSelected(r.id)}>Открыть</button>}</article>)}
+  {!list.value.rooms.length&&<p>Нет комнат или приглашений.</p>}
+ </Panel>
+ {active&&<>
+  <Panel title={active.name} aside={<button className="btn secondary" disabled={busy} onClick={()=>{if(window.confirm(active.owner?'Закрыть комнату для всех?':'Покинуть комнату?'))void act('/'+active.id+'/leave',undefined,()=>setSelected(''))}}>{active.owner?'Закрыть измерение':'Выйти'}</button>}>
+   <div className="row-actions">{active.members.map(p=><Link key={p.id} to={'/players/'+p.id}>{p.name}</Link>)}</div>
+   <p className="footnote">Групповое аудио и видео пока не подключены. Личные звонки доступны в разделе <Link to="/calls">Звонки</Link>.</p>
+   {active.messages.map(m=><article key={m.id} className="panel stack"><strong>{active.members.find(p=>p.id===m.sender)?.name??'Покинувший участник'}</strong><p style={{overflowWrap:'anywhere'}}>{m.text}</p><small>{new Date(m.at).toLocaleTimeString()}</small></article>)}
+   <form className="stack" onSubmit={e=>{e.preventDefault();void act('/'+active.id+'/message',{text},()=>setText(''))}}><label>Сообщение<input value={text} maxLength={500} onChange={e=>setText(e.target.value)}/></label><button className="btn" disabled={busy||!text.trim()}>Отправить</button></form>
+  </Panel>
+  <Panel title="Сцена измерения" aside={<button className="btn secondary" onClick={()=>setScene(x=>!x)}>{scene?'Свернуть':'Открыть 3D'}</button>}>
+   {scene&&<DimensionScene peers={active.members}/>}
+   {mine&&<div className="stack">
+    <div className="row-actions">{[[-.6,0,'Влево'],[0,-.6,'Вперёд'],[0,.6,'Назад'],[.6,0,'Вправо']].map(([x,z,label])=><button key={label} className="btn secondary" disabled={busy} onClick={()=>move(Number(x),Number(z))}>{label}</button>)}<button className="btn secondary" disabled={busy} onClick={()=>move(0,0,(mine.yaw+45)%360)}>Повернуться</button></div>
+    <label>VRM Scout<select value={mine.palette} disabled={busy} onChange={e=>move(0,0,undefined,e.target.value as ScenePeer['palette'])}><option value="violet">Лавандовый</option><option value="scout">Эфирный</option><option value="amber">Янтарный</option></select></label>
+   </div>}
+   <p>Позиции синхронизируются между участниками комнаты; доступ к личным VRM не предоставляется автоматически.</p>
+  </Panel>
+ </>}
+ </>}
+ </>;
+}
