@@ -413,17 +413,21 @@ async function assertModalCentered(locator,viewport){
             const profilePath='**/api/v1/collective/me',messagePath='**/api/v1/collective/messages/visual-peer';
             const stickerPath='**/api/v1/collective/stickers';
             const portrait='/assets/ether-portrait-v1-cartographer.webp';
-            const stockId='9d60b14e-7eea-40ec-ab15-c304db815b59';
-            let avatarUrl=profile.profile.avatarUrl, sent;
+            const catId='41b0751a-603d-4dd1-9b66-bbf63746580e';
+            const chibiId='e6736415-03d7-46ba-9fda-0cde1555df67';
+            let avatarUrl=profile.profile.avatarUrl;
+            const sent=[];
             await page.route(profilePath,async request=>{
               if(request.request().method()==='PUT')avatarUrl=request.request().postDataJSON().avatarUrl;
               await request.fulfill({json:{...profile,profile:{...profile.profile,avatarUrl}}});
             });
             await page.route(messagePath,async request=>{
-              if(request.request().method()==='POST')sent={id:'stock-sticker',sender:'visual-user',recipient:'visual-peer',
-                text:'',at:now,stickerId:request.request().postDataJSON().stickerId};
-              const body=request.request().method()==='POST'?sent:sent?[...messages,sent]:messages;
-              await request.fulfill({json:body});
+              if(request.request().method()==='POST'){
+                const entry={id:'stock-sticker-'+sent.length,sender:'visual-user',recipient:'visual-peer',
+                  text:'',at:now,stickerId:request.request().postDataJSON().stickerId};
+                sent.push(entry);
+                await request.fulfill({json:entry});
+              }else await request.fulfill({json:[...messages,...sent]});
             });
             await page.route(stickerPath,request=>request.fulfill({json:[]}));
             try{
@@ -448,13 +452,27 @@ async function assertModalCentered(locator,viewport){
               await stickerButton.click();
               const picker=page.locator('.sticker-picker');
               await visible(picker);
-              assert.equal(await picker.locator('.ether-sticker-grid button').count(),6);
+              const grid=picker.locator('.ether-sticker-grid');
+              assert.equal(await grid.getByRole('button').count(),18);
               await picker.getByRole('button',{name:'Мои стикеры',exact:true}).click();
               await visible(picker.getByText('Создать стикер',{exact:true}));
               await picker.getByRole('button',{name:'Коты эфира',exact:true}).click();
-              await picker.getByRole('button',{name:'Привет!',exact:true}).click();
-              await visible(page.locator('.chat-message').getByRole('img',{name:'Привет!',exact:true}));
-              assert.equal(sent?.stickerId,stockId);
+              await grid.getByRole('button',{name:'Думаю',exact:true}).click();
+              await visible(page.locator('.chat-message').getByRole('img',{name:'Думаю',exact:true}));
+
+              await stickerButton.click();
+              const chibiTab=picker.getByRole('button',{name:'Чиби эфира',exact:true});
+              await chibiTab.click();
+              assert.equal(await chibiTab.getAttribute('aria-pressed'),'true');
+              assert.equal(await grid.getByRole('button').count(),18);
+              assert.ok(await grid.evaluate(el=>el.scrollHeight>el.clientHeight),'the mobile sticker grid must scroll');
+              const last=grid.getByRole('button',{name:'Отлично!',exact:true});
+              await last.scrollIntoViewIfNeeded();
+              await last.locator('img').evaluate(img=>img.decode());
+              await noHorizontalOverflow(page);
+              await last.click();
+              await visible(page.locator('.chat-message').getByRole('img',{name:'Отлично!',exact:true}));
+              assert.deepEqual(sent.map(item=>item.stickerId),[catId,chibiId]);
               await noHorizontalOverflow(page);
             }finally{
               await page.unroute(profilePath);await page.unroute(messagePath);await page.unroute(stickerPath);
