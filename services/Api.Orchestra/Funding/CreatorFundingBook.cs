@@ -7,6 +7,8 @@ public sealed record CreatorGoalProgress(Guid Id,string Title,long Target,long C
 
 // Pure isolated accounting projection. A trusted caller must establish recipient identity
 // and verify settlement before invoking it. This is NOT a webhook or public API.
+public sealed record CreatorFundingSnapshot(CreatorGoal[] Goals,CreatorContribution[] Contributions,CreatorReturn[] Returns);
+
 public sealed class CreatorFundingBook(Guid owner)
 {
     private readonly object gate=new();
@@ -46,6 +48,19 @@ public sealed class CreatorFundingBook(Guid owner)
             returns.Add(key,e);return ImportResult.Added;
         }
     }
+    public CreatorFundingSnapshot Snapshot(){lock(gate)return new(goals.Values.ToArray(),contributions.Values.ToArray(),returns.Values.ToArray());}
+    public static CreatorFundingBook Restore(Guid owner,CreatorFundingSnapshot snapshot)
+    {
+        if(owner==Guid.Empty||snapshot is null||snapshot.Goals is null||snapshot.Contributions is null||snapshot.Returns is null||
+           snapshot.Goals.Length>100||(long)snapshot.Contributions.Length+snapshot.Returns.Length>10000)
+            throw new InvalidOperationException("Invalid creator funding snapshot");
+        var book=new CreatorFundingBook(owner);
+        foreach(var goal in snapshot.Goals)if(!book.AddGoal(goal))throw new InvalidOperationException("Invalid stored goal");
+        foreach(var row in snapshot.Contributions)if(book.Confirm(row)!=ImportResult.Added)throw new InvalidOperationException("Invalid stored contribution");
+        foreach(var row in snapshot.Returns)if(book.ConfirmReturn(row)!=ImportResult.Added)throw new InvalidOperationException("Invalid stored return");
+        return book;
+    }
+    public CreatorGoalProgress[] List(){lock(gate)return goals.Keys.Select(id=>Progress(id)!).ToArray();}
     public CreatorGoalProgress? Progress(Guid id)
     {
         lock(gate){
