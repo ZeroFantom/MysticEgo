@@ -10,7 +10,7 @@ namespace MysticEgo.Api.Orchestra.Controllers;
 
 [ApiController, Authorize(Policy = "operator"), Route("api/v1/collective")]
 public sealed class CollectiveController(
-    SocialService social, ISocialAccessPolicy access, ISoulService souls, IConfiguration config, NodeState state, CollectiveVoice voice, ILogger<CollectiveController> logger) : ControllerBase
+    SocialService social, ISocialAccessPolicy access, ISoulService souls, IConfiguration config, NodeState state, CollectiveVoice voice, ILogger<CollectiveController> logger, PlayerPrivacyService privacy) : ControllerBase
 {
     private Guid Actor()
     {
@@ -115,7 +115,7 @@ public sealed class CollectiveController(
     [HttpGet("people")]
     [ApiCapability("collective.search", "Найти игрока по никнейму или ID", "all")]
     public async Task<IActionResult> People([FromQuery] string? q, CancellationToken ct) =>
-        Ok((await social.FindPeople((q ?? "").Trim(), Actor(), ct)).Select(Card));
+        Ok((await social.FindPeople((q ?? "").Trim(), Actor(), ct)).Where(x=>x.Discoverable).Select(x=>new {x.Id,nickname=x.GameNickname}));
 
     // A minimal game card, not a disclosure of Auth credentials or private profile fields.
     [HttpGet("players/{id:guid}"),SkipTool,ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
@@ -125,15 +125,17 @@ public sealed class CollectiveController(
         if(id==Guid.Empty)return NotFound();
         var profile=await social.FindProfile(id.ToString(),ct);
         if(profile is null||profile.AccountId!=id)return NotFound();
-        if(actor!=id&&!profile.Discoverable){
-            var a=actor.ToString();var b=id.ToString();
-            var contacts=(FriendRequest[])await social.Friends(a,ct);
-            if(!contacts.Any(x=>x.Status=="accepted"&&((x.Sender==a&&x.Recipient==b)||(x.Sender==b&&x.Recipient==a))))return NotFound();
+        var p=await privacy.Settings(id,ct);
+        var friend=actor!=id&&await privacy.Friends(actor,id,ct);
+        if(!PlayerPrivacyService.Granted(p,actor,friend,DateTimeOffset.UtcNow)){
+            if(!friend&&!profile.Discoverable)return NotFound();
+            var pending=p.Permissions.Any(x=>x.Requester==actor&&x.State=="pending"&&x.ExpiresAt>DateTimeOffset.UtcNow);
+            return Ok(new {id,allowed=false,canRequest=p.AllowRequests&&!pending,pending});
         }
-        var soul=await souls.Get(id.ToString(),ct);
+        var soul=p.ShowProgress||actor==id?await souls.Get(id.ToString(),ct):null;
         var progress=soul is null?null:GameProgress.Calculate(soul);
-        return Ok(new {id, nickname=profile.GameNickname,displayName=profile.DisplayName,
-            rank=progress?.Rank,level=progress?.Level});
+        return Ok(new {id,allowed=true,nickname=profile.GameNickname,displayName=p.ShowDisplayName||actor==id?profile.DisplayName:null,
+            rank=progress?.Rank,level=progress?.Level, tags=(p.ShowTags||actor==id?p.Tags.Where(x=>x.Approved).Select(x=>x.Text):Enumerable.Empty<string>()).Distinct().ToArray(),canSuggest=friend});
     }
 
     [HttpGet("contacts")]
@@ -150,7 +152,7 @@ public sealed class CollectiveController(
             var partner = await social.FindProfile(friend.Sender == id ? friend.Recipient : friend.Sender, ct);
             if (partner is not null) contacts.Add(new
             {
-                friend.Id, friend.Status, incoming = friend.Recipient == id, person = Card(partner),
+                friend.Id, friend.Status, incoming = friend.Recipient == id, person = friend.Status == "accepted" ? Card(partner) : new {partner.Id,nickname=partner.GameNickname},
                 last = friend.Status == "accepted" && latest.TryGetValue(partner.Id.ToString(), out var message)
                     ? new { message.Text, message.At, message.StickerId, voice = message.VoiceMime is not null, mine = message.Sender == id }
                     : null
