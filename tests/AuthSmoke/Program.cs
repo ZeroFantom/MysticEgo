@@ -34,6 +34,13 @@ try
     if(verified?.Identity?.IsAuthenticated!=true || !verified.HasClaim("permission","node.command"))throw new Exception("JWT RSA access token validation failed");
     if(verified?.FindFirst("mystic_session")?.Value!=sid.ToString("D"))throw new Exception("Missing stable session claim");
     if(expires<=DateTime.UtcNow)throw new Exception("JWT has an invalid expiry");
+    var verifyOnly=new JwtTokenService(new JwtOptions{Issuer=options.Issuer,Audience=options.Audience,PublicKeyPath=options.PublicKeyPath});
+    if(verifyOnly.ValidateToken(jwt)?.FindFirst("mystic_session")?.Value!=sid.ToString("D"))
+        throw new Exception("Separate verifier requires private key");
+    var wrongAudience=new JwtTokenService(new JwtOptions{Issuer=options.Issuer,Audience="different-service",PublicKeyPath=options.PublicKeyPath});
+    var wrongIssuer=new JwtTokenService(new JwtOptions{Issuer="different-realm",Audience=options.Audience,PublicKeyPath=options.PublicKeyPath});
+    if(wrongAudience.ValidateToken(jwt)!=null||wrongIssuer.ValidateToken(jwt)!=null)
+        throw new Exception("JWT issuer/audience isolation failed");
     var deviceSecret=Convert.ToHexString(RandomNumberGenerator.GetBytes(40));
     var hash=BCrypt.Net.BCrypt.HashPassword(deviceSecret);
     if(!BCrypt.Net.BCrypt.Verify(deviceSecret,hash) || BCrypt.Net.BCrypt.Verify("invalid",hash))throw new Exception("Device secret hashing failed");
