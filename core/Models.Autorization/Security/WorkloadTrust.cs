@@ -17,6 +17,8 @@ public sealed class WorkloadGrant
     public string PublicKeyPath {get;set;}="";
     public string Audience {get;set;}="";
     public string[] Scopes {get;set;}=[];
+    public long KeyRevision {get;set;}
+    public bool KeyRevoked {get;set;}
 }
 
 public sealed record WorkloadProof(Guid IdentityId,Guid Nonce,long IssuedUnix,string Audience,string Scope,string Signature);
@@ -26,7 +28,7 @@ public sealed record WorkloadAccess(string AccessToken,DateTime ExpiresAt);
 /// Issued access tokens are short-lived bearers, not sender-constrained tokens.</summary>
 public sealed class WorkloadTrust
 {
-    private sealed record Grant(RSAParameters Key,string Audience,HashSet<string> Scopes);
+    private sealed record Grant(RSAParameters Key,string KeyId,string Audience,HashSet<string> Scopes,long Revision,bool Revoked);
     private readonly Dictionary<Guid,Grant> grants=new();
     private readonly JwtOptions jwt;
 
@@ -45,16 +47,52 @@ public sealed class WorkloadTrust
             if(grants.Count>=256||item.IdentityId==Guid.Empty||!AudienceValid(item.Audience)||
                 string.Equals(item.Audience,jwt.Audience,StringComparison.Ordinal)||
                 !Path.IsPathFullyQualified(item.PublicKeyPath)||item.Scopes is null||
-                item.Scopes.Length is <1 or >16||item.Scopes.Any(x=>!Label(x,80)))
+                item.Scopes.Length is <1 or >16||item.Scopes.Any(x=>!Label(x,80))||
+                item.KeyRevision<0||item.KeyRevoked&&item.KeyRevision==0)
                 throw new InvalidOperationException("Invalid workload grant");
             var key=JwtSigningKeys.ParsePublic(File.ReadAllText(item.PublicKeyPath));
-            if(!fingerprints.Add(key.KeyId)||!grants.TryAdd(item.IdentityId,new(key.Parameters,item.Audience,
-                new HashSet<string>(item.Scopes,StringComparer.Ordinal))))
+            if(!fingerprints.Add(key.KeyId)||!grants.TryAdd(item.IdentityId,new(key.Parameters,key.KeyId,item.Audience,
+                new HashSet<string>(item.Scopes,StringComparer.Ordinal),item.KeyRevision,item.KeyRevoked)))
                 throw new InvalidOperationException("Duplicate workload identity or public key");
             if(signingKeys.Contains(key.KeyId))
                 throw new InvalidOperationException("Workload and Auth signing keys must differ");
         }
         if(grants.Count==0)throw new InvalidOperationException("Workload grants are empty");
+    }
+
+    // Only an explicitly authorized local provisioning run calls this method.
+    // Normal replicas read persisted state and cannot silently re-register a retired key.
+    public async Task ApplyKeyRevisionsAsync(AuthDbContext db,CancellationToken ct)
+    {
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        foreach(var (id,grant) in grants.Where(x=>x.Value.Revision>0).OrderBy(x=>x.Key))
+        {
+            if(grant.Revision==1&&!grant.Revoked)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO workload_key_states ("IdentityId","Revision","KeyId","Revoked")
+                    SELECT {id},{grant.Revision},{grant.KeyId},{false}
+                    WHERE EXISTS (SELECT 1 FROM managed_identities WHERE "Id"={id} AND "Enabled"={true})
+                    ON CONFLICT ("IdentityId") DO NOTHING
+                    """,ct);
+            }
+            else if(grant.Revision>1)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE workload_key_states
+                    SET "Revision"={grant.Revision},"KeyId"={grant.KeyId},"Revoked"={grant.Revoked}
+                    WHERE "IdentityId"={id} AND "Revision"={grant.Revision-1}
+                      AND (("KeyId"={grant.KeyId} AND "Revoked"={false} AND {grant.Revoked}={true})
+                        OR ("KeyId"<>{grant.KeyId} AND {grant.Revoked}={false}))
+                      AND EXISTS (SELECT 1 FROM managed_identities WHERE "Id"={id} AND "Enabled"={true})
+                    """,ct);
+            }
+            var state=await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
+                .SingleOrDefaultAsync(x=>x.IdentityId==id,ct);
+            if(state is null||state.Revision!=grant.Revision||state.KeyId!=grant.KeyId||state.Revoked!=grant.Revoked)
+                throw new InvalidOperationException("Workload key revision conflict");
+        }
+        await tx.CommitAsync(ct);
     }
 
     private static bool Label(string? s,int max)=>s is {Length:>0}&&s.Length<=max&&
@@ -71,7 +109,7 @@ public sealed class WorkloadTrust
     public async Task<WorkloadAccess?> ExchangeAsync(AuthDbContext db,WorkloadProof proof,DateTimeOffset now,CancellationToken ct)
     {
         if(proof.IdentityId==Guid.Empty||proof.Nonce==Guid.Empty||!grants.TryGetValue(proof.IdentityId,out var grant)||
-            proof.Audience!=grant.Audience||proof.Scope is null||!grant.Scopes.Contains(proof.Scope)||
+            grant.Revoked||proof.Audience!=grant.Audience||proof.Scope is null||!grant.Scopes.Contains(proof.Scope)||
             proof.IssuedUnix<now.ToUnixTimeSeconds()-30||proof.IssuedUnix>now.ToUnixTimeSeconds()+30||
             proof.Signature is not {Length:>0 and <=4096})return null;
         try
@@ -91,6 +129,10 @@ public sealed class WorkloadTrust
             INSERT INTO workload_proof_receipts ("IdentityId","Nonce","ExpiresUtc")
             SELECT {proof.IdentityId},{proof.Nonce},{receiptExpiry}
             WHERE EXISTS (SELECT 1 FROM managed_identities WHERE "Id"={proof.IdentityId} AND "Enabled"={true})
+              AND (({grant.Revision}=0 AND NOT EXISTS
+                  (SELECT 1 FROM workload_key_states WHERE "IdentityId"={proof.IdentityId}))
+                OR EXISTS (SELECT 1 FROM workload_key_states WHERE "IdentityId"={proof.IdentityId}
+                    AND "Revision"={grant.Revision} AND "KeyId"={grant.KeyId} AND "Revoked"={false}))
             ON CONFLICT ("IdentityId","Nonce") DO NOTHING
             """,ct);
         if(inserted!=1)return null;
