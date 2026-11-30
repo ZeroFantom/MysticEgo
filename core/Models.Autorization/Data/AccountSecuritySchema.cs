@@ -39,6 +39,16 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS mfa_login_challenges (
+                "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
+                "FactorId" {guid} NOT NULL,
+                "ChallengeHash" varchar(64) NOT NULL,
+                "CredentialFingerprint" varchar(64) NOT NULL,
+                "ExpiresUtc" {timestamp} NOT NULL,
+                "Attempts" INTEGER NOT NULL,
+                "Consumed" {boolean} NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_mfa_login_challenges_ChallengeHash" ON mfa_login_challenges ("ChallengeHash");
             CREATE TABLE IF NOT EXISTS account_totp_factors (
                 "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
                 "FactorId" {guid} NOT NULL,
