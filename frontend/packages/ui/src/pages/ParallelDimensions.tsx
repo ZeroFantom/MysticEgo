@@ -2,23 +2,25 @@ import {useState,useEffect} from 'react';
 import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 import {DimensionScene,type ScenePeer} from '../avatar/DimensionScene';
+import {SceneStudio} from '../avatar/SceneStudio';
+import {defaultEnvironment,themeNames,type Environment} from '../avatar/dimensionEnvironment';
 import {Link} from 'react-router-dom';
 type Summary={id:string;name:string;invitation:boolean;members:number;expires:string;permanent?:boolean};
-type Room={id:string;name:string;owner:boolean;expires:string;permanent?:boolean;members:ScenePeer[];messages:{id:string;sender:string;text:string;at:string}[]};
+type Room={id:string;name:string;owner:boolean;expires:string;permanent?:boolean;environment?:Environment;members:ScenePeer[];messages:{id:string;sender:string;text:string;at:string}[]};
 type Contact={status:string;person:{id:string;nickname:string}};
 const root='/collective/dimensions';
 export function ParallelDimensions(){
  const {api,preferenceScope}=useApp();
- const list=useRemote(()=>api.request<{enabled:boolean;permanentAvailable?:boolean;rooms:Summary[]}>(root),[api,preferenceScope],3000,true);
+ const list=useRemote(()=>api.request<{enabled:boolean;permanentAvailable?:boolean;sceneStudioAvailable?:boolean;rooms:Summary[]}>(root),[api,preferenceScope],3000,true);
  const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts'),[api,preferenceScope]);
  const me=useRemote(()=>api.request<{game:{id:string}}>('/collective/me'),[api,preferenceScope]);
  const [selected,setSelected]=useState(''),[name,setName]=useState(''),[friends,setFriends]=useState<string[]>([]),[text,setText]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
- const [scene,setScene]=useState(false),[invite,setInvite]=useState(''),[permanent,setPermanent]=useState(false);
+ const [scene,setScene]=useState(false),[invite,setInvite]=useState(''),[permanent,setPermanent]=useState(false),[editing,setEditing]=useState(false);
  const room=useRemote(()=>selected?api.request<Room>(root+'/'+selected):Promise.resolve(null),[api,preferenceScope,selected],1200,true);
  const active=!room.error&&room.value?.id===selected&&Date.parse(room.value.expires)>Date.now()?room.value:null;
  const mine=active?.members.find(p=>p.id===me.value?.game.id);
- useEffect(()=>{setText('');setScene(false);setInvite('')},[selected,preferenceScope]);
+ useEffect(()=>{setText('');setScene(false);setInvite('');setEditing(false)},[selected,preferenceScope]);
  async function act(path:string,body?:unknown,after?:(data:unknown)=>void){
   if(busy)return;setBusy(true);setError('');
   try{const result=await api.request(root+path,{method:'POST',...(body===undefined?{}:{body:JSON.stringify(body)})});after?.(result);list.reload();room.reload()}
@@ -60,7 +62,9 @@ export function ParallelDimensions(){
    <form className="stack" onSubmit={e=>{e.preventDefault();void act('/'+active.id+'/message',{text},()=>setText(''))}}><label>Сообщение<input value={text} maxLength={500} onChange={e=>setText(e.target.value)}/></label><button className="btn" disabled={busy||!text.trim()}>Отправить</button></form>
   </Panel>
   <Panel title="Сцена измерения" aside={<button className="btn secondary" onClick={()=>setScene(x=>!x)}>{scene?'Свернуть':'Открыть 3D'}</button>}>
-   {scene&&<DimensionScene peers={active.members}/>}
+   <p>{themeNames[(active.environment??defaultEnvironment).theme]}</p>
+   {active.owner&&list.value.sceneStudioAvailable&&<button className="btn secondary" disabled={busy} onClick={()=>{setScene(false);setEditing(x=>!x)}}>{editing?'Закрыть редактор':'Scene Studio · Настроить окружение'}</button>}
+   {editing&&active.owner&&list.value.sceneStudioAvailable?<SceneStudio key={active.id} environment={active.environment??defaultEnvironment} peers={active.members} busy={busy} onCancel={()=>setEditing(false)} onSave={draft=>void act('/'+active.id+'/environment',draft,()=>{setEditing(false);setScene(true)})}/>:scene&&<DimensionScene key={active.id} peers={active.members} environment={active.environment}/>} 
    {mine&&<div className="stack">
     <div className="row-actions">{[[-.6,0,'Влево'],[0,-.6,'Вперёд'],[0,.6,'Назад'],[.6,0,'Вправо']].map(([x,z,label])=><button key={label} className="btn secondary" disabled={busy} onClick={()=>move(Number(x),Number(z))}>{label}</button>)}<button className="btn secondary" disabled={busy} onClick={()=>move(0,0,(mine.yaw+45)%360)}>Повернуться</button></div>
     <label>VRM Scout<select value={mine.palette} disabled={busy} onChange={e=>move(0,0,undefined,e.target.value as ScenePeer['palette'])}><option value="violet">Лавандовый</option><option value="scout">Эфирный</option><option value="amber">Янтарный</option></select></label>
