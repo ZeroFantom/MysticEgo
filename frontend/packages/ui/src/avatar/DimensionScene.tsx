@@ -4,7 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {VRMLoaderPlugin,VRMUtils,type VRM} from '@pixiv/three-vrm';
 import {createStarterVrm} from './createStarterVrm';
 import {createDecor,disposeDecor,defaultEnvironment,themes,type Environment} from './dimensionEnvironment';
-export type ScenePeer={id:string;name:string;x:number;z:number;yaw:number;palette:'scout'|'violet'|'amber'};
+export type ScenePeer={id:string;name:string;x:number;z:number;yaw:number;palette:'scout'|'violet'|'amber';seatId?:string|null};
 /** Shared scene, one renderer. Only locally generated licensed Scout VRMs; never fetch peer URLs. */
 export function DimensionScene({peers,environment=defaultEnvironment}:{peers:ScenePeer[];environment?:Environment}){
  const host=useRef<HTMLDivElement>(null),latest=useRef(peers);latest.current=peers;
@@ -61,12 +61,14 @@ export function DimensionScene({peers,environment=defaultEnvironment}:{peers:Sce
    for(const p of current){
     const a=actors.get(p.id);
     if(!a||a.palette!==p.palette){if(!loading.has(p.id))void load(p);continue}
-    const target=new THREE.Vector3(p.x,0,p.z);
+    const target=new THREE.Vector3(p.x,p.seatId?-.4:0,p.z);
     const moving=a.model.scene.position.distanceTo(target)>.08;
     a.model.scene.position.lerp(target,reduce?1:1-Math.exp(-8*dt));
     a.model.scene.rotation.y=p.yaw*Math.PI/180;
     const l=a.model.humanoid.getNormalizedBoneNode('leftUpperLeg'),r=a.model.humanoid.getNormalizedBoneNode('rightUpperLeg');
-    if(l&&r){const swing=moving&&!reduce?Math.sin(now*.012)*.35:0;l.rotation.x=swing;r.rotation.x=-swing}
+    if(l&&r){const swing=moving&&!reduce?Math.sin(now*.012)*.35:0;l.rotation.x=p.seatId?-Math.PI/2:swing;r.rotation.x=p.seatId?-Math.PI/2:-swing}
+    const lk=a.model.humanoid.getNormalizedBoneNode('leftLowerLeg'),rk=a.model.humanoid.getNormalizedBoneNode('rightLowerLeg');
+    if(lk&&rk){lk.rotation.x=p.seatId?Math.PI/2:0;rk.rotation.x=p.seatId?Math.PI/2:0}
     a.model.update(dt);
    }
    renderer.render(scene,camera);
