@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -128,6 +129,8 @@ internal static class TotpSmoke
             return await Service(db).CompleteMfaLoginAsync(challenge,code,context,protection,t,null,null,default);
         }
         void Require(bool ok,string message){if(!ok)throw new Exception(message);}
+        await using(var db=new AuthDbContext(options))
+            Require(await Service(db).LoginAsync(user.Login,password,null,null,default)==null,"Password-only login bypassed MFA");
         Require(await Begin(now,"wrong-password")==null,"Wrong password created MFA challenge");
         var challenge=await Begin(now)??throw new Exception("MFA challenge not issued");
         Require(await Begin(now)==null,"Challenge replaced within attempt window");
@@ -148,11 +151,52 @@ internal static class TotpSmoke
         Require(await Complete(challenge,Code(now),now)==null,"Consumed challenge reused");
         await using(var db=new AuthDbContext(options))
             Require(await db.RefreshTokens.CountAsync(x=>x.UserId==user.Id)==1,"MFA session count incorrect");
+        var issued=completed.Single(x=>x!=null)!;
+        var principal=jwt.ValidateToken(issued.AccessToken)??throw new Exception("MFA token invalid");
+        var legacy=jwt.ValidateToken(jwt.GenerateAccessToken(user,[]).Token)??throw new Exception("Legacy fixture token invalid");
+        var staleRaw="stale-fixture-"+Guid.NewGuid().ToString("N");
+        var staleHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(staleRaw)));
+        var staleSid=Guid.NewGuid();
+        var verifier=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
+        var proof=DesktopPairing.Hash(verifier);
+        await using(var db=new AuthDbContext(options))
+        {
+            Require(await AccountSessionState.IsActiveAsync(db,principal,DateTime.UtcNow,default),"MFA session not active");
+            Require(!await AccountSessionState.IsActiveAsync(db,legacy,DateTime.UtcNow,default),"Legacy session accepted");
+            var persisted=await db.RefreshTokens.SingleAsync(x=>x.UserId==user.Id);
+            Require(persisted.MfaFactorId==factor.FactorId,"MFA assurance not persisted");
+            db.RefreshTokens.Add(new RefreshToken{UserId=user.Id,SessionId=staleSid,Token=staleHash,ExpiresAt=DateTime.UtcNow.AddDays(1)});
+            await db.SaveChangesAsync();
+            var stale=jwt.ValidateToken(jwt.GenerateAccessToken(user,[],sessionId:staleSid).Token)!;
+            Require(!await AccountSessionState.IsActiveAsync(db,stale,DateTime.UtcNow,default),"Unassured session accepted");
+            Require(await Service(db).ApproveDesktopAsync(issued.RefreshToken,proof,default)==null,"MFA account approved unsupported desktop handoff");
+            Require(await Service(db).RefreshAsync(staleRaw,null,null,default)==null,"Unassured refresh bypassed MFA");
+        }
+        var grant=pairing.Create(user.Id,staleHash,proof,DateTimeOffset.UtcNow)??throw new Exception("Desktop fixture grant unavailable");
+        await using(var db=new AuthDbContext(options))
+            Require(await Service(db).RedeemDesktopAsync(grant,verifier,null,null,default)==null,"Old desktop grant bypassed MFA");
+        AuthResponse renewed;
+        await using(var db=new AuthDbContext(options))
+            renewed=await Service(db).RefreshAsync(issued.RefreshToken,null,null,default)??throw new Exception("Assured refresh denied");
+        await using(var db=new AuthDbContext(options))
+        {
+            var refreshed=jwt.ValidateToken(renewed.AccessToken)!;
+            Require(await AccountSessionState.IsActiveAsync(db,refreshed,DateTime.UtcNow,default),"Assurance lost on refresh");
+        }
+
         now=now.AddMinutes(6);
         challenge=await Begin(now)??throw new Exception("Second MFA window unavailable");
         await using(var db=new AuthDbContext(options))
             await db.Users.Where(x=>x.Id==user.Id).ExecuteUpdateAsync(set=>set.SetProperty(x=>x.PasswordHash,hasher.Hash("new-fixture-password")));
         Require(await Complete(challenge,Code(now),now)==null,"Password change did not invalidate challenge");
+        await using(var db=new AuthDbContext(options))
+        {
+            await db.Set<AccountTotpFactor>().Where(x=>x.UserId==user.Id).ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false),default);
+            Require(await Service(db).LoginAsync(user.Login,"new-fixture-password",null,null,default)==null,"Retirement downgraded account to password only");
+            Require(await Service(db).RefreshAsync(renewed.RefreshToken,null,null,default)==null,"Retired factor refresh accepted");
+            Require(!await AccountSessionState.IsActiveAsync(db,jwt.ValidateToken(renewed.AccessToken)!,DateTime.UtcNow,default),"Retired factor session active");
+        }
+        Console.WriteLine("MFA session policy smoke passed (password bypass, unassured refresh, desktop grant, assured rotation and retirement)");
         Console.WriteLine("MFA challenge smoke passed (password proof, budget, expiry, concurrent completion and credential change)");
     }
     private static async Task EnrollmentProvider(DbContextOptions<AuthDbContext> options)
