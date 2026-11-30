@@ -81,6 +81,7 @@ function GitHubConnection({onChange}:{onChange:()=>void}){
     finally{setBusy(false);}
   }
   if(!connection.value)return null;
+  if(connection.value.source==='github-app-configured')return <details className="panel github-connection"><summary>GitHub App</summary><p>Служебная связь настроена на сервере. Краткоживущие учётные данные выпускаются автоматически для чтения репозитория; доступность проверяется при загрузке релизов.</p><p className="footnote">Личный GitHub подключается отдельно на странице команды разработки. Системный updater пока использует свой существующий канал.</p></details>;
   return <details className="panel github-connection" open={connection.value.connected?undefined:true}><summary>Доступ к GitHub</summary>
     <p>{connection.value.connected?'Токен подключён':'Токен не подключён'}</p>
     <form className="stack" onSubmit={e=>{e.preventDefault();void update('POST');}}>
