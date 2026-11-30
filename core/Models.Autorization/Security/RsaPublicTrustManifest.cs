@@ -20,7 +20,7 @@ public sealed class RsaPublicTrustManifest
     private long generation;
     private byte[]? digest;
     private Snapshot? current;
-    private sealed record Snapshot(long Generation,byte[] Digest,Dictionary<string,SecurityKey> Keys,SecurityKey? Legacy);
+    internal sealed record Snapshot(long Generation,byte[] Digest,Dictionary<string,SecurityKey> Keys,SecurityKey? Legacy);
 
     public RsaPublicTrustManifest(string path,TimeProvider? clock=null)
     {
@@ -39,6 +39,12 @@ public sealed class RsaPublicTrustManifest
         var data=new byte[(int)file.Length];
         file.ReadExactly(data);
         if(file.ReadByte()!=-1)throw new InvalidOperationException("Trust manifest changed while reading");
+        return Parse(data);
+    }
+
+    internal static Snapshot Parse(byte[] data)
+    {
+        if(data.Length is <=0 or >MaxBytes)throw new InvalidOperationException("Invalid trust manifest size");
         using var json=JsonDocument.Parse(data,new JsonDocumentOptions{MaxDepth=4});
         var root=json.RootElement;
         if(root.ValueKind!=JsonValueKind.Object)throw new InvalidOperationException("Invalid trust manifest");
