@@ -87,3 +87,7 @@ For Google, register a web OAuth client and set ExternalIdentity__Google__Enable
 Use a protected deployment secret store, persistent shared Data Protection keys, exact callback allowlists and redacted request logging. Keep each provider disabled until registered-app end-to-end acceptance, member revocation checks, PostgreSQL integration tests and verified account identity display have passed. Do not paste client secrets into a chat or commit them. The owner must configure provider credentials; the repository connector cannot create external OAuth applications.
 
 References: https://developers.google.com/identity/openid-connect/openid-connect and https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps .
+
+## Глобальный аккаунт официальной федерации
+
+Внешние OAuth/бот-привязки относятся к одному глобальному игроку в целевой архитектуре. Локальные права владельцев студий и служебные GitHub/Timeweb connections не следуют за глобальным аккаунтом. Существующие маршруты ещё не реализуют межстудийную авторизацию; см. [Audit Federation](audit-federation.md) для миграции, issuer, audience и разделения ACL.

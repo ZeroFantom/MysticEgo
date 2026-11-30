@@ -316,7 +316,7 @@ async function assertModalCentered(locator,viewport){
               assert.equal(await work.getAttribute('aria-expanded'),'false');
               await work.click();
               assert.equal(await system.getAttribute('aria-expanded'),'false');
-              await visible(workspace.getByRole('link',{name:'Обзор',exact:true}));
+              await visible(workspace.getByRole('link',{name:role==='audit'?'Главная':'Обзор',exact:true}));
               await work.press('Enter');
               assert.equal(await work.getAttribute('aria-expanded'),'false');
               await page.keyboard.press('Escape');
@@ -383,6 +383,7 @@ async function assertModalCentered(locator,viewport){
             await check(page,prefix+'-overview',async()=>{
               await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
               await visible(page.locator('.dashboard-hero'));
+              if(role==='audit'){await visible(page.getByRole('link',{name:'Открыть игровой профиль',exact:true}));await visible(page.getByRole('link',{name:'Открыть коллектив',exact:true}));await visible(page.getByRole('link',{name:'Открыть VRM Studio',exact:true}));}
               if(['orchestra','global','local'].includes(role))await visible(page.locator('.dashboard-network .network-card').first());
               if(role==='orchestra')await visible(page.locator('.dashboard-monitor-grid .chart-gap-bridge').first());
               for(const [theme,style] of combinations){

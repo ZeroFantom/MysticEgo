@@ -42,6 +42,7 @@ import {Deployment,OrganizationRequests} from '../pages/Deployment';
 import {Overview} from '../pages/Overview';
 import {AgentList,AgentDetails} from '../pages/Agents';
 import {Audit} from '../pages/Audit';
+import {AuditHome} from '../pages/AuditHome';
 import {AgentSystem} from '../pages/AgentSystem';
 import {AccountSecurity} from '../pages/AccountSecurity';
 import {Settings,initPalette,ThemeToggle,applyAccountAppearance} from '../pages/Settings';
@@ -82,7 +83,7 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
   const manager=['orchestra','global','local'].includes(mode);
   return [
     {name:'Рабочая область',items:[
-      {to:'/',label:'Обзор',icon:LayoutDashboard},
+      {to:'/',label:mode==='audit'?'Главная':'Обзор',icon:LayoutDashboard},
       ...(manager?[{to:'/nodes',label:'Бизнес-граф',icon:Network}]:[]),
       ...(manager||device?[
         {to:'/commands',label:'Быстрые команды',icon:Sparkles},
@@ -261,7 +262,7 @@ function Workspace({logout}:{logout:()=>void}){
         <div className="top-actions"><InterfaceControl/><MaintenanceNotices enabled={mode==='orchestra'&&developer.value?.owner===true}/><ThemeToggle scope={preferenceScope}/><AccountMenu logout={logout}/><NotificationsFloat/></div>
       </header>
       <main className="content"><DeviceActions key={preferenceScope}/>{android&&pathname==='/'&&<section className="mobile-home-hero"><span>MYSTICEGO / MOBILE</span><h1>{t('Личное пространство')}</h1><p>{t('Ваши устройства, коллектив и персональный ассистент.')}</p><Link to="/assistant" className="btn"><Sparkles size={17}/>{t('Ассистент')}</Link></section>}<AnimatedArea><Routes>
-        <Route path="/" element={mode==='orchestra'||mode==='global'||mode==='local'?<OrchestraOverview/>:mode==='audit'?<OrganizationRequests overview/>:<Overview/>}/>
+        <Route path="/" element={mode==='orchestra'||mode==='global'||mode==='local'?<OrchestraOverview/>:mode==='audit'?<AuditHome/>:<Overview/>}/>
         {['audit','orchestra'].includes(mode)&&<Route path="/development-team" element={<DevelopmentTeam/>}/>}
         {mode==='orchestra'&&<Route path="/development-workspace" element={cloudDownloads?<DevelopmentWorkspace/>:<p>{t('Development team access required.')}</p>}/>}
         {mode==='orchestra'&&<Route path="/model-workers" element={<Navigate to="/assistant?tab=models" replace/>}/>}
@@ -275,6 +276,7 @@ function Workspace({logout}:{logout:()=>void}){
         {mode==='orchestra'&&<Route path="/orchestra-update" element={<ProjectBranches/>}/>}
         <Route path="/collective" element={<Collective/>}/>
         {mode==='audit'&&<Route path="/organizations" element={<OrganizationRequests/>}/>}
+        {mode==='audit'&&<Route path="/organizations/overview" element={<OrganizationRequests overview/>}/>}
         <Route path="/nodes" element={<NetworkPage/>}/>
         <Route path="/setup" element={<Deployment/>}/>
         <Route path="/commands" element={<CommandCenter/>}/>

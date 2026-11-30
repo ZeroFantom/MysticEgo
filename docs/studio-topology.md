@@ -4,13 +4,13 @@ Status: local identity declaration, fail-closed startup guard, owner-managed can
 
 ## Domain boundaries
 
-A Studio is a sovereign administration and data domain, not the name of a repository or a single VPS. StudioId is immutable and generated independently for each new studio. It owns Auth namespace, policies, users, roles, World, assets, budgets, service connections and release policy. A studio may be independent even when using unmodified upstream releases. A fork is not proof of either trust or cluster membership.
+A Studio is a sovereign administration and data domain, not the name of a repository or a single VPS. StudioId is immutable and generated independently for each new studio. It owns local administrative Auth/ACL, policies, roles, studio resources, assets, budgets, service connections and release policy. Official federation members share global player identities and a common game; independent administration does not imply separate player registration. See [Audit federation](audit-federation.md). A studio may be independent even when using unmodified upstream releases. A fork is not proof of either trust or cluster membership.
 
 An Orchestra instance has a unique InstanceId (matches the local node ID). A replica belongs to the same StudioId and has a binding to that studio's PrimaryInstanceId. It is subordinate to the studio authority and may not create its own rules, owners, registration namespace, cloud accounts or release source. A separately administered Orchestra is the primary of its own studio, even if its owner happens to own another studio too.
 
 | Entity | Identity | Authority |
 | --- | --- | --- |
-| Studio | StudioId | Own users, rules, roles, keys, budget, release policy |
+| Studio | StudioId | Local memberships, rules, roles, keys, budget, release policy |
 | Primary Orchestra | StudioId + InstanceId | Current elected authoritative writer; studio policy |
 | Replica Orchestra | Same StudioId, different InstanceId | Scoped cluster membership; follows studio authority |
 | Independent studio | Different StudioId and primary | Own authority, no inherited permissions |
@@ -99,7 +99,7 @@ Use shared/replicated transactional DB, durable idempotent jobs, replicated asse
 
 ## Target: independent studio federation
 
-Distinct StudioIds, issuers, signing keys and role namespaces. Two owners independently approve peer linkage and selected scopes; revocation is unilateral. No parent-child relationship. Same owner in two studios still authenticates to each independently. Federation may share consented profile assertions, licensed asset catalogs/models/animations, bounded compute or world events. Federated user key is (issuer/studio, subject); no password transfer or implicit account merging, no import of remote administrator roles, no uncontrolled cross-studio write. Foreign assets preserve provenance, rights and revocation; no disallowed VRoid Hub model export. A foreign GPU may serve a scoped workload but does not become an Orchestra replica or gain access to the main database. A foreign studio cannot change another studio's release policy, balance or administrative rights.
+Distinct StudioIds, administrative issuers, signing keys and role namespaces. Two owners independently approve peer linkage and selected scopes; revocation is unilateral. No parent-child relationship. Official federation admission is an additional gate. All admitted studios use one global player identity (trusted federation issuer + GlobalUserId); local memberships and administrator permissions remain independent. No separate registration for a player in each official studio. Isolated deployments and legacy identities use (issuer, subject) until explicitly migrated; no password transfer or implicit account merging, no import of remote administrator roles, no uncontrolled cross-studio write. Federation may share consented profiles, licensed assets, bounded compute and authorized events in the common world. Foreign assets preserve provenance, rights and revocation; no disallowed VRoid Hub model export. A foreign GPU may serve a scoped workload but does not become an Orchestra replica or gain access to the main database. A foreign studio cannot change another studio's release policy, balance or administrative rights.
 
 ## Acceptance gates
 
