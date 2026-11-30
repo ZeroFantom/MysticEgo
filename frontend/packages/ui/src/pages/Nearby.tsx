@@ -1,10 +1,11 @@
 import {useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {useApp,useRemote} from '../app/context';
+import {DimensionScene,type ScenePeer} from '../avatar/DimensionScene';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 import {Wifi,ShieldCheck,UsersRound} from 'lucide-react';
 type Message={id:string;alias:string;text:string;at:string;nickname?:string|null};
-type Room={kind:'public'|'private'|'corporate';label:string;alias:string;expires:string;participants:number;revealed:boolean;messages:Message[]};
+type Room={kind:'public'|'private'|'corporate';label:string;alias:string;expires:string;participants:number;revealed:boolean;messages:Message[];scene:ScenePeer[]};
 type Status={available:boolean;enabled:boolean;room?:Room|null};
 const root='/collective/nearby';
 const kinds={public:'Публичный',private:'Частный',corporate:'Корпоративный'};
@@ -12,13 +13,19 @@ export function Nearby(){
  const {api,preferenceScope}=useApp();
  const remote=useRemote(()=>api.request<Status>(root),[api,preferenceScope],3000,true);
  const [text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
+ const [showScene,setShowScene]=useState(false);
  const value=remote.error?null:remote.value;
  const room=value?.room&&Date.parse(value.room.expires)>Date.now()?value.room:null;
- useEffect(()=>{setText('');setConfirm(false)},[room?.alias]);
+ useEffect(()=>{setText('');setConfirm(false);setShowScene(false)},[room?.alias]);
  async function act(path:string,body:unknown){
   if(busy)return;setBusy(true);setError('');
   try{await api.request(root+'/'+path,{method:'POST',body:JSON.stringify(body)});if(path==='message')setText('');setConfirm(false);remote.reload()}
   catch(e){setError(String(e))}finally{setBusy(false)}
+ }
+ const mine=room?.scene.find(p=>p.id===room.alias);
+ function move(dx:number,dz:number,turn=false,palette?:ScenePeer['palette']){
+  if(!room||!mine)return;
+  void act('pose',{alias:room.alias,x:Math.max(-5,Math.min(5,mine.x+dx)),z:Math.max(-5,Math.min(5,mine.z+dz)),yaw:turn?(mine.yaw+45)%360:mine.yaw,palette:palette??mine.palette});
  }
  return <>
   <Header title="Пространственный разлом" description="Временное пересечение реального и игрового пространства."/>
@@ -36,6 +43,12 @@ export function Nearby(){
     <Link className="btn secondary" to="/profile">Мой профиль</Link>
    </div>
    {confirm&&!room.revealed&&<div className="panel stack"><strong>Показать игровой никнейм участникам этой комнаты?</strong><p>Только никнейм, не телефон, ФИО, ID или ссылка на профиль. Можно снова скрыть, но участники могут запомнить увиденное.</p><button className="btn" disabled={busy} onClick={()=>void act('identity',{alias:room.alias,revealNickname:true})}>Показать никнейм</button><button className="btn secondary" onClick={()=>setConfirm(false)}>Отмена</button></div>}
+   <div className="panel stack">
+    <button className="btn secondary" onClick={()=>setShowScene(x=>!x)}>{showScene?'Свернуть сцену':'Войти в 3D-сцену разлома'}</button>
+    {showScene&&<><DimensionScene peers={room.scene}/><small>До 8 отображаемых анонимных участников. Личные модели и имена не раскрываются.</small>
+     {mine&&<><div className="row-actions">{[[-.6,0,'Влево'],[0,-.6,'Вперёд'],[0,.6,'Назад'],[.6,0,'Вправо']].map(([x,z,label])=><button className="btn secondary" key={label} disabled={busy} onClick={()=>move(Number(x),Number(z))}>{label}</button>)}<button className="btn secondary" disabled={busy} onClick={()=>move(0,0,true)}>Повернуться</button></div>
+      <label>Палитра нейтрального VRM<select disabled={busy} value={mine.palette} onChange={e=>move(0,0,false,e.target.value as ScenePeer['palette'])}><option value="violet">Лавандовый</option><option value="scout">Эфирный</option><option value="amber">Янтарный</option></select></label></>}</>}
+   </div>
    <div className="stack" aria-label="Сообщения">
     {room.messages.map(m=><article key={m.id} className="panel stack"><strong>{m.nickname||m.alias}</strong>{m.nickname&&<small>{m.alias}</small>}<p style={{overflowWrap:'anywhere',whiteSpace:'pre-wrap'}}>{m.text}</p><small>{new Date(m.at).toLocaleTimeString()}</small></article>)}
     {!room.messages.length&&<p>Пока нет сообщений.</p>}
