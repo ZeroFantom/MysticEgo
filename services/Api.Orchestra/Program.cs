@@ -12,6 +12,7 @@ studioTopology.EnsureRunnable();
 var options=Bootstrap.ConfigureNode(builder,NodeKind.Orchestra);
 studioTopology.ValidateNode(options.NodeId);
 builder.Services.AddSingleton(studioTopology);
+builder.Services.AddSingleton<StudioRegistry>(sp=>new StudioRegistry(sp.GetRequiredService<NodeState>(),studioTopology,TimeProvider.System));
 builder.Services.AddWorldAi();
 builder.Services.AddWorldAiQueue();
 builder.Services.AddControllers().AddApplicationPart(typeof(WorldAiController).Assembly);
