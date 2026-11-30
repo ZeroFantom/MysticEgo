@@ -41,6 +41,12 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<MfaPasswordWindow>(e =>
+            {
+                e.ToTable("mfa_password_windows");
+                e.HasKey(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<MfaLifecycleWindow>(e =>
             {
                 e.ToTable("mfa_lifecycle_windows");
