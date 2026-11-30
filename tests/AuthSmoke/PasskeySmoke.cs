@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Models.Autorization.Data;
 using Models.Autorization.Domain.Entities;
@@ -85,6 +87,58 @@ internal static class PasskeySmoke
             await db.SaveChangesAsync();
         }
         Require(await Begin(active)==null,"Unassured session registered passkey on MFA account");
+        now=now.AddMinutes(6);
+        var protection=new EphemeralDataProtectionProvider();
+        var seed=Totp.NewSeed();
+        using var key=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var id=RandomNumberGenerator.GetBytes(32);
+        var hash=Convert.ToHexString(SHA256.HashData(id)).ToLowerInvariant();
+        await using(var db=new AuthDbContext(options))
+        {
+            var factor=await db.Set<AccountTotpFactor>().SingleAsync(x=>x.UserId==owner.Id);
+            factor.ProtectedSeed=new TotpFactorLedger(db,protection,realm).ProtectSeed(owner.Id,factor.FactorId,seed);
+            await db.SaveChangesAsync();
+            await db.RefreshTokens.Where(x=>x.UserId==owner.Id)
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.MfaFactorId,(Guid?)factor.FactorId));
+        }
+        string Code()=>Totp.Compute(seed,now.ToUnixTimeSeconds()/30).ToString("D6",System.Globalization.CultureInfo.InvariantCulture);
+        async Task<PasskeyLedger.Ticket?> StepUp(Guid session,string? code=null,string pwd=password)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new PasskeyLedger(db,hasher,realm,origin).BeginAsync(owner.Id,session,pwd,true,now,default,protection,code);
+        }
+        async Task<bool> Revoke(string code)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new PasskeyLedger(db,hasher,realm,origin).RevokeAsync(owner.Id,active,password,hash,protection,code,now,default);
+        }
+        Require(await StepUp(active)==null&&await StepUp(inactive,Code(),"wrong")==null,"Registration step-up bypass");
+        var fresh=await StepUp(active,Code())??throw new Exception("Fresh MFA passkey registration missing");
+        Require(await StepUp(inactive,Code())==null,"Second session bypassed shared window");
+        await using(var db=new AuthDbContext(options))
+        {
+            var ledger=new PasskeyLedger(db,hasher,realm,origin);
+            var response=PasskeyCryptoSmoke.Registration(fresh,key,id,origin,"passkey.example.invalid");
+            Require(await ledger.CompleteAsync(owner.Id,active,fresh.Id,password,true,response,now,default),"MFA stepped-up registration failed");
+        }
+        Require(!await Revoke(Code()),"Shared management budget bypassed");
+        await using(var db=new AuthDbContext(options))
+        {
+            var ledger=new PasskeyLedger(db,hasher,realm,origin);
+            var rows=await ledger.ListAsync(owner.Id,default);
+            Require(rows.Length==1&&rows[0].CredentialHash==hash&&rows[0].RevokedUtc==null,"Own passkey summary invalid");
+            Require((await ledger.ListAsync(Guid.NewGuid(),default)).Length==0,"Foreign key list exposed");
+            Require(!await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(owner.Id,Code(),now,default),"Registration TOTP replayed");
+        }
+        now=now.AddMinutes(6);
+        Require(await Revoke(Code()),"Fresh step-up revocation failed after budget reset");
+        await using(var db=new AuthDbContext(options))
+        {
+            var rows=await new PasskeyLedger(db,hasher,realm,origin).ListAsync(owner.Id,default);
+            Require(rows.Length==1&&rows[0].RevokedUtc!=null&&!await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id),"Passkey retirement summary or session revocation failed");
+        }
+        CryptographicOperations.ZeroMemory(seed);
+        Console.WriteLine("Passkey management smoke passed (fresh TOTP, shared attempt budget, own key summary and revocation)");
         Console.WriteLine("Passkey policy smoke passed (RP/UV options, session binding, one-use window, malformed response and MFA gate)");
         await PasskeyCryptoSmoke.RunProvider(options);
     }
