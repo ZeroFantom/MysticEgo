@@ -38,9 +38,13 @@ public sealed class AuthService : IAuthService
     public async Task<AuthResponse?> LoginAsync(
         string login, string password, string? ip, string? userAgent, CancellationToken ct)
     {
+        var owner=await _db.Users.AsNoTracking().Where(u=>u.Login==login).Select(u=>(Guid?)u.Id).SingleOrDefaultAsync(ct);
+        if(owner is null)return null;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return null;
         var user = await _db.Users
             .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
-            .FirstOrDefaultAsync(u => u.Login == login, ct);
+            .FirstOrDefaultAsync(u => u.Id==owner.Value&&u.Login == login, ct);
 
         if (user is null || !user.IsActive) return null;
         if (!_hasher.Verify(password, user.PasswordHash)) return null;
@@ -50,6 +54,7 @@ public sealed class AuthService : IAuthService
         var response = await BuildAuthResponseAsync(user, ip, userAgent, ct);
 
         if(response is null)return null;
+        await tx.CommitAsync(ct);
         _log.LogInformation("Login OK: {Login} ({UserId})", user.Login, user.Id);
         return response;
     }
@@ -60,7 +65,11 @@ public sealed class AuthService : IAuthService
     {
         if(string.IsNullOrWhiteSpace(login)||login.Length>160||string.IsNullOrEmpty(password)||
            password.Length>1024||string.IsNullOrWhiteSpace(realm)||realm.Length>256)return null;
-        var user=await _db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Login==login&&x.IsActive,ct);
+        var owner=await _db.Users.AsNoTracking().Where(x=>x.Login==login).Select(x=>(Guid?)x.Id).SingleOrDefaultAsync(ct);
+        if(owner is null)return null;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return null;
+        var user=await _db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==owner.Value&&x.Login==login&&x.IsActive,ct);
         if(user is null||!_hasher.Verify(password,user.PasswordHash))return null;
         var factor=await _db.Set<AccountTotpFactor>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.UserId==user.Id&&x.Enabled,ct);
@@ -81,6 +90,7 @@ public sealed class AuthService : IAuthService
             WHERE mfa_login_challenges."ExpiresUtc"<={now.UtcDateTime}
             """,ct);
         if(inserted!=1)return null;
+        await tx.CommitAsync(ct);
         _log.LogInformation("auth.mfa.challenge.created");
         return challenge;
     }
@@ -92,7 +102,11 @@ public sealed class AuthService : IAuthService
         if(challenge is not {Length:64}||challenge.Any(c=>!(c is >= '0' and <= '9' or >= 'A' and <= 'F'))||
             string.IsNullOrWhiteSpace(realm)||realm.Length>256)return null;
         var hash=HashRefreshToken(realm+":"+challenge);
+        var owner=await _db.Set<MfaLoginChallenge>().AsNoTracking().Where(x=>x.ChallengeHash==hash)
+            .Select(x=>(Guid?)x.UserId).SingleOrDefaultAsync(ct);
+        if(owner is null)return null;
         await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return null;
         // Reserve an attempt before checking the code. A failed verification commits the attempt.
         // The row lock serializes concurrent completions and the per-account window cannot be reset early.
         var reserved=await _db.Set<MfaLoginChallenge>()
@@ -125,6 +139,12 @@ public sealed class AuthService : IAuthService
     {
         if (!ValidRefreshInput(refreshToken)) return null;
         var hash = HashRefreshToken(refreshToken);
+        var owner=await _db.RefreshTokens.AsNoTracking().Where(t=>t.Token==hash).Select(t=>(Guid?)t.UserId).SingleOrDefaultAsync(ct);
+        if(owner is null&&_opt.Session.DetectRefreshReplay)
+            owner=await _db.ConsumedRefreshTokens.AsNoTracking().Where(t=>t.TokenHash==hash).Select(t=>(Guid?)t.UserId).SingleOrDefaultAsync(ct);
+        if(owner is null)return null;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return null;
         var stored = await _db.RefreshTokens
             .Include(t => t.User).ThenInclude(u => u!.UserRoles).ThenInclude(ur => ur.Role)
             .FirstOrDefaultAsync(t => t.Token == hash, ct);
@@ -132,6 +152,7 @@ public sealed class AuthService : IAuthService
         if (stored is null)
         {
             if (_opt.Session.DetectRefreshReplay) await RevokeReplayedSessionAsync(hash, ct);
+            await tx.CommitAsync(ct);
             return null;
         }
         if (stored.ExpiresAt <= DateTime.UtcNow || stored.User is null || !stored.User.IsActive)
@@ -165,10 +186,12 @@ public sealed class AuthService : IAuthService
             // Some providers can report a duplicate receipt insert before the CAS update.
             _db.ChangeTracker.Clear();
             if (!await RevokeReplayedSessionAsync(hash, ct)) throw;
+            await tx.CommitAsync(ct);
             return null;
         }
 
         if(response is null)return null;
+        await tx.CommitAsync(ct);
         _log.LogInformation("auth.session.refresh.succeeded");
         return response;
     }
@@ -224,12 +247,17 @@ public sealed class AuthService : IAuthService
     {
         var grant=_pairing.Consume(code,verifier,DateTimeOffset.UtcNow);
         if(grant is not { } g)return null;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,g.UserId,ct))return null;
         var stored=await _db.RefreshTokens.Include(t=>t.User).ThenInclude(u=>u!.UserRoles).ThenInclude(ur=>ur.Role)
             .FirstOrDefaultAsync(t=>t.Token==g.SourceHash&&t.UserId==g.UserId,ct);
         if(stored is null||stored.ExpiresAt<=DateTime.UtcNow||stored.User?.IsActive!=true)return null;
         if(await MfaSessionPolicy.HasFactorHistoryAsync(_db,stored.UserId,ct))return null;
         _log.LogInformation("Desktop browser pairing redeemed: {UserId}",g.UserId);
-        return await BuildAuthResponseAsync(stored.User,ip,userAgent,ct);
+        var response=await BuildAuthResponseAsync(stored.User,ip,userAgent,ct);
+        if(response is null)return null;
+        await tx.CommitAsync(ct);
+        return response;
     }
 
     /// <summary>
@@ -245,7 +273,7 @@ public sealed class AuthService : IAuthService
             .Where(i => i.Provider == proof.Provider && i.Realm == proof.Realm && i.Subject == proof.Subject &&
                 i.LinkedUtc <= flowStartedUtc)
             .Select(i => (Guid?)i.UserId).SingleOrDefaultAsync(ct);
-        if (account is null) return null;
+        if (account is null||!await AccountLifecycleLock.AcquireAsync(_db,account.Value,ct)) return null;
         var user = await _db.Users.Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
             .SingleOrDefaultAsync(u => u.Id == account.Value && u.IsActive, ct);
         if (user is null||await MfaSessionPolicy.HasFactorHistoryAsync(_db,user.Id,ct)) return null;
