@@ -47,6 +47,7 @@ builder.Services.AddHttpClient("dimension-media-admin",client=>{client.Timeout=T
 builder.Services.AddHostedService<MysticEgo.Api.Orchestra.Controllers.DimensionMediaCleanup>();
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.PlayerPrivacyService>();
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.CreatorFundingPersistence(sp.GetRequiredService<NodeState>().Data));
+builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Funding.CreatorOverlayRegistry(TimeProvider.System));
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Controllers.StreamDirectory(sp.GetRequiredService<NodeState>(),TimeProvider.System));
 builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Controllers.AuditCallRegistry(TimeProvider.System));
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.StickerStore>();
