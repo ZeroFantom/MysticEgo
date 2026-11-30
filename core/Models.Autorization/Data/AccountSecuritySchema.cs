@@ -39,6 +39,11 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS mfa_lifecycle_windows (
+                "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
+                "ExpiresUtc" {timestamp} NOT NULL,
+                "Attempts" INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS totp_enrollments (
                 "UserId" {guid} NOT NULL PRIMARY KEY REFERENCES users("Id") ON DELETE CASCADE,
                 "SessionId" {guid} NOT NULL,
