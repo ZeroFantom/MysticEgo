@@ -37,6 +37,7 @@ import {NodeApi,type NodeMode} from '@mysticego/sdk';
 import {CTX,useApp,useRemote,type PersonalAccount} from './context';
 import {ProfilePage,ProfileAvatar} from '../pages/Profile';
 import {Collective} from '../pages/Collective';
+import {PlayerCard} from '../pages/PlayerCard';
 import {AuditCalls} from '../pages/AuditCalls';
 import {AuditCallNotice} from './AuditCallNotice';
 import {StreamDirectory} from '../pages/StreamDirectory';
@@ -279,6 +280,7 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="/account-security" element={<AccountSecurity/>}/>
         {mode==='orchestra'&&<Route path="/orchestra-update" element={<ProjectBranches/>}/>}
         <Route path="/collective" element={<Collective/>}/>
+        <Route path="/players/:id" element={<PlayerCard key={preferenceScope}/>}/>
         {mode==='audit'&&<Route path="/calls" element={<AuditCalls/>}/>}
         {mode==='audit'&&<Route path="/streams" element={<StreamDirectory/>}/>}
         {mode==='audit'&&<Route path="/organizations" element={<OrganizationRequests/>}/>}
