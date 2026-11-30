@@ -144,6 +144,7 @@ public final class MainActivity extends ComponentActivity {
             button("⌂", "Главная", () -> web.loadUrl(MobileWorkspace.home(workspace))),
             button("MODE", "Выбрать Audit или Orchestra", this::chooseWorkspace),
             button("SIM", "Сведения о связи и SIM", this::showNetwork),
+            button("TEL", "Телефон и контакты", () -> startActivity(new Intent(this, PhoneActivity.class))),
             button("QR", "Сканировать QR входа или контакта", this::scanQr),
             button("AI", "Выбор вычислений ИИ", this::chooseInference),
             button("MCP", "Mobile Agent (сопряжение телефона)", () -> startActivity(new Intent(this, MobileAgentActivity.class))),
