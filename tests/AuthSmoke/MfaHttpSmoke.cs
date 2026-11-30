@@ -40,12 +40,15 @@ internal static class MfaHttpSmoke
             var opt=new AuthorizationOptions{ConnectionString="Data Source="+Path.Combine(dir.FullName,"auth.db"),
                 Jwt=new JwtOptions{SecretKey=new string('h',64)}};
             builder.Services.AddAuthorizationFramework(opt);
+            // Auth framework discovery requires MVC metadata even in this minimal host.
+            builder.Services.AddControllers();
             builder.Services.AddScoped<AuthService>();
             // Disposable fixture only; encrypted disk ring is tested separately in AuthKeyRingSmoke.
             builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
             builder.Services.AddRateLimiter(o=>o.AddFixedWindowLimiter("auth-sensitive",x=>{
                 x.PermitLimit=100;x.Window=TimeSpan.FromMinutes(1);x.QueueLimit=0;}));
             await using var app=builder.Build();
+            app.UseRouting();
             app.UseRateLimiter();
             if(!Api.Auth.MfaPilotApi.Map(app))throw new Exception("MFA pilot was not mapped");
             string excludedChallenge;
