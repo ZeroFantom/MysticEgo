@@ -26,6 +26,7 @@ CreatorFundingSmoke.Run();
 await YooPaymentSmoke.Run();
 await PaymentOrderSmoke.Run();
 await PaymentOrderPersistenceSmoke.Run();
+PaymentSecretCipherSmoke.Run();
 CreatorOverlaySmoke.Run();
 await CreatorFundingPersistenceSmoke.Run();
 await FundingPersistenceSmoke.Run();
