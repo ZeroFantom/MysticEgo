@@ -71,7 +71,7 @@ public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDa
         {
             StateHash = hash, BrowserHash = browserHash, LinkHash = linkHash, Provider = provider,
             ClientId = StoredClient(provider,clientId), RedirectUri = redirectUri.AbsoluteUri, ExpiresUtc = link.ExpiresUtc,
-            ProtectedSecrets = Protector(hash).Protect(JsonSerializer.Serialize(new Secrets(verifier, nonce, linkCode, provider is "google" or "github" or "twitch" or "youtube" ? clientId : null)))
+            ProtectedSecrets = Protector(hash).Protect(JsonSerializer.Serialize(new Secrets(verifier, nonce, linkCode, provider is "google" or "github" or "twitch" or "youtube" or "discord" ? clientId : null)))
         });
         // Unique LinkHash also rejects concurrent starts. Failed units of work must be discarded.
         await db.SaveChangesAsync(ct);
@@ -87,7 +87,7 @@ public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDa
     {
         var hash = Hash(state);
         var browserHash = Hash(browserBinding);
-        if (hash is null || browserHash is null || provider is not ("telegram" or "vk" or "google" or "github" or "twitch" or "youtube")) return null;
+        if (hash is null || browserHash is null || provider is not ("telegram" or "vk" or "google" or "github" or "twitch" or "youtube" or "discord")) return null;
         var now = Now;
         var eligible = db.ExternalOAuthFlows.Where(f => f.StateHash == hash && f.BrowserHash == browserHash &&
             f.Provider == provider && f.ExpiresUtc > now &&
@@ -126,16 +126,16 @@ public sealed class ExternalOAuthFlows(AuthDbContext db, TimeProvider clock, IDa
 
     public static bool ValidClient(string provider,string? clientId)=>provider switch
     {
-        "telegram" or "vk"=>TelegramIdentityProof.PositiveId(clientId),
+        "telegram" or "vk" or "discord"=>TelegramIdentityProof.PositiveId(clientId),
         "google" or "youtube"=>clientId is {Length:>25 and <=200} && clientId.EndsWith(".apps.googleusercontent.com",StringComparison.Ordinal) && clientId.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '.'),
         "github" or "twitch"=>clientId is {Length:>=10 and <=128} && clientId.All(char.IsAsciiLetterOrDigit),
         _=>false
     };
     public static string Realm(string provider,string clientId)=> (provider is "telegram" or "google"?"oidc:":"oauth:")+
-        (provider is "google" or "github" or "twitch" or "youtube"?Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(clientId))).ToLowerInvariant():clientId);
+        (provider is "google" or "github" or "twitch" or "youtube" or "discord"?Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(clientId))).ToLowerInvariant():clientId);
     // Preserve the existing varchar(20) schema; the exact new-provider client ID is in the
     // authenticated encrypted state and checked against this stable binding on claim.
-    private static string StoredClient(string provider,string clientId)=>provider is "google" or "github" or "twitch" or "youtube"
+    private static string StoredClient(string provider,string clientId)=>provider is "google" or "github" or "twitch" or "youtube" or "discord"
         ?Encode(SHA256.HashData(Encoding.ASCII.GetBytes(clientId)))[..20]:clientId;
 
     private static bool ValidRedirect(Uri? uri) => uri is { IsAbsoluteUri: true } &&
