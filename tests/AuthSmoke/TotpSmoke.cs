@@ -233,5 +233,45 @@ internal static class TotpSmoke
         now=now.AddMinutes(6);
         Require(await Begin(session)==null,"Existing MFA factor replaced by enrollment");
         Console.WriteLine("MFA enrollment smoke passed (session binding, attempt budget, confirmation, replay and isolated session revocation)");
+        async Task<bool> Retire(Guid sid,Guid factor,string code,string credential=password,string context=realm)
+        {
+            await using var db=new AuthDbContext(options);
+            return await new TotpLifecycleLedger(db,protection,hasher,context).RetireAsync(user.Id,sid,factor,credential,code,now,default);
+        }
+        // Enrollment created a new test session; use a different counter than the setup code.
+        await using(var db=new AuthDbContext(options))
+        {
+            db.RefreshTokens.Add(new RefreshToken{UserId=user.Id,SessionId=second,Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)});
+            await db.SaveChangesAsync();
+        }
+        Require(!await Retire(unrelated,setup.FactorId,Code(setup))&&
+            !await Retire(session,Guid.NewGuid(),Code(setup)),"Foreign session or factor retired MFA");
+        Require(!await Retire(session,setup.FactorId,Code(setup),"wrong-password"),"Wrong password retired MFA");
+        Require(!await Retire(session,setup.FactorId,Code(setup),context:"foreign"),"Foreign realm retired MFA");
+        for(var i=0;i<3;i++)
+            Require(!await Retire(i%2==0?session:second,setup.FactorId,"invalid"),"Invalid retirement code accepted");
+        Require(!await Retire(second,setup.FactorId,Code(setup)),"Attempt limit bypassed through another session");
+        await using(var db=new AuthDbContext(options))
+        {
+            var window=await db.Set<MfaLifecycleWindow>().SingleAsync(x=>x.UserId==user.Id);
+            Require(window.Attempts==5&&await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==user.Id&&x.Enabled),"Invalid retirement budget or state");
+            Require(await db.RefreshTokens.CountAsync(x=>x.UserId==user.Id)==2,"Failed retirement revoked sessions");
+        }
+        now=now.AddMinutes(6);
+        var retireCode=Code(setup);
+        var retired=await Task.WhenAll(Retire(session,setup.FactorId,retireCode),Retire(second,setup.FactorId,retireCode));
+        Require(retired.Count(x=>x)==1,"Concurrent retirement did not succeed exactly once");
+        await using(var db=new AuthDbContext(options))
+        {
+            var state=await db.Set<AccountTotpFactor>().SingleAsync(x=>x.UserId==user.Id);
+            Require(!state.Enabled&&state.FactorId==setup.FactorId&&state.ProtectedSeed=="","Retired factor lost tombstone or retained secret");
+            Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==user.Id)&&await db.RefreshTokens.AnyAsync(x=>x.UserId==other.Id),"Retirement session isolation failed");
+            Require(!await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(user.Id,Code(setup),now,default),"Retired factor usable");
+            db.RefreshTokens.Add(new RefreshToken{UserId=user.Id,SessionId=session,Token=Guid.NewGuid().ToString("N"),ExpiresAt=now.UtcDateTime.AddDays(1)});
+            await db.SaveChangesAsync();
+        }
+        now=now.AddMinutes(6);
+        Require(await Begin(session)==null&&!await Retire(session,setup.FactorId,Code(setup)),"Retired factor silently replaced or reused");
+        Console.WriteLine("MFA lifecycle smoke passed (password and session binding, shared attempt budget, atomic retirement and tombstone)");
     }
 }
