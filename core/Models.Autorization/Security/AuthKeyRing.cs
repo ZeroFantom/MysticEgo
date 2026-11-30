@@ -42,18 +42,13 @@ public static class AuthKeyRing
             if(rsa is null||rsa.KeySize<2048||cert.NotBefore.ToUniversalTime()>now||
                 cert.NotAfter.ToUniversalTime()<=now.AddDays(1))
                 throw new InvalidOperationException("Auth key ring certificate must contain a valid RSA private key");
-            // Keep the certificate alive for Data Protection options; the host owns its lifetime.
-            services.AddSingleton(new CertificateLifetime(cert));
+            // Data Protection options retain this certificate for the process lifetime.
+            // Do not dispose it while the key ring can still decrypt data.
             builder.PersistKeysToFileSystem(new DirectoryInfo(path))
                 .ProtectKeysWithCertificate(cert)
                 .UnprotectKeysWithAnyCertificate(cert);
             return true;
         }
         catch{cert.Dispose();throw;}
-    }
-
-    private sealed class CertificateLifetime(X509Certificate2 certificate):IDisposable
-    {
-        public void Dispose()=>certificate.Dispose();
     }
 }
