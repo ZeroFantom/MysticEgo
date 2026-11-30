@@ -78,6 +78,16 @@ public sealed class AuditCallsController(AuditCallRegistry registry,SocialServic
         if(call is null||call.Id!=id||!call.Incoming||!await Contact(actor,call.Peer,ct))return NotFound();
         return registry.Accept(id,actor)?NoContent():Conflict();
     }
+    [HttpPost("{id:guid}/ice"),SkipTool,RequestSizeLimit(1024)]
+    public async Task<IActionResult> Ice(Guid id,CancellationToken ct)
+    {
+        if(Actor() is not Guid actor)return Forbid();
+        if(!Enabled)return NotFound();
+        var call=registry.Active(actor);
+        if(call is null||call.Id!=id||call.Phase!="accepted"||!await Contact(actor,call.Peer,ct))return NotFound();
+        var settings=AuditTurn.Create(config,call,actor,DateTimeOffset.UtcNow);
+        return settings is null?StatusCode(503,new{error="Call media transport unavailable"}):Ok(settings);
+    }
     [HttpPost("{id:guid}/signal"),SkipTool,RequestSizeLimit(65536)]
     public async Task<IActionResult> Signal(Guid id,SignalInput input,CancellationToken ct)
     {
