@@ -39,7 +39,9 @@ public sealed class TotpEnrollmentLedger(AuthDbContext db,IDataProtectionProvide
 
     public async Task<Setup?> BeginAsync(Guid owner,Guid session,string password,DateTimeOffset now,CancellationToken ct)
     {
-        if(!Valid(owner,session,password)||!await Active(owner,session,now.UtcDateTime).AnyAsync(ct))return null;
+        if(!Valid(owner,session,password))return null;
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct)||!await Active(owner,session,now.UtcDateTime).AnyAsync(ct))return null;
         var user=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==owner&&x.IsActive,ct);
         if(user is null||!hasher.Verify(password,user.PasswordHash))return null;
         var factor=Guid.NewGuid();
@@ -62,7 +64,9 @@ public sealed class TotpEnrollmentLedger(AuthDbContext db,IDataProtectionProvide
                     "ExpiresUtc"=excluded."ExpiresUtc","Attempts"=0,"Consumed"={false}
                 WHERE totp_enrollments."ExpiresUtc"<={now.UtcDateTime}
                 """,ct);
-            return changed==1?new(factor,Base32(seed),expires):null;
+            if(changed!=1)return null;
+            await tx.CommitAsync(ct);
+            return new(factor,Base32(seed),expires);
         }
         finally{CryptographicOperations.ZeroMemory(seed);}
     }
@@ -72,6 +76,7 @@ public sealed class TotpEnrollmentLedger(AuthDbContext db,IDataProtectionProvide
     {
         if(!Valid(owner,session,password)||factor==Guid.Empty)return false;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return false;
         var pending=db.Set<TotpEnrollment>().Where(x=>x.UserId==owner&&x.SessionId==session&&x.FactorId==factor&&
             x.Realm==realm&&x.ExpiresUtc>now.UtcDateTime&&!x.Consumed&&x.Attempts<5);
         var reserved=await pending.Where(x=>db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>now.UtcDateTime&&t.User!.IsActive))
