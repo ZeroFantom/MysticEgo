@@ -291,6 +291,15 @@ namespace Models.Autorization.Data
                 e.HasIndex(x=>new{x.Target,x.ExpiresUtc});
                 e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
             });
+            mb.Entity<DarkIdentityMfaRecovery>(e =>
+            {
+                e.ToTable("dark_identity_mfa_recoveries");
+                e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.ChallengeId).IsUnique();
+                e.Property(x=>x.ProtectedSeed).HasMaxLength(2048).IsRequired();
+                e.Property(x=>x.CredentialFingerprint).HasMaxLength(64).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<DarkIdentityRootChallenge>(e =>
             {
                 e.ToTable("dark_identity_root_challenges");
