@@ -207,5 +207,63 @@ internal static class BrowserMfaPilotSmoke
         Require(managementRevoke.Response.StatusCode==204&&calls==5&&Body(managementRevoke)=="","Management revocation relay failed");
         RequireIsolated(managementRevoke);
         Console.WriteLine("Browser Passkey management smoke passed (all four operations, fixed path, bearer, origin, no cookie forwarding, no error leakage)");
+        calls=0;
+        var kycPayload="{\"state\":\"recorded-verified\",\"verificationAvailable\":false}";
+        var kycCode=HttpStatusCode.OK;
+        HttpResponseMessage KycReply(HttpRequestMessage r)
+        {
+            calls++;
+            Require(r.Method==HttpMethod.Get&&r.RequestUri!.AbsoluteUri==auth+"/api/auth/kyc/status"&&
+                r.Headers.Authorization?.Parameter=="fixture-bearer"&&r.Content is null&&
+                !r.Headers.Contains("Cookie")&&!r.Headers.Contains("Origin")&&!r.Headers.Contains("X-Mystic-Browser"),
+                "KYC relay forwarded unexpected route or credentials");
+            return new(kycCode){Content=new StringContent(kycPayload,Encoding.UTF8,"application/json")};
+        }
+        DefaultHttpContext KycContext()
+        {
+            var c=AuthorizedManagement("");
+            c.Request.Method="GET";
+            c.Request.Headers["Sec-Fetch-Site"]="same-origin";
+            return c;
+        }
+        async Task Kyc(DefaultHttpContext c)
+        {
+            using var client=new HttpClient(new Stub(KycReply));
+            await BrowserKycStatusPilot.Handle(c,new Factory(client),auth,origin);
+        }
+        var kycBad=KycContext();kycBad.Request.Headers.Authorization="Basic fixture-bearer";
+        await Kyc(kycBad);Require(kycBad.Response.StatusCode==401&&calls==0,"KYC accepted non-bearer");
+        kycBad=KycContext();kycBad.Request.Headers.Origin="https://foreign.invalid";
+        await Kyc(kycBad);Require(kycBad.Response.StatusCode==403&&calls==0,"KYC accepted foreign origin");
+        kycBad=KycContext();kycBad.Request.Headers["Sec-Fetch-Site"]="cross-site";
+        await Kyc(kycBad);Require(kycBad.Response.StatusCode==403&&calls==0,"KYC accepted cross-site");
+        kycBad=KycContext();kycBad.Request.Headers.Remove("X-Mystic-Browser");
+        await Kyc(kycBad);Require(kycBad.Response.StatusCode==403&&calls==0,"KYC accepted missing browser header");
+        kycBad=KycContext();kycBad.Request.QueryString=new QueryString("?userId=foreign");
+        await Kyc(kycBad);Require(kycBad.Response.StatusCode==400&&calls==0,"KYC accepted selector");
+        kycBad=KycContext();kycBad.Connection.RemoteIpAddress=IPAddress.Parse("192.0.2.1");
+        await Kyc(kycBad);Require(kycBad.Response.StatusCode==404&&calls==0,"KYC accepted remote request");
+        kycBad=KycContext();kycBad.Request.Headers["X-Forwarded-Host"]="foreign.invalid";
+        await Kyc(kycBad);Require(kycBad.Response.StatusCode==404&&calls==0,"KYC accepted forwarded request");
+        var kycOk=KycContext();await Kyc(kycOk);
+        using(var response=JsonDocument.Parse(Body(kycOk)))
+            Require(kycOk.Response.StatusCode==200&&calls==1&&response.RootElement.EnumerateObject().Count()==2&&
+                response.RootElement.GetProperty("state").GetString()=="recorded-verified"&&
+                !response.RootElement.GetProperty("verificationAvailable").GetBoolean(),"KYC status response invalid");
+        RequireIsolated(kycOk);
+        foreach(var payload in new[]{"{\"state\":\"verified\",\"verificationAvailable\":false}",
+            "{\"state\":\"pending\",\"verificationAvailable\":true}",
+            "{\"state\":\"pending\",\"verificationAvailable\":false,\"personId\":\"secret\"}",
+            "{\"state\":\"pending\",\"state\":\"revoked\"}",new string('x',1025),"not-json"})
+        {
+            kycPayload=payload;
+            kycBad=KycContext();await Kyc(kycBad);
+            Require(kycBad.Response.StatusCode==502&&Body(kycBad)=="","KYC leaked invalid upstream response");
+        }
+        kycCode=HttpStatusCode.Unauthorized;kycPayload="{\"detail\":\"secret\"}";
+        kycBad=KycContext();await Kyc(kycBad);
+        Require(kycBad.Response.StatusCode==401&&Body(kycBad)=="","KYC leaked upstream denial");
+        Console.WriteLine("Browser KYC status smoke passed (local read-only relay, fixed route, strict response and no leakage)");
+
     }
 }
