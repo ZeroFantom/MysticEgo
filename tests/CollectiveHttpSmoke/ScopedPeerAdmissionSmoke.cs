@@ -18,6 +18,19 @@ using MysticEgo.Distributed;
 
 internal static class ScopedPeerAdmissionSmoke
 {
+    private sealed class LiveProbe : HttpMessageHandler
+    {
+        public System.Net.HttpStatusCode Status=System.Net.HttpStatusCode.NoContent;
+        public int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            Calls++;
+            if(request.RequestUri?.AbsoluteUri!="https://auth.fixture.invalid/api/auth/workloads/validate-peer"||
+               request.Headers.Authorization?.Scheme!="Bearer")throw new Exception("Unexpected workload probe");
+            return Task.FromResult(new HttpResponseMessage(Status));
+        }
+    }
+
     public static void Run()
     {
         var dir=Directory.CreateTempSubdirectory("scoped-peer-");
@@ -34,6 +47,8 @@ internal static class ScopedPeerAdmissionSmoke
             var services=new ServiceCollection();
             services.AddSingleton<IConfiguration>(config);
             services.AddHttpClient();
+            var probe=new LiveProbe();
+            services.AddHttpClient("mysticego-live-workload").ConfigurePrimaryHttpMessageHandler(()=>probe);
             services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).Configure(o=>
                 o.TokenValidationParameters=JwtSigningKeys.ValidationParameters(jwt));
             using var provider=services.BuildServiceProvider();
@@ -64,7 +79,7 @@ internal static class ScopedPeerAdmissionSmoke
             int Call(Guid parent,Guid target,string token)
             {
                 controller.Request.Headers.Authorization="Bearer "+token;
-                var result=controller.VerifyScoped(parent,target,config,bearer);
+                var result=controller.VerifyScoped(parent,target,config,bearer).GetAwaiter().GetResult();
                 return ((IStatusCodeActionResult)result).StatusCode??0;
             }
             void Check(bool ok,string message){if(!ok)throw new Exception(message);}
@@ -78,6 +93,17 @@ internal static class ScopedPeerAdmissionSmoke
             Check(Call(org,agent,Token(org))==403&&Call(site,agent,Token(site))==403,"Disabled site allowed");
             nodes[1]=nodes[1] with {Enabled=true};nodes[0]=nodes[0] with {Enabled=false};Write();
             Check(Call(site,agent,Token(site))==403,"Disabled organization allowed");
+            nodes[0]=nodes[0] with {Enabled=true};Write();
+            config["Managed:RequireLiveWorkloadTrust"]="true";
+            config["Node:AuthUrl"]="https://auth.fixture.invalid";
+            Check(Call(site,agent,Token(site))==204&&probe.Calls==1,"Live workload confirmation missing");
+            probe.Status=System.Net.HttpStatusCode.Unauthorized;
+            Check(Call(site,agent,Token(site))==401&&probe.Calls==2,"Revoked workload accepted");
+            probe.Status=System.Net.HttpStatusCode.ServiceUnavailable;
+            Check(Call(site,agent,Token(site))==503&&probe.Calls==3,"Unavailable Auth failed open");
+            Check(Call(site,agent,Token(org))==403&&probe.Calls==3,"Foreign token forwarded");
+            config["Node:AuthUrl"]="http://auth.fixture.invalid";
+            Check(Call(site,agent,Token(site))==503&&probe.Calls==3,"Insecure Auth probe accepted");
             config["Managed:EnableScopedPeerAdmission"]="false";
             Check(Call(site,agent,Token(site))==404,"Disabled pilot exposed route");
             config["Managed:RequireScopedPeerAdmission"]="true";
