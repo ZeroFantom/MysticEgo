@@ -37,6 +37,7 @@ import {NodeApi,type NodeMode} from '@mysticego/sdk';
 import {CTX,useApp,useRemote,type PersonalAccount} from './context';
 import {ProfilePage,ProfileAvatar} from '../pages/Profile';
 import {Collective} from '../pages/Collective';
+import {StreamDirectory} from '../pages/StreamDirectory';
 import {NetworkPage,OrchestraOverview} from '../pages/Network';
 import {Deployment,OrganizationRequests} from '../pages/Deployment';
 import {Overview} from '../pages/Overview';
@@ -95,6 +96,7 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
     ]},
     {name:'Личное пространство',items:[
       {to:'/collective',label:'Коллектив',icon:UsersRound},
+      ...(mode==='audit'?[{to:'/streams',label:'Трансляции',icon:Radio}]:[]),
       ...(device?[{to:'/system',label:'Мой компьютер',icon:HardDrive}]:[]),
       ...(device||mode==='audit'?[
         {to:'/assistant',label:'Ассистент',icon:Bot},
@@ -274,6 +276,7 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="/account-security" element={<AccountSecurity/>}/>
         {mode==='orchestra'&&<Route path="/orchestra-update" element={<ProjectBranches/>}/>}
         <Route path="/collective" element={<Collective/>}/>
+        {mode==='audit'&&<Route path="/streams" element={<StreamDirectory/>}/>}
         {mode==='audit'&&<Route path="/organizations" element={<OrganizationRequests/>}/>}
         <Route path="/nodes" element={<NetworkPage/>}/>
         <Route path="/setup" element={<Deployment/>}/>
