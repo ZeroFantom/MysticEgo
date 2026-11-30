@@ -124,7 +124,7 @@ public sealed class AuthService : IAuthService
     internal async Task<AuthResponse?> IssueVerifiedExternalSessionAsync(ExternalIdentityKey proof,
         DateTime flowStartedUtc, string? ip, string? userAgent, CancellationToken ct)
     {
-        if (!proof.Valid) return null;
+        if (!proof.Valid || proof.Provider=="phone") return null;
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var account = await _db.ExternalIdentities.AsNoTracking()
             .Where(i => i.Provider == proof.Provider && i.Realm == proof.Realm && i.Subject == proof.Subject &&

@@ -72,6 +72,7 @@ public static class Program
         // External account linking is configuration-gated; no provider credentials in defaults.
         builder.Services.AddDataProtection().SetApplicationName("MysticEgo.Auth");
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<Api.Auth.Controllers.PhoneVerification>();
         builder.Services.AddScoped<ExternalLinkIntents>();
         builder.Services.AddScoped<ExternalOAuthFlows>();
         builder.Services.AddSingleton<TelegramOAuthExchange>();

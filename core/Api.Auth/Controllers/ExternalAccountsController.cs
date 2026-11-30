@@ -137,7 +137,7 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         PrivateResponse();
         var actor = await Account(ct);
         if (actor is null) return Unauthorized();
-        var rows = await db.ExternalIdentities.AsNoTracking().Where(x => x.UserId == actor.Value.User)
+        var rows = await db.ExternalIdentities.AsNoTracking().Where(x => x.UserId == actor.Value.User && x.Provider != "phone")
             .Select(x => new { x.Provider, x.Realm, x.Subject, x.LinkedUtc }).ToListAsync(ct);
         var github=Provider("github");
         var githubAllowed=github is not null&&await GithubAllowed(github,ct);
