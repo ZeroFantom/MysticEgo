@@ -162,7 +162,7 @@ public sealed class CollectiveController(
     [ApiCapability("collective.messages.send", "Отправить сообщение контакту", "all", RequiresConfirmation = true)]
     public async Task<IActionResult> Send(Guid peer, ChatInput input, CancellationToken ct)
     {
-        if (input.StickerId is { } id)
+        if (input.StickerId is { } id && EtherArtCatalog.FindSticker(id) is null)
         {
             var sticker = await state.Data.GetAsync<Sticker>(id, ct);
             if (sticker is not { Saved: true } || sticker.Owner != Actor()) return NotFound();

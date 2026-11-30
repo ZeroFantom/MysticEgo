@@ -1,0 +1,16 @@
+{
+  "stickers": [
+    { "id": "9d60b14e-7eea-40ec-ab15-c304db815b59", "file": "ether-cat-hello.webp", "title": "Привет!" },
+    { "id": "06475cc0-ed11-4c27-a321-589df4b6dd5f", "file": "ether-cat-thanks.webp", "title": "Спасибо!" },
+    { "id": "b517518f-9c5b-4117-a3d0-e896d6fb7e73", "file": "ether-cat-cheer.webp", "title": "Ура!" },
+    { "id": "dab571eb-5ce3-480a-a382-2544df0d4e01", "file": "ether-cat-sleep.webp", "title": "Спокойной ночи" },
+    { "id": "a3815821-5128-43ab-96a2-26ca67c25e93", "file": "ether-cat-surprise.webp", "title": "Вот это да!" },
+    { "id": "b08e4855-ef06-42e0-922d-e99fc601e72a", "file": "ether-cat-focus.webp", "title": "Внимание" }
+  ],
+  "portraits": [
+    { "file": "ether-portrait-v1-cartographer.webp", "title": "Картограф" },
+    { "file": "ether-portrait-v1-archivist.webp", "title": "Архивариус" },
+    { "file": "ether-portrait-v1-traveller.webp", "title": "Странница" },
+    { "file": "ether-portrait-v1-keeper.webp", "title": "Хранитель" }
+  ]
+}

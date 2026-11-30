@@ -19,4 +19,8 @@
     <Compile Include="../../shared/StationProfile.cs" Link="Deployment/StationProfile.cs"/>
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../MysticEgo.Capacity/MysticEgo.Capacity.csproj"/></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../frontend/packages/ui/src/art/ether/stickers/*.webp"
+                      LogicalName="MysticEgo.EtherArt.Stickers.%(Filename)%(Extension)"/>
+  </ItemGroup>
 </Project>

@@ -11,6 +11,7 @@ import editorialImage from './media/club-editorial.webp';
 import officeConcept from './media/studio-office.webp';
 import clubConcept from './media/studio-club.webp';
 import barConcept from './media/studio-bar.webp';
+import {EtherArtGallery} from './EtherArtGallery';
 import './studio.css';
 
 const repository = 'https://github.com/ZeroFantom/MysticEgo';
@@ -183,6 +184,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             <h3>Ether And Chaos</h3>
             <p>Концепция живого мира, где игроки и самостоятельные персонажи участвуют в общих событиях. Решения порождают локальные истории, а открытия развивают цивилизации в рамках законов мира.</p>
             <p>Одна из идей — непрерывная история мира с возможностью его перерождения после гибели.</p>
+            <a href="#ether-art">{t('Галерея «Грани эфира»')} <ArrowDownRight size={16} aria-hidden="true"/></a>
             </div>
           </article>
         </div>
@@ -198,6 +200,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
         </div>
         <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>Архитектура <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/blob/main/docs/architecture-examples.md'}>Примеры сценариев</a></div>
       </section>
+      <EtherArtGallery/>
       <StudioSpaces/>
 
       <section className="studio-section landing-scene" aria-labelledby="scene-title">

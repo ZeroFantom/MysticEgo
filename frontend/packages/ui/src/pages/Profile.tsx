@@ -4,6 +4,8 @@ import {Clock3,Pencil,Shield,Lock,Layers3,Sparkles,UserRound,Check} from 'lucide
 import {useApp,useRemote,type AccountProfile,type PersonalAccount,type Personality} from '../app/context';
 import {Panel,Header,ErrorBanner} from '../components/primitives';
 import {ProfileDialog} from '../components/ProfileDialog';
+import {etherPortraits,findEtherPortrait} from '../art/ether/catalog';
+import {useLocale} from '../app/presentation';
 import './profile-polish.css';
 import {WorldJourneyPanel} from '../components/WorldJourney';
 
@@ -13,8 +15,9 @@ export function bannerStyle(url?:string):CSSProperties|undefined{
 }
 export function ProfileAvatar({url,name,large=false}:{url?:string;name:string;large?:boolean}){
   const [failed,setFailed]=useState('');
+  const source=findEtherPortrait(url)?.src??url;
   return <span className={large?'profile-avatar account-avatar':'account-avatar'}>
-    {url&&failed!==url?<img src={url} alt="" referrerPolicy="no-referrer" onError={()=>setFailed(url)}/>:
+    {source&&failed!==source?<img src={source} alt="" referrerPolicy="no-referrer" onError={()=>setFailed(source)}/>:
       (name.trim().slice(0,1).toLocaleUpperCase('ru-RU')||<UserRound size={18}/>)}
   </span>;
 }
@@ -90,8 +93,10 @@ function Attributes({stats,progress}:{stats:PersonalAccount['stats'];progress:Pe
 }
 
 export function ProfilePage(){
+  const t=useLocale();
   const {api,mode,personal,profileError,reloadProfile}=useApp();
   const [draft,setDraft]=useState<AccountProfile|null>(null);
+  const selectedPortrait=findEtherPortrait(draft?.avatarUrl);
   const [quiz,setQuiz]=useState(false);
   const [answers,setAnswers]=useState<Record<string,number>>({});
   const [consent,setConsent]=useState(false);
@@ -195,7 +200,19 @@ export function ProfilePage(){
         <label>Отображаемое имя<input maxLength={60} value={draft.displayName} onChange={event=>update('displayName',event.target.value)}/></label>
         <label>Статус<input maxLength={100} value={draft.statusText??''} placeholder="Например, «На связи после 18:00»" onChange={event=>update('statusText',event.target.value)}/></label>
         <label>О себе<textarea rows={3} maxLength={600} value={draft.bio} onChange={event=>update('bio',event.target.value)}/></label>
-        {([['avatarUrl','Аватар'],['coverUrl','Баннер профиля и панели'],['backgroundUrl','Фон профиля']] as const).map(([key,label])=>
+        <fieldset className="profile-portraits" disabled={busy}>
+          <legend>{t('Портреты «Граней эфира»')}</legend>
+          <div className="profile-portrait-options">
+            {etherPortraits.map(portrait=><button type="button" key={portrait.path}
+                aria-pressed={draft.avatarUrl===portrait.path} onClick={()=>update('avatarUrl',portrait.path)}>
+              <img src={portrait.src} alt="" width={64} height={64} loading="lazy" decoding="async"/>
+              <span>{t(portrait.title)}</span>
+            </button>)}
+          </div>
+          {selectedPortrait&&<button type="button" className="btn secondary" onClick={()=>update('avatarUrl','')}>{t('Сбросить портрет')}</button>}
+        </fieldset>
+        <label>{t('Ссылка на свой аватар')}<input type="url" placeholder="https://…" value={selectedPortrait?'':draft.avatarUrl} onChange={event=>update('avatarUrl',event.target.value)}/></label>
+        {([['coverUrl','Баннер профиля и панели'],['backgroundUrl','Фон профиля']] as const).map(([key,label])=>
           <label key={key}>{label}<input type="url" placeholder="https://…" value={draft[key]} onChange={event=>update(key,event.target.value)}/></label>)}
         <label>Акцент карточки<input type="color" value={draft.accent} onChange={event=>update('accent',event.target.value)}/></label>
         <label className="check-row"><input type="checkbox" checked={draft.discoverable} onChange={event=>update('discoverable',event.target.checked)}/> Доступен поиск по игровому никнейму</label>

@@ -21,4 +21,7 @@
     <Compile Include="../../shared/AgentRelease.cs" Link="Deployment/AgentRelease.cs"/>
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../MysticEgo.Capacity/MysticEgo.Capacity.csproj"/></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../frontend/packages/ui/src/art/ether/catalog.json" LogicalName="MysticEgo.EtherArt.Catalog.json"/>
+  </ItemGroup>
 </Project>

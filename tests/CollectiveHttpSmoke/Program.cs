@@ -54,7 +54,7 @@ builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Configuration["Soul:StoragePath"]=Path.Combine(tmp,"souls");
 builder.Services.AddSingleton(new NodeOptions{NodeId="test",DataPath=Path.Combine(tmp,"node.db")});
 builder.Services.AddSingleton<NodeState>();builder.Services.AddSocial();builder.Services.AddSoul();
-builder.Services.AddHttpClient();builder.Services.AddScoped<CollectiveVoice>();
+builder.Services.AddHttpClient();builder.Services.AddScoped<CollectiveVoice>();builder.Services.AddSingleton<StickerStore>();
 builder.Configuration["WorldAI:StoragePath"] = Path.Combine(tmp, "world-ai");
 builder.Services.AddSingleton<WorldAiJobQueue>();
 builder.Services.AddSingleton<WorldAiCluster>();
@@ -93,6 +93,7 @@ try{
  var readOnly=new DynamicEntityStore(new SqliteConnectionStringBuilder{DataSource=Path.Combine(tmp,"node.db"),Mode=SqliteOpenMode.ReadOnly}.ConnectionString);
  Check((await readOnly.GetAsync<SocialProfile>(actor))?.Id==actor,"read-only existing profile");
  Check((await readOnly.ListAsync<SocialNotification>()).Count==2,"read-only existing notifications");
+ await EtherArtSmoke.Run(http, app.Services.GetRequiredService<NodeState>(), actor, other, Token(actor.ToString()), Token(other.ToString()));
  var file=Path.Combine(tmp,"souls",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(actor.ToString()))).ToLowerInvariant()+".json");
  var legacy=JsonSerializer.Serialize(new{userId=actor.ToString(),soulId="legacy",created=DateTimeOffset.UtcNow,state="EgoShard"});
  await File.WriteAllTextAsync(file,legacy);
