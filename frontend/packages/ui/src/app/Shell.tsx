@@ -1,4 +1,5 @@
 import {Capacity} from '../pages/Capacity';
+import {OrchestraFunding} from '../pages/OrchestraFunding';
 import {InfrastructureBilling} from '../pages/InfrastructureBilling';
 import {StudioRegistry} from '../pages/StudioRegistry';
 import {DeviceActions} from './DeviceActions';
@@ -210,7 +211,7 @@ function Workspace({logout}:{logout:()=>void}){
   const nav=navigation(mode,portal);
   if(cloudDownloads)nav.splice(nav.length-1,0,{name:'Development',items:[{to:'/development-workspace',label:'Tasks & discussions',icon:UsersRound}]});
   const infrastructureOwner=mode==='orchestra'&&developer.value?.owner===true;
-  if(infrastructureOwner)nav.splice(nav.length-1,0,{name:'Инфраструктура',items:[{to:'/infrastructure/services',label:'Сервисы',icon:Container},{to:'/infrastructure/ai',label:'AI и речь',icon:BrainCircuit},{to:'/infrastructure/database',label:'Базы данных',icon:Database},{to:'/infrastructure/metrics',label:'Мониторинг',icon:Radio},{to:'/infrastructure/graphs/macro',label:'Контрольные графы',icon:Network},{to:'/infrastructure/self-tests',label:'Автотесты',icon:Activity},{to:'/infrastructure/capacity',label:'Capacity & resilience',icon:Activity},{to:'/infrastructure/billing',label:'Timeweb · баланс',icon:Activity},{to:'/infrastructure/studios',label:'Студии и клоны',icon:Network}]});
+  if(infrastructureOwner)nav.splice(nav.length-1,0,{name:'Инфраструктура',items:[{to:'/infrastructure/services',label:'Сервисы',icon:Container},{to:'/infrastructure/ai',label:'AI и речь',icon:BrainCircuit},{to:'/infrastructure/database',label:'Базы данных',icon:Database},{to:'/infrastructure/metrics',label:'Мониторинг',icon:Radio},{to:'/infrastructure/graphs/macro',label:'Контрольные графы',icon:Network},{to:'/infrastructure/self-tests',label:'Автотесты',icon:Activity},{to:'/infrastructure/capacity',label:'Capacity & resilience',icon:Activity},{to:'/infrastructure/billing',label:'Timeweb · баланс',icon:Activity},{to:'/infrastructure/funding',label:'Финансы проекта',icon:Activity},{to:'/infrastructure/studios',label:'Студии и клоны',icon:Network}]});
   if(mode==='orchestra')nav[0].items.push({to:'/project-branches',label:'Ветки GitHub',icon:Network});
   if(cloudDownloads)nav[0].items.push({to:'/clouddesk-downloads',label:'Скачать CloudDesk',icon:Cloud});
   const current=nav.flatMap(section=>section.items).find(item=>item.to===pathname||item.to==='/infrastructure/graphs/macro'&&pathname==='/infrastructure/graphs/micro')?.label??(pathname==='/profile'?'Мой профиль':modes[mode].name);
@@ -305,6 +306,7 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="/diagnostics" element={<Diagnostics/>}/>
         {mode==='orchestra'&&(['macro','micro'] as const).map(kind=><Route key={kind} path={'/infrastructure/graphs/'+kind} element={infrastructureOwner?<ControlGraphs key={kind} kind={kind}/>:<p>Требуется доступ владельца.</p>}/>)}
         {mode==='orchestra'&&<Route path="/infrastructure/studios" element={infrastructureOwner?<StudioRegistry/>:<p>Требуется доступ владельца.</p>}/>}
+        {mode==='orchestra'&&<Route path="/infrastructure/funding" element={infrastructureOwner?<OrchestraFunding key={preferenceScope}/>:<p>Требуется доступ владельца.</p>}/>}
         {mode==='orchestra'&&<Route path="/infrastructure/billing" element={infrastructureOwner?<InfrastructureBilling/>:<p>Требуется доступ владельца.</p>}/>}
         {mode==='orchestra'&&<Route path="/infrastructure/capacity" element={infrastructureOwner?<Capacity/>:<p>Требуется доступ владельца.</p>}/>}
         {mode==='orchestra'&&<Route path="/infrastructure/self-tests" element={infrastructureOwner?<RuntimeTests/>:<p>Требуется доступ владельца.</p>}/>}
