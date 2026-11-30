@@ -92,7 +92,8 @@ internal static class IdentityOperationsHttpSmoke
             Require(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl?.NoStore==true,"Scoped metrics read failed");
             using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var root=json.RootElement;
-            Require(root.EnumerateObject().Count()==6&&root.GetProperty("mode").GetString()=="diagnostic-pilot"&&
+            Require(root.EnumerateObject().Count()==8&&root.GetProperty("freshReplicas").GetString()=="none"&&
+                root.GetProperty("staleReplicas").GetString()=="none"&&root.GetProperty("mode").GetString()=="diagnostic-pilot"&&
                 root.GetProperty("hours").GetArrayLength()==24&&root.GetProperty("errors").GetArrayLength()==8&&
                 root.GetProperty("durations").GetArrayLength()==4&&root.GetProperty("workerHealth").GetString()=="not-configured",
                 "Unexpected metrics schema");

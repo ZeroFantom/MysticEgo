@@ -77,6 +77,12 @@ public static class AccountSecuritySchema
                 PRIMARY KEY ("ProviderId","EventId")
             );
             CREATE INDEX IF NOT EXISTS "IX_kyc_webhook_receipts_AttemptId" ON kyc_webhook_receipts ("AttemptId");
+            CREATE TABLE IF NOT EXISTS identity_worker_heartbeats (
+                "InstanceId" {guid} NOT NULL PRIMARY KEY,
+                "SeenUtc" {timestamp} NOT NULL,
+                "IterationFailed" {boolean} NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_identity_worker_heartbeats_SeenUtc" ON identity_worker_heartbeats ("SeenUtc");
             CREATE TABLE IF NOT EXISTS identity_metric_hours (
                 "HourUtc" {timestamp} NOT NULL,
                 "Outcome" varchar(16) NOT NULL,

@@ -9,8 +9,10 @@ public sealed class IdentityBackgroundWorker(IServiceScopeFactory scopes,TimePro
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var instance=Guid.NewGuid();
         while(!stoppingToken.IsCancellationRequested)
         {
+            var failed=false;
             try
             {
                 await using var scope=scopes.CreateAsyncScope();
@@ -20,7 +22,15 @@ public sealed class IdentityBackgroundWorker(IServiceScopeFactory scopes,TimePro
                 await new KycWebhookWorker(db,providers[0],clock).RunOnceAsync(stoppingToken);
             }
             catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested){break;}
-            catch(Exception){logger.LogWarning("identity.worker.iteration-failed");}
+            catch(Exception){failed=true;logger.LogWarning("identity.worker.iteration-failed");}
+            try
+            {
+                await using var pulseScope=scopes.CreateAsyncScope();
+                await new IdentityWorkerHeartbeatLedger(pulseScope.ServiceProvider.GetRequiredService<AuthDbContext>())
+                    .PulseAsync(instance,clock.GetUtcNow().UtcDateTime,failed,stoppingToken);
+            }
+            catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested){break;}
+            catch(Exception){logger.LogWarning("identity.worker.heartbeat-failed");}
             await Task.Delay(TimeSpan.FromSeconds(5),stoppingToken);
         }
     }

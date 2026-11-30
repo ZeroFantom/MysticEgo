@@ -32,7 +32,7 @@ public static class IdentityOperationsPilotApi
             {
                 if(!await trust.IsActiveAsync(db,supplied.Parameter,Audience,Scope,ct))return Results.Unauthorized();
                 var now=DateTime.UtcNow;
-                object result=metrics?await new IdentityObservabilityLedger(db).ReadAsync(now,ct):
+                object result=metrics?await new IdentityObservabilityLedger(db).ReadAsync(now,ct,app.Configuration.GetValue<bool>("Authorization:IdentityWorker:Enabled")):
                     await new IdentityOperationsLedger(db).ReadAsync(now,ct);
                 // Recheck the workload registration after collecting the technical snapshot.
                 if(!await trust.IsActiveAsync(db,supplied.Parameter,Audience,Scope,ct))return Results.Unauthorized();

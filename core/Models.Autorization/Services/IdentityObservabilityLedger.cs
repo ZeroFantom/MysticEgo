@@ -8,7 +8,7 @@ public sealed record IdentityMetricsHour(string HourUtc,long Completed,long Retr
 public sealed record IdentityMetricsError(string Code,long Count);
 public sealed record IdentityMetricsDuration(string Band,long Count);
 public sealed record IdentityMetricsSnapshot(string Mode,IdentityMetricsHour[] Hours,IdentityMetricsError[] Errors,
-    IdentityMetricsDuration[] Durations,string Quarantined,string WorkerHealth);
+    IdentityMetricsDuration[] Durations,string Quarantined,string WorkerHealth,string FreshReplicas,string StaleReplicas);
 
 // Only fixed low-cardinality aggregates, no event-level history. Counts are attempts, not users.
 public sealed class IdentityObservabilityLedger(AuthDbContext db)
@@ -43,7 +43,7 @@ public sealed class IdentityObservabilityLedger(AuthDbContext db)
     internal Task<int> PruneAsync(DateTime now,CancellationToken ct)=>db.Set<IdentityMetricHour>()
         .Where(x=>x.HourUtc<Hour(now).AddDays(-7)).ExecuteDeleteAsync(ct);
 
-    public async Task<IdentityMetricsSnapshot> ReadAsync(DateTime now,CancellationToken ct)
+    public async Task<IdentityMetricsSnapshot> ReadAsync(DateTime now,CancellationToken ct,bool workerConfigured=false)
     {
         var end=Hour(now);var start=end.AddHours(-23);
         var rows=await db.Set<IdentityMetricHour>().AsNoTracking()
@@ -62,6 +62,8 @@ public sealed class IdentityObservabilityLedger(AuthDbContext db)
         var errors=Codes.Select(code=>new IdentityMetricsError(code,rows.Where(x=>x.ErrorCode==code).Sum(x=>x.Count))).ToArray();
         var durations=Bands.Select(b=>new IdentityMetricsDuration(b,rows.Where(x=>x.DurationBand==b).Sum(x=>x.Count))).ToArray();
         var quarantined=await db.Set<KycWebhookWork>().AsNoTracking().Where(x=>x.State==KycWebhookWorker.Dead).Take(100).CountAsync(ct);
-        return new("diagnostic-pilot",hours,errors,durations,IdentityOperationsLedger.Band(quarantined),"not-configured");
+        var heartbeat=await new IdentityWorkerHeartbeatLedger(db).ReadAsync(now,workerConfigured,ct);
+        return new("diagnostic-pilot",hours,errors,durations,IdentityOperationsLedger.Band(quarantined),
+            heartbeat.Health,heartbeat.FreshReplicas,heartbeat.StaleReplicas);
     }
 }

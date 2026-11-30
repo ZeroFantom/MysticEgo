@@ -77,6 +77,13 @@ namespace Models.Autorization.Data
                 e.Property(x=>x.BodyDigest).HasMaxLength(64).IsRequired();
                 e.HasIndex(x=>x.AttemptId);
             });
+            mb.Entity<IdentityWorkerHeartbeat>(e =>
+            {
+                e.ToTable("identity_worker_heartbeats");
+                e.HasKey(x=>x.InstanceId);
+                e.Property(x=>x.InstanceId).ValueGeneratedNever();
+                e.HasIndex(x=>x.SeenUtc);
+            });
             mb.Entity<IdentityMetricHour>(e =>
             {
                 e.ToTable("identity_metric_hours");

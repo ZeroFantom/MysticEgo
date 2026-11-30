@@ -87,6 +87,24 @@ internal static class KycWorkerSmoke
             Require(!json.Contains("worker-race")&&!json.Contains("worker-dead")&&!json.Contains(provider.ProviderId)&&
                 !json.Contains(attempt.ToString()),"Metrics leaked identity reference");
         }
+        await using(var db=new AuthDbContext(options))
+        {
+            var heartbeat=new IdentityWorkerHeartbeatLedger(db);
+            var first=Guid.NewGuid();var second=Guid.NewGuid();
+            var stamp=clock.Now;
+            Require((await heartbeat.ReadAsync(stamp,false,default)).Health=="not-configured"&&
+                (await heartbeat.ReadAsync(stamp,true,default)).Health=="unknown","Missing heartbeat state");
+            await heartbeat.PulseAsync(first,stamp,false,default);
+            await heartbeat.PulseAsync(second,stamp.AddSeconds(-100),false,default);
+            var view=await heartbeat.ReadAsync(stamp,true,default);
+            Require(view.Health=="observed"&&view.FreshReplicas=="1-9"&&view.StaleReplicas=="1-9","Replica freshness failed");
+            await heartbeat.PulseAsync(first,stamp.AddSeconds(1),true,default);
+            await heartbeat.PulseAsync(first,stamp,false,default);
+            Require((await heartbeat.ReadAsync(stamp.AddSeconds(1),true,default)).Health=="iteration-failed","Heartbeat regression");
+            Require((await heartbeat.ReadAsync(stamp.AddMinutes(2),true,default)).Health=="stale","Stopped worker looked live");
+            Require((await heartbeat.ReadAsync(stamp.AddDays(2),true,default)).Health=="unknown","Old process looked configured");
+            await db.Set<IdentityWorkerHeartbeat>().Where(x=>x.InstanceId==first||x.InstanceId==second).ExecuteDeleteAsync();
+        }
         Console.WriteLine("KYC worker smoke passed (CAS lease, restart, stale owner, backoff, dead letter, safe error codes)");
     }
 }
