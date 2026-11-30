@@ -77,10 +77,55 @@ internal static class WorkloadTrustSmoke
             var race=Proof();
             var results=await Task.WhenAll(Exchange(race),Exchange(race));
             Require(results.Count(x=>x!=null)==1,"Concurrent workload replay must issue exactly one token");
+            // Explicit registration supersedes the revision-zero compatibility grant on every replica.
+            var replacement=Path.Combine(dir.FullName,"replacement.public.pem");
+            File.WriteAllText(replacement,other.ExportSubjectPublicKeyInfoPem());
+            WorkloadTrust Revision(long rev,string key,bool revoked=false)=>new(jwt,[new WorkloadGrant{
+                IdentityId=id,PublicKeyPath=key,Audience=audience,Scopes=[scope],KeyRevision=rev,KeyRevoked=revoked}]);
+            async Task Apply(WorkloadTrust revision)
+            {
+                await using var db=new AuthDbContext(options);
+                await revision.ApplyKeyRevisionsAsync(db,default);
+            }
+            async Task<WorkloadAccess?> With(WorkloadTrust revision,WorkloadProof proof)
+            {
+                await using var db=new AuthDbContext(options);
+                return await revision.ExchangeAsync(db,proof,now,default);
+            }
+            async Task Conflict(WorkloadTrust revision)
+            {
+                try{await Apply(revision);}
+                catch(InvalidOperationException){return;}
+                throw new Exception("Stale or conflicting workload key revision accepted");
+            }
+            var registered=Revision(1,nodePath);
+            Require(await With(registered,Proof())==null,"Unregistered revision issued a token");
+            await Apply(registered);await Apply(registered);
+            Require(await Exchange(Proof())==null,"Legacy revision bypassed registration");
+            Require(await With(registered,Proof())!=null,"Registered key denied");
+            var rotated=Revision(2,replacement);
+            await Conflict(Revision(3,replacement));
+            await Apply(rotated);
+            Require(await With(registered,Proof())==null&&await With(rotated,Proof())==null,
+                "Retired key accepted on an old or new replica");
+            Require(await With(rotated,Proof(other))!=null,"Replacement key denied");
+            await Conflict(registered);
+            await Conflict(Revision(2,nodePath));
+            var revoked=Revision(3,replacement,true);
+            await Apply(revoked);await Apply(revoked);
+            Require(await With(rotated,Proof(other))==null&&await With(revoked,Proof(other))==null,"Revoked key issued token");
+            await Conflict(Revision(4,replacement));
+            // Test final whole-identity disablement independently of key revocation.
+            using var recovery=RSA.Create(2048);
+            var recoveryPath=Path.Combine(dir.FullName,"recovery.public.pem");
+            File.WriteAllText(recoveryPath,recovery.ExportSubjectPublicKeyInfoPem());
+            var recovered=Revision(4,recoveryPath);
+            await Apply(recovered);
+            Require(await With(recovered,Proof(recovery))!=null,"Explicit recovery with new key denied");
             await using(var db=new AuthDbContext(options))
                 await db.ManagedIdentities.Where(x=>x.Id==id).ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false));
-            Require(await Exchange(Proof())==null,"Revoked workload identity issued a token");
-            Console.WriteLine("Workload trust smoke passed (proof, replay, audience/scope separation and revocation)");
+            Require(await With(recovered,Proof(recovery))==null,"Revoked workload identity issued a token");
+            Console.WriteLine("Workload trust smoke passed (proof, replay, audience/scope separation, key revisions, rotation and revocation)");
         }
         finally{try{dir.Delete(true);}catch{}}
     }
