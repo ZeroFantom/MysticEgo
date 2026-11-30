@@ -47,6 +47,8 @@ public static class Bootstrap
         builder.Services.AddOptionalServices();
         builder.Services.AddSingleton<IdentityTokenSource>();
         ScopedPeerAdmissionClient.Register(builder.Services,builder.Configuration);
+        if(builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission"))
+            builder.Services.AddSingleton<IExecutionAdmission,ScopedExecutionAdmission>();
         builder.Services.AddSingleton<PeerAdmission>();
         builder.Services.AddSignalR().AddJsonProtocol(p=>p.PayloadSerializerOptions=Models.Commands.SignalR.ContractsJsonOptions.Create());
         
@@ -93,6 +95,10 @@ public static class Bootstrap
         app.MapBrowserSessions(node);
         app.MapGet("/api/v1/public/runtime", () => new { authUrl = node.BrowserAuthUrl ?? node.AuthUrl, nodeId = node.NodeId })
             .AllowAnonymous();
-        if(hub)app.MapHub<ClusterAgentHub>("/hub/agents").RequireAuthorization("device-agent");
+        if(hub)app.MapHub<ClusterAgentHub>("/hub/agents",options=>
+        {
+            // Existing device connections cannot survive token expiry in scoped mode.
+            options.CloseOnAuthenticationExpiration=app.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission");
+        }).RequireAuthorization("device-agent");
     }
 }
