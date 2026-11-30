@@ -1,7 +1,7 @@
 import {Euler, Quaternion} from 'three';
 
 type Frame=[number,number,number];
-export type GeneratedMotion='wave'|'nod'|'walk'|'sit'|'perch'|'idle'|'dance';
+export type GeneratedMotion='wave'|'nod'|'walk'|'sit'|'perch'|'idle'|'dance'|'talk'|'lean'|'bump'|'listen';
 const joints = {
   hips:0,spine:1,chest:2,rightUpperArm:3,rightLowerArm:4,
   neck:5,head:6,leftUpperLeg:7,leftLowerLeg:8,leftFoot:9,
@@ -11,6 +11,7 @@ type Joint=keyof typeof joints;
 const extension='VRMC_vrm_animation';
 const x=(v:number):Frame=>[v,0,0];
 const z=(v:number):Frame=>[0,0,v];
+const y=(v:number):Frame=>[0,v,0];
 type Plan={times:number[];tracks:Partial<Record<Joint,Frame[]>>};
 const plans:Record<GeneratedMotion,Plan>={
  wave:{times:[0,.42,.66,.88,1.1,1.32,1.58,2.05],tracks:{
@@ -25,6 +26,10 @@ const plans:Record<GeneratedMotion,Plan>={
  sit:{times:[0,.5,1],tracks:{leftUpperLeg:[-80,-80,-80].map(x),rightUpperLeg:[-80,-80,-80].map(x),leftLowerLeg:[90,90,90].map(x),rightLowerLeg:[90,90,90].map(x),spine:[8,8,8].map(x)}},
  perch:{times:[0,.5,1,1.5,2],tracks:{leftUpperLeg:[-78,-78,-78,-78,-78].map(x),rightUpperLeg:[-78,-78,-78,-78,-78].map(x),leftLowerLeg:[45,65,45,30,45].map(x),rightLowerLeg:[45,30,45,65,45].map(x)}},
  idle:{times:[0,.8,1.6,2.4,3.2],tracks:{spine:[0,2,0,-2,0].map(z),head:[0,2,0,-2,0].map(x)}},
+ talk:{times:[0,.4,.8,1.2,1.6,2],tracks:{head:[0,-4,3,-2,4,0].map(x),spine:[0,2,-1,2,-1,0].map(z),rightUpperArm:[[0,0,65],[-15,0,48],[-20,0,42],[-10,0,52],[-15,0,48],[0,0,65]],rightLowerArm:[0,-25,-35,-15,-25,0].map(z),leftUpperArm:[-65,-65,-65,-65,-65,-65].map(z)}},
+ lean:{times:[0,.5,1,1.5,2],tracks:{spine:[-7,-9,-7,-5,-7].map(z),head:[4,6,4,2,4].map(z),leftUpperArm:[-65,-65,-65,-65,-65].map(z),rightUpperArm:[40,40,40,40,40].map(z),rightLowerArm:[-12,-12,-12,-12,-12].map(z)}},
+ bump:{times:[0,.12,.28,.48,.75,1.05],tracks:{spine:[0,-13,8,-4,2,0].map(x),head:[0,20,-12,5,-2,0].map(x),leftUpperArm:[-65,-32,-45,-55,-62,-65].map(z),rightUpperArm:[65,32,45,55,62,65].map(z)}},
+ listen:{times:[0,.6,1.2,1.8,2.4],tracks:{head:[[0,0,7],[2,-4,9],[0,0,7],[-2,4,5],[0,0,7]],neck:[0,-2,0,2,0].map(y),spine:[0,2,0,-2,0].map(z),leftUpperArm:[-65,-65,-65,-65,-65].map(z),rightUpperArm:[65,65,65,65,65].map(z),leftUpperLeg:[-80,-80,-80,-80,-80].map(x),rightUpperLeg:[-80,-80,-80,-80,-80].map(x),leftLowerLeg:[90,90,90,90,90].map(x),rightLowerLeg:[90,90,90,90,90].map(x)}},
  dance:{times:[0,.35,.7,1.05,1.4],tracks:{spine:[0,10,0,-10,0].map(z),leftUpperArm:[-65,-40,-65,-85,-65].map(z),rightUpperArm:[65,85,65,40,65].map(z),leftUpperLeg:[0,15,0,-15,0].map(x),rightUpperLeg:[0,-15,0,15,0].map(x)}}
 };
 function rotations(frames:Frame[],strength:number){
