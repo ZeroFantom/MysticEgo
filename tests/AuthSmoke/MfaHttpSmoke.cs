@@ -165,6 +165,25 @@ internal static class MfaHttpSmoke
                 !string.IsNullOrEmpty(passSession.RootElement.GetProperty("refreshToken").GetString()),"Passkey HTTP wrong account or missing session");
             using(var replay=await client.PostAsJsonAsync("/api/auth/passkey/login/complete",body))
                 Require(replay.StatusCode==HttpStatusCode.Unauthorized,"Passkey HTTP replay accepted");
+            using(var anonymous=await client.GetAsync("/api/auth/passkey/manage/list"))
+                Require(anonymous.StatusCode==HttpStatusCode.Unauthorized,"Anonymous passkey list accepted");
+            using(var own=new HttpRequestMessage(HttpMethod.Get,"/api/auth/passkey/manage/list"))
+            {
+                own.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
+                    passSession.RootElement.GetProperty("accessToken").GetString());
+                using var listed=await client.SendAsync(own);
+                Require(listed.IsSuccessStatusCode&&listed.Headers.CacheControl?.NoStore==true,"Own passkey list unavailable");
+                using var rows=JsonDocument.Parse(await listed.Content.ReadAsStringAsync());
+                Require(rows.RootElement.GetArrayLength()==1&&rows.RootElement[0].EnumerateObject().Count()==3&&
+                    rows.RootElement[0].TryGetProperty("credentialHash",out _),"Passkey list exposed unexpected data");
+            }
+            using(var excludedList=new HttpRequestMessage(HttpMethod.Get,"/api/auth/passkey/manage/list"))
+            {
+                excludedList.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
+                    session.RootElement.GetProperty("accessToken").GetString());
+                using var denied=await client.SendAsync(excludedList);
+                Require(denied.StatusCode==HttpStatusCode.Unauthorized,"Excluded account reached passkey management");
+            }
             Console.WriteLine("Passkey HTTP smoke passed (local gate, synthetic WebAuthn, allowlist and replay)");
             await app.StopAsync();
             Console.WriteLine("MFA HTTP smoke passed (local gate, account allowlist, password budget, no early tokens, completion and replay)");
