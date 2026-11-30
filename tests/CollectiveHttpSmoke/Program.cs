@@ -48,6 +48,18 @@ SpiritualNpcMemorySmoke.Run();
 
 var tmp=Directory.CreateTempSubdirectory("collective-http-").FullName;
 void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+var callRegistry=new AuditCallRegistry(TimeProvider.System);
+var caller=Guid.NewGuid();var callee=Guid.NewGuid();var stranger=Guid.NewGuid();
+var invitation=callRegistry.Start(caller,callee,"video")!;
+Check(callRegistry.Active(callee)?.Incoming==true&&callRegistry.Active(callee)?.Peer==caller,"caller identity");
+Check(callRegistry.Active(stranger) is null&&!callRegistry.Accept(invitation.Id,stranger),"stranger call access");
+Check(callRegistry.Start(callee,stranger,"audio") is null,"busy recipient");
+Check(!callRegistry.Signal(invitation.Id,caller,"offer","v=0\r\nfixture"),"signal before consent");
+Check(!callRegistry.Accept(invitation.Id,caller)&&callRegistry.Accept(invitation.Id,callee),"callee consent");
+Check(callRegistry.Signal(invitation.Id,caller,"offer","v=0\r\nfixture")&&!callRegistry.Signal(invitation.Id,caller,"offer","v=0\r\nfixture"),"one offer");
+Check(callRegistry.Active(callee)?.RemoteSdp=="v=0\r\nfixture","offer to intended recipient");
+Check(callRegistry.Signal(invitation.Id,callee,"answer","v=0\r\nanswer")&&callRegistry.Active(caller)?.RemoteSdp=="v=0\r\nanswer","answer to caller");
+Check(!callRegistry.End(invitation.Id,stranger)&&callRegistry.End(invitation.Id,callee)&&callRegistry.Active(caller) is null,"call termination");
 var key=Encoding.UTF8.GetBytes("isolated-collective-test-secret-32-bytes");
 var builder=WebApplication.CreateBuilder();
 builder.WebHost.UseUrls("http://127.0.0.1:0");
