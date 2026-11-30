@@ -50,6 +50,7 @@ public static class Bootstrap
         builder.Services.AddCommandServerCore().AddExecutionDispatcherFor<ClusterAgentHub>();
         builder.Services.AddTrafficProtection(builder.Configuration);
         NodeSecurity.AddSecurity(builder,opt);
+        NodeJwtTrust.Configure(builder.Services,builder.Configuration);
         builder.Services.AddCors(cors=>cors.AddPolicy("ui",p=>
         {
             var origins=builder.Configuration.GetSection("AllowedOrigins").Get<string[]>()??Array.Empty<string>();
