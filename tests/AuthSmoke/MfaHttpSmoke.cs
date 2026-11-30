@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -25,6 +26,11 @@ internal static class MfaHttpSmoke
         try
         {
             var owner=new User{Login="mfa-http-owner"};
+            var passOwner=new User{Login="passkey-http-owner"};
+            var passSid=Guid.NewGuid();
+            using var passKey=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var passId=RandomNumberGenerator.GetBytes(32);
+            const string passOrigin="https://localhost:7443";
             var limited=new User{Login="mfa-http-limited"};
             var excluded=new User{Login="mfa-http-excluded"};
             const string password="fixture-only-password",realm="mfa-http-fixture";
@@ -32,6 +38,10 @@ internal static class MfaHttpSmoke
             var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{
+                ["Authorization:PasskeyPilot:Enabled"]="true",
+                ["Authorization:PasskeyPilot:Realm"]=realm,
+                ["Authorization:PasskeyPilot:Origin"]=passOrigin,
+                ["Authorization:PasskeyPilot:Accounts:0"]=passOwner.Id.ToString(),
                 ["Authorization:MfaPilot:Enabled"]="true",
                 ["Authorization:DataProtection:Enabled"]="true",
                 ["Authorization:MfaPilot:Realm"]=realm,
@@ -54,6 +64,7 @@ internal static class MfaHttpSmoke
             app.UseAuthorization();
             Api.Auth.MfaStatusApi.Map(app);
             if(!Api.Auth.MfaPilotApi.Map(app))throw new Exception("MFA pilot was not mapped");
+            if(!Api.Auth.PasskeyPilotApi.Map(app))throw new Exception("Passkey pilot not mapped");
             string excludedChallenge;
             await using(var scope=app.Services.CreateAsyncScope())
             {
@@ -71,6 +82,18 @@ internal static class MfaHttpSmoke
                         ProtectedSeed=ledger.ProtectSeed(user.Id,id,seed)});
                 }
                 await db.SaveChangesAsync();
+                passOwner.PasswordHash=hasher.Hash(password);
+                db.Users.Add(passOwner);
+                db.RefreshTokens.Add(new RefreshToken{UserId=passOwner.Id,SessionId=passSid,Token=Guid.NewGuid().ToString("N"),
+                    ExpiresAt=DateTime.UtcNow.AddDays(1)});
+                await db.SaveChangesAsync();
+                var setupTime=DateTimeOffset.UtcNow.AddMinutes(-6);
+                var passLedger=new PasskeyLedger(db,hasher,realm,passOrigin);
+                var registration=await passLedger.BeginAsync(passOwner.Id,passSid,password,true,setupTime,default)
+                    ??throw new Exception("Passkey HTTP registration fixture missing");
+                if(!await passLedger.CompleteAsync(passOwner.Id,passSid,registration.Id,password,true,
+                    PasskeyCryptoSmoke.Registration(registration,passKey,passId,passOrigin,"localhost"),setupTime,default))
+                    throw new Exception("Passkey HTTP registration fixture failed");
                 excludedChallenge=await scope.ServiceProvider.GetRequiredService<AuthService>()
                     .BeginMfaLoginAsync(excluded.Login,password,realm,DateTimeOffset.UtcNow,default)
                     ??throw new Exception("Excluded account fixture challenge missing");
@@ -117,6 +140,32 @@ internal static class MfaHttpSmoke
                     state.RootElement.GetProperty("enrollmentAvailable").GetBoolean()==false&&
                     state.RootElement.EnumerateObject().Count()==2,"MFA status exposed unexpected state");
             }
+            using(var rejected=await client.PostAsJsonAsync("/api/auth/passkey/login/begin",new{login=excluded.Login}))
+                Require(rejected.StatusCode==HttpStatusCode.Unauthorized,"Excluded account began passkey HTTP login");
+            using(var request=new HttpRequestMessage(HttpMethod.Post,"/api/auth/passkey/login/begin"))
+            {
+                request.Content=JsonContent.Create(new{login=passOwner.Login});
+                request.Headers.Add("Origin",passOrigin);
+                using var rejected=await client.SendAsync(request);
+                Require(rejected.StatusCode==HttpStatusCode.NotFound,"Direct browser request reached Auth passkey pilot");
+            }
+            using var passBegin=await client.PostAsJsonAsync("/api/auth/passkey/login/begin",new{login=passOwner.Login});
+            Require(passBegin.IsSuccessStatusCode&&passBegin.Headers.CacheControl?.NoStore==true,"Passkey HTTP begin invalid");
+            using var passJson=JsonDocument.Parse(await passBegin.Content.ReadAsStringAsync());
+            var passRoot=passJson.RootElement;
+            Require(!passRoot.TryGetProperty("accessToken",out _)&&!passRoot.TryGetProperty("refreshToken",out _),"Early passkey session");
+            var ticket=new PasskeyLedger.Ticket(passRoot.GetProperty("challenge").GetGuid(),
+                passRoot.GetProperty("options").GetRawText(),DateTime.UtcNow.AddMinutes(2));
+            using var assertion=JsonDocument.Parse(PasskeyCryptoSmoke.Assertion(ticket,passKey,passId,passOwner.Id,passOrigin,"localhost",1));
+            var body=new{challenge=ticket.Id,assertion=assertion.RootElement,code=(string?)null};
+            using var passComplete=await client.PostAsJsonAsync("/api/auth/passkey/login/complete",body);
+            Require(passComplete.IsSuccessStatusCode&&passComplete.Headers.CacheControl?.NoStore==true,"Passkey HTTP completion failed");
+            using var passSession=JsonDocument.Parse(await passComplete.Content.ReadAsStringAsync());
+            Require(passSession.RootElement.GetProperty("user").GetProperty("login").GetString()==passOwner.Login&&
+                !string.IsNullOrEmpty(passSession.RootElement.GetProperty("refreshToken").GetString()),"Passkey HTTP wrong account or missing session");
+            using(var replay=await client.PostAsJsonAsync("/api/auth/passkey/login/complete",body))
+                Require(replay.StatusCode==HttpStatusCode.Unauthorized,"Passkey HTTP replay accepted");
+            Console.WriteLine("Passkey HTTP smoke passed (local gate, synthetic WebAuthn, allowlist and replay)");
             await app.StopAsync();
             Console.WriteLine("MFA HTTP smoke passed (local gate, account allowlist, password budget, no early tokens, completion and replay)");
         }
