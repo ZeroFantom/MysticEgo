@@ -4,6 +4,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Models.Autorization.Configuration;
+using Models.Autorization.Contracts.Responses;
 using Models.Autorization.Data;
 using Models.Autorization.Domain.Entities;
 using Models.Autorization.Security;
@@ -86,7 +89,21 @@ internal static class PasskeyCryptoSmoke
             return await new PasskeyLedger(db,hasher,realm,origin).RevokeAsync(foreign?other.Id:owner.Id,
                 foreign?otherSid:sid,password,credential==""?hash:credential,protection,code,now,default);
         }
-        var registration=await Begin(true);
+        var authOptions=new AuthorizationOptions{Jwt=new JwtOptions{SecretKey=new string('p',64)}};
+        var jwt=new JwtTokenService(authOptions.Jwt);
+        AuthService Auth(AuthDbContext db)=>new(db,hasher,jwt,authOptions,NullLogger<AuthService>.Instance,new DesktopPairing());
+        var allowed=new HashSet<Guid>{owner.Id};
+        async Task<PasskeyLedger.Ticket?> LoginBegin(IReadOnlySet<Guid>? accounts=null)
+        {
+            await using var db=new AuthDbContext(options);
+            return await Auth(db).BeginPasskeyLoginAsync(owner.Login,realm,origin,accounts??allowed,now,default);
+        }
+        async Task<AuthResponse?> LoginComplete(PasskeyLedger.Ticket ticket,string response,string? code=null,IReadOnlySet<Guid>? accounts=null)
+        {
+            await using var db=new AuthDbContext(options);
+            return await Auth(db).CompletePasskeyLoginAsync(ticket.Id,response,code,realm,origin,accounts??allowed,protection,now,null,null,default);
+        }
+                var registration=await Begin(true);
         var response=Registration(registration,key,id,origin,rp);
         Require(await Finish(registration,response,true),"Valid none-attestation registration failed");
         Require(!await Finish(registration,response,true),"Registration replay accepted");
@@ -116,6 +133,24 @@ internal static class PasskeyCryptoSmoke
         var next=await Begin();
         Require(await Finish(next,Assertion(next,key,id,owner.Id,origin,rp,2)),"Valid next assertion failed");
         now=now.AddMinutes(6);
+        Require(await LoginBegin(new HashSet<Guid>{other.Id})==null,"Excluded passkey account began login");
+        var login=await LoginBegin()??throw new Exception("Passkey login challenge missing");
+        var loginProof=Assertion(login,key,id,owner.Id,origin,rp,3);
+        Require(await LoginComplete(login,loginProof,accounts:new HashSet<Guid>{other.Id})==null,"Excluded passkey account completed login");
+        var logins=await Task.WhenAll(LoginComplete(login,loginProof),LoginComplete(login,loginProof));
+        Require(logins.Count(x=>x!=null)==1,"Passkey login did not issue exactly one session");
+        var initial=logins.Single(x=>x!=null)!;
+        AuthResponse renewed;
+        await using(var db=new AuthDbContext(options))
+        {
+            Require(await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id&&x.PasskeyCredentialHash==hash),"Missing persisted passkey provenance");
+            Require(await AccountSessionState.IsActiveAsync(db,jwt.ValidateToken(initial.AccessToken)!,DateTime.UtcNow,default),"Passkey session unavailable");
+            Require(await Auth(db).ApproveDesktopAsync(initial.RefreshToken,new string('a',64),default)==null,"Unassured desktop handoff from passkey session");
+            renewed=await Auth(db).RefreshAsync(initial.RefreshToken,null,null,default)??throw new Exception("Passkey refresh denied");
+        }
+        await using(var db=new AuthDbContext(options))
+            Require(await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id&&x.PasskeyCredentialHash==hash),"Refresh lost passkey provenance");
+        now=now.AddMinutes(6);
         var factorId=Guid.NewGuid();
         var seed=Totp.NewSeed();
         var freshCode=Totp.Compute(seed,now.ToUnixTimeSeconds()/30).ToString("D6",System.Globalization.CultureInfo.InvariantCulture);
@@ -127,19 +162,36 @@ internal static class PasskeyCryptoSmoke
             await db.RefreshTokens.Where(x=>x.UserId==owner.Id&&x.SessionId==sid)
                 .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.MfaFactorId,(Guid?)factorId));
         }
+        await using(var db=new AuthDbContext(options))
+            Require(await Auth(db).RefreshAsync(renewed.RefreshToken,null,null,default)==null,"Old passkey session bypassed new MFA");
+        var protectedLogin=await LoginBegin()??throw new Exception("MFA passkey challenge missing");
+        Require(await LoginComplete(protectedLogin,Assertion(protectedLogin,key,id,owner.Id,origin,rp,4))==null,
+            "Passkey bypassed current TOTP");
+        now=now.AddMinutes(6);
+        var confirmedLogin=await LoginBegin()??throw new Exception("MFA passkey challenge missing");
+        var loginCode=Totp.Compute(seed,now.ToUnixTimeSeconds()/30).ToString("D6",System.Globalization.CultureInfo.InvariantCulture);
+        var protectedSession=await LoginComplete(confirmedLogin,Assertion(confirmedLogin,key,id,owner.Id,origin,rp,5),loginCode)
+            ??throw new Exception("Passkey plus TOTP login failed");
+        await using(var db=new AuthDbContext(options))
+            Require(await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id&&x.PasskeyCredentialHash==hash&&x.MfaFactorId==factorId),
+                "Passkey MFA provenance missing");
+        now=now.AddMinutes(6);
+        freshCode=Totp.Compute(seed,now.ToUnixTimeSeconds()/30).ToString("D6",System.Globalization.CultureInfo.InvariantCulture);
         CryptographicOperations.ZeroMemory(seed);
         var outstanding=await Begin();
         Require(!await Revoke(true),"Foreign account revoked passkey");
         Require(!await Revoke()&&!await Revoke(code:"invalid"),"Older MFA session bypassed fresh TOTP");
         var revocations=await Task.WhenAll(Revoke(code:freshCode),Revoke(code:freshCode));
         Require(revocations.Count(x=>x)==1,"Concurrent revocation not exactly once");
-        Require(!await Finish(outstanding,Assertion(outstanding,key,id,owner.Id,origin,rp,3)),"Revoked passkey assertion accepted");
+        Require(!await Finish(outstanding,Assertion(outstanding,key,id,owner.Id,origin,rp,6)),"Revoked passkey assertion accepted");
         await using(var db=new AuthDbContext(options))
         {
             var stored=await db.Set<AccountPasskey>().SingleAsync(x=>x.CredentialHash==hash);
-            Require(stored.RevokedUtc!=null&&stored.SignCount==2&&stored.UserId==owner.Id,"Incorrect revoked credential state");
+            Require(stored.RevokedUtc!=null&&stored.SignCount==5&&stored.UserId==owner.Id,"Incorrect revoked credential state");
             Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==owner.Id)&&
                 await db.RefreshTokens.AnyAsync(x=>x.UserId==other.Id),"Passkey revocation session isolation failed");
+            Require(await Auth(db).RefreshAsync(protectedSession.RefreshToken,null,null,default)==null,"Revoked passkey refreshed");
+            Require(!await AccountSessionState.IsActiveAsync(db,jwt.ValidateToken(protectedSession.AccessToken)!,DateTime.UtcNow,default),"Revoked passkey session remained active");
             Require(await db.Set<PasskeyCeremony>().AnyAsync(x=>x.UserId==owner.Id&&x.Consumed&&x.OptionsJson==""),
                 "Passkey revocation retained pending ceremony");
         }
