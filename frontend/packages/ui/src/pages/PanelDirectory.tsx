@@ -82,10 +82,13 @@ function LocalAgent(){
 }
 
 export function AgentDesktopEntry({scope=''}:{scope?:string}={}){
-  return <main className="agent-desktop-entry"><div className="appearance-public-bar"><ThemeToggle scope={scope}/></div>
-    <section className="panel">
-      <Monitor size={27} aria-hidden="true"/>
-      <h1>Вход в Agent</h1>
+  return <main className="agent-desktop-entry">
+    <section className="panel agent-entry-card" aria-labelledby="agent-entry-title">
+      <header className="agent-entry-header">
+        <div className="agent-entry-brand"><Monitor size={24} aria-hidden="true"/><span>MysticEgo / Agent</span></div>
+        <div className="agent-entry-preferences"><ThemeToggle scope={scope}/></div>
+      </header>
+      <h1 id="agent-entry-title">Вход в Agent</h1>
       <p>Для входа на рабочую станцию нужен запущенный AgentDesktop.</p>
       <ol>
         <li>Если AgentDesktop ещё не установлен, скачайте установщик для своей ОС.</li>

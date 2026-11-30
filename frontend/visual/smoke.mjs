@@ -218,6 +218,35 @@ async function assertModalCentered(locator,viewport){
               }
             } finally {await page.setViewportSize(viewport)}
           });
+          if(role==='orchestra'&&viewport.width===390)await check(page,prefix+'-agent-entry-layout',async()=>{
+            try {
+              for(const size of [{width:942,height:784},{width:390,height:700},{width:320,height:568}]){
+                await page.setViewportSize(size);
+                await page.goto(origin+'/agent-desktop',{waitUntil:'domcontentloaded'});
+                const card=page.locator('.agent-entry-card');
+                await visible(card);
+                assert.equal(await card.locator('.appearance-quick').count(),1);
+                for(const [theme,style] of combinations){
+                  await switchAppearance(page,theme,style);
+                  const geometry=await card.evaluate(el=>{
+                    const rect=el.getBoundingClientRect(),main=el.closest('main').getBoundingClientRect();
+                    const toolbar=el.querySelector('.appearance-quick').getBoundingClientRect();
+                    const heading=el.querySelector('h1').getBoundingClientRect();
+                    return {inside:toolbar.left>=rect.left-1&&toolbar.right<=rect.right+1&&toolbar.top>=rect.top-1&&toolbar.bottom<=rect.bottom+1,
+                      beforeHeading:toolbar.bottom<=heading.top+1,
+                      centered:Math.abs((rect.left+rect.right-main.left-main.right)/2)<3&&Math.abs((rect.top+rect.bottom-main.top-main.bottom)/2)<3};
+                  });
+                  assert(geometry.inside&&geometry.beforeHeading&&geometry.centered,'Agent entry geometry '+JSON.stringify(geometry));
+                  await noHorizontalOverflow(page);
+                  await capture(page,prefix+'-agent-entry-'+size.width+'-'+theme+'-'+style);
+                }
+              }
+            } finally {
+              await page.setViewportSize(viewport);
+              await page.goto(origin+'/settings',{waitUntil:'domcontentloaded'});
+              await visible(page.locator('.auth-form-card'));
+            }
+          });
           await check(page,prefix+'-authenticated',async()=>{
             await page.locator('#auth-login').fill('visual-user');await page.locator('#auth-password').fill('fixture-password');
             await page.locator('.auth-submit').click();await visible(page.locator('.mystic-workspace'));

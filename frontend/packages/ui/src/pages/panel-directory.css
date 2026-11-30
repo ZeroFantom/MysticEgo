@@ -11,9 +11,24 @@
 .panel-published-links {min-width:0}
 .panel-published-links summary {cursor:pointer;color:var(--subtle);font-size:.83rem}
 .panel-published-links>div {display:grid;gap:.4rem;margin-top:.4rem}
-.agent-desktop-entry {min-height:100dvh;display:grid;place-items:center;padding:1rem;background:var(--canvas);color:var(--ink)}
-.agent-desktop-entry .panel {max-width:43rem;padding:1.2rem}
-.agent-desktop-entry li {margin-block:.35rem}
+/* A single centred entry card; preferences participate in the card header, not a separate grid row. */
+.agent-desktop-entry {box-sizing:border-box;min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:clamp(12px,4vw,40px);background:var(--canvas);color:var(--ink)}
+.agent-desktop-entry .agent-entry-card {box-sizing:border-box;width:min(100%,43rem);min-width:0;padding:clamp(16px,3.5vw,32px);border-radius:18px}
+.agent-entry-header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;padding-bottom:16px;margin-bottom:20px;border-bottom:1px solid var(--line)}
+.agent-entry-brand {display:inline-flex;align-items:center;gap:9px;min-width:0;font-size:.85rem;font-weight:650;color:var(--subtle)}
+.agent-entry-brand svg {flex:none;color:var(--accent)}
+.agent-entry-preferences {display:flex;min-width:0;max-width:100%;margin-inline-start:auto}
+.agent-desktop-entry h1 {margin:0 0 12px}
+.agent-desktop-entry p {line-height:1.6}
+.agent-desktop-entry ol {padding-inline-start:1.5rem;line-height:1.55}
+.agent-desktop-entry li {margin-block:.5rem;overflow-wrap:anywhere}
+.agent-desktop-entry code {white-space:normal;overflow-wrap:anywhere}
+.agent-desktop-entry .row-actions {margin-top:22px}
+@media(max-width:480px){
+  .agent-entry-header {align-items:flex-start;margin-bottom:16px;padding-bottom:12px}
+  .agent-entry-preferences {margin-inline-start:0}
+  .agent-desktop-entry .row-actions>.btn {flex:1 1 100%;justify-content:center;min-height:44px;text-align:center}
+}
 @media (max-width:480px) {
   .panel-login-card {align-items:flex-start;gap:6px;padding:10px 8px}
   .panel-login-card span {min-width:0;overflow-wrap:anywhere}
