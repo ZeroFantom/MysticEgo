@@ -1,8 +1,10 @@
 <resources>
     <style name="MysticTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#171327</item>
-        <item name="android:colorAccent">#B9A2FF</item>
+        <item name="android:windowBackground">#13101F</item>
+        <item name="android:colorAccent">#BEA4FF</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#13101F</item>
+        <item name="android:navigationBarColor">#13101F</item>
     </style>
 </resources>
