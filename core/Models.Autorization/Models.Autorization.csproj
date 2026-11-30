@@ -8,6 +8,7 @@
 
     <ItemGroup>
       <FrameworkReference Include="Microsoft.AspNetCore.App" />
+      <PackageReference Include="Fido2" Version="4.3.3" />
       <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
       <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.13" />
       <PackageReference Include="Microsoft.AspNetCore.Authorization" Version="10.0.13" />
