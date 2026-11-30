@@ -78,6 +78,7 @@ internal static class KycRecoverySmoke
                 await db.DarkIdentityKeys.CountAsync(k=>k.UserId==user)==keys&&
                 await db.Set<AccountPasskey>().CountAsync(k=>k.UserId==user)==passkeys,"Recovery changed credential or identity boundary");
         }
+        await EligibilitySmoke.RunProvider(options,user,person,adapter,now);
         Console.WriteLine("KYC recovery smoke passed (authorized reopen, replay, same-person replacement provider, no credential restoration)");
     }
 }
