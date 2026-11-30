@@ -104,6 +104,7 @@ internal static class RecoveryPostgresSmoke
             if(await ledger.Decide(reviewer.Id,session,owner.Id,pending,"ci-realm",pub,true,now.AddSeconds(4),default))
                 throw new Exception("Revoked operator session accepted");
         }
+        await RefreshReplaySmoke.RunPostgres(options);
         Console.WriteLine("PostgreSQL recovery review: additive schema, replay, separate contexts, concurrent decision, expiry, revoked session and unchanged credentials passed");
     }
 }
