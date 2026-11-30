@@ -10,15 +10,18 @@ namespace MysticEgo.Api.Orchestra.Controllers;
 public sealed class ParallelDimensions(TimeProvider clock)
 {
     public sealed record Person(Guid Id,string Name);
-    public sealed record Avatar(Guid Id,string Name,double X,double Z,double Yaw,string Palette,Guid? SeatId=null);
+    public sealed record Avatar(Guid Id,string Name,double X,double Z,double Yaw,string Palette,Guid? SeatId=null,Guid? PersonalModelId=null,string? ModelCredit=null);
     public sealed record Message(Guid Id,Guid Sender,string Text,DateTimeOffset At);
     public sealed record Summary(Guid Id,string Name,bool Invitation,int Members,DateTimeOffset Expires,bool Permanent=false);
     public sealed record View(Guid Id,string Name,bool Owner,DateTimeOffset Expires,Avatar[] Members,Message[] Messages,bool Permanent=false,DimensionEnvironment? Environment=null);
+    public sealed record SharedModel(Guid Id,byte[] Bytes,string Credit);
     private sealed class Room(Guid id,Guid owner,string name,DateTimeOffset expires)
     {
         public Guid Id=id,Owner=owner; public string Name=name;public DateTimeOffset Expires=expires;
         public bool Permanent;
         public DimensionEnvironment Environment=DimensionEnvironment.Default();
+        public Dictionary<Guid,SharedModel> Models=[];
+        public Dictionary<Guid,DateTimeOffset> LastModel=[];
         public Dictionary<Guid,Avatar> Members=[];public Dictionary<Guid,Person> Invited=[];
         public List<Message> Messages=[];public Dictionary<Guid,DateTimeOffset> LastMessage=[],LastMove=[],LastInteraction=[];
     }
@@ -43,7 +46,7 @@ public sealed class ParallelDimensions(TimeProvider clock)
     public bool Remove(Guid id,Guid actor,Guid target){
         lock(gate){Prune();if(!rooms.TryGetValue(id,out var r)||r.Owner!=actor||target==actor)return false;
             if(r.Invited.Remove(target))return true;
-            if(!r.Members.Remove(target))return false;r.LastMessage.Remove(target);r.LastMove.Remove(target);r.LastInteraction.Remove(target);return true;}
+            if(!r.Members.Remove(target))return false;r.LastMessage.Remove(target);r.LastMove.Remove(target);r.LastInteraction.Remove(target);r.Models.Remove(target);r.LastModel.Remove(target);return true;}
     }
     public Guid? InvitationOwner(Guid id,Guid actor){lock(gate){Prune();return rooms.TryGetValue(id,out var r)&&r.Invited.ContainsKey(actor)?r.Owner:null;}}
     public bool Accept(Guid id,Guid actor){lock(gate){Prune();if(!rooms.TryGetValue(id,out var r)||!r.Invited.Remove(actor,out var p))return false;r.Members.Add(actor,Spawn(p,r.Members.Count));return true;}}
@@ -51,7 +54,7 @@ public sealed class ParallelDimensions(TimeProvider clock)
     public bool Leave(Guid id,Guid actor){lock(gate){Prune();if(!rooms.TryGetValue(id,out var r))return false;
         if(r.Owner==actor)return rooms.Remove(id);
         if(r.Invited.Remove(actor))return true;
-        if(!r.Members.Remove(actor))return false;r.LastMessage.Remove(actor);r.LastMove.Remove(actor);r.LastInteraction.Remove(actor);return true;}}
+        if(!r.Members.Remove(actor))return false;r.LastMessage.Remove(actor);r.LastMove.Remove(actor);r.LastInteraction.Remove(actor);r.Models.Remove(actor);r.LastModel.Remove(actor);return true;}}
     public bool Send(Guid id,Guid actor,string? text){
         var value=text?.Trim()??"";if(value.Length is <1 or >500||value.Any(char.IsControl))return false;
         lock(gate){Prune();var now=clock.GetUtcNow();if(!rooms.TryGetValue(id,out var r)||!r.Members.ContainsKey(actor)||r.LastMessage.TryGetValue(actor,out var last)&&now-last<TimeSpan.FromSeconds(1))return false;
@@ -95,9 +98,30 @@ public sealed class ParallelDimensions(TimeProvider clock)
             r.LastInteraction[actor]=now;return true;
         }
     }
+    public bool ShareModel(Guid id,Guid actor,byte[] bytes){
+        var credit=DimensionModelPolicy.Credit(bytes);if(credit is null)return false;
+        lock(gate){
+            Prune();var now=clock.GetUtcNow();
+            if(!rooms.TryGetValue(id,out var r)||!r.Members.TryGetValue(actor,out var p)||
+               r.LastModel.TryGetValue(actor,out var last)&&now-last<TimeSpan.FromSeconds(10))return false;
+            var used=rooms.Values.Sum(room=>room.Models.Values.Sum(m=>(long)m.Bytes.Length));
+            var old=r.Models.GetValueOrDefault(actor);
+            if(used-(old?.Bytes.Length??0)+bytes.Length>DimensionModelPolicy.TotalBytes)return false;
+            var model=new SharedModel(Guid.NewGuid(),bytes.ToArray(),credit);
+            r.Models[actor]=model;r.LastModel[actor]=now;r.Members[actor]=p with {PersonalModelId=model.Id,ModelCredit=credit};return true;
+        }
+    }
+    public bool RevokeModel(Guid id,Guid actor){
+        lock(gate){Prune();if(!rooms.TryGetValue(id,out var r)||!r.Members.TryGetValue(actor,out var p))return false;
+            r.Models.Remove(actor);r.Members[actor]=p with {PersonalModelId=null,ModelCredit=null};return true;}
+    }
+    public byte[]? ReadModel(Guid id,Guid actor,Guid modelId){
+        lock(gate){Prune();if(!rooms.TryGetValue(id,out var r)||!r.Members.ContainsKey(actor))return null;
+            return r.Models.Values.FirstOrDefault(m=>m.Id==modelId)?.Bytes.ToArray();}
+    }
     public DimensionRecord? Export(Guid id){
         lock(gate){Prune();return rooms.TryGetValue(id,out var r)&&r.Permanent?new DimensionRecord{
-            Id=r.Id,Owner=r.Owner,Name=r.Name,Members=r.Members.Values.Select(m=>m with {SeatId=null}).ToArray(),Invited=r.Invited.Values.ToArray(),Messages=r.Messages.ToArray(),Environment=r.Environment.Copy()
+            Id=r.Id,Owner=r.Owner,Name=r.Name,Members=r.Members.Values.Select(m=>m with {SeatId=null,PersonalModelId=null,ModelCredit=null}).ToArray(),Invited=r.Invited.Values.ToArray(),Messages=r.Messages.ToArray(),Environment=r.Environment.Copy()
         }:null;}
     }
     public void Restore(IEnumerable<DimensionRecord> records){
@@ -105,7 +129,7 @@ public sealed class ParallelDimensions(TimeProvider clock)
         var restored=new Dictionary<Guid,Room>();
         foreach(var x in records){
             if(!x.Valid()||!restored.TryAdd(x.Id,new Room(x.Id,x.Owner,x.Name,DateTimeOffset.MaxValue){Permanent=true,Environment=(x.Environment??DimensionEnvironment.Default()).Copy(),
-                Members=x.Members.ToDictionary(m=>m.Id,m=>m with {SeatId=null}),Invited=x.Invited.ToDictionary(m=>m.Id),Messages=x.Messages.ToList()}))
+                Members=x.Members.ToDictionary(m=>m.Id,m=>m with {SeatId=null,PersonalModelId=null,ModelCredit=null}),Invited=x.Invited.ToDictionary(m=>m.Id),Messages=x.Messages.ToList()}))
                 throw new InvalidOperationException("Invalid stored dimension");
         }
         if(restored.Count>200||restored.Values.GroupBy(x=>x.Owner).Any(g=>g.Count()>5))throw new InvalidOperationException("Stored dimension capacity exceeded");
@@ -136,7 +160,7 @@ public sealed class ParallelDimensionsController(ParallelDimensions rooms,Dimens
     private async Task<ParallelDimensions.Person?> Person(Guid id,CancellationToken ct){
         var p=await social.FindProfile(id.ToString(),ct);return p is not null&&p.AccountId==id?new(id,p.GameNickname):null;
     }
-    [HttpGet,SkipTool]public async Task<IActionResult> List(CancellationToken ct)=>Actor() is Guid id?Ok(new{enabled=Enabled,permanentAvailable=persistence.Enabled,sceneStudioAvailable=config.GetValue<bool>("ParallelDimensions:SceneStudioEnabled"),interactionsAvailable=config.GetValue<bool>("ParallelDimensions:InteractionsEnabled"),rooms=Enabled?await persistence.Read(()=>rooms.List(id),ct):[]}):Forbid();
+    [HttpGet,SkipTool]public async Task<IActionResult> List(CancellationToken ct)=>Actor() is Guid id?Ok(new{enabled=Enabled,permanentAvailable=persistence.Enabled,sceneStudioAvailable=config.GetValue<bool>("ParallelDimensions:SceneStudioEnabled"),interactionsAvailable=config.GetValue<bool>("ParallelDimensions:InteractionsEnabled"),personalModelsAvailable=config.GetValue<bool>("ParallelDimensions:PersonalModelsEnabled"),rooms=Enabled?await persistence.Read(()=>rooms.List(id),ct):[]}):Forbid();
     [HttpPost,SkipTool,RequestSizeLimit(4096)]public async Task<IActionResult> Create(CreateInput input,CancellationToken ct){
         if(Actor() is not Guid id)return Forbid();if(!Enabled)return NotFound();
         if(input.Friends is not {Length:>=1 and <=7}||await Person(id,ct) is not { } owner)return BadRequest();
@@ -175,5 +199,26 @@ public sealed class ParallelDimensionsController(ParallelDimensions rooms,Dimens
         =>Actor() is Guid actor?(Enabled&&config.GetValue<bool>("ParallelDimensions:SceneStudioEnabled")&&await persistence.Change(id,()=>rooms.EditEnvironment(id,actor,input),ct)?NoContent():Conflict()):Forbid();
     [HttpPost("{id:guid}/interact"),SkipTool,RequestSizeLimit(1024)]public async Task<IActionResult> Interact(Guid id,InteractionInput input,CancellationToken ct)
         =>Actor() is Guid actor?(Enabled&&config.GetValue<bool>("ParallelDimensions:InteractionsEnabled")&&await persistence.Change(id,()=>rooms.Interact(id,actor,input.ObjectId,input.Action,input.Revision),ct)?NoContent():Conflict()):Forbid();
+    [HttpPost("{id:guid}/model"),SkipTool,RequestSizeLimit(DimensionModelPolicy.MaxBytes)]
+    public async Task<IActionResult> ShareModel(Guid id,CancellationToken ct){
+        if(Actor() is not Guid actor)return Forbid();
+        if(!Enabled||!config.GetValue<bool>("ParallelDimensions:PersonalModelsEnabled"))return NotFound();
+        if(Request.Headers["X-MysticEgo-Model-Consent"].ToString()!="yes"||Request.ContentType!="application/octet-stream"||
+           Request.ContentLength is not (>0 and <=DimensionModelPolicy.MaxBytes))return BadRequest();
+        if(await persistence.Read(()=>rooms.OwnerForMember(id,actor),ct) is null)return NotFound();
+        var bytes=new byte[(int)Request.ContentLength.Value];
+        try{await Request.Body.ReadExactlyAsync(bytes,ct);}catch(EndOfStreamException){return BadRequest();}
+        return await persistence.Read(()=>rooms.ShareModel(id,actor,bytes),ct)?NoContent():Conflict(new{error="Model rejected: unsupported format/license, quota or cooldown."});
+    }
+    [HttpDelete("{id:guid}/model"),SkipTool]public async Task<IActionResult> RevokeModel(Guid id,CancellationToken ct)
+        =>Actor() is Guid actor?(await persistence.Read(()=>rooms.RevokeModel(id,actor),ct)?NoContent():NotFound()):Forbid();
+    [HttpGet("{id:guid}/model/{modelId:guid}"),SkipTool]public async Task<IActionResult> ReadModel(Guid id,Guid modelId,CancellationToken ct){
+        if(Actor() is not Guid actor)return Forbid();
+        if(!Enabled||!config.GetValue<bool>("ParallelDimensions:PersonalModelsEnabled"))return NotFound();
+        var bytes=await persistence.Read(()=>rooms.ReadModel(id,actor,modelId),ct);
+        if(bytes is null)return NotFound();
+        Response.Headers["X-Content-Type-Options"]="nosniff";
+        return File(bytes,"application/octet-stream");
+    }
     [HttpPost("{id:guid}/pose"),SkipTool,RequestSizeLimit(1024)]public async Task<IActionResult> Pose(Guid id,PoseInput input,CancellationToken ct)=>Actor() is Guid actor?(Enabled&&await persistence.Change(id,()=>rooms.Move(id,actor,input.X,input.Z,input.Yaw,input.Palette),ct)?NoContent():Conflict()):Forbid();
 }
