@@ -13,7 +13,8 @@
 .panel-published-links>div {display:grid;gap:.4rem;margin-top:.4rem}
 /* A single centred entry card; preferences participate in the card header, not a separate grid row. */
 .agent-desktop-entry {box-sizing:border-box;min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:clamp(12px,4vw,40px);background:var(--canvas);color:var(--ink)}
-.agent-desktop-entry .agent-entry-card {box-sizing:border-box;width:min(100%,43rem);min-width:0;padding:clamp(16px,3.5vw,32px);border-radius:18px}
+/* Generic panels have margin-bottom:20px for stacked dashboards; reset it here so grid centers the actual card, not its margin box. */
+.agent-desktop-entry .agent-entry-card {box-sizing:border-box;width:min(100%,43rem);min-width:0;margin:0;padding:clamp(16px,3.5vw,32px);border-radius:18px}
 .agent-entry-header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;padding-bottom:16px;margin-bottom:20px;border-bottom:1px solid var(--line)}
 .agent-entry-brand {display:inline-flex;align-items:center;gap:9px;min-width:0;font-size:.85rem;font-weight:650;color:var(--subtle)}
 .agent-entry-brand svg {flex:none;color:var(--accent)}
