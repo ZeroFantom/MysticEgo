@@ -50,6 +50,8 @@ MysticEgo связывает инфраструктуру компьютерны
 
 MCP открывает действия согласно роли и текущей сессии. Видимая навигация работает по временному согласию. Системные действия используют отдельные инструменты и проверки. [Инвентарь MCP](docs/project-map.md#mcp-по-http) · [Локальный исполнитель](tools/MysticEgo.UiAutomation/README.md)
 
+**[Avatar & Creator Ecosystem — целевая спецификация](docs/avatar-creator-ecosystem.md)** · VRoid Hub, мультипровайдерная генерация, VTuber, OBS, улучшение моделей, интерактивные трансляции Ether and Chaos и правила лицензирования. Функциональность планируется; текущий статус VRM описан отдельно.
+
 ## Установка
 
 1. Откройте [GitHub Releases](https://github.com/ZeroFantom/MysticEgo/releases) и скачайте установщик нужного приложения для Windows или Linux.
