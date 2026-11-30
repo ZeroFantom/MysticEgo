@@ -24,5 +24,20 @@ public sealed class TimewebApiClient(IHttpClientFactory clients,IConfiguration c
         // Buffer within the HttpClient's configured timeout before disposing the client.
         return await client.SendAsync(request,ct);
     }
+    /// <summary>Separate read-only credential and two fixed billing routes.</summary>
+    public async Task<JsonObject> GetBilling(string route,CancellationToken ct)
+    {
+        if(route is not ("account/finances" or "account/services/cost"))
+            throw new ArgumentException("Unsupported Timeweb billing operation");
+        var token=config["Timeweb:Billing:Token"];
+        if(string.IsNullOrWhiteSpace(token))throw new InvalidOperationException("Timeweb billing credential not configured");
+        using var client=clients.CreateClient("mysticego-timeweb");
+        using var request=new HttpRequestMessage(HttpMethod.Get,"https://api.timeweb.cloud/api/v1/"+route);
+        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        using var response=await client.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)) as JsonObject
+            ??throw new InvalidDataException("Unexpected Timeweb billing response");
+    }
     public static string Value(JsonObject item,string key)=>item[key] is JsonValue value?value.ToString():"";
 }

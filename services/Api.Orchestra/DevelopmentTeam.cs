@@ -19,7 +19,8 @@ public sealed class DevelopmentTeam(NodeState state, IConfiguration configuratio
 
     public bool IsOwner(ClaimsPrincipal user)
     {
-        if (!EcosystemHierarchy.IsDeveloper(user)) return false;
+        if (user.Identity?.IsAuthenticated != true || user.FindFirstValue("token_use") == "device" ||
+            !EcosystemHierarchy.IsDeveloper(user)) return false;
         var configured = configuration["DevelopmentTeam:OwnerId"];
         if (!string.IsNullOrWhiteSpace(configured))
             return Guid.TryParse(configured, out var expected) && expected != Guid.Empty &&

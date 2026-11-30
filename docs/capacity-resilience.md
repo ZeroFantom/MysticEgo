@@ -31,6 +31,8 @@ The existing API uses signed Bearer JWT and opaque SHA-256-hashed refresh creden
 
 ## Orchestra HA / rapid response
 
+Клоны Orchestra принадлежат одной студии, подчиняются её авторитетной роли и не являются независимыми федеративными участниками. [Studio topology](studio-topology.md) описывает идентификаторы, регистрацию и fencing. Текущий guard запрещает запуск экземпляра с объявленной ролью replica до реализации безопасного HA.
+
 Do **not** put a byte-for-byte duplicate of current Orchestra behind an active-active load balancer. Managed node and station registries, WorldAI jobs/memory, some assets and operational locks are local files/in-memory; multiple writers can diverge or repeat deployment jobs. PostgreSQL alone is not sufficient.
 Target architecture: Timeweb load balancer with health probes and TLS, separate availability zones, shared replicated Auth/PostgreSQL, replicated object storage, durable job queue with transactional claiming/idempotency, distributed SignalR backplane, leader election with fencing for singleton maintenance/provisioning, stable public URL, and private networks. First deploy a warm standby, replicate and validate state, fence old primary before promoting, verify health and write ownership, then add traffic. Active-active only after all mutable services and migrations are made cluster-safe. Establish RPO/RTO with backup restore and failover drills. Avoid automatic retry of non-idempotent mutations. Provider-managed L3/L4 DDoS mitigation and WAF remain necessary. No real load balancer/standby created or promoted by this PR.
 

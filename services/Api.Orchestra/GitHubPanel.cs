@@ -26,6 +26,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
     private readonly Dictionary<string,(DateTimeOffset Until,object Data)> branchDetails=new();
 
     private string lastPublication = "";
+    private readonly GitHubAppReadCredential appCredential=new(clients,config);
 
     /// <summary>Refresh metadata after a verified publication. Repeated deliveries reuse the cache.</summary>
     public async Task NotifyPublication(string tag, CancellationToken ct)
@@ -45,9 +46,11 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
 
     private string? Token() => File.Exists(TokenFile) ? File.ReadAllText(TokenFile).Trim() : EnvironmentToken;
 
+    private async Task<string?> ReadToken(CancellationToken ct) => appCredential.Configured ? await appCredential.Token(ct) : Token();
+
     public object Connection() => new {
-        connected = !string.IsNullOrWhiteSpace(Token()),
-        source = File.Exists(TokenFile) ? "panel" : string.IsNullOrWhiteSpace(EnvironmentToken) ? "none" : "environment"
+        connected = appCredential.Configured || !string.IsNullOrWhiteSpace(Token()),
+        source = appCredential.Configured ? "github-app-configured" : File.Exists(TokenFile) ? "panel" : string.IsNullOrWhiteSpace(EnvironmentToken) ? "none" : "environment"
     };
 
     public async Task Connect(string token, CancellationToken ct)
@@ -121,7 +124,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
         try
         {
             if (cache.TryGetValue(kind,out var saved) && saved.Until > DateTimeOffset.UtcNow) return saved.Data;
-            var token=Token();
+            var token=await ReadToken(ct);
             var authenticated=!string.IsNullOrWhiteSpace(token);
             if(rateCooldown.TryGetValue(authenticated,out var until)&&until>DateTimeOffset.UtcNow)
                 throw new GitHubRateLimited(authenticated, until);
@@ -217,7 +220,7 @@ public sealed class GitHubPanel(IHttpClientFactory clients, IConfiguration confi
         try
         {
             if(branchDetails.TryGetValue(sha,out var saved)&&saved.Until>DateTimeOffset.UtcNow)return saved.Data;
-            var token=Token();
+            var token=await ReadToken(ct);
             var authenticated=!string.IsNullOrWhiteSpace(token);
             if(rateCooldown.TryGetValue(authenticated,out var until)&&until>DateTimeOffset.UtcNow)
                 throw new GitHubRateLimited(authenticated,until);

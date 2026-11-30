@@ -9,6 +9,7 @@ type View={assessment:{at:string;nodes:Assessment[];freshNodes:number;staleNodes
 const number=(v?:number)=>v==null?'—':new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(v);
 export function Capacity(){
  const {api}=useApp();
+ const topology=useRemote(()=>api.request<{configured:boolean;studioId?:string;instanceId?:string;primaryInstanceId?:string;role:string;replicaSupported:boolean}>('/orchestra/studio-topology'),[api]);
  const remote=useRemote(()=>api.request<View>('/orchestra/capacity'),[api],5000,true);
  const reserve=useRemote(()=>api.request<{configured:boolean;eligible:boolean;reason:string}>('/orchestra/capacity/reserve'),[api],5000,true);
  const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[result,setResult]=useState('');
@@ -19,6 +20,11 @@ export function Capacity(){
  return <>
   <Header title="Capacity & resilience" description="Measured resources, model availability, backlog and advisory capacity budget."/>
   <ErrorBanner text={remote.error}/>
+  <Panel title="Студия и экземпляр Orchestra" aside={<button className="btn secondary" onClick={topology.reload}>Обновить</button>}>
+   <ErrorBanner text={topology.error}/>
+   {topology.value?.configured?<><p>Студия: <code>{topology.value.studioId}</code></p><p>Экземпляр: <code>{topology.value.instanceId}</code></p><p>Основной экземпляр: <code>{topology.value.primaryInstanceId}</code></p><p>Роль: {topology.value.role==='primary'?'Основная Orchestra':'Резервная Orchestra'}</p></>:<p>{topology.loading?'Проверяем топологию…':'Студия не классифицирована. Требуется явная серверная конфигурация.'}</p>}
+   <p className="footnote">Локальная декларация, не доказательство доверия. Регистрация клонов и переключение HA пока не реализованы. Независимые студии подключаются только через отдельную федерацию.</p>
+  </Panel>
   {!report||!view?<p role="status">Waiting for telemetry…</p>:<>
    <Panel title="Current assessment" aside={<button className="btn secondary" onClick={remote.reload}>Refresh</button>}>
     <div className="infra-status-grid">
