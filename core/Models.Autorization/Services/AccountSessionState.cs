@@ -18,6 +18,8 @@ public static class AccountSessionState
         if(principal.Identity?.IsAuthenticated!=true||principal.HasClaim("token_use","device")||
            principal.GetUserId() is not Guid userId||userId==Guid.Empty)
             return false;
+        var kinds=principal.FindAll("token_use").ToArray();
+        if(kinds.Length>1||kinds.Any(x=>x.Value!="account"))return false;
         var sessions=principal.FindAll("mystic_session").ToArray();
         if(sessions.Length!=1||!Guid.TryParse(sessions[0].Value,out var sid)||sid==Guid.Empty)
             return false;
