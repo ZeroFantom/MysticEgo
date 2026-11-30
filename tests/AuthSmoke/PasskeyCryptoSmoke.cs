@@ -27,7 +27,7 @@ internal static class PasskeyCryptoSmoke
         var counter=new byte[4];BinaryPrimitives.WriteUInt32BigEndian(counter,count);
         return [.. SHA256.HashData(Encoding.UTF8.GetBytes(rp)),flags,.. counter];
     }
-    private static string Registration(PasskeyLedger.Ticket ticket,ECDsa key,byte[] id,string origin,string rp,byte flags=0x45)
+    internal static string Registration(PasskeyLedger.Ticket ticket,ECDsa key,byte[] id,string origin,string rp,byte flags=0x45)
     {
         // Fixed test-only CBOR encoding of a P-256 COSE EC2 key and "none" attestation.
         var p=key.ExportParameters(false);
@@ -39,7 +39,7 @@ internal static class PasskeyCryptoSmoke
             response=new{attestationObject=B64(att),clientDataJSON=B64(ClientData(ticket,"webauthn.create",origin)),
                 transports=new[]{"internal"}}});
     }
-    private static string Assertion(PasskeyLedger.Ticket ticket,ECDsa key,byte[] id,Guid owner,string origin,string rp,
+    internal static string Assertion(PasskeyLedger.Ticket ticket,ECDsa key,byte[] id,Guid owner,string origin,string rp,
         uint count,byte flags=0x05,bool crossOrigin=false,string? challenge=null)
     {
         var client=ClientData(ticket,"webauthn.get",origin,crossOrigin,challenge);
