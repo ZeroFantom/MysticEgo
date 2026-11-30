@@ -303,6 +303,15 @@ namespace Models.Autorization.Data
                 e.Property(x=>x.Nonce).HasMaxLength(64).IsRequired();
                 e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
             });
+            mb.Entity<DarkIdentityRootHistory>(e =>
+            {
+                e.ToTable("dark_identity_root_history");
+                e.HasKey(x=>x.Fingerprint);
+                e.Property(x=>x.Fingerprint).HasMaxLength(64);
+                e.Property(x=>x.Kind).HasMaxLength(16).IsRequired();
+                e.HasIndex(x=>new{x.ProvisioningId,x.Kind}).IsUnique();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<DarkIdentityRootKey>(e =>
             {
                 e.ToTable("dark_identity_root_keys");
