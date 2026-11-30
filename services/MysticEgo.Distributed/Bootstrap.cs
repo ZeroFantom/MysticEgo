@@ -44,6 +44,7 @@ public static class Bootstrap
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
         builder.Services.AddOptionalServices();
         builder.Services.AddSingleton<IdentityTokenSource>();
+        ScopedPeerAdmissionClient.Register(builder.Services,builder.Configuration);
         builder.Services.AddSingleton<PeerAdmission>();
         builder.Services.AddSignalR().AddJsonProtocol(p=>p.PayloadSerializerOptions=Models.Commands.SignalR.ContractsJsonOptions.Create());
         
