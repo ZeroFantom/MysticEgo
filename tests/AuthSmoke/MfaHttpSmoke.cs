@@ -50,6 +50,9 @@ internal static class MfaHttpSmoke
             await using var app=builder.Build();
             app.UseRouting();
             app.UseRateLimiter();
+            app.UseAuthentication();
+            app.UseAuthorization();
+            Api.Auth.MfaStatusApi.Map(app);
             if(!Api.Auth.MfaPilotApi.Map(app))throw new Exception("MFA pilot was not mapped");
             string excludedChallenge;
             await using(var scope=app.Services.CreateAsyncScope())
@@ -102,6 +105,18 @@ internal static class MfaHttpSmoke
             Require(!string.IsNullOrEmpty(session.RootElement.GetProperty("accessToken").GetString())&&
                 !string.IsNullOrEmpty(session.RootElement.GetProperty("refreshToken").GetString()),"MFA tokens missing");
             using(var replay=await Complete(challenge,Code()))Require(replay.StatusCode==HttpStatusCode.Unauthorized,"MFA challenge replay accepted");
+            using(var unauthenticated=await client.GetAsync("/api/auth/mfa/status"))
+                Require(unauthenticated.StatusCode==HttpStatusCode.Unauthorized,"Anonymous MFA status accepted");
+            using(var statusRequest=new HttpRequestMessage(HttpMethod.Get,"/api/auth/mfa/status"))
+            {
+                statusRequest.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",session.RootElement.GetProperty("accessToken").GetString());
+                using var status=await client.SendAsync(statusRequest);
+                Require(status.IsSuccessStatusCode&&status.Headers.CacheControl?.NoStore==true,"Authenticated MFA status unavailable");
+                using var state=JsonDocument.Parse(await status.Content.ReadAsStringAsync());
+                Require(state.RootElement.GetProperty("state").GetString()=="active"&&
+                    state.RootElement.GetProperty("enrollmentAvailable").GetBoolean()==false&&
+                    state.RootElement.EnumerateObject().Count()==2,"MFA status exposed unexpected state");
+            }
             await app.StopAsync();
             Console.WriteLine("MFA HTTP smoke passed (local gate, account allowlist, password budget, no early tokens, completion and replay)");
         }
