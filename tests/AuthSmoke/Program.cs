@@ -13,6 +13,8 @@ if(args.Length!=0)
     return;
 }
 
+await RefreshReplaySmoke.Run();
+
 // Minimal runnable signing/verification regression smoke test; independent of Auth HTTP server.
 var dir=Path.Combine(Path.GetTempPath(),"mysticego-test-"+Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(dir);
