@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Models.Autorization.Security;
+using Models.Autorization.Services;
 using MysticEgo.Distributed;
 
 namespace MysticEgo.Api.Orchestra;
@@ -97,7 +98,12 @@ public sealed class IdentityOperationsClient
         return new("diagnostic-pilot",backlog!,stale!,evidence!,"not-configured","not-configured");
     }
 
-    public async Task<IdentityOperationsView?> ReadAsync(CancellationToken ct)
+    public Task<IdentityOperationsView?> ReadAsync(CancellationToken ct)=>
+        ReadCore("/api/auth/workloads/identity-operations/status",1024,Parse,ct);
+    public Task<IdentityMetricsSnapshot?> ReadMetricsAsync(CancellationToken ct)=>
+        ReadCore("/api/auth/workloads/identity-operations/metrics",8192,IdentityMetricsContract.Parse,ct);
+
+    private async Task<T?> ReadCore<T>(string route,int max,Func<JsonElement,T?> parse,CancellationToken ct) where T:class
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
@@ -106,11 +112,11 @@ public sealed class IdentityOperationsClient
             using var client=clients.CreateClient(HttpClientName);
             // No persistent or cached token; each explicit read uses a fresh signed proof.
             var token=await Exchange(client,timeout.Token);
-            using var request=new HttpRequestMessage(HttpMethod.Get,new Uri(auth,"/api/auth/workloads/identity-operations/status"));
+            using var request=new HttpRequestMessage(HttpMethod.Get,new Uri(auth,route));
             request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
             using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
-            using var json=await ReadBounded(response,1024,timeout.Token);
-            return Parse(json.RootElement);
+            using var json=await ReadBounded(response,max,timeout.Token);
+            return parse(json.RootElement);
         }
         catch(Exception ex) when(ex is HttpRequestException or IOException or InvalidOperationException or
             CryptographicException or UnauthorizedAccessException or ArgumentException or JsonException||

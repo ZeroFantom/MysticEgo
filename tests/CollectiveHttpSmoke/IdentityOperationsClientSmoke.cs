@@ -70,6 +70,20 @@ internal static class IdentityOperationsClientSmoke
             var blocked=false;
             try{_ = new IdentityOperationsClient(new Factory(Reply),config);}catch(InvalidOperationException){blocked=true;}
             Require(blocked,"Nonlocal operations target accepted");
+            var hours=Enumerable.Range(0,24).Select(i=>new{hourUtc=new DateTime(2026,1,1,0,0,0,DateTimeKind.Utc).AddHours(i).ToString("yyyy-MM-dd'T'HH':00:00'Z'"),completed=1,retrying=0,dead=0});
+            var codes=new[]{"source-unavailable","stale-observation","reconcile-conflict","invalid-observation","source-timeout","reconcile-failure","obsolete-attempt","lease-expired"};
+            var bands=new[]{"under-1s","1-5s","over-5s","unknown"};
+            var metrics=JsonSerializer.SerializeToElement(new{mode="diagnostic-pilot",hours,
+                errors=codes.Select(code=>new{code,count=0}),durations=bands.Select((band,i)=>new{band,count=i==0?24:0}),
+                quarantined="none",workerHealth="observed",freshReplicas="1-9",staleReplicas="none"});
+            Require(IdentityMetricsContract.Parse(metrics)?.Hours.Length==24,"Valid metrics contract rejected");
+            foreach(var bad in new[]{metrics.GetRawText().Replace("observed","healthy"),
+                metrics.GetRawText().Replace("1-9","none"),metrics.GetRawText().Replace("completed\":1","completed\":-1"),
+                metrics.GetRawText()[..^1]+",\"personId\":\"secret\"}"})
+            {
+                using var json=JsonDocument.Parse(bad);
+                Require(IdentityMetricsContract.Parse(json.RootElement)==null,"Invalid metrics contract accepted");
+            }
             Console.WriteLine("Identity operations client smoke passed (fresh signed proof, fixed local target, strict snapshot, no fallback)");
         }
         finally{try{dir.Delete(true);}catch{}}

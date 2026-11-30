@@ -10,7 +10,11 @@ namespace MysticEgo.Api.Orchestra.Controllers;
 public sealed class IdentityOperationsController(IConfiguration config,IWebHostEnvironment environment,DevelopmentTeam team):ControllerBase
 {
     [HttpGet("status"),SkipTool,ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
-    public async Task<IActionResult> Status(CancellationToken ct)
+    public Task<IActionResult> Status(CancellationToken ct)=>Read(false,ct);
+    [HttpGet("metrics"),SkipTool,ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+    public Task<IActionResult> Metrics(CancellationToken ct)=>Read(true,ct);
+
+    private async Task<IActionResult> Read(bool metrics,CancellationToken ct)
     {
         Response.Headers.CacheControl="no-store";
         if(!config.GetValue<bool>("IdentityOperations:Enabled")||!environment.IsDevelopment()||
@@ -30,7 +34,7 @@ public sealed class IdentityOperationsController(IConfiguration config,IWebHostE
         if(header.Count!=1)return Unauthorized();
         var live=await client.CheckAccountAsync(header[0],ct);
         if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
-        var snapshot=await client.ReadAsync(ct);
+        object? snapshot=metrics?await client.ReadMetricsAsync(ct):await client.ReadAsync(ct);
         if(snapshot is null)return StatusCode(503);
         live=await client.CheckAccountAsync(header[0],ct);
         if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
