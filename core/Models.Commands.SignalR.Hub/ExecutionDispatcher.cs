@@ -12,6 +12,12 @@ public sealed class ExecutionRoutingException : Exception
         : base(message) => CommandId = commandId;
 }
 
+// Optional authoritative admission before dispatch. Not a grant and not a connection lease.
+public interface IExecutionAdmission
+{
+    Task<bool> AllowAsync(Guid clientId,CancellationToken ct);
+}
+
 public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
     where THub : Hub<IAgentClient>
 {
@@ -19,6 +25,7 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
     private readonly IClientRegistry _registry;
     private readonly ICapabilityStore _capabilities;
     private readonly ILogger<ExecutionDispatcher<THub>> _log;
+    private readonly IExecutionAdmission? _admission;
 
     // ExecutionId → (tcs, progress)
     private readonly ConcurrentDictionary<
@@ -31,12 +38,13 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
         IHubContext<THub, IAgentClient> hub,
         IClientRegistry registry,
         ICapabilityStore capabilities,
-        ILogger<ExecutionDispatcher<THub>> log)
+        ILogger<ExecutionDispatcher<THub>> log,IExecutionAdmission? admission=null)
     {
         _hub = hub;
         _registry = registry;
         _capabilities = capabilities;
         _log = log;
+        _admission = admission;
     }
 
     public async Task<CommandExecutionResult> DispatchAsync(
@@ -50,6 +58,13 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
             return CommandExecutionResult.Fail(
                 Guid.Empty, default, "invalid_request", "Request is null.", TimeSpan.Zero);
 
+        if (clientId==Guid.Empty||request.ExecutionId==Guid.Empty||request.CommandId.IsEmpty)
+            return Failure(request,"invalid_request","Target, ExecutionId and CommandId are required.");
+        // Check the current authoritative relationship even if an old SignalR connection is still registered.
+        if(_admission is not null&&!await _admission.AllowAsync(clientId,ct).ConfigureAwait(false))
+            return Failure(request,"peer_access_denied","Current peer authorization required.");
+        ct.ThrowIfCancellationRequested();
+
         var client = await _registry.GetByIdAsync(clientId, ct).ConfigureAwait(false);
 
         if (client is null)
@@ -60,9 +75,6 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher
 
         var tcs = new TaskCompletionSource<CommandExecutionResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-
-        if (request.ExecutionId == Guid.Empty || request.CommandId.IsEmpty)
-            return Failure(request, "invalid_request", "ExecutionId and CommandId are required.");
 
         if (!_pending.TryAdd(request.ExecutionId, (clientId, client.ConnectionId, request.CommandId, tcs, progress)))
             return Failure(request, "duplicate_execution",
