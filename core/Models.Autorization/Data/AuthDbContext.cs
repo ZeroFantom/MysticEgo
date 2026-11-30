@@ -41,6 +41,15 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<TotpEnrollment>(e =>
+            {
+                e.ToTable("totp_enrollments");
+                e.HasKey(x=>x.UserId);
+                e.Property(x=>x.Realm).HasMaxLength(256).IsRequired();
+                e.Property(x=>x.ProtectedSeed).HasMaxLength(2048).IsRequired();
+                e.Property(x=>x.CredentialFingerprint).HasMaxLength(64).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<MfaLoginChallenge>(e =>
             {
                 e.ToTable("mfa_login_challenges");
