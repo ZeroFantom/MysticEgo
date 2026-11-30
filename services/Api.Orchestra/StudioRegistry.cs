@@ -105,6 +105,21 @@ public sealed class StudioRegistry(NodeState state,StudioTopology topology,TimeP
             return Project(item);
         } finally {gate.Release();}
     }
+    public async Task<Entry> Renew(Guid id,Guid actor,CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try {
+            var item=await state.Data.GetAsync<StudioRegistration>(id,ct);
+            if(!Configured||item is null||!Belongs(item)||item.OwnerId!=actor)throw new KeyNotFoundException();
+            if(item.Status!="pending")throw new InvalidOperationException("Only pending registrations can be renewed");
+            var now=clock.GetUtcNow();item.ExpiresAt=now.AddMinutes(15);item.UpdatedAt=now;
+            var input=new CreateInput(item.Kind,item.RemoteStudioId,item.RemoteInstanceId,item.Name,item.PublicKey);
+            item.Challenge=BuildChallenge(topology,input,id,item.Fingerprint,item.ExpiresAt,Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+            await state.Data.PutAsync(item,ct);
+            state.Log(actor.ToString("D"),"studio.registration.renew",id.ToString("D"),true,item.Kind);
+            return Project(item);
+        } finally {gate.Release();}
+    }
     public async Task<Entry> Prove(Guid id,Guid actor,string signature,CancellationToken ct)
     {
         await gate.WaitAsync(ct);
@@ -149,6 +164,9 @@ public sealed class StudioRegistryController(StudioRegistry registry,Development
     [HttpPost("{id:guid}/proof"),RequestSizeLimit(4096)]
     public async Task<IActionResult> Proof(Guid id,ProofInput input,CancellationToken ct)
         =>Owner() is Guid actor?await Run(()=>registry.Prove(id,actor,input.Signature,ct)):Forbid();
+    [HttpPost("{id:guid}/renew"),RequestSizeLimit(1024)]
+    public async Task<IActionResult> Renew(Guid id,CancellationToken ct)
+        =>Owner() is Guid actor?await Run(()=>registry.Renew(id,actor,ct)):Forbid();
     [HttpPost("{id:guid}/revoke"),RequestSizeLimit(1024)]
     public async Task<IActionResult> Revoke(Guid id,CancellationToken ct)
         =>Owner() is Guid actor?await Run(()=>registry.Revoke(id,actor,ct)):Forbid();
