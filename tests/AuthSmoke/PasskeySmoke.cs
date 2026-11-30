@@ -86,5 +86,6 @@ internal static class PasskeySmoke
         }
         Require(await Begin(active)==null,"Unassured session registered passkey on MFA account");
         Console.WriteLine("Passkey policy smoke passed (RP/UV options, session binding, one-use window, malformed response and MFA gate)");
+        await PasskeyCryptoSmoke.RunProvider(options);
     }
 }
