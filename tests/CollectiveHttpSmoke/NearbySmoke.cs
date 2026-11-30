@@ -45,6 +45,17 @@ internal static class NearbySmoke
         Check(rooms.Read(a).Room is null&&rooms.Read(b).Room is null&&rooms.Read(c).Room is null,"disconnect expiry");
         Check(rooms.Renew(a,Ticket(pub,a,key))&&rooms.Read(a).Room!.Alias!=alias&&rooms.Read(a).Room!.Messages.Length==0,"fresh alias and empty room");
         Check(rooms.SetEnabled(a,false)&&rooms.Read(a).Room is null&&!rooms.Renew(a,Ticket(pub,a,key)),"opt-out");
+        config["Nearby:OpenWifiEnabled"]="true";
+        config["Nearby:OpenWifiKey"]=new string('c',64);
+        var wifi=new string('d',64);
+        Check(rooms.SetEnabled(a,true)&&rooms.RenewOpenWifi(a,wifi)&&rooms.RenewOpenWifi(b,wifi),"open Wi-Fi without Local");
+        var open=rooms.Read(a).Room!;
+        Check(open.Kind=="public"&&open.Participants==2,"open Wi-Fi peers");
+        Check(!rooms.Move(a,"wrong alias",0,0,0,"scout")&&!rooms.Move(a,open.Alias,6,0,0,"scout"),"anonymous scene validation");
+        Check(rooms.Move(a,open.Alias,2,3,45,"amber")&&rooms.Read(b).Room!.Scene.Single(x=>x.Id==open.Alias).X==2,"anonymous shared scene");
+        Check(rooms.Renew(c,Ticket(corp,c,privateKey))&&!rooms.RenewOpenWifi(c,wifi),"open observation cannot replace managed membership");
+        Check(!JsonSerializer.Serialize(rooms.Read(b)).Contains(a.ToString(),StringComparison.OrdinalIgnoreCase),"scene keeps account ID private");
+        clock.Now=clock.Now.AddSeconds(91);rooms.Sweep();Check(rooms.Read(a).Room is null,"open Wi-Fi expiry");
         config["Nearby:Enabled"]="false";
         Check(!rooms.SetEnabled(b,true)&&!rooms.Read(b).Available,"default-off gate");
     }
