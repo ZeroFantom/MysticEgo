@@ -196,6 +196,21 @@ await using(var db=new AuthDbContext(dbOptions))
        await recoveredLedger.Decide(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,false,identityNow.AddMinutes(2),default)||
        (await recoveredLedger.Read(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",identityNow.AddMinutes(2),default))?.State!="identity-reviewed")
         throw new Exception("Recovery review decision or replay failed");
+    var recoveryProof=await recoveredLedger.BeginProof(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,identityNow.AddMinutes(2),default)??throw new Exception("Recovery proof challenge missing");
+    var recoveryPayload=Convert.FromBase64String(recoveryProof.PayloadBase64);
+    var recoverySignature=Convert.ToBase64String(replacementKey.SignData(recoveryPayload,HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+    var wrongRecoverySignature=Convert.ToBase64String(wrongPrivate.SignData(recoveryPayload,HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+    if(!System.Text.Encoding.UTF8.GetString(recoveryPayload).StartsWith("mysticego.darkidentity.recovery-proof.v1\n",StringComparison.Ordinal)||
+       await recoveredLedger.BeginProof(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,identityNow.AddMinutes(2),default)!=null||
+       await recoveredLedger.CompleteProof(recoveryOperator.Id,recoverySession,other.Id,reviewId,"test-auth",replacementPublic,recoverySignature,identityNow.AddMinutes(2),default)||
+       await recoveredLedger.CompleteProof(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"other-auth",replacementPublic,recoverySignature,identityNow.AddMinutes(2),default)||
+       await recoveredLedger.CompleteProof(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,wrongRecoverySignature,identityNow.AddMinutes(2),default)||
+       await recoveredLedger.CompleteProof(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,recoverySignature,identityNow.AddMinutes(4),default))
+        throw new Exception("Recovery proof binding or expiry failed");
+    if(!await recoveredLedger.CompleteProof(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,recoverySignature,identityNow.AddMinutes(3),default)||
+       await recoveredLedger.CompleteProof(recoveryOperator.Id,recoverySession,owner.Id,reviewId,"test-auth",replacementPublic,recoverySignature,identityNow.AddMinutes(3),default)||
+       await db.DarkIdentityRecoveryProofs.CountAsync(x=>x.ReviewId==reviewId&&x.ConsumedUtc!=null)!=1)
+        throw new Exception("Recovery proof verification or replay failed");
     if(await recovery.Open(recoveryOperator.Id,recoverySession,owner.Id,recoveryCase,"test-auth",replacementPublic,true,identityNow.AddMinutes(2),default)!=null)
         throw new Exception("External case replay");
     var expiredReview=await recovery.Open(recoveryOperator.Id,recoverySession,owner.Id,Guid.NewGuid(),"test-auth",replacementPublic,true,identityNow.AddMinutes(2),default)??throw new Exception("Recovery expiry fixture");
