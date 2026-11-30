@@ -131,6 +131,7 @@ public static class Program
         app.UseAuthorization();
 
         MfaPilotApi.Map(app);
+        MfaStatusApi.Map(app);
         app.MapControllers();
         app.MapAuditRegistration();
         // Public metadata only. Never accepts or returns a password.
