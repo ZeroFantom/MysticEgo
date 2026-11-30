@@ -116,10 +116,29 @@ public sealed class WorkloadTrust
            publicTrust.Audience.StartsWith("mysticego.service.",StringComparison.OrdinalIgnoreCase))return null;
         try
         {
-            var parameters=JwtSigningKeys.ValidationParameters(publicTrust);
-            parameters.ValidAudience=audience;
-            parameters.ClockSkew=TimeSpan.FromSeconds(5);
-            parameters.IgnoreTrailingSlashWhenValidatingAudience=false;
+            return ValidateWithResolver(token,publicTrust.Issuer,audience,scope,
+                JwtSigningKeys.ValidationParameters(publicTrust).IssuerSigningKeyResolver!);
+        }
+        catch(Exception ex) when(ex is SecurityTokenException or ArgumentException or InvalidOperationException or IOException or CryptographicException){return null;}
+    }
+
+    /// <summary>Reuse the node's active public ring resolver, but never its account authorization policy.</summary>
+    public static Guid? ValidateWithResolver(string token,string issuer,string audience,string scope,IssuerSigningKeyResolver resolver)
+    {
+        if(!Label(issuer,256)||!AudienceValid(audience)||!Label(scope,80)||
+           string.IsNullOrEmpty(token)||token.Length>16384||resolver is null)return null;
+        try
+        {
+            var parameters=new TokenValidationParameters
+            {
+                ValidateIssuer=true,ValidIssuer=issuer,ValidateAudience=true,ValidAudience=audience,
+                ValidateLifetime=true,RequireExpirationTime=true,RequireSignedTokens=true,
+                ValidateIssuerSigningKey=true,ValidAlgorithms=[SecurityAlgorithms.RsaSha256],
+                TryAllIssuerSigningKeys=false,ClockSkew=TimeSpan.FromSeconds(5),
+                IgnoreTrailingSlashWhenValidatingAudience=false,
+                IssuerSigningKeyResolver=(raw,securityToken,kid,p)=>string.IsNullOrEmpty(kid)
+                    ?Array.Empty<SecurityKey>():resolver(raw,securityToken,kid,p)
+            };
             var principal=new JwtSecurityTokenHandler{MapInboundClaims=false}.ValidateToken(token,parameters,out var validated);
             if(validated is not JwtSecurityToken jwtToken||jwtToken.Audiences.Count()!=1||jwtToken.Audiences.Single()!=audience)return null;
             string? One(string name)
