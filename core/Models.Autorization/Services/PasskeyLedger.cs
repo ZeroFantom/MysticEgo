@@ -1,0 +1,137 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Fido2NetLib;
+using Fido2NetLib.Objects;
+using Microsoft.EntityFrameworkCore;
+using Models.Autorization.Data;
+using Models.Autorization.Domain.Entities;
+using Models.Autorization.Security;
+
+namespace Models.Autorization.Services;
+
+/// <summary>Internal passkey pilot. Never issues tokens, replaces TOTP or grants root authority.
+/// Caller supplies an explicitly approved realm and exact HTTPS origin, not request headers.</summary>
+public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,string realm,string origin)
+{
+    public sealed record Ticket(Guid Id,string OptionsJson,DateTime ExpiresUtc);
+    public static bool ValidOrigin(string? value)=>Uri.TryCreate(value,UriKind.Absolute,out var u)&&
+        u.Scheme=="https"&&u.HostNameType==UriHostNameType.Dns&&u.UserInfo.Length==0&&
+        value==u.GetLeftPart(UriPartial.Authority)&&u.Host.Length<=253&&value.Length<=512;
+    private string RpId=>new Uri(origin).Host;
+    private Fido2 Verifier()=>new(new Fido2Configuration{RPID=RpId,RPName="MysticEgo",
+        Origins=new HashSet<string>{origin},ChallengeSize=32,Timeout=120000,AllowCrossOriginRequests=false});
+    private static string Hash(byte[] value)=>Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
+    private static string Fingerprint(string value)=>Hash(Encoding.UTF8.GetBytes(value));
+    private bool Valid(Guid owner,Guid session,string password)=>owner!=Guid.Empty&&session!=Guid.Empty&&
+        DarkIdentityProof.ValidRealm(realm)&&ValidOrigin(origin)&&password is {Length:>0 and <=1024};
+    private async Task<User?> Account(Guid owner,Guid session,string password,DateTimeOffset now,CancellationToken ct)
+    {
+        if(!await MfaSessionPolicy.Assured(db,db.RefreshTokens.AsNoTracking())
+            .AnyAsync(x=>x.UserId==owner&&x.SessionId==session&&x.ExpiresAt>now.UtcDateTime&&x.User!.IsActive,ct))return null;
+        var user=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==owner&&x.IsActive,ct);
+        return user is not null&&passwords.Verify(password,user.PasswordHash)?user:null;
+    }
+    private IQueryable<AccountPasskey> Keys(Guid owner)=>db.Set<AccountPasskey>().Where(x=>x.UserId==owner&&x.Realm==realm&&x.RpId==RpId);
+    private static byte[] Handle(Guid owner)=>owner.ToByteArray();
+    public async Task<Ticket?> BeginAsync(Guid owner,Guid session,string password,bool register,DateTimeOffset now,CancellationToken ct)
+    {
+        if(!Valid(owner,session,password))return null;
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return null;
+        var user=await Account(owner,session,password,now,ct);
+        if(user is null)return null;
+        var utc=now.UtcDateTime;
+        if(await db.Set<PasskeyCeremony>().AnyAsync(x=>x.UserId==owner&&x.WindowEndsUtc>utc,ct))return null;
+        if(register&&await db.Set<AccountPasskey>().CountAsync(x=>x.UserId==owner,ct)>=20)return null;
+        var keys=await Keys(owner).Where(x=>register||x.RevokedUtc==null).AsNoTracking().ToListAsync(ct);
+        var descriptors=keys.Select(x=>new PublicKeyCredentialDescriptor(Convert.FromBase64String(x.CredentialId))).ToArray();
+        if(!register&&descriptors.Length==0)return null;
+        var fido=Verifier();
+        var options=register?fido.RequestNewCredential(new RequestNewCredentialParams{
+            User=new Fido2User{Id=Handle(owner),Name=owner.ToString("D"),DisplayName="MysticEgo"},
+            ExcludeCredentials=descriptors,AuthenticatorSelection=new AuthenticatorSelection{
+                ResidentKey=ResidentKeyRequirement.Required,UserVerification=UserVerificationRequirement.Required},
+            AttestationPreference=AttestationConveyancePreference.None}).ToJson():
+            fido.GetAssertionOptions(new GetAssertionOptionsParams{AllowedCredentials=descriptors,
+                UserVerification=UserVerificationRequirement.Required}).ToJson();
+        if(options.Length>65536)return null;
+        var id=Guid.NewGuid();var expires=utc.AddMinutes(2);
+        await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        db.Set<PasskeyCeremony>().Add(new PasskeyCeremony{UserId=owner,Id=id,SessionId=session,Realm=realm,
+            Origin=origin,Purpose=register?"register":"assert",OptionsJson=options,CredentialFingerprint=Fingerprint(user.PasswordHash),
+            ExpiresUtc=expires,WindowEndsUtc=utc.AddMinutes(5)});
+        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        return new(id,options,expires);
+    }
+
+    public async Task<bool> CompleteAsync(Guid owner,Guid session,Guid id,string password,bool register,string responseJson,
+        DateTimeOffset now,CancellationToken ct)
+    {
+        if(!Valid(owner,session,password)||id==Guid.Empty||responseJson is not {Length:>0 and <=65536})return false;
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return false;
+        var user=await Account(owner,session,password,now,ct);
+        if(user is null)return false;
+        var pending=db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&x.Id==id&&x.SessionId==session&&
+            x.Realm==realm&&x.Origin==origin&&x.Purpose==(register?"register":"assert")&&!x.Consumed&&x.ExpiresUtc>now.UtcDateTime);
+        var row=await pending.AsNoTracking().SingleOrDefaultAsync(ct);
+        if(row is null||row.CredentialFingerprint!=Fingerprint(user.PasswordHash))return false;
+        // A matched response uses up the ceremony even on verification failure.
+        if(await pending.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct)!=1)return false;
+        bool ok=false;
+        try
+        {
+            var fido=Verifier();
+            if(register)
+            {
+                var response=JsonSerializer.Deserialize<AuthenticatorAttestationRawResponse>(responseJson);
+                if(response?.RawId is {Length:>0 and <=1024})
+                {
+                    var options=CredentialCreateOptions.FromJson(row.OptionsJson);
+                    if(options.User.Id.SequenceEqual(Handle(owner)))
+                    {
+                        var result=await fido.MakeNewCredentialAsync(new MakeNewCredentialParams{
+                            AttestationResponse=response,OriginalOptions=options,
+                            IsCredentialIdUniqueToUserCallback=async (args,token)=>
+                                !await db.Set<AccountPasskey>().AnyAsync(x=>x.CredentialHash==Hash(args.CredentialId),token)},ct);
+                        if(result.Id is {Length:>0 and <=1024}&&result.PublicKey is {Length:>0 and <=3072}&&
+                            result.User.Id.SequenceEqual(Handle(owner))&&result.Id.SequenceEqual(response.RawId))
+                        {
+                            db.Set<AccountPasskey>().Add(new AccountPasskey{CredentialHash=Hash(result.Id),UserId=owner,
+                                Realm=realm,RpId=RpId,CredentialId=Convert.ToBase64String(result.Id),
+                                PublicKey=Convert.ToBase64String(result.PublicKey),SignCount=result.SignCount,CreatedUtc=now.UtcDateTime});
+                            await db.SaveChangesAsync(ct);ok=true;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                var response=JsonSerializer.Deserialize<AuthenticatorAssertionRawResponse>(responseJson);
+                if(response?.RawId is {Length:>0 and <=1024})
+                {
+                    var hash=Hash(response.RawId);
+                    var key=await Keys(owner).AsNoTracking().SingleOrDefaultAsync(x=>x.CredentialHash==hash&&x.RevokedUtc==null,ct);
+                    if(key is not null&&key.SignCount>=0&&key.SignCount<=uint.MaxValue&&
+                        Convert.FromBase64String(key.CredentialId).SequenceEqual(response.RawId))
+                    {
+                        var result=await fido.MakeAssertionAsync(new MakeAssertionParams{
+                            AssertionResponse=response,OriginalOptions=AssertionOptions.FromJson(row.OptionsJson),
+                            StoredPublicKey=Convert.FromBase64String(key.PublicKey),StoredSignatureCounter=(uint)key.SignCount,
+                            IsUserHandleOwnerOfCredentialIdCallback=(args,token)=>Task.FromResult(
+                                args.UserHandle.SequenceEqual(Handle(owner))&&args.CredentialId.SequenceEqual(response.RawId))},ct);
+                        if(result.CredentialId.SequenceEqual(response.RawId))
+                            ok=await Keys(owner).Where(x=>x.CredentialHash==hash&&x.RevokedUtc==null&&x.SignCount==key.SignCount)
+                                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.SignCount,(long)result.SignCount),ct)==1;
+                    }
+                }
+            }
+        }
+        catch(Exception ex) when(ex is Fido2VerificationException or JsonException or FormatException or ArgumentException or CryptographicException)
+        {ok=false;}
+        catch(DbUpdateException){db.ChangeTracker.Clear();return false;}
+        await tx.CommitAsync(ct);
+        return ok;
+    }
+}
