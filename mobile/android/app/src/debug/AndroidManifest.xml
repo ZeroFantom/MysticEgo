@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lab only. The signed release APK does not register a dialer or InCallService. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.READ_CALL_LOG"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <application>
+        <activity android:name=".CallHistoryLabActivity" android:exported="false"/>
+        <activity android:name=".DialerLabActivity" android:exported="false"/>
+        <activity android:name=".InCallLabActivity" android:exported="false" android:excludeFromRecents="true"/>
+        <activity-alias android:name=".DialerLabEntry" android:targetActivity=".DialerLabActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="tel"/>
+            </intent-filter>
+        </activity-alias>
+        <service android:name=".InCallLabService" android:permission="android.permission.BIND_INCALL_SERVICE" android:exported="true">
+            <meta-data android:name="android.telecom.IN_CALL_SERVICE_UI" android:value="true"/>
+            <intent-filter><action android:name="android.telecom.InCallService"/></intent-filter>
+        </service>
+        <activity-alias android:name=".DialerLabLauncher" android:targetActivity=".DialerLabActivity" android:exported="true" android:label="MysticEgo Phone Lab">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity-alias>
+    </application>
+</manifest>
