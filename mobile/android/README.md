@@ -102,26 +102,34 @@ gh workflow run android-distribution.yml -R ZeroFantom/MysticEgo --ref main \
 
 ## Подписанный кандидат следующего общего релиза
 
+На 30 ноября 2026 года [подписанный кандидат Android](https://github.com/ZeroFantom/MysticEgo/actions/runs/46337015995) собран для коммита `885133a`. [Общий кандидат R3.2.49](https://github.com/ZeroFantom/MysticEgo/actions/runs/46337357215) на том же коммите остановился на визуальной проверке экрана входа Agent. Проверяйте наличие опубликованного APK по списку файлов релиза.
+
 `.github/workflows/android-signed-candidate.yml` готовит **только артефакты кандидата** из точного проверенного SHA главной ветки. Вызов требует тег, SHA и явно выбранный `android_version_code` (он должен превышать все ранее распространённые APK). Действующий защищённый environment `android-release` и пять переменных подписи остаются обязательными. Проверяются unit-тесты, release lint, идентификатор пакета, версия, отсутствие debuggable, подпись и SHA-256. Артефакт содержит APK, SHA256SUMS-android.txt и manifest SHA/тега/версии; ключи не включаются.
 
 В будущей общей сборке необходимо скачать именно этот артефакт, проверить manifest относительно того же SHA, проверить SHA-256 и добавить APK + SHA256SUMS-android.txt к остальным файлам черновика до публикации. Не считать релиз полным, пока не пройдены проверки на устройстве и подписанный APK не входит в опубликованные файлы. Подготовка кандидата сама ничего не публикует. Порядок выпуска R3.2.49 описан в [руководстве публикации](../../docs/releases/r3249-publish-runbook.md); отдельный android-distribution.yml применяется для уже опубликованного проверенного релиза.
 
-## Target architecture — Mobile Authority / DarkIdentity / Presence
+## Целевая архитектура телефона, DarkIdentity и VRM Presence
 
-Android Preview remains a preview. The agreed target is a first-class personal node with the highest priority within the account owner's existing permissions, hardware-backed per-device signing keys, NFC challenge-response for DarkCard and delegated DarkRing, and VRM continuity across Mobile, Audit and Agent. DarkCard and the trusted phone are the two primary recovery sources. If both are lost, only a manual identity review initiated by emailing the developers may restore access; email is not an automatic reset credential. NFC login to MysticEgo is separate from Android lock-screen access; hardware compatibility is unverified. No claim that these target features are implemented by the existing AgentCredential AES key, QR, WebView or local inference pilots. See [architecture](../../docs/architecture.md) and [scenarios](../../docs/architecture-examples.md).
+Android работает как предварительная версия. Целевая роль телефона — главный личный узел в пределах полномочий владельца аккаунта. Для него предусмотрены защищённые аппаратурой ключи устройства, подтверждение через NFC с DarkCard, делегирование ограниченного доступа с DarkRing и перенос состояния VRM между Mobile, Audit и Agent.
 
-## DarkIdentity local diagnostic (R3.2.47 foundation)
+DarkCard и доверенный телефон — два основных способа восстановления. При потере обоих восстановление начинается с обращения к разработчикам и ручной проверки личности. Письмо служит способом обращения. Вход в MysticEgo с NFC и разблокировка Android требуют самостоятельных проверок совместимости. WebView, QR и текущий AES-ключ Mobile Agent используются в действующих сценариях Preview. [Архитектура](../../docs/architecture.md) · [Сценарии](../../docs/architecture-examples.md)
 
-The KEY button opens a native, non-exported screen. It reports optional NFC adapter presence and secure screen-lock configuration. An explicit Android device-credential confirmation precedes a temporary P-256 Android Keystore signature self-test; the diagnostic key is deleted, and abandoned diagnostic aliases are cleaned on the next test. Hardware-backed status is a local KeyInfo observation, not verified attestation. No NFC tag content is read; no account key, token, network request or WebView bridge is created. Real hardware and signed APK acceptance remain required. The existing Mobile Agent AES credential remains separate and cannot become a recovery credential.
+## Локальная диагностика DarkIdentity
 
-## Isolated candidate enrollment pilot
+Кнопка KEY открывает закрытый нативный экран. Он показывает доступность NFC-адаптера и наличие защищённой блокировки экрана. После системного подтверждения экран тестирует подпись временным ключом P-256 в Android Keystore и удаляет этот ключ. Следующий тест очищает оставшиеся диагностические ключи. Аппаратный статус берётся из локального KeyInfo. Экран работает на устройстве и проверяет возможность подписи. Для аппаратной аттестации, работы с NFC-меткой и приёмки подписанного APK нужны отдельные испытания.
 
-KEY → Candidate enrollment creates/reads a persistent P-256 key in Android Keystore scoped to the manually entered account UUID and Auth realm. Copy public key into the enabled pilot on Account Security; the current password is entered only in the existing trusted web panel. Copy the server's one-time challenge into Android, confirm the device credential, copy the DER signature back and confirm with password. Two-minute expiry requires synchronized clocks. A candidate is not an authentication credential, and local software/hardware claims are not attestation. No private-key export, native token transfer or NFC access. Revoke from the Security page; the local key is not deleted automatically. After server revocation, use Delete local candidate key with explicit device confirmation; generate a new key and repeat the pilot. Local deletion is irreversible and cannot prove server revocation. Use isolated test accounts only. Real device acceptance remains pending.
+## Пилот регистрации кандидата
 
-### Presence test
+В разделе KEY → Candidate enrollment телефон создаёт или открывает P-256 ключ для вручную заданных UUID аккаунта и контура Auth. Скопируйте публичный ключ в включённую пилотную форму безопасности аккаунта. Введите текущий пароль в доверенной веб-панели. Перенесите одноразовый запрос на Android, подтвердите системную блокировку, скопируйте подпись DER и завершите проверку в веб-панели. Запрос действует две минуты, поэтому часы устройств должны быть синхронизированы.
 
-After registering a realm-bound candidate in an isolated pilot, choose Phone presence test in Account Security. Copy the challenge to KEY → Candidate enrollment, choose Sign presence test (no authority), confirm Android screen-lock credentials and return the signature. Enrollment and presence use different protocols and cannot substitute for each other. No login, recovery or device command is authorized. Legacy candidate keys without a stored server realm must be revoked and replaced for this test.
+Кандидат используется для диагностики. Отзыв выполняется в веб-панели отдельно от удаления ключа с телефона. После отзыва можно выбрать Delete local candidate key, подтвердить удаление на устройстве и зарегистрировать новый ключ. Удаление с телефона необратимо и само по себе не отзывает серверную запись. Для испытаний выделите отдельный аккаунт.
 
-### Delivered presence pilot
+### Тест присутствия телефона
 
-Select a registered Mobile Agent with a recent heartbeat in the web presence form. Open MCP on Android and enable reception. Tap the DarkIdentity presence request, confirm device credentials, and send the signed response. The app checks the exact request and target IDs, realm, account, fingerprint and expiry; no signature copy is required. The web page polls the result. Requires an existing candidate key on that phone; no background delivery, NFC or authority grants. Closing the request locally does not cancel the server record; it expires in two minutes.
+В том же контуре Auth выберите Phone presence test в настройках безопасности. Перенесите запрос в KEY → Candidate enrollment, выберите Sign presence test (no authority), подтвердите блокировку экрана и верните подпись. Регистрация и проверка присутствия используют разные протоколы. Результат содержит квитанцию проверки. Кандидата без сохранённого контура сервера нужно отозвать и зарегистрировать заново.
+
+### Пилот доставки запроса на телефон
+
+В веб-форме выберите Mobile Agent с недавним сигналом состояния. На Android откройте MCP и включите приём, затем выберите запрос DarkIdentity, подтвердите действие на устройстве и отправьте подпись. Приложение сверяет идентификаторы запроса и цели, контур, аккаунт, отпечаток и срок. Результат появляется после опроса веб-панели.
+
+Пилот требует уже зарегистрированный ключ и открытый экран приёма. Результат сообщает об успешности проверки присутствия. Запрос истекает через две минуты даже при закрытии окна.

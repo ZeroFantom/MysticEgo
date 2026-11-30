@@ -349,23 +349,12 @@ async function assertModalCentered(locator,viewport){
               assert(duration.split(',').every(v=>parseFloat(v)===0),'off must disable control transitions');
               await select.selectOption('normal');
               await page.waitForFunction(()=>document.documentElement.dataset.uiMotion==='normal');
-              await page.evaluate(()=>{
-                const original=document.startViewTransition.bind(document);
-                document.documentElement.dataset.testAppearanceTransitions='0';
-                document.startViewTransition=(...args)=>{
-                  const root=document.documentElement;
-                  root.dataset.testAppearanceTransitions=String(Number(root.dataset.testAppearanceTransitions)+1);
-                  return original(...args);
-                };
-              });
-              await page.locator('.appearance-quick > button').first().click();
-              await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark' &&
-                 Number(document.documentElement.dataset.testAppearanceTransitions)>0);
-              const transitions=await page.locator('html').getAttribute('data-test-appearance-transitions');
+              const themeButton=page.locator('.appearance-quick > button').first();
+              const theme=await themeButton.evaluate(button=>{button.click();return document.documentElement.dataset.theme});
+              assert.equal(theme,'dark','settings must apply during the click');
               await page.emulateMedia({reducedMotion:'reduce'});
-              await page.locator('.appearance-quick > button').first().click();
-              await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
-              assert.equal(await page.locator('html').getAttribute('data-test-appearance-transitions'),transitions);
+              await themeButton.click();
+              await rootState(page,'light','simplified');
 
             });
             if(viewport.width===390)await check(page,prefix+'-narrow-toolbar',async()=>{
@@ -697,6 +686,46 @@ async function assertModalCentered(locator,viewport){
               await capture(page,prefix+'-studio-spaces');
             }
             else await visible(page.locator('#developer-contact'));
+          });
+          if(role==='orchestra'&&viewport.width===1440)await check(page,prefix+'-artwork-transition',async()=>{
+            await page.goto(origin+'/studio',{waitUntil:'domcontentloaded'});
+            await switchAppearance(page,'dark','simplified');
+            await page.emulateMedia({reducedMotion:'no-preference'});
+            const style=page.getByRole('button',{name:'Насыщенный стиль',exact:true});
+            const layer=page.locator('.appearance-art-outgoing');
+            const pattern='**/*immersive-dark-overview-*.webp';
+            let releaseImage;
+            const imageBlocked=new Promise(resolve=>{releaseImage=resolve});
+            await page.route(pattern,async route=>{await imageBlocked;await route.fallback()});
+            try{
+              const interfaceStyle=await style.evaluate(button=>{
+                button.click();
+                return document.documentElement.dataset.interface;
+              });
+              assert.equal(interfaceStyle,'immersive','artwork decoding must not delay settings');
+              assert.equal(await layer.evaluate(element=>getComputedStyle(element).pointerEvents),'none');
+              assert.equal(await layer.isVisible(),true);
+              await style.click();
+              await rootState(page,'dark','simplified');
+              assert.equal(await layer.isVisible(),false,'rapid switches discard the previous layer');
+            }finally{
+              releaseImage();
+              await page.unroute(pattern);
+            }
+
+            await style.click();
+            await rootState(page,'dark','immersive');
+            await layer.waitFor({state:'hidden'});
+            await page.emulateMedia({reducedMotion:'reduce'});
+            await style.click();
+            await rootState(page,'dark','simplified');
+            assert.equal(await layer.isVisible(),false,'reduced motion skips the artwork layer');
+
+            const lastRow=page.locator('.economics-row').last();
+            await page.getByRole('spinbutton',{name:'Платящих площадок'}).fill('0');
+            assert.equal(await lastRow.locator('.gain').evaluate(element=>new DOMMatrix(getComputedStyle(element).transform).a),0);
+            assert.equal(await lastRow.locator('.loss').evaluate(element=>new DOMMatrix(getComputedStyle(element).transform).a),1);
+            assert.equal(await lastRow.locator('.loss').evaluate(element=>getComputedStyle(element).transitionDuration),'0s');
           });
           if(role==='orchestra'&&viewport.width===1440)await check(page,prefix+'-cinematic',async()=>{
             await page.goto(origin+'/studio',{waitUntil:'domcontentloaded'});

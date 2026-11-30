@@ -133,15 +133,7 @@
 :root[data-ui-motion=off] .cinematic-effects{display:none!important}
 @media(prefers-reduced-motion:reduce){.cinematic-effects{display:none!important}}
 
-/* A single crossfade keeps the outgoing artwork on screen until the new theme is painted. */
 @media (prefers-reduced-motion:no-preference) {
-  :root[data-ui-motion=normal]::view-transition-old(root),
-  :root[data-ui-motion=normal]::view-transition-new(root) {
-    animation-duration:260ms;
-    animation-timing-function:ease-in-out;
-  }
-  :root[data-ui-motion=low]::view-transition-old(root),
-  :root[data-ui-motion=low]::view-transition-new(root) {animation-duration:130ms}
   :root[data-ui-motion=normal] .mystic-workspace .page-motion {animation-duration:240ms}
 }
 @media (max-width:600px) {

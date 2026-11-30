@@ -1,50 +1,79 @@
 import type {Style} from './appearancePreferences';
 
-const artwork=import.meta.glob<string>('./appearance-art/*.webp',{eager:true,query:'?url',import:'default'});
-let requested=0;
-let running:ViewTransition|undefined;
+type ArtworkTransition = {
+  layer: HTMLElement;
+  artwork: string;
+  background: string;
+  timeout: number;
+  animation?: Animation;
+};
 
-function themeOf(style:Style){
-  return style.theme==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):style.theme;
+let running: ArtworkTransition | undefined;
+
+export function finishAppearanceTransition() {
+  if (!running) return;
+
+  const {layer, timeout, animation} = running;
+  running = undefined;
+  window.clearTimeout(timeout);
+  animation?.cancel();
+  layer.hidden = true;
+  layer.style.removeProperty('background');
 }
 
-export function finishAppearanceTransition(){running?.skipTransition();}
-
-export function applyAppearanceTransition(style:Style,apply:()=>void,animate:boolean){
-  const generation=++requested;
-  const root=document.documentElement;
-  const theme=themeOf(style);
-  const newArtwork=root.dataset.theme!==theme || root.dataset.interface!==style.interfaceStyle;
-  const newPalette=newArtwork||root.dataset.palette!==style.palette;
-  running?.skipTransition();
-  if(!animate||style.uiMotion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches||
-    !document.startViewTransition||document.querySelector("dialog:modal")||!newPalette){
+export function applyAppearanceTransition(style: Style, apply: () => void, animate: boolean) {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  if (!animate || style.uiMotion === 'off' || motion.matches || document.querySelector('dialog:modal')) {
+    finishAppearanceTransition();
     apply();
     return;
   }
 
-  const prefix='./appearance-art/'+style.interfaceStyle+'-'+theme;
-  const parts=['hero','entry','header','sidebar','overview','profile'];
-  const decoded=newArtwork?parts.map(part=>{
-    const url=artwork[prefix+'-'+part+'.webp']??artwork['./appearance-art/light-profile.webp'];
-    const img=new Image();
-    img.src=url;
-    return img.decode();
-  }):[];
+  const layer = document.querySelector<HTMLElement>('.landing-hero > .appearance-art-outgoing');
+  const hero = layer?.parentElement;
+  if (!hero || !layer) {
+    finishAppearanceTransition();
+    apply();
+    return;
+  }
 
-  void Promise.race([
-    Promise.allSettled(decoded),
-    new Promise(resolve=>window.setTimeout(resolve,900))
-  ]).then(()=>{
-    if(generation!==requested)return;
-    if(document.querySelector('dialog:modal')){
-      apply();
+  const previous = getComputedStyle(hero);
+  const loading = running?.layer === layer && !running.animation ? running : undefined;
+  const previousArtwork = loading?.artwork ?? previous.getPropertyValue('--landing-art');
+  const previousBackground = loading?.background ?? previous.background;
+  finishAppearanceTransition();
+  apply();
+
+  const artwork = getComputedStyle(hero).getPropertyValue('--landing-art');
+  const source = artwork.match(/^\s*url\(["']?([^"')]+)["']?\)\s*$/)?.[1];
+  if (artwork === previousArtwork || !source || !previousBackground) return;
+
+  layer.style.background = previousBackground;
+  layer.hidden = false;
+  const transition: ArtworkTransition = {
+    layer,
+    artwork: previousArtwork,
+    background: previousBackground,
+    timeout: window.setTimeout(finishAppearanceTransition, 480),
+  };
+  running = transition;
+
+  const image = new Image();
+  image.src = source;
+  void image.decode().then(() => {
+    if (running !== transition) return;
+    if (!layer.isConnected || motion.matches || document.hidden) {
+      finishAppearanceTransition();
       return;
     }
-    const transition=document.startViewTransition(()=>{
-      if(generation===requested)apply();
+
+    window.clearTimeout(transition.timeout);
+    transition.animation = layer.animate([{opacity: 1}, {opacity: 0}], {
+      duration: style.uiMotion === 'low' ? 120 : 220,
+      easing: 'ease-out',
     });
-    running=transition;
-    void transition.finished.catch(()=>{}).finally(()=>{if(running===transition)running=undefined;});
+    return transition.animation.finished;
+  }).catch(() => {}).finally(() => {
+    if (running === transition) finishAppearanceTransition();
   });
 }

@@ -12,7 +12,7 @@
 
 [**Скачать приложения**](https://orchestra.isdarkline.ru/desktop-downloads) · [Релизы GitHub](https://github.com/ZeroFantom/MysticEgo/releases) · [Открыть Orchestra](https://orchestra.isdarkline.ru/) · [Студия](https://orchestra.isdarkline.ru/studio) · [Разработчик](https://orchestra.isdarkline.ru/developer)
 
-<sub>C# / .NET 10 &nbsp; • &nbsp; TypeScript / React &nbsp; • &nbsp; Electron &nbsp; • &nbsp; Windows / Linux / Android Preview</sub>
+<sub>C# / .NET 10 &nbsp; • &nbsp; TypeScript / React &nbsp; • &nbsp; Electron &nbsp; • &nbsp; Windows / Linux / предварительная версия Android</sub>
 
 [Возможности](#возможности) · [Архитектура](#архитектура) · [Полная концепция](docs/architecture.md) · [Сценарии](docs/architecture-examples.md) · [Установка](#установка) · [Разработка](#разработка)
 
@@ -33,7 +33,7 @@ MysticEgo связывает инфраструктуру компьютерны
 | **CloudDesk** | Развёртывание и обслуживание Orchestra, журнал этапов, запуск подтверждённых локальных скриптов через SSH и локальный режим разработки. |
 | **MysticEgo Mobile и Telegram Mini App** | Текущий Android Preview использует HTTPS-панели; цель — полноценный доверенный персональный узел с ключами, NFC, VRM и управлением устройствами. Mini App открывает профиль души и состояние мира при настроенной интеграции. |
 
-В боковом меню разделы раскрываются по одному. В узких окнах действия переносятся на новую строку. Тема, палитра, язык и шрифт доступны в «Настройках». Интерфейс учитывает системное уменьшение движения.
+В боковом меню разделы раскрываются по одному. В узких окнах действия переносятся на новую строку. Тема, палитра, язык и шрифт доступны в «Настройках». Тема применяется сразу, а на страницах студии отдельно затухает исходный фон. Интерфейс учитывает системное уменьшение движения.
 
 Игровая симуляция охватывает NPC с памятью и расписаниями, задания, события, летопись и эпохи. Для включения игровых сценариев настройте провайдеров, топологию и разрешения. [Ether and Chaos](docs/spiritual-connection.md) · [Мессенджеры](docs/messenger-experiences.md) · [Привязка GitHub, Google, Telegram и VK](docs/external-identity.md) · [Мобильный клиент](mobile/android/README.md)
 
@@ -107,7 +107,7 @@ python3 scripts/project-map.py --check
 
 **MYSTICEGO**
 
-<sub>DarkLie:Zero · Infrastructure / Software / Worlds</sub>
+<sub>DarkLie:Zero · Инфраструктура / Программное обеспечение / Миры</sub>
 
 [Сайт](https://orchestra.isdarkline.ru/studio) · [Релизы](https://github.com/ZeroFantom/MysticEgo/releases) · [Задачи и обсуждения](https://github.com/ZeroFantom/MysticEgo/issues)
 
@@ -115,4 +115,4 @@ python3 scripts/project-map.py --check
 
 ## Android
 
-Первый публичный APK готовится для R3.2.48. Инструкции по тестовой сборке, проверке подписи и выпуску находятся в [документации Android](mobile/android/README.md). Актуальные файлы для установки публикуются в [GitHub Releases](https://github.com/ZeroFantom/MysticEgo/releases).
+В опубликованном предварительном релизе [R3.2.48](https://github.com/ZeroFantom/MysticEgo/releases/tag/v1.0.0-beta.7-r3.2.48) доступны сборки Windows/Linux. Подписанный Android-кандидат для R3.2.49 подготовлен для проверки в [GitHub Actions](https://github.com/ZeroFantom/MysticEgo/actions/runs/46337015995). Публичное скачивание APK появится после выпуска и проверки файла в [GitHub Releases](https://github.com/ZeroFantom/MysticEgo/releases). Порядок сборки и публикации описан в [документации Android](mobile/android/README.md).
