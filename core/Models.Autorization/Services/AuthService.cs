@@ -69,6 +69,18 @@ public sealed class AuthService : IAuthService
         if (stored.ExpiresAt <= DateTime.UtcNow || stored.User is null || !stored.User.IsActive)
             return null;
 
+        if (_opt.Session.DetectRefreshReplay)
+        {
+            // Bounded opportunistic cleanup; no unbounded delete on the request path.
+            var now = DateTime.UtcNow;
+            var expired = await _db.ConsumedRefreshTokens.AsNoTracking()
+                .Where(x => x.ExpiresUtc <= now).OrderBy(x => x.ExpiresUtc)
+                .Select(x => x.TokenHash).Take(128).ToArrayAsync(ct);
+            if (expired.Length != 0)
+                await _db.ConsumedRefreshTokens.Where(x => expired.Contains(x.TokenHash) && x.ExpiresUtc <= now)
+                    .ExecuteDeleteAsync(ct);
+        }
+
         AuthResponse response;
         try { response = await BuildAuthResponseAsync(stored.User, ip, userAgent, ct, stored); }
         catch (DbUpdateConcurrencyException)
@@ -79,20 +91,29 @@ public sealed class AuthService : IAuthService
             return null;
         }
 
+        catch (DbUpdateException) when (_opt.Session.DetectRefreshReplay)
+        {
+            // Some providers can report a duplicate receipt insert before the CAS update.
+            _db.ChangeTracker.Clear();
+            if (!await RevokeReplayedSessionAsync(hash, ct)) throw;
+            return null;
+        }
+
         _log.LogInformation("auth.session.refresh.succeeded");
         return response;
     }
 
-    private async Task RevokeReplayedSessionAsync(string hash, CancellationToken ct)
+    private async Task<bool> RevokeReplayedSessionAsync(string hash, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var receipt = await _db.ConsumedRefreshTokens.AsNoTracking()
             .SingleOrDefaultAsync(x => x.TokenHash == hash && x.ExpiresUtc > now, ct);
-        if (receipt is null) return;
+        if (receipt is null) return false;
         var revoked = await _db.RefreshTokens
             .Where(x => x.UserId == receipt.UserId && x.SessionId == receipt.SessionId)
             .ExecuteDeleteAsync(ct);
         _log.LogWarning("auth.session.refresh.replay {RevokedSessions}", revoked);
+        return true;
     }
 
     public async Task<bool> LogoutAsync(string refreshToken, CancellationToken ct)
