@@ -9,6 +9,8 @@ on:
       - 'frontend/apps/*/public/release-info.json'
       - 'docs/releases/beta7-r3.2.49.md'
       - '.github/workflows/release-r3249-candidate.yml'
+      - '.github/workflows/release-r3249-publish.yml'
+      - 'docs/releases/r3249-publish-runbook.md'
       - '.github/workflows/release-candidate-metadata.yml'
   workflow_dispatch:
 permissions:
