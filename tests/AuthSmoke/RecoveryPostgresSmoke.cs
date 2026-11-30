@@ -107,6 +107,7 @@ internal static class RecoveryPostgresSmoke
         await RefreshReplaySmoke.RunPostgres(options);
         await WorkloadTrustSmoke.RunProvider(options);
         await TotpSmoke.RunProvider(options);
+        await DarkIdentityRootSmoke.RunProvider(options);
         Console.WriteLine("PostgreSQL recovery review: additive schema, replay, separate contexts, concurrent decision, expiry, revoked session and unchanged credentials passed");
     }
 }
