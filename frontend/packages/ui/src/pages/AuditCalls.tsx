@@ -15,23 +15,73 @@ async function gather(pc:RTCPeerConnection){
   pc.addEventListener('icegatheringstatechange',changed);changed();
  });
 }
-type MediaSession={id:string;pc:RTCPeerConnection;stream:MediaStream;remote:MediaStream;answered:boolean;busy:boolean};
+type MediaSession={id:string;pc:RTCPeerConnection;stream:MediaStream;remote:MediaStream;answered:boolean;busy:boolean;capture?:MediaStream;shareBusy?:boolean};
 export function AuditCalls(){
  const {api,preferenceScope}=useApp();
  const status=useRemote(()=>api.request<Status>(root),[api,preferenceScope],2000,true);
  const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts'),[api,preferenceScope],15000,true);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[connection,setConnection]=useState(''),[muted,setMuted]=useState(false),[cameraOff,setCameraOff]=useState(false);
+ const [sharing,setSharing]=useState(false),[shareBusy,setShareBusy]=useState(false);
  const localEl=useRef<HTMLVideoElement>(null),remoteEl=useRef<HTMLVideoElement>(null);
  const active=useRef<MediaSession|null>(null),generation=useRef(0),latest=useRef<Call|null>(null);
  const call=status.value?.call??null;latest.current=call;
  const ready=!!status.value?.enabled&&!status.error;
  function cleanup(){
   generation.current++;const m=active.current;active.current=null;
-  if(m){m.pc.close();m.stream.getTracks().forEach(t=>t.stop());m.remote.getTracks().forEach(t=>t.stop())}
+  if(m){m.capture?.getTracks().forEach(t=>t.stop());m.pc.close();m.stream.getTracks().forEach(t=>t.stop());m.remote.getTracks().forEach(t=>t.stop())}
   if(localEl.current)localEl.current.srcObject=null;if(remoteEl.current)remoteEl.current.srcObject=null;
  }
  useEffect(()=>()=>cleanup(),[preferenceScope,api]);
- useEffect(()=>{if(!ready||!call||active.current&&active.current.id!==call.id){cleanup();setConnection('');setMuted(false);setCameraOff(false)}},[call?.id,ready]);
+ useEffect(()=>{if(!ready||!call||active.current&&active.current.id!==call.id){cleanup();setConnection('');setMuted(false);setCameraOff(false);setSharing(false);setShareBusy(false)}},[call?.id,ready]);
+ async function stopShare(m:MediaSession){
+  if(active.current!==m||m.shareBusy||!m.capture)return;
+  const capture=m.capture;m.shareBusy=true;setShareBusy(true);
+  capture.getTracks().forEach(t=>t.stop()); // Stop immediately, even if renegotiation fails.
+  try{
+   const sender=m.pc.getSenders().find(x=>x.track===capture.getVideoTracks()[0]);
+   const camera=m.stream.getVideoTracks()[0];
+   if(!sender||!camera||camera.readyState!=='live')throw Error('Камера недоступна.');
+   camera.enabled=false;
+   await sender.replaceTrack(camera);
+   if(active.current===m&&localEl.current)localEl.current.srcObject=m.stream;
+  }catch{
+   if(active.current===m){cleanup();setConnection('');setError('Не удалось восстановить видеоканал. Подключитесь заново.');void api.request(root+'/'+m.id+'/end',{method:'POST'}).catch(()=>{});status.reload()}
+  }finally{
+   m.capture=undefined;m.shareBusy=false;
+   if(active.current===m){setSharing(false);setShareBusy(false);setCameraOff(true)}
+   else if(!active.current){setSharing(false);setShareBusy(false)}
+  }
+ }
+ async function startShare(){
+  const m=active.current;
+  if(!ready||call?.kind!=='video'||!m||m.capture||m.shareBusy||m.pc.connectionState!=='connected'||!navigator.mediaDevices?.getDisplayMedia)return;
+  const camera=m.stream.getVideoTracks()[0],sender=m.pc.getSenders().find(x=>x.track===camera);
+  if(!camera||!sender)return;
+  m.shareBusy=true;setShareBusy(true);setError('');
+  let capture:MediaStream|undefined;
+  try{
+   capture=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15,max:30}},audio:false});
+   if(active.current!==m){capture.getTracks().forEach(t=>t.stop());return}
+   const track=capture.getVideoTracks()[0];
+   if(!track||track.readyState!=='live')throw Error('Источник демонстрации недоступен.');
+   // Keep the camera disabled after sharing; resumption always requires user action.
+   camera.enabled=false;setCameraOff(true);m.capture=capture;
+   await sender.replaceTrack(track);
+   if(active.current!==m){capture.getTracks().forEach(t=>t.stop());return}
+   if(localEl.current)localEl.current.srcObject=capture;
+   setSharing(true);
+   track.addEventListener('ended',()=>void stopShare(m),{once:true});
+  }catch(e){
+   capture?.getTracks().forEach(t=>t.stop());
+   if(active.current===m){m.capture=undefined;setError('Демонстрация не запущена: '+String(e))}
+  }finally{
+   m.shareBusy=false;
+   if(active.current===m){
+    setShareBusy(false);
+    if(m.capture?.getVideoTracks()[0]?.readyState==='ended')void stopShare(m);
+   }
+  }
+ }
  async function command(path:string,body?:unknown){
   if(busy)return;setBusy(true);setError('');
   try{await api.request(root+path,{method:'POST',...(body===undefined?{}:{body:JSON.stringify(body)})});status.reload()}
@@ -86,7 +136,8 @@ export function AuditCalls(){
     {call.phase==='accepted'&&<><button className="btn" disabled={busy||!!active.current||call.incoming&&!call.remoteSdp} onClick={()=>void join()}>Подключить {call.kind==='video'?'камеру и микрофон':'микрофон'}</button>
      <div className="two-col"><video ref={localEl} autoPlay playsInline muted style={{width:'100%',maxHeight:220}}/><video ref={remoteEl} autoPlay playsInline controls style={{width:'100%',maxHeight:220}}/></div>
      {active.current&&<><button className="btn secondary" onClick={()=>{const next=!muted;active.current?.stream.getAudioTracks().forEach(t=>t.enabled=!next);setMuted(next)}}>{muted?'Включить микрофон':'Выключить микрофон'}</button>
-     {call.kind==='video'&&<button className="btn secondary" onClick={()=>{const next=!cameraOff;active.current?.stream.getVideoTracks().forEach(t=>t.enabled=!next);setCameraOff(next)}}>{cameraOff?'Включить камеру':'Выключить камеру'}</button>}</>}
+     {call.kind==='video'&&<><button className="btn secondary" disabled={sharing||shareBusy} onClick={()=>{const next=!cameraOff;active.current?.stream.getVideoTracks().forEach(t=>t.enabled=!next);setCameraOff(next)}}>{cameraOff?'Включить камеру':'Выключить камеру'}</button>
+     {sharing?<div role="status" className="stack"><strong>Демонстрация экрана активна</strong><button className="btn" disabled={shareBusy} onClick={()=>{const m=active.current;if(m)void stopShare(m)}}>Остановить демонстрацию</button></div>:<><button className="btn secondary" disabled={shareBusy||connection!=='connected'||!navigator.mediaDevices?.getDisplayMedia} onClick={()=>void startShare()}>Поделиться экраном</button><p className="footnote">Выберите окно или экран в системном диалоге. Звук экрана не передаётся, камера после завершения остаётся выключенной. Если браузер не поддерживает захват, кнопка недоступна.</p></>}</>}</>}
     </>}
     <button className="btn secondary" onClick={()=>{cleanup();void command('/'+call.id+'/end')}} disabled={busy}>{call.phase==='ringing'&&call.incoming?'Отклонить':'Завершить'}</button>
    </div>:<p>Нет активных звонков.</p>}
