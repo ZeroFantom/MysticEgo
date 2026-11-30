@@ -177,7 +177,31 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
         if(identity is null)return Unauthorized();
         if(identity!=parent)return StatusCode(403);
         // Current registered topology, not caller-provided roles, determines allowed relationships.
-        return VerifyTopology(parent,agent,true,true);
+        return VerifyScopedTopology(parent,agent);
+    }
+
+    private IActionResult VerifyScopedTopology(Guid parent,Guid agent)
+    {
+        // Read a single topology snapshot and validate every enabled link, including the
+        // intermediate Local for a Global caller. Never authorize a disabled site.
+        var nodes=network.Nodes();
+        var owner=nodes.FirstOrDefault(x=>x.Id==parent);
+        var target=nodes.FirstOrDefault(x=>x.Id==agent);
+        if(owner is not {Enabled:true}||target is not {Enabled:true,Kind:"agent"})
+            return StatusCode(403);
+        if(owner.Kind=="local")
+        {
+            var organization=nodes.FirstOrDefault(x=>x.Id==owner.ParentId);
+            return target.ParentId==owner.Id&&organization is {Kind:"global",Enabled:true}
+                ?NoContent():StatusCode(403);
+        }
+        if(owner.Kind=="global")
+        {
+            var site=nodes.FirstOrDefault(x=>x.Id==target.ParentId);
+            return site is {Kind:"local",Enabled:true}&&site.ParentId==owner.Id
+                ?NoContent():StatusCode(403);
+        }
+        return StatusCode(403);
     }
 
     private IActionResult VerifyTopology(Guid parent,Guid agent,bool local,bool global)
