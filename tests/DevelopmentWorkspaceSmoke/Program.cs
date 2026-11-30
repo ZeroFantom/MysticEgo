@@ -49,7 +49,22 @@ Check(partial["changedFiles"] is null&&partial["additions"] is null&&partial["ah
 var many=new JsonArray();for(var i=0;i<300;i++)many.Add(new JsonObject{["filename"]="module/"+i,["additions"]=1,["deletions"]=0});
 var truncated=JsonSerializer.SerializeToNode(GitHubPanel.DescribeBranch(head,new JsonObject{["files"]=many},new string('a',40)))!;
 Check(truncated["filesTruncated"]!.GetValue<bool>(),"Bounded compare explicitly marked");
-Console.WriteLine("Workspace signature, coalescing, reconciliation, GitHub transport and branch comparison checks passed.");
+// Billing exposes only whitelisted finance and service fields.
+var finance=JsonNode.Parse("""{"finances":{"balance":12.5,"currency":"RUB","hourly_fee":0.41,"hours_left":30,"autopay_card_info":"secret"}}""")!.AsObject();
+var costs=JsonNode.Parse("""{"services_costs":[{"type":"server","service_id":42,"cost":300,"total_cost":350,"info":{"name":"test","password":"secret"}}]}""")!.AsObject();
+var billing=InfrastructureBilling.Project(finance,costs,DateTimeOffset.UtcNow);
+Check(billing.Balance==12.5m&&billing.HourlyFee==0.41m&&billing.MonthlyFee is null,"Billing projection and missing values");
+Check(billing.Services.Single().TotalCost==350&&billing.Services.Single().Id=="42","Service cost projection");
+Check(!JsonSerializer.Serialize(billing).Contains("secret"),"Sensitive provider fields leaked");
+Check(!InfrastructureBilling.Project(finance,null,DateTimeOffset.UtcNow).CostsAvailable,"Missing cost detail reported as available");
+var billingConfig=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
+ ["Timeweb:Billing:Token"]="fake-billing",["Timeweb:Billing:Enabled"]="true"
+}).Build();
+var billingClient=new TimewebApiClient(new FakeFactory(handler),billingConfig);
+Check(!new InfrastructureBilling(billingClient,billingConfig).Configured,"Billing allowed without explicit owner ID");
+try{await billingClient.GetBilling("servers/42/start",default);throw new Exception("Billing mutation accepted");}catch(ArgumentException){}
+Check(handler.Calls==1,"Rejected billing route reached transport");
+Console.WriteLine("Workspace signature, coalescing, reconciliation, GitHub transport, billing projection and branch comparison checks passed.");
 
 sealed class FakeFactory(FakeHandler handler):IHttpClientFactory
 {
