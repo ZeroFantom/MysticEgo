@@ -140,7 +140,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-          test -z "$(git ls-remote --tags origin "refs/tags/$TAG")"
+          remote_tag=$(git ls-remote --tags origin "refs/tags/$TAG")
+          test -z "$remote_tag"
           root="$RUNNER_TEMP/release-candidate"
           mapfile -t names < <(awk '{print $2}' "$root/SHA256SUMS-candidate.txt")
           test "${#names[@]}" = 17
@@ -163,7 +164,8 @@ jobs:
               assert uploaded[name]["state"]=="uploaded" and uploaded[name]["digest"]=="sha256:"+digest, name
           PY
           test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-          test -z "$(git ls-remote --tags origin "refs/tags/$TAG")"
+          remote_tag=$(git ls-remote --tags origin "refs/tags/$TAG")
+          test -z "$remote_tag"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
           test "$EXPECTED_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name=="MysticEgo-Mobile-Android.apk") | .browser_download_url'
