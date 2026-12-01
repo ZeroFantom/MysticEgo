@@ -680,6 +680,91 @@ internal static class AuthRecoveryAuthoritySmoke
             }
             Require((await authority.ReadAsync(roleRealm)) is {Generation:13,EnvelopeSha256:not null},"duplicate creation invalidated checkpoint");
 
+            // Guarded passkey lifecycle with a real synthetic WebAuthn attestation.
+            const string pkRealm="passkey-guard-fixture",pkOrigin="https://passkey-guard.example.invalid";
+            const string pkRp="passkey-guard.example.invalid",pkPassword="synthetic-passkey-password";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('passkey-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(pkRealm,0,Hash(oldBytes)),"passkey checkpoint setup");
+            var pkGuard=new AuthRecoveryMutationGuard(mutator,pkRealm);
+            var pkUser=new User{Login="guarded-passkey-user",PasswordHash=hasher.Hash(pkPassword)};
+            var pkSession=Guid.NewGuid();var pkNow=DateTimeOffset.UtcNow;
+            using var pkKey=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var pkId=RandomNumberGenerator.GetBytes(32);
+            var pkHash=Convert.ToHexString(SHA256.HashData(pkId)).ToLowerInvariant();
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Users.Add(pkUser);
+                db.RefreshTokens.Add(new RefreshToken{UserId=pkUser.Id,SessionId=pkSession,Token="guarded-passkey-session",ExpiresAt=pkNow.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            Models.Autorization.Services.PasskeyLedger.Ticket pkTicket;
+            await using(var db=new AuthDbContext(options))
+                pkTicket=await new Models.Autorization.Services.PasskeyLedger(db,hasher,pkRealm,pkOrigin)
+                    .BeginAsync(pkUser.Id,pkSession,pkPassword,true,pkNow,default)??throw new Exception("passkey setup denied");
+            var pkProof=PasskeyCryptoSmoke.Registration(pkTicket,pkKey,pkId,pkOrigin,pkRp);
+            async Task<bool> RegisterPk(string password)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.PasskeyLedger(db,hasher,pkRealm,pkOrigin)
+                    .CompleteRegistrationGuardedAsync(pkUser.Id,pkSession,pkTicket.Id,password,pkProof,pkNow,pkGuard);
+            }
+            Require(!await RegisterPk("wrong"),"wrong passkey password accepted");
+            Require((await authority.ReadAsync(pkRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid registration invalidated checkpoint");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await RegisterPk(pkPassword);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"passkey registration admission failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(!await db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==pkUser.Id),"denied registration created key");
+                Require(await db.Set<PasskeyCeremony>().AnyAsync(x=>x.Id==pkTicket.Id&&!x.Consumed),"denied registration consumed proof");
+            }
+            Require(await RegisterPk(pkPassword),"guarded passkey registration failed");
+            Require(!await RegisterPk(pkPassword),"guarded registration replay accepted");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==pkUser.Id&&x.CredentialHash==pkHash&&x.RevokedUtc==null),"registered key missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==pkTicket.Id&&x.Kind=="register-passkey"&&x.SessionsRemoved==1),"registration receipt missing");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==pkUser.Id),"registration did not revoke session");
+                Require(await writer.AdvanceAsync(pkRealm,2,Hash(newBytes)),"registration blocked publication");
+                pkNow=pkNow.AddMinutes(6);pkSession=Guid.NewGuid();
+                db.RefreshTokens.Add(new RefreshToken{UserId=pkUser.Id,SessionId=pkSession,Token="guarded-passkey-retire",ExpiresAt=pkNow.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            var pkProtection=new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+            var pkOperation=Guid.NewGuid();
+            async Task<bool> RetirePk(string password,Guid operation)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.PasskeyLedger(db,hasher,pkRealm,pkOrigin)
+                    .RevokeGuardedAsync(pkUser.Id,pkSession,password,pkHash,pkProtection,null,pkNow,pkGuard,operation);
+            }
+            Require(!await RetirePk("wrong",Guid.NewGuid()),"wrong retirement password accepted");
+            Require((await authority.ReadAsync(pkRealm)) is {Generation:3,EnvelopeSha256:not null},"invalid retirement invalidated checkpoint");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await RetirePk(pkPassword,pkOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"passkey retirement completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==pkUser.Id&&x.CredentialHash==pkHash&&x.RevokedUtc!=null),"passkey retirement tombstone missing");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==pkUser.Id)&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"passkey retirement session isolation");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==pkOperation&&x.Kind=="retire-passkey"&&x.SessionsRemoved==1),"retirement receipt missing");
+                Require(!await writer.AdvanceAsync(pkRealm,4,Hash(newBytes)),"retirement allowed premature publication");
+                Require(await pkGuard.ReconcileCommittedAsync(db,pkOperation),"passkey retirement reconciliation failed");
+                Require(await writer.AdvanceAsync(pkRealm,4,Hash(newBytes)),"retirement reconciliation blocked publication");
+            }
+
             // Actual TOTP enrollment and retirement ledgers with independent authority.
             const string mfaRealm="mfa-guard-fixture";
             const string mfaPassword="synthetic-totp-password";

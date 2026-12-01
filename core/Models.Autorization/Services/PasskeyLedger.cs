@@ -98,6 +98,26 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
     // account must prove its current TOTP again, not just present an older assured session.
     public async Task<bool> RevokeAsync(Guid owner,Guid session,string password,string credentialHash,
         IDataProtectionProvider protection,string? code,DateTimeOffset now,CancellationToken ct)
+        =>await RevokeCoreAsync(owner,session,password,credentialHash,protection,code,now,null,Guid.Empty,ct);
+
+    public Task<bool> RevokeGuardedAsync(Guid owner,Guid session,string password,string credentialHash,
+        IDataProtectionProvider protection,string? code,DateTimeOffset now,AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct=default)
+    {
+        RequireGuard(guard,operation);
+        return RevokeCoreAsync(owner,session,password,credentialHash,protection,code,now,guard,operation,ct);
+    }
+
+    private void RequireGuard(AuthRecoveryMutationGuard guard,Guid operation)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        guard.RequireRealm(realm);
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(operation==Guid.Empty||db.ChangeTracker.Entries().Any())
+            throw new InvalidOperationException("Fresh guarded passkey context and operation required.");
+    }
+
+    private async Task<bool> RevokeCoreAsync(Guid owner,Guid session,string password,string credentialHash,
+        IDataProtectionProvider protection,string? code,DateTimeOffset now,AuthRecoveryMutationGuard? guard,Guid operation,CancellationToken ct)
     {
         if(!Valid(owner,session,password)||credentialHash is not {Length:64}||
             credentialHash.Any(c=>c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))return false;
@@ -109,16 +129,36 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
         if(!await key.AnyAsync(ct)){await tx.CommitAsync(ct);return false;}
         if(await MfaSessionPolicy.HasFactorHistoryAsync(db,owner,ct)&&
             !await new TotpFactorLedger(db,protection,realm).VerifyAndConsumeAsync(owner,code,now,ct)){await tx.CommitAsync(ct);return false;}
+        if(guard is not null&&!await guard.BeginAsync(operation,ct))
+            throw new InvalidOperationException("Recovery mutation admission denied.");
         if(await key.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,(DateTime?)now.UtcDateTime),ct)!=1)return false;
         await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&!x.Consumed)
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
-        await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        var removed=await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        if(guard is not null)
+        {
+            guard.RecordCommittedMutation(db,operation,AuthRecoveryMutationGuard.PasskeyRetirement,removed);
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
+        if(guard is not null&&!await guard.CompleteAsync(operation,ct))
+            throw new InvalidOperationException("Passkey retirement committed; recovery confirmation unresolved.");
         return true;
     }
 
     public async Task<bool> CompleteAsync(Guid owner,Guid session,Guid id,string password,bool register,string responseJson,
         DateTimeOffset now,CancellationToken ct)
+        =>await CompleteCoreAsync(owner,session,id,password,register,responseJson,now,null,ct);
+
+    public Task<bool> CompleteRegistrationGuardedAsync(Guid owner,Guid session,Guid id,string password,string responseJson,
+        DateTimeOffset now,AuthRecoveryMutationGuard guard,CancellationToken ct=default)
+    {
+        RequireGuard(guard,id);
+        return CompleteCoreAsync(owner,session,id,password,true,responseJson,now,guard,ct);
+    }
+
+    private async Task<bool> CompleteCoreAsync(Guid owner,Guid session,Guid id,string password,bool register,string responseJson,
+        DateTimeOffset now,AuthRecoveryMutationGuard? guard,CancellationToken ct)
     {
         if(!Valid(owner,session,password)||id==Guid.Empty||responseJson is not {Length:>0 and <=65536})return false;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
@@ -153,6 +193,8 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
                         if(result.Id is {Length:>0 and <=1024}&&result.PublicKey is {Length:>0 and <=3072}&&
                             result.User.Id.SequenceEqual(Handle(owner))&&result.Id.SequenceEqual(response.RawId))
                         {
+                            if(guard is not null&&!await guard.BeginAsync(id,ct))
+                                throw new InvalidOperationException("Recovery mutation admission denied.");
                             db.Set<AccountPasskey>().Add(new AccountPasskey{CredentialHash=Hash(result.Id),UserId=owner,
                                 Realm=realm,RpId=RpId,CredentialId=Convert.ToBase64String(result.Id),
                                 PublicKey=Convert.ToBase64String(result.PublicKey),SignCount=result.SignCount,CreatedUtc=now.UtcDateTime});
@@ -169,7 +211,17 @@ public sealed class PasskeyLedger(AuthDbContext db,IPasswordHasher passwords,str
         catch(Exception ex) when(ex is Fido2VerificationException or JsonException or FormatException or ArgumentException or CryptographicException)
         {ok=false;}
         catch(DbUpdateException){db.ChangeTracker.Clear();return false;}
+        if(ok&&guard is not null)
+        {
+            await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&!x.Consumed)
+                .ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
+            var removed=await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+            guard.RecordCommittedMutation(db,id,AuthRecoveryMutationGuard.PasskeyRegistration,removed);
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
+        if(ok&&guard is not null&&!await guard.CompleteAsync(id,ct))
+            throw new InvalidOperationException("Passkey registration committed; recovery confirmation unresolved.");
         return ok;
     }
 
