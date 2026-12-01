@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import {request} from 'node:http';
 import {mapController} from './controller.mjs';
 import {AccountBinding} from './account-binding.mjs';
 import {ConsentLease} from './consent-lease.mjs';
@@ -16,8 +17,16 @@ test('real loopback HTTP bound mode rejects legacy route, wrong token, proxy, mi
  const server=await new Promise((resolve,reject)=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));s.on('error',reject);});
  try{
   const path='/auth-bound/api/v1/ui/ui_targets';
-  const post=async(p,h={})=>fetch('http://127.0.0.1:'+server.address().port+p,{method:'POST',
-   headers:{Host:'127.0.0.1:1247',Authorization:'Bearer '+token,'Content-Type':'application/json',...h},body:'{}',redirect:'error'});
+  // Node fetch may normalize Host to the ephemeral port. Use the actual HTTP Host header explicitly.
+  const post=(p,h={})=>new Promise((resolve,reject)=>{
+   const req=request({hostname:'127.0.0.1',port:server.address().port,path:p,method:'POST',
+    headers:{Host:'127.0.0.1:1247',Authorization:'Bearer '+token,'Content-Type':'application/json','Content-Length':2,...h}},res=>{
+    const chunks=[];res.on('data',c=>chunks.push(c));res.on('error',reject);res.on('end',()=>resolve({
+     status:res.statusCode,headers:{get:key=>res.headers[key.toLowerCase()]},json:async()=>JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    }));
+   });
+   req.on('error',reject);req.setTimeout(5000,()=>req.destroy(new Error('Fixture HTTP timeout')));req.end('{}');
+  });
   const valid={'X-Mystic-Account-Bearer':account};
   assert.equal((await post('/api/v1/ui/ui_targets',valid)).status,404);
   assert.equal((await post('/mcp',valid)).status,404);
