@@ -165,6 +165,7 @@ $('team-apply').onclick=async()=>{
 $('orchestra').onclick=()=>run(api.orchestra);
 $('global-panel').onchange=event=>{const id=event.currentTarget.value;event.currentTarget.value='';if(id)void run(()=>api.global(id))};
 $('portal').onclick=()=>run(()=>api.portal($('central').value,$('portal-lan').checked));
+$('account-security').onclick=()=>run(()=>api['account-security']($('central').value));
 $('back').onclick=()=>run(api.back);
 $('logout').onclick=()=>run(api.logout);
 $('companion').onclick=()=>run(()=>api.companion('device'));

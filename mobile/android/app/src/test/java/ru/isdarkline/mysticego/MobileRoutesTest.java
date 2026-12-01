@@ -21,6 +21,12 @@ public class MobileRoutesTest {
         assertEquals(MobileRoutes.HOME,MobileRoutes.resolve("mysticego://open/audit-creator?token=secret"));
         assertEquals(MobileRoutes.HOME,MobileRoutes.resolve("mysticego://open/orchestra-funding#secret"));
     }
+    @Test public void securityNavigationDoesNotCarryCredentials() {
+        assertEquals(MobileRoutes.ORIGIN+"/audit-portal/account-security",MobileRoutes.resolve("mysticego://open/audit-security"));
+        assertEquals(MobileRoutes.ORIGIN+"/account-security",MobileRoutes.resolve("mysticego://open/orchestra-security"));
+        assertEquals(MobileRoutes.HOME,MobileRoutes.resolve("mysticego://open/audit-security?token=secret"));
+        assertEquals(MobileRoutes.HOME,MobileRoutes.resolve("mysticego://open/orchestra-security#challenge"));
+    }
     @Test public void unknownOrUnsafeDeepLinksReturnHome() {
         for (String input : new String[]{null, "https://example.invalid", "mysticego://evil/assistant",
                 "mysticego://open/../assistant", "mysticego://open/%61ssistant",

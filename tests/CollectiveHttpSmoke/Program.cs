@@ -21,6 +21,14 @@ using MysticEgo.Api.Orchestra;
 using MysticEgo.WorldAI;
 using Microsoft.Data.Sqlite;
 
+if(args.Length!=0)
+{
+    if(args.Length!=1||args[0]!="--identity-runtime")throw new ArgumentException("Unknown CollectiveHttpSmoke mode");
+    await IdentityRuntimeSmoke.Run();
+    return;
+}
+
+await IdentityRuntimeSmoke.Run();
 await LiveAccountSessionSmoke.Run();
 await IdentityExchangeSmoke.Run();
 await ParentAuthorizationSmoke.Run();
@@ -32,6 +40,7 @@ await BrowserMfaPilotSmoke.Run();
 NodeJwtTrustSmoke.Run();
 ScopedPeerAdmissionSmoke.Run();
 await IdentityOperationsClientSmoke.Run();
+await IdentityOperationsControllerSmoke.Run();
 FundingLedgerSmoke.Run();
 CreatorFundingSmoke.Run();
 await YooPaymentSmoke.Run();

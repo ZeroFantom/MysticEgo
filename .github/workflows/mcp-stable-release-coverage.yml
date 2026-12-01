@@ -1,0 +1,37 @@
+name: MCP stable release coverage
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.event.pull_request.head.ref == 'integration/r3.3.5-acceptance' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Coverage scanner regression
+        run: python3 scripts/test-mcp-coverage.py
+      - name: Scenario proposal regression
+        run: node --test tools/MysticEgo.UiAutomation/scenario-contract.test.mjs
+      - name: Generate inventory
+        run: python3 scripts/mcp-coverage.py --output "$RUNNER_TEMP/mcp-coverage.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcp-source-coverage
+          path: ${{ runner.temp }}/mcp-coverage.json
+          retention-days: 7
+  stable-release-gate:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require complete reviewed runtime evidence
+        run: python3 scripts/mcp-coverage.py --require-ready

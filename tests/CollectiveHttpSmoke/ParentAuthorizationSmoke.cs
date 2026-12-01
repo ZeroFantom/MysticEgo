@@ -52,7 +52,7 @@ internal static class ParentAuthorizationSmoke
                 expires:DateTime.UtcNow.AddMinutes(5),signingCredentials:new SigningCredentials(key,SecurityAlgorithms.RsaSha256)));
         }
         var headers=new HeaderDictionary();
-        headers.Authorization="Bearer unrelated-account-token";
+        headers["Authorization"]="Bearer unrelated-account-token";
         async Task<ParentAuthorization.Decision> Check()=>await boundary.CheckRequiredAsync(headers,http,"https://auth.fixture.invalid",default);
         void Require(bool ok,string detail){if(!ok)throw new Exception("Parent boundary: "+detail);}
         Require(await Check() is {Status:LiveSessionResult.Active,Identity:null}&&auth.Calls==0,"absent header");

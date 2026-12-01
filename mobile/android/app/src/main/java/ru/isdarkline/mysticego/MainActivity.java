@@ -189,6 +189,8 @@ public final class MainActivity extends ComponentActivity {
         settings.setSupportMultipleWindows(false);
         settings.setGeolocationEnabled(false);
         settings.setSafeBrowsingEnabled(true);
+        // Disabled in normal builds; server origin and domain association remain independent gates.
+        PasskeyWebView.configure(this,settings);
         settings.setUserAgentString(settings.getUserAgentString() + " MysticEgoAndroid/1 MysticModel/" + safeModel());
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
@@ -371,7 +373,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showTools(){
-        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra"};
+        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra","Безопасность аккаунта"};
         new android.app.AlertDialog.Builder(this).setTitle("Инструменты MysticEgo").setItems(tools,(d,i)->{
             switch(i){
                 case 0:if(web.canGoBack())web.goBack();break;
@@ -384,6 +386,7 @@ public final class MainActivity extends ComponentActivity {
                 case 7:chooseRift();break;
                 case 8:web.loadUrl(MobileRoutes.resolve("mysticego://open/audit-creator"));break;
                 case 9:web.loadUrl(MobileRoutes.resolve("mysticego://open/orchestra-funding"));break;
+                case 10:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"orchestra-security":"audit-security")));break;
             }
         }).setNegativeButton("Закрыть",null).show();
     }
