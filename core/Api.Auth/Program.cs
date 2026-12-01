@@ -27,6 +27,8 @@ public static class Program
             builder.Configuration,
             sectionName: "Authorization");
 
+        GuardedAccountMutations.Register(builder.Services,builder.Configuration);
+
         // ── MVC + глобальный ToolAuthorizationFilter + JSON
         builder.Services
             .AddControllers(o =>

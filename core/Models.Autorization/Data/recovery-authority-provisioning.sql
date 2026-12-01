@@ -79,20 +79,17 @@ REVOKE ALL ON FUNCTION recovery_authority.advance_generation(text,bigint,text) F
 GRANT USAGE ON SCHEMA recovery_authority TO mystic_recovery_reader,mystic_recovery_publisher;
 GRANT SELECT ON recovery_authority.realm_state TO mystic_recovery_reader;
 GRANT EXECUTE ON FUNCTION recovery_authority.advance_generation(text,bigint,text) TO mystic_recovery_publisher;
--- Separate capability: reader may attest; only the trusted recovery coordinator
--- may consume evidence. No Auth runtime or backup publisher grant.
+-- Separate capability: only a trusted recovery coordinator may consume evidence.
 CREATE TABLE recovery_authority.consumed_challenge(
     realm text NOT NULL REFERENCES recovery_authority.realm_state(realm),
-    challenge text NOT NULL CHECK(challenge ~ '^[0-9A-F]{64} provisions realm rows once. Neither runtime capability can INSERT/DELETE/UPDATE rows directly.
-),
+    challenge text NOT NULL CHECK(challenge ~ '^[0-9A-F]{64}$'),
     generation bigint NOT NULL,
     PRIMARY KEY(realm,challenge));
 REVOKE ALL ON recovery_authority.consumed_challenge FROM PUBLIC;
 CREATE FUNCTION recovery_authority.consume_challenge(p_realm text,p_generation bigint,p_digest text,p_challenge text)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
-    IF p_challenge IS NULL OR p_challenge !~ '^[0-9A-F]{64} provisions realm rows once. Neither runtime capability can INSERT/DELETE/UPDATE rows directly.
- OR p_digest IS NULL THEN RETURN false; END IF;
+    IF p_challenge IS NULL OR p_challenge !~ '^[0-9A-F]{64}$' OR p_digest IS NULL THEN RETURN false; END IF;
     PERFORM 1 FROM recovery_authority.realm_state
       WHERE realm=p_realm AND generation=p_generation AND envelope_sha256=p_digest FOR UPDATE;
     IF NOT FOUND THEN RETURN false; END IF;
@@ -100,8 +97,7 @@ BEGIN
       VALUES(p_realm,p_challenge,p_generation) ON CONFLICT DO NOTHING;
     RETURN FOUND;
 END
-$;
+$$;
 REVOKE ALL ON FUNCTION recovery_authority.consume_challenge(text,bigint,text,text) FROM PUBLIC;
--- Explicitly grant EXECUTE to a separately provisioned recovery coordinator LOGIN.
 COMMIT;
--- A separate administrator provisions realm rows once. Neither runtime capability can INSERT/DELETE/UPDATE rows directly.
+-- Explicitly grant EXECUTE to a separately provisioned recovery coordinator LOGIN.

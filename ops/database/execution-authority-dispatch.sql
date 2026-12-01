@@ -66,7 +66,7 @@ $$;
 -- Offline owner-only import; never grant to runtime roles.
 CREATE FUNCTION execution_authority.import_legacy_reservations(p_installation uuid,p_ids uuid[])
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
-SET search_path=pg_catalog,execution_authority AS $
+SET search_path=pg_catalog,execution_authority AS $$
 DECLARE inserted bigint;
 BEGIN
     PERFORM 1 FROM execution_authority.installations
@@ -80,7 +80,7 @@ BEGIN
     GET DIAGNOSTICS inserted=ROW_COUNT;
     RETURN inserted;
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION execution_authority.import_legacy_reservations(uuid,uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION execution_authority.register_dispatch(uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION execution_authority.consume_dispatch(uuid,uuid) FROM PUBLIC;

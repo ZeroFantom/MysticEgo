@@ -85,6 +85,12 @@ public sealed class UsersController : BaseApiController
         if (CurrentUserId is not Guid uid)
             return ApiError(401, "unauthorized", "Не авторизован.");
 
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await ((UserService)sp.GetRequiredService<IUserService>()).SetActiveGuardedAsync(uid,id,req.IsActive,guard,operation,token);
+                return GuardedAccountMutations.Result(result.Changed,result.AuthorityConfirmed);
+            },ct);
         var ok = await _users.SetActiveAsync(uid, id, req.IsActive, ct);
         if (!ok)
             return ApiError(404, "user_not_found", $"Пользователь {id} не найден.");
@@ -102,6 +108,12 @@ public sealed class UsersController : BaseApiController
         if (CurrentUserId is not Guid uid)
             return ApiError(401, "unauthorized", "Не авторизован.");
 
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await ((UserService)sp.GetRequiredService<IUserService>()).ChangePasswordAdminGuardedAsync(uid,id,req.NewPassword,guard,operation,token);
+                return GuardedAccountMutations.Result(result.Changed,result.AuthorityConfirmed);
+            },ct);
         var ok = await _users.ChangePasswordAsync(uid, id, req.NewPassword, ct);
         if (!ok)
             return ApiError(404, "user_not_found", $"Пользователь {id} не найден.");
@@ -119,6 +131,12 @@ public sealed class UsersController : BaseApiController
         if (CurrentUserId is not Guid uid)
             return ApiError(401, "unauthorized", "Не авторизован.");
 
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await ((UserService)sp.GetRequiredService<IUserService>()).ChangePasswordSelfGuardedAsync(uid,req.CurrentPassword,req.NewPassword,guard,operation,token);
+                return GuardedAccountMutations.Result(result.Changed,result.AuthorityConfirmed);
+            },ct);
         var ok = await _users.ChangePasswordSelfAsync(
             uid, req.CurrentPassword, req.NewPassword, ct);
 
