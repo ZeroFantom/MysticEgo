@@ -23,6 +23,7 @@ using Microsoft.Data.Sqlite;
 
 await LiveAccountSessionSmoke.Run();
 await IdentityExchangeSmoke.Run();
+await ParentAuthorizationSmoke.Run();
 await ExecutionAuthorityHttpSmoke.Run();
 await DistributedRevocationSmoke.Run();
 await ScopedPeerConnectionSmoke.Run();

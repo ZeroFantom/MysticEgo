@@ -118,7 +118,10 @@ app.UsePanelSocialPreviews();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseNode(hub:false);
-app.MapHub<ClusterAgentHub>("/hub/agents").RequireAuthorization("orchestra-executor");
+// Direct Orchestra execution is legacy; strict parents must use the independently
+// admitted Global/Local chain. No alternate direct hub in scoped mode.
+if(!app.Configuration.GetValue<bool>("Managed:RequireScopedPeerAdmission"))
+    app.MapHub<ClusterAgentHub>("/hub/agents",o=>o.CloseOnAuthenticationExpiration=true).RequireAuthorization("orchestra-executor");
 // Высший уровень — строго для команды разработки. К обычным API другие роли не допускаются.
 app.Use(async (context,next)=>
 {
