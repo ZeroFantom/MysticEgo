@@ -22,16 +22,16 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
     public Task<bool> BeginAsync(Guid operation,CancellationToken ct=default)=>
         Execute("SELECT recovery_authority.begin_mutation(@realm,@operation)",operation,ct);
 
-    private Task<bool> CompleteAsync(Guid operation,CancellationToken ct)=>
+    internal Task<bool> CompleteAsync(Guid operation,CancellationToken ct)=>
         Execute("SELECT recovery_authority.complete_mutation(@realm,@operation)",operation,ct);
 
     public sealed record Outcome(int SessionsRemoved,bool AuthorityConfirmed);
 
-    private static void RequireClean(AuthDbContext db)
+    internal static void RequireClean(AuthDbContext db)
     {
         if(db.Database.CurrentTransaction!=null||db.ChangeTracker.HasChanges()||
             System.Transactions.Transaction.Current!=null)
-            throw new InvalidOperationException("Clean authorized session mutation required.");
+            throw new InvalidOperationException("Clean authorized Auth mutation required.");
     }
 
     public Task<Outcome> RevokeSessionAsync(AuthDbContext db,Guid owner,Guid session,Guid operation,CancellationToken ct=default)
@@ -60,15 +60,28 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
                 if(session.HasValue)query=query.Where(x=>x.SessionId==session.Value);
                 removed=await query.ExecuteDeleteAsync(ct);
             }
-            db.Set<AuthRecoveryMutationReceipt>().Add(new AuthRecoveryMutationReceipt{
-                Realm=realm,OperationId=operation,Kind=session.HasValue?"revoke-session":"revoke-all-sessions",
-                SessionsRemoved=removed});
+            RecordCommittedMutation(db, operation, session.HasValue ? "revoke-session" : "revoke-all-sessions", removed);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
         // Completion errors propagate. The committed receipt is the only supported
         // reconciliation evidence. Never retry a mutation using an existing operation ID.
         return new(removed,await CompleteAsync(operation,ct));
+    }
+
+    internal const string PasswordChange = "change-password";
+
+    internal void RecordCommittedMutation(AuthDbContext db, Guid operation, string kind, int removed)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Mutation receipt requires an Auth transaction.");
+        db.Set<AuthRecoveryMutationReceipt>().Add(new AuthRecoveryMutationReceipt
+        {
+            Realm = realm,
+            OperationId = operation,
+            Kind = kind,
+            SessionsRemoved = removed
+        });
     }
 
     /// <summary>Trusted offline coordinator only. The caller must provide the original authoritative
@@ -82,7 +95,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
         var receipt=await liveAuth.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
         if(receipt is null||receipt.SessionsRemoved<0||
-            receipt.Kind is not ("revoke-session" or "revoke-all-sessions"))return false;
+            receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or PasswordChange))return false;
         return await CompleteAsync(operation,ct);
     }
 }

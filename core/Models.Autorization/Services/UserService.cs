@@ -199,33 +199,61 @@ public sealed class UserService : IUserService
     }
 
     public async Task<bool> ChangePasswordSelfAsync(
-        Guid id, string currentPwd, string newPassword, CancellationToken ct)
+        Guid id, string currentPwd, string newPassword, CancellationToken ct) =>
+        (await ChangePasswordSelfCoreAsync(id, currentPwd, newPassword, null, Guid.Empty, ct)).Changed;
+
+    /// <summary>Explicit recovery pilot for an authenticated account changing its own password.</summary>
+    public Task<(bool Changed, bool AuthorityConfirmed)> ChangePasswordSelfGuardedAsync(
+        Guid id, string currentPwd, string newPassword, AuthRecoveryMutationGuard guard, Guid operation,
+        CancellationToken ct = default)
     {
-        await using var tx=await _db.Database.BeginTransactionAsync(ct);
-        if(!await AccountLifecycleLock.AcquireAsync(_db,id,ct))return false;
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
-        if (user is null) return false;
+        ArgumentNullException.ThrowIfNull(guard);
+        if (id == Guid.Empty || operation == Guid.Empty)
+            throw new ArgumentException("Account and operation IDs are required.");
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if (_db.ChangeTracker.Entries().Any())
+            throw new InvalidOperationException("Guarded password change requires a fresh Auth context.");
+        return ChangePasswordSelfCoreAsync(id, currentPwd, newPassword, guard, operation, ct);
+    }
 
-        if (!_hasher.Verify(currentPwd, user.PasswordHash))
-            throw new AuthAuthException("Неверный текущий пароль.");
-
-        ValidatePassword(newPassword,user.Login);
-
-        user.PasswordHash = _hasher.Hash(newPassword);
-        await _db.Set<PasskeyCeremony>().Where(x=>x.UserId==id&&!x.Consumed)
-            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
-        user.UpdatedAt = DateTime.UtcNow;
-
-        if (_opt.Session.RevokeTokensOnPasswordChange||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct)||await _db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==id,ct))
+    private async Task<(bool Changed, bool AuthorityConfirmed)> ChangePasswordSelfCoreAsync(
+        Guid id, string currentPwd, string newPassword, AuthRecoveryMutationGuard? guard, Guid operation,
+        CancellationToken ct)
+    {
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            var tokens = await _db.RefreshTokens
-                .Where(t => t.UserId == id).ToListAsync(ct);
-            _db.RefreshTokens.RemoveRange(tokens);
+            if (!await AccountLifecycleLock.AcquireAsync(_db, id, ct)) return (false, false);
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+            if (user is null) return (false, false);
+            if (!_hasher.Verify(currentPwd, user.PasswordHash))
+                throw new AuthAuthException("Неверный текущий пароль.");
+
+            ValidatePassword(newPassword, user.Login);
+            var newHash = _hasher.Hash(newPassword);
+            if (guard is not null && !await guard.BeginAsync(operation, ct))
+                throw new InvalidOperationException("Recovery mutation admission denied.");
+
+            user.PasswordHash = newHash;
+            await _db.Set<PasskeyCeremony>().Where(x => x.UserId == id && !x.Consumed)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Consumed, true).SetProperty(x => x.OptionsJson, ""), ct);
+            user.UpdatedAt = DateTime.UtcNow;
+
+            var removed = 0;
+            if (_opt.Session.RevokeTokensOnPasswordChange ||
+                await MfaSessionPolicy.HasFactorHistoryAsync(_db, id, ct) ||
+                await _db.Set<AccountPasskey>().AnyAsync(x => x.UserId == id, ct))
+            {
+                var tokens = await _db.RefreshTokens.Where(t => t.UserId == id).ToListAsync(ct);
+                removed = tokens.Count;
+                _db.RefreshTokens.RemoveRange(tokens);
+            }
+
+            guard?.RecordCommittedMutation(_db, operation, AuthRecoveryMutationGuard.PasswordChange, removed);
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
 
-        await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return true;
+        return (true, guard is not null && await guard.CompleteAsync(operation, ct));
     }
 
     private static void EnsureCanManageUser(UserAccessSnapshot caller, User target)
