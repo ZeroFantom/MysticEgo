@@ -39,8 +39,8 @@ public sealed class GuardedAccountMutations(NpgsqlDataSource authority,string re
                 return new UnauthorizedResult();
         return await RunCredentialAsync(mutate,ct);
     }
-    // Only for the existing refresh-token logout route: the token itself must be
-    // validated and bound to the exact row by the trusted AuthService.
+    // Credential-based routes only. The trusted AuthService must validate the
+    // password or exact refresh row; this wrapper is not an authorization grant.
     internal async Task<IActionResult> RunCredentialAsync(
         Func<IServiceProvider,AuthRecoveryMutationGuard,Guid,CancellationToken,Task<IActionResult>> mutate,CancellationToken ct)
     {

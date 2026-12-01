@@ -14,6 +14,7 @@ namespace Api.Auth.Controllers;
 [ApiController]
 [Route("api/auth")]
 [Produces("application/json")]
+[ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 public sealed class AuthController : BaseApiController
 {
     private readonly IAuthService _auth;
@@ -43,6 +44,12 @@ public sealed class AuthController : BaseApiController
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
         var ua = Request.Headers.UserAgent.ToString();
 
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunCredentialAsync(async (sp,guard,operation,token)=>
+            {
+                var issued=await sp.GetRequiredService<AuthService>().LoginAsync(req.Login,req.Password,ip,ua,token);
+                return issued is null?ApiError(401,"invalid_credentials","Неверный логин или пароль."):Ok(issued);
+            },ct);
         var result = await _auth.LoginAsync(req.Login, req.Password, ip, ua, ct);
 
         if (result is null)
@@ -86,6 +93,7 @@ public sealed class AuthController : BaseApiController
     /// Выход. Удаляет refresh-токен. Идемпотентно.
     /// </summary>
     [HttpPost("logout")]
+    [EnableRateLimiting("auth-sensitive")]
     [AllowAnonymous]
     public async Task<IActionResult> Logout(
         [FromBody] RefreshRequest req, CancellationToken ct)

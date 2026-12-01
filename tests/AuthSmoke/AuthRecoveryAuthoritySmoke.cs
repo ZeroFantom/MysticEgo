@@ -1375,6 +1375,7 @@ internal static class AuthRecoveryAuthoritySmoke
         Require(await windowWriter.AdvanceAsync(windowRealm,3,digest),"offline publication after all windows closed");
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
+        await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
         Console.WriteLine("Recovery authority smoke passed (independent PostgreSQL CAS, invalidation, restart, fresh signed challenge and realm isolation)");
     }
 }
