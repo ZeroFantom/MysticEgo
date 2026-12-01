@@ -14,6 +14,14 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Models.Autorization.Configuration;
+using Models.Autorization.Data;
+using Models.Autorization.Domain.Entities;
+using Models.Autorization.Security;
+using Api.Auth.Controllers;
 using Microsoft.IdentityModel.Tokens;
 using Models.Commands;
 using Models.Commands.SignalR;
@@ -44,12 +52,6 @@ internal static class BoundExecutionEndToEndSmoke
         public Task<bool> CancelAsync(Guid installation,Guid execution,CancellationToken ct)
             =>Call("SELECT execution_authority.cancel_bound_dispatch(@i,@e)",installation,execution,null,ct);
     }
-    private sealed class LiveAuth:HttpMessageHandler
-    {
-        public HttpStatusCode Status=HttpStatusCode.NoContent;
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
-        {ct.ThrowIfCancellationRequested();return Task.FromResult(new HttpResponseMessage(Status));}
-    }
     public sealed class FixtureHub:Hub<IAgentClient> { }
 
     public static async Task Run(NpgsqlDataSource admin,NpgsqlDataSource dispatcher,Guid installation)
@@ -59,11 +61,24 @@ internal static class BoundExecutionEndToEndSmoke
         var dir=Directory.CreateTempSubdirectory("execution-bound-e2e-");
         try
         {
-            var key=new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
-            var token=new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("fixture","fixture",
-                new[]{new Claim("token_use","device"),new Claim("identity_id",installation.ToString("D")),
-                    new Claim("identity_kind","agent"),new Claim(ClaimTypes.Role,"agent")},
-                expires:DateTime.UtcNow.AddMinutes(10),signingCredentials:new SigningCredentials(key,SecurityAlgorithms.HmacSha256)));
+            using var issuer=RSA.Create(2048);
+            var pub=Path.Combine(dir.FullName,"issuer.pub.pem");
+            var priv=Path.Combine(dir.FullName,"issuer.private.pem");
+            File.WriteAllText(pub,issuer.ExportSubjectPublicKeyInfoPem());
+            File.WriteAllText(priv,issuer.ExportPkcs8PrivateKeyPem());
+            var signing=new JwtOptions{Issuer="execution-fixture",Audience="execution-fixture",EnableKeyRing=true,
+                PublicKeyPath=pub,PrivateKeyPath=priv};
+            var publicTrust=new JwtOptions{Issuer=signing.Issuer,Audience=signing.Audience,EnableKeyRing=true,PublicKeyPath=pub};
+            string Token(Guid identity,string kind="agent",bool expired=false)
+            {
+                var id=identity.ToString("D");
+                return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(signing.Issuer,signing.Audience,
+                    new[]{new Claim("token_use","device"),new Claim("identity_id",id),new Claim("sub",id),
+                        new Claim(ClaimTypes.NameIdentifier,id),new Claim("identity_kind",kind),new Claim(ClaimTypes.Role,kind)},
+                    notBefore:DateTime.UtcNow.AddMinutes(-1),expires:expired?DateTime.UtcNow.AddSeconds(-5):DateTime.UtcNow.AddMinutes(10),
+                    signingCredentials:JwtSigningKeys.SigningKey(signing)));
+            }
+            var token=Token(installation);
             using var rsa=RSA.Create(2048);
             var certRequest=new CertificateRequest("CN=localhost",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
             using var cert=certRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1));
@@ -71,16 +86,49 @@ internal static class BoundExecutionEndToEndSmoke
                 CryptographicOperations.FixedTimeEquals(presented.GetCertHash(HashAlgorithmName.SHA256),cert.GetCertHash(HashAlgorithmName.SHA256));
             HttpClientHandler Transport()=>new(){AllowAutoRedirect=false,UseProxy=false,UseCookies=false,
                 ServerCertificateCustomValidationCallback=(_,presented,_,_)=>Trusted(presented)};
-            var store=new Store(dispatcher);var auth=new LiveAuth();
+            // Real Auth MVC endpoint and persisted managed identity, separate from authority storage.
+            var authDb=new DbContextOptionsBuilder<AuthDbContext>()
+                .UseSqlite("Data Source="+Path.Combine(dir.FullName,"auth.db")).Options;
+            await using(var db=new AuthDbContext(authDb))
+            {
+                await db.Database.EnsureCreatedAsync();
+                await AccountSecuritySchema.UpgradeAsync(db,default);
+                db.ManagedIdentities.Add(new ManagedIdentity{Id=installation,Name="execution-fixture",Kind="agent",SecretHash="not-used"});
+                await db.SaveChangesAsync();
+            }
+            var authBuilder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});
+            authBuilder.WebHost.ConfigureKestrel(k=>k.Listen(IPAddress.Loopback,0,listen=>listen.UseHttps(cert)));
+            authBuilder.Configuration["Authorization:EnableLiveDeviceValidation"]="true";
+            authBuilder.Services.AddSingleton(publicTrust);
+            authBuilder.Services.AddScoped(_=>new AuthDbContext(authDb));
+            authBuilder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>
+                o.TokenValidationParameters=JwtSigningKeys.ValidationParameters(publicTrust));
+            authBuilder.Services.AddAuthorization();
+            authBuilder.Services.AddRateLimiter(o=>o.AddFixedWindowLimiter("auth-sensitive",x=>{
+                x.PermitLimit=100;x.Window=TimeSpan.FromMinutes(1);x.QueueLimit=0;}));
+            authBuilder.Services.AddControllers().AddApplicationPart(typeof(DeviceValidationController).Assembly);
+            await using var auth=authBuilder.Build();
+            auth.UseRouting();auth.UseRateLimiter();auth.UseAuthentication();auth.UseAuthorization();auth.MapControllers();
+            await auth.StartAsync();
+            var authOrigin=auth.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            using(var probe=new HttpClient(Transport()))
+            {
+                var live=new LiveDeviceValidation(probe,authOrigin);
+                Require(await live.CheckAsync(installation,"agent","Bearer "+token,default)==LiveSessionResult.Active,"real Auth rejected valid device");
+                Require(await live.CheckAsync(installation,"agent","Bearer "+Token(Guid.NewGuid()),default)==LiveSessionResult.Rejected,
+                    "foreign device passed Auth");
+                Require(await live.CheckAsync(installation,"agent","Bearer "+Token(installation,expired:true),default)==LiveSessionResult.Rejected,
+                    "expired device accepted during clock skew");
+            }
+            var store=new Store(dispatcher);
             var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});
             builder.WebHost.ConfigureKestrel(k=>k.Listen(IPAddress.Loopback,0,listen=>listen.UseHttps(cert)));
             builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>
-                o.TokenValidationParameters=new(){ValidateIssuer=true,ValidIssuer="fixture",ValidateAudience=true,ValidAudience="fixture",
-                    ValidateIssuerSigningKey=true,IssuerSigningKey=key,ValidateLifetime=true});
+                o.TokenValidationParameters=JwtSigningKeys.ValidationParameters(publicTrust));
             builder.Services.AddAuthorization();
-            builder.Services.AddSingleton(new NodeOptions{Kind=NodeKind.Global,RequireExecutionAuthority=true,AuthUrl="https://auth.fixture.invalid"});
+            builder.Services.AddSingleton(new NodeOptions{Kind=NodeKind.Global,RequireExecutionAuthority=true,AuthUrl=authOrigin});
             builder.Services.AddSingleton<IExecutionConsumeStore>(store);
-            builder.Services.AddHttpClient(LiveDeviceBoundary.ClientName).ConfigurePrimaryHttpMessageHandler(()=>auth);
+            builder.Services.AddHttpClient(LiveDeviceBoundary.ClientName).ConfigurePrimaryHttpMessageHandler(()=>Transport());
             builder.Services.AddControllers().AddApplicationPart(typeof(ExecutionAuthorityController).Assembly);
             builder.Services.AddSignalR().AddJsonProtocol(p=>p.PayloadSerializerOptions=ContractsJsonOptions.Create());
             await using var app=builder.Build();
@@ -144,17 +192,22 @@ internal static class BoundExecutionEndToEndSmoke
             ledger=Fresh();
             Require(!(await Send(cancelled)).Success&&effects==1,"cancelled dispatch revived");
             var denied=await Register();
-            auth.Status=HttpStatusCode.Unauthorized;
+            await using(var db=new AuthDbContext(authDb))
+                await db.ManagedIdentities.Where(x=>x.Id==installation).ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,false));
             Require(!(await Send(denied)).Success&&effects==1,"revoked device executed");
-            auth.Status=HttpStatusCode.NoContent;
+            await using(var db=new AuthDbContext(authDb))
+                await db.ManagedIdentities.Where(x=>x.Id==installation).ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,true));
             var unavailable=await Register();
             await Exec("REVOKE EXECUTE ON FUNCTION execution_authority.consume_bound_dispatch(uuid,uuid,text) FROM fixture_dispatch_a");
             try{Require(!(await Send(unavailable)).Success&&effects==1,"authority capability loss executed");}
             finally{await Exec("GRANT EXECUTE ON FUNCTION execution_authority.consume_bound_dispatch(uuid,uuid,text) TO fixture_dispatch_a");}
+            var offline=await Register();
+            await auth.StopAsync();
+            Require(!(await Send(offline)).Success&&effects==1,"Auth outage allowed execution");
             await connection.StopAsync();
             await app.StopAsync();
-            Console.WriteLine("Bound execution E2E passed: SignalR wire, HTTPS/JWT, independent PostgreSQL, SQLite ledger, modification/replay/cancel/revocation/capability loss.");
+            Console.WriteLine("Bound execution E2E passed: SignalR wire, HTTPS/JWT, independent PostgreSQL, SQLite ledger, real Auth RSA device validation, modification/replay/cancel/revocation/capability loss/outage.");
         }
-        finally{dir.Delete(true);}
+        finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();try{dir.Delete(true);}catch{}}
     }
 }

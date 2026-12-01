@@ -24,7 +24,8 @@ public sealed class DeviceValidationController(AuthDbContext db,JwtOptions jwt,I
     {
         Response.Headers.CacheControl="no-store";
         if(!config.GetValue<bool>("Authorization:EnableLiveDeviceValidation"))return StatusCode(503);
-        if(!AuthenticationHeaderValue.TryParse(Request.Headers.Authorization.ToString(),out var header)||
+        var headers=Request.Headers.Authorization;
+        if(headers.Count!=1||!AuthenticationHeaderValue.TryParse(headers[0],out var header)||
             !header.Scheme.Equals("Bearer",StringComparison.OrdinalIgnoreCase)||string.IsNullOrEmpty(header.Parameter))
             return Unauthorized();
         var trust=new JwtOptions{Issuer=jwt.Issuer,Audience=jwt.Audience,PublicKeyPath=jwt.PublicKeyPath,
