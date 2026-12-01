@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using Npgsql;
+using Microsoft.EntityFrameworkCore;
+using Models.Autorization.Domain.Entities;
 using Models.Autorization.Data;
 
 internal static class AuthRecoveryAuthoritySmoke
@@ -25,17 +27,20 @@ internal static class AuthRecoveryAuthoritySmoke
             CREATE ROLE mystic_recovery_owner NOLOGIN;
             CREATE ROLE mystic_recovery_reader NOLOGIN;
             CREATE ROLE mystic_recovery_publisher NOLOGIN;
+            CREATE ROLE mystic_recovery_mutator NOLOGIN;
             CREATE ROLE fixture_auth_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
             CREATE ROLE fixture_auth_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
             CREATE ROLE fixture_attester LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
             CREATE ROLE fixture_publisher LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+            CREATE ROLE fixture_mutator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+            GRANT mystic_recovery_mutator TO fixture_mutator;
             GRANT mystic_recovery_reader TO fixture_attester;
             GRANT mystic_recovery_publisher TO fixture_publisher;
             REVOKE ALL ON DATABASE mysticego_recovery_authority_ci FROM PUBLIC;
-            GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_attester,fixture_publisher;
+            GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_attester,fixture_publisher,fixture_mutator;
             REVOKE ALL ON SCHEMA public FROM PUBLIC;
             """);
-        foreach(var role in new[]{"fixture_auth_runtime","fixture_auth_migrator","fixture_attester","fixture_publisher"})
+        foreach(var role in new[]{"fixture_auth_runtime","fixture_auth_migrator","fixture_attester","fixture_publisher","fixture_mutator"})
             await Exec(store,"ALTER ROLE "+role+" PASSWORD '"+secret+"'");
         // The exact reference SQL is embedded in the smoke project and exercised, not duplicated.
         var assembly=typeof(AuthRecoveryAuthoritySmoke).Assembly;
@@ -50,6 +55,7 @@ internal static class AuthRecoveryAuthoritySmoke
             Database=db,Username=role,Password=secret,Pooling=false}.ConnectionString);
         await using var attester=Login(supplied.Database,"fixture_attester");
         await using var publisher=Login(supplied.Database,"fixture_publisher");
+        await using var mutator=Login(supplied.Database,"fixture_mutator");
         await using var authAdmin=NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(cs){Database="mysticego_auth_role_ci"}.ConnectionString);
         await using var runtime=Login("mysticego_auth_role_ci","fixture_auth_runtime");
         await using var migrator=Login("mysticego_auth_role_ci","fixture_auth_migrator");
@@ -77,7 +83,7 @@ internal static class AuthRecoveryAuthoritySmoke
             await using var wrongDb=Login(supplied.Database,role);
             await Denied(wrongDb,"SELECT 1");
         }
-        foreach(var role in new[]{"fixture_attester","fixture_publisher"})
+        foreach(var role in new[]{"fixture_attester","fixture_publisher","fixture_mutator"})
         {
             await using var wrongDb=Login("mysticego_auth_role_ci",role);
             await Denied(wrongDb,"SELECT 1");
@@ -117,6 +123,60 @@ internal static class AuthRecoveryAuthoritySmoke
         Require(!Verify(old,challenge,3,oldBytes),"old generation accepted");
         Require(!Verify(old,nonce2,1,oldBytes),"old challenge accepted");
         Require((await restarted.ReadAsync("foreign")) is {Generation:0,EnvelopeSha256:null},"cross realm modification");
+        await Denied(mutator,"SELECT * FROM recovery_authority.realm_state");
+        await Denied(mutator,"SELECT recovery_authority.advance_generation('fixture',3,NULL)");
+        await Denied(mutator,"DELETE FROM recovery_authority.pending_mutation");
+        await Denied(publisher,"SELECT recovery_authority.begin_mutation('fixture',gen_random_uuid())");
+        // Use a separate disposable SQLite Auth model, not an actual deployment.
+        var dir=Directory.CreateTempSubdirectory("auth-mutation-fixture-").FullName;
+        try
+        {
+            var options=new DbContextOptionsBuilder<AuthDbContext>().UseSqlite(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{DataSource=Path.Combine(dir,"auth.db"),Pooling=false}.ConnectionString).Options;
+            var user=new User{Login="fixture-one",PasswordHash="fixture"};
+            var other=new User{Login="fixture-two",PasswordHash="fixture"};
+            var session=Guid.NewGuid();var otherSession=Guid.NewGuid();
+            await using(var db=new AuthDbContext(options))
+            {
+                await db.Database.EnsureCreatedAsync();
+                db.Users.AddRange(user,other);
+                await db.SaveChangesAsync();
+                db.RefreshTokens.AddRange(new RefreshToken{UserId=user.Id,SessionId=session,Token="fixture-one",ExpiresAt=DateTime.UtcNow.AddDays(1)},
+                    new RefreshToken{UserId=other.Id,SessionId=otherSession,Token="fixture-two",ExpiresAt=DateTime.UtcNow.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            var guard=new AuthRecoveryMutationGuard(mutator,"fixture");
+            var operation=Guid.NewGuid();
+            await using(var db=new AuthDbContext(options))
+            {
+                var outcome=await guard.RevokeSessionAsync(db,user.Id,session,operation);
+                Require(outcome.SessionsRemoved==1&&outcome.AuthorityConfirmed,"session revoke not confirmed");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.SessionId==session)&&
+                    await db.RefreshTokens.AnyAsync(x=>x.SessionId==otherSession),"session isolation failed");
+                Require(!await guard.BeginAsync(operation),"completed operation replay accepted");
+                Require((await authority.ReadAsync("fixture")) is {Generation:4,EnvelopeSha256:null},"revoke did not invalidate backup");
+                Require(await authority.AttestAsync("fixture",AuthRecoveryAuthority.NewChallenge(),signer)==null,"revoked backup attested");
+                // Wrong owner cannot revoke another account's session.
+                var wrong=await guard.RevokeSessionAsync(db,user.Id,otherSession,Guid.NewGuid());
+                Require(wrong.SessionsRemoved==0&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==otherSession),"wrong owner revoked session");
+                Require(await writer.AdvanceAsync("fixture",5,Hash(newBytes)),"completed mutation blocked new publication");
+                // Denied admission must never mutate Auth.
+                var blocked=new AuthRecoveryMutationGuard(mutator,"missing");
+                var rejected=false;
+                try{await blocked.RevokeSessionAsync(db,other.Id,otherSession,Guid.NewGuid());}
+                catch(InvalidOperationException e) when(e.Message=="Recovery mutation admission denied."){rejected=true;}
+                Require(rejected&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==otherSession),"failed admission mutated Auth");
+            }
+            // Simulate process loss after begin, before local commit. No automatic clear.
+            var pending=Guid.NewGuid();
+            Require(await guard.BeginAsync(pending),"pending operation not recorded");
+            Require(!await guard.BeginAsync(pending),"pending operation replay accepted");
+            var afterCrash=new AuthRecoveryAuthority(attester);
+            Require((await afterCrash.ReadAsync("fixture")) is {Generation:7,EnvelopeSha256:null},"pending state lost");
+            Require(!await writer.AdvanceAsync("fixture",7,Hash(oldBytes)),"published during unresolved mutation");
+            Require(await afterCrash.AttestAsync("fixture",AuthRecoveryAuthority.NewChallenge(),signer)==null,"unresolved mutation attested");
+        }
+        finally{Directory.Delete(dir,true);}
         Console.WriteLine("Recovery authority smoke passed (independent PostgreSQL CAS, invalidation, restart, fresh signed challenge and realm isolation)");
     }
 }
