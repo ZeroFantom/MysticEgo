@@ -19,8 +19,9 @@
 
 - [x] ~~Пилот отзыва обычной назначенной роли.~~ [Auth CI 4/4 на 8ddfeca](https://github.com/ZeroFantom/MysticEgo/actions/runs/46563526537). Не production.
 - [x] ~~Пилот назначения обычной роли.~~ [Auth CI 4/4 на 5f78883](https://github.com/ZeroFantom/MysticEgo/actions/runs/46564840906). Не production.
-- [ ] Пилот изменения разрешений обычной роли: реализован, ожидается CI.
-- [ ] Изменение определения/удаление ролей, MFA/Passkey/DarkIdentity и workload/device grants — guarded mutation coverage. Проверить конкуренцию старых путей, distributed permissions, JWT и действующие соединения.
+- [x] ~~Пилот изменения разрешений обычной роли.~~ [Auth CI 4/4 на 5a6fec2](https://github.com/ZeroFantom/MysticEgo/actions/runs/46565696714). Не production.
+- [ ] Пилоты изменения определения и удаления обычной роли: добавлены, CI ожидается.
+- [ ] Создание ролей, MFA/Passkey/DarkIdentity и workload/device grants — guarded mutation coverage. Проверить конкуренцию старых путей, distributed permissions, JWT и действующие соединения.
 - [ ] Надёжное доказательство исходной live Auth DB, one-use challenge, защищённый транспорт независимого Authority, writer-fenced publication, безопасная сверка неопределённых результатов, retention.
 - [ ] Полная схема ролей Auth, проверяемый перенос с фиксацией в изолированную PG, приёмка реального Auth после переключения, восстановление и native↔Docker с одним хранилищем. Не менять production до приёмки.
 - [ ] Функциональные границы DB: Auth, Orchestra, Collective, Assistant, Creator, Finance, Vault, World/Soul, Global, Local, Agent, Audit, Diagnostics, Observability; никакого cross-domain SQL.

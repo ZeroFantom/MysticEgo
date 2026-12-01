@@ -456,6 +456,87 @@ public sealed class RoleService : IRoleService
         return (true,await guard.CompleteAsync(operation,ct));
     }
 
+    /// <summary>Internal pilot: modify an ordinary role without changing its code or visibility.
+    /// Priority must remain below the active administrator. No public endpoint.</summary>
+    public Task<(bool Changed,bool AuthorityConfirmed)> UpdateRoleGuardedAsync(
+        Guid callerId,int roleId,UpdateRoleRequest request,AuthRecoveryMutationGuard guard,Guid operation,
+        CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if(request.IsHidden is not null)throw new ForbiddenException("Пилот не изменяет видимость роли.");
+        var name=request.DisplayName?.Trim();var description=request.Description?.Trim();var priority=request.Priority;
+        if(name is {Length:0 or >200}||description is {Length:>1000}||priority is <0)
+            throw new ValidationException("Некорректное определение роли.");
+        return ChangeRoleDefinitionGuardedAsync(callerId,roleId,false,name,description,priority,guard,operation,ct);
+    }
+
+    /// <summary>Internal pilot: delete an ordinary role, never a primary assignment.</summary>
+    public Task<(bool Changed,bool AuthorityConfirmed)> DeleteRoleGuardedAsync(
+        Guid callerId,int roleId,AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct=default)=>
+        ChangeRoleDefinitionGuardedAsync(callerId,roleId,true,null,null,null,guard,operation,ct);
+
+    private async Task<(bool Changed,bool AuthorityConfirmed)> ChangeRoleDefinitionGuardedAsync(
+        Guid callerId,int roleId,bool delete,string? name,string? description,int? priority,
+        AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        if(callerId==Guid.Empty||roleId<=0||operation==Guid.Empty)
+            throw new ForbiddenException("Требуется действующий администратор.");
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if(_db.ChangeTracker.Entries().Any())throw new InvalidOperationException("Guarded role mutation requires a fresh Auth context.");
+        const int limit=256;
+        await using(var tx=await _db.Database.BeginTransactionAsync(ct))
+        {
+            await LockGuardedRbacAsync(ct);
+            var members=await _db.UserRoles.AsNoTracking().Where(x=>x.RoleId==roleId)
+                .Select(x=>x.UserId).Distinct().Take(limit+1).ToListAsync(ct);
+            if(members.Count>limit)throw new ValidationException("Слишком много участников для пилотной операции.");
+            if(members.Contains(callerId))throw new ForbiddenException("Пилот не изменяет собственные полномочия.");
+            foreach(var account in members.Append(callerId).Distinct().OrderBy(x=>x))
+                if(!await AccountLifecycleLock.AcquireAsync(_db,account,ct))
+                    throw new InvalidOperationException("Role member changed during guarded operation.");
+            var caller=await AccessResolver.ReadUserAccessAsync(_db,callerId,ct);
+            if(!caller.HasBypass||!await _db.Users.AnyAsync(x=>x.Id==callerId&&x.IsActive,ct))
+                throw new ForbiddenException("Пилот требует действующих полномочий bypass.");
+            var role=await _db.Roles.Include(x=>x.RolePermissions).ThenInclude(x=>x.Permission)
+                .SingleOrDefaultAsync(x=>x.Id==roleId,ct);
+            if(role is null)return (false,false);
+            if(role.IsSystem||role.IsHidden||role.Priority>=caller.MaxPriority||
+                (priority.HasValue&&priority.Value>=caller.MaxPriority)||
+                role.RolePermissions.Any(x=>x.Permission.IsSystem||
+                    string.Equals(x.Permission.Code,"system.bypass",StringComparison.OrdinalIgnoreCase)))
+                throw new ForbiddenException("Пилот не изменяет системные или привилегированные роли.");
+            var assignments=await _db.UserRoles.Where(x=>x.RoleId==roleId).Take(limit+1).ToListAsync(ct);
+            if(!members.ToHashSet().SetEquals(assignments.Select(x=>x.UserId)))
+                throw new InvalidOperationException("Role membership changed.");
+            if(delete&&assignments.Any(x=>x.IsPrimary))
+                throw new ForbiddenException("Пилот не удаляет роль с основным назначением.");
+            if(!delete&&(name is null||name==role.DisplayName)&&(description is null||description==role.Description)&&
+                (!priority.HasValue||priority.Value==role.Priority))return (false,false);
+            if(!await guard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery mutation admission denied.");
+            if(delete)
+            {
+                _db.UserRoles.RemoveRange(assignments);
+                _db.RolePermissions.RemoveRange(role.RolePermissions);
+                _db.Roles.Remove(role);
+            }
+            else
+            {
+                if(name is not null)role.DisplayName=name;
+                if(description is not null)role.Description=description;
+                if(priority.HasValue)role.Priority=priority.Value;
+            }
+            var removed=await _db.RefreshTokens.Where(x=>members.Contains(x.UserId)).ExecuteDeleteAsync(ct);
+            await _db.Set<PasskeyCeremony>().Where(x=>members.Contains(x.UserId)&&!x.Consumed)
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
+            guard.RecordCommittedMutation(_db,operation,delete?AuthRecoveryMutationGuard.RoleDeletion:AuthRecoveryMutationGuard.RoleDefinitionUpdate,removed);
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        _access.Invalidate();
+        return (true,await guard.CompleteAsync(operation,ct));
+    }
+
     private static RoleDto ToDto(Role r) => new()
     {
         Id = r.Id,
