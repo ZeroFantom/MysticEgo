@@ -1,0 +1,64 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Models.Commands.SignalR.Hub;
+using Npgsql;
+
+namespace MysticEgo.Distributed;
+
+/// <summary>Trusted Global/Local host adapter. A dedicated database login is bound
+/// to the configured parent topology in the independent store. Never provision on Agent.</summary>
+public sealed class ExecutionAuthorityHost: IExecutionDispatchGate, IAsyncDisposable
+{
+    private readonly NpgsqlDataSource store;
+    public ExecutionAuthorityHost(string connectionFile)
+    {
+        if(!Path.IsPathFullyQualified(connectionFile))throw new InvalidOperationException("Absolute authority connection file required.");
+        var connection=new NpgsqlConnectionStringBuilder(File.ReadAllText(connectionFile).Trim());
+        if(connection.SslMode!=SslMode.VerifyFull)
+            throw new InvalidOperationException("Independent execution authority requires PostgreSQL VerifyFull TLS.");
+        store=NpgsqlDataSource.Create(connection.ConnectionString);
+    }
+    private async Task<bool> Call(string sql,Guid installation,Guid execution,CancellationToken ct)
+    {
+        if(installation==Guid.Empty||execution==Guid.Empty)return false;
+        await using var cmd=store.CreateCommand(sql);
+        cmd.CommandTimeout=3;
+        cmd.Parameters.AddWithValue("installation",installation);
+        cmd.Parameters.AddWithValue("execution",execution);
+        return (await cmd.ExecuteScalarAsync(ct)) switch
+        {true=>true,false=>false,_=>throw new InvalidOperationException("Invalid independent authority result.")};
+    }
+    public Task<bool> RegisterAsync(Guid clientId,Guid executionId,CancellationToken ct)
+        =>Call("SELECT execution_authority.register_dispatch(@installation,@execution)",clientId,executionId,ct);
+    public Task<bool> ConsumeAsync(Guid installation,Guid execution,CancellationToken ct)
+        =>Call("SELECT execution_authority.consume_dispatch(@installation,@execution)",installation,execution,ct);
+    public ValueTask DisposeAsync()=>store.DisposeAsync();
+}
+
+[ApiController,Authorize,Models.Commands.SkipTool]
+[Route("api/v1/execution-authority/installations/{installation:guid}/executions/{execution:guid}")]
+public sealed class ExecutionAuthorityController(NodeOptions node):ControllerBase
+{
+    [HttpPost("consume")]
+    [RequestSizeLimit(0)]
+    public async Task<IActionResult> Consume(Guid installation,Guid execution,CancellationToken ct)
+    {
+        Response.Headers.CacheControl="no-store";
+        if(!node.RequireExecutionAuthority||node.Kind is not (NodeKind.Global or NodeKind.Local))
+            return NotFound();
+        if(installation==Guid.Empty||execution==Guid.Empty)return BadRequest();
+        var live=await LiveDeviceBoundary.CheckRequiredAsync(HttpContext,installation,"agent",node.AuthUrl,ct);
+        if(live!=LiveSessionResult.Active)
+            return StatusCode(live==LiveSessionResult.Rejected?401:503);
+        try
+        {
+            // No direct database access or dispatch registration is exposed to the device.
+            var authority=HttpContext.RequestServices.GetRequiredService<ExecutionAuthorityHost>();
+            return await authority.ConsumeAsync(installation,execution,ct)?NoContent():Conflict();
+        }
+        catch(PostgresException ex) when(ex.SqlState=="42501"){return Forbid();}
+        catch(Exception) when(!ct.IsCancellationRequested){return StatusCode(503);}
+    }
+}

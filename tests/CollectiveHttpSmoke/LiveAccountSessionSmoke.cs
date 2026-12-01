@@ -239,6 +239,13 @@ internal static class LiveAccountSessionSmoke
                 if(authorityHandler.Calls!=before+1)throw new Exception("Authority request retried");
             }
         }
+        // The shared consume route is explicitly authenticated and never an MCP tool.
+        var authorityController=typeof(ExecutionAuthorityController);
+        if(!authorityController.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute),true))
+            throw new Exception("Execution consume route missing authentication");
+        // Dispatcher registration is not a public route; Agent cannot call it.
+        if(authorityController.GetMethods().Any(m=>m.Name=="RegisterAsync"))
+            throw new Exception("Public execution registration exposed");
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})

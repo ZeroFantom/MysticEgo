@@ -73,6 +73,32 @@ public static class Bootstrap
             signalr.AddHubOptions<ClusterAgentHub>(o=>o.AddFilter<ScopedPeerHubFilter>());
         }
         
+        if(opt.RequireExecutionAuthority)
+        {
+            _=LiveAccountSession.Endpoint(opt.AuthUrl);
+            if(!opt.Managed)throw new InvalidOperationException("Execution authority requires managed identity.");
+            if(kind==NodeKind.Agent)
+            {
+                if(!opt.RequireDurableExecutionLedger||!string.IsNullOrEmpty(opt.ExecutionAuthorityConnectionFile))
+                    throw new InvalidOperationException("Agent execution authority requires local ledger and no database credentials.");
+                // The Orchestra direct execution route is not yet a strict issuer.
+                // Strict agents use only explicitly configured Global/Local HTTPS hubs.
+                foreach(var url in new[]{opt.LocalUrl,opt.GlobalUrl}.Where(x=>!string.IsNullOrWhiteSpace(x)))
+                    _=LiveAccountSession.Endpoint(url!);
+                if(string.IsNullOrWhiteSpace(opt.LocalUrl)&&string.IsNullOrWhiteSpace(opt.GlobalUrl))
+                    throw new InvalidOperationException("Execution authority requires a managed HTTPS parent.");
+            }
+            else if(kind is NodeKind.Global or NodeKind.Local)
+            {
+                if(!opt.RequireFreshPeerAdmission||!builder.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation")||
+                    !builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession")||
+                    string.IsNullOrWhiteSpace(opt.ExecutionAuthorityConnectionFile))
+                    throw new InvalidOperationException("Execution authority host requires strict live account/device/peer admission and independent connection file.");
+                builder.Services.AddSingleton(sp=>new ExecutionAuthorityHost(opt.ExecutionAuthorityConnectionFile!));
+                builder.Services.AddSingleton<IExecutionDispatchGate>(sp=>sp.GetRequiredService<ExecutionAuthorityHost>());
+            }
+            else throw new InvalidOperationException("Execution authority is only supported on managed Agent/Global/Local hosts.");
+        }
         builder.Services.AddCommandServerCore().AddExecutionDispatcherFor<ClusterAgentHub>();
         builder.Services.AddTrafficProtection(builder.Configuration);
         NodeSecurity.AddSecurity(builder,opt);

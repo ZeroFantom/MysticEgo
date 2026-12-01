@@ -18,6 +18,8 @@ public sealed class NodeOptions
     public bool Managed { get; set; }
     public bool RequireFreshPeerAdmission { get; set; }
     public bool RequireDurableExecutionLedger { get; set; }
+    public bool RequireExecutionAuthority { get; set; }
+    public string? ExecutionAuthorityConnectionFile { get; set; }
     public string? ExecutionLedgerPath { get; set; }
     public string? MachineFingerprint { get; set; }
     public string? GlobalId { get; set; }

@@ -18,6 +18,12 @@ public interface IExecutionAdmission
     Task<bool> AllowAsync(Guid clientId,CancellationToken ct);
 }
 
+// Internal trusted dispatch admission, not a public caller API.
+public interface IExecutionDispatchGate
+{
+    Task<bool> RegisterAsync(Guid clientId,Guid executionId,CancellationToken ct);
+}
+
 // Server-side result invalidation only: does not promise that remote side effects have stopped.
 public interface IExecutionRevocation
 {
@@ -32,6 +38,7 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
     private readonly ICapabilityStore _capabilities;
     private readonly ILogger<ExecutionDispatcher<THub>> _log;
     private readonly IExecutionAdmission? _admission;
+    private readonly IExecutionDispatchGate? _dispatchGate;
 
     // ExecutionId → (tcs, progress)
     private sealed record Pending(Guid ClientId,string ConnectionId,CommandId CommandId,
@@ -47,13 +54,16 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
         IHubContext<THub, IAgentClient> hub,
         IClientRegistry registry,
         ICapabilityStore capabilities,
-        ILogger<ExecutionDispatcher<THub>> log,IExecutionAdmission? admission=null)
+        ILogger<ExecutionDispatcher<THub>> log,IExecutionAdmission? admission=null,IExecutionDispatchGate? dispatchGate=null)
     {
         _hub = hub;
         _registry = registry;
         _capabilities = capabilities;
         _log = log;
         _admission = admission;
+        _dispatchGate=dispatchGate;
+        if(dispatchGate is not null&&admission is null)
+            throw new InvalidOperationException("Independent dispatch gate requires current peer admission.");
     }
 
     public async Task<CommandExecutionResult> DispatchAsync(
@@ -107,8 +117,17 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
 
             try
             {
+                if(!tcs.Task.IsCompleted&&_dispatchGate is not null)
+                {
+                    if(!await _dispatchGate.RegisterAsync(clientId,request.ExecutionId,timeoutCts.Token).ConfigureAwait(false))
+                    {
+                        if(RemoveOwned(request.ExecutionId,pending))
+                            tcs.TrySetResult(Failure(request,"dispatch_not_authorized","Independent dispatch admission denied."));
+                    }
+                }
                 if(!tcs.Task.IsCompleted)
                 {
+                    timeoutCts.Token.ThrowIfCancellationRequested();
                     var send=_hub.Clients.Client(client.ConnectionId).ExecuteCommand(request);
                     // A client-result invocation may stay open even after the dispatcher result is revoked.
                     if(await Task.WhenAny(send,tcs.Task).ConfigureAwait(false)==send)

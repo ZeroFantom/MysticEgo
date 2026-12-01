@@ -15,7 +15,7 @@ public sealed class AgentBackgroundService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if(!Guid.TryParse(_options.IdentityId,out var id)) throw new InvalidOperationException("Перед запуском агента необходимо зарегистрировать Node:IdentityId");
-        var control = _options.Managed && _options.Kind == NodeKind.Agent ? _options.OrchestraUrl : null;
+        var control = !_options.RequireExecutionAuthority&&_options.Managed && _options.Kind == NodeKind.Agent ? _options.OrchestraUrl : null;
         var urls=new[]{_options.LocalUrl,_options.GlobalUrl,control}.Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct().ToArray();
         IExecutionReplayLedger? ledger=null;
         if(_options.RequireDurableExecutionLedger)
@@ -25,6 +25,7 @@ public sealed class AgentBackgroundService : BackgroundService
             ledger=new SqliteExecutionReplayLedger(_options.ExecutionLedgerPath);
         }
         var clients=new List<ClusterAgentClient>();
+        var authorities=new List<HttpsExecutionReservationAuthority>();
         try
         {
             foreach(var url in urls)
@@ -33,6 +34,14 @@ public sealed class AgentBackgroundService : BackgroundService
                 var hubUrl=url!.TrimEnd('/')+"/hub/agents";
                 var settings=new AgentHubClientOptions {HubUrl=hubUrl,AccessTokenProvider=_tokens.GetAsync,ClientId=id,CommandAssemblies=new[]{typeof(SystemInfoCommand).Assembly}};
                 settings.ExecutionReplayLedger=ledger;
+                if(_options.RequireExecutionAuthority)
+                {
+                    if(ledger is not IExecutionLifecycleLedger lifecycle)
+                        throw new InvalidOperationException("Execution authority requires a durable lifecycle ledger.");
+                    var authority=new HttpsExecutionReservationAuthority(url!,id,_tokens.GetAsync);
+                    authorities.Add(authority);
+                    settings.ExecutionReplayLedger=new AuthorityFencedExecutionLedger(lifecycle,authority);
+                }
                 settings.AdditionalHeaders["X-Agent-Id"]=id.ToString();
                 clients.Add(new ClusterAgentClient(settings,_services.GetRequiredService<ICapabilityScanner>(),_services.GetRequiredService<ICommandInvoker>(),_services.GetRequiredService<ILogger<ClusterAgentClient>>()));
             }
@@ -49,6 +58,10 @@ public sealed class AgentBackgroundService : BackgroundService
             }
         }
         catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested) { }
-        finally { foreach(var client in clients) await client.DisposeAsync(); }
+        finally
+        {
+            foreach(var client in clients) await client.DisposeAsync();
+            foreach(var authority in authorities)authority.Dispose();
+        }
     }
 }
