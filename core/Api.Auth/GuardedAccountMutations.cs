@@ -12,6 +12,7 @@ namespace Api.Auth;
 public sealed class GuardedAccountMutations(NpgsqlDataSource authority,string realm,IServiceScopeFactory scopes):IAsyncDisposable
 {
     public string Realm=>realm;
+    internal AuthRecoveryMutationGuard CreateGuard()=>new(authority,realm);
     public ValueTask DisposeAsync()=>authority.DisposeAsync();
     public static void Register(IServiceCollection services,IConfiguration configuration)
     {
@@ -27,6 +28,7 @@ public sealed class GuardedAccountMutations(NpgsqlDataSource authority,string re
         cs.CommandTimeout=5;cs.Timeout=5;
         services.AddSingleton(sp=>new GuardedAccountMutations(
             NpgsqlDataSource.Create(cs.ConnectionString),realm,sp.GetRequiredService<IServiceScopeFactory>()));
+        services.AddScoped(sp=>sp.GetRequiredService<GuardedAccountMutations>().CreateGuard());
     }
 
     public async Task<IActionResult> RunAsync(ClaimsPrincipal caller,

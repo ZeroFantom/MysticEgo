@@ -33,8 +33,18 @@ internal static class GuardedRefreshSmoke
                 await using var db=new AuthDbContext(options);
                 return await Service(db).LoginAsync(user.Login,"fixture-password",null,null,default)??throw new Exception("Fixture login failed.");
             }
-            var first=await Login();var independent=await Login();
             var guard=new AuthRecoveryMutationGuard(mutator,realm);
+            // Construct the DI-equivalent guarded service and issue an actual password session.
+            Models.Autorization.Contracts.Responses.AuthResponse first;
+            await using(var db=new AuthDbContext(options))
+            {
+                var guardedService=new AuthService(db,hasher,jwt,config,NullLogger<AuthService>.Instance,new DesktopPairing(),guard);
+                first=await guardedService.LoginAsync(user.Login,"fixture-password",null,null,default)
+                    ??throw new Exception("Guarded password session failed.");
+                if(!await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.Kind=="password-session"&&x.Realm==realm))
+                    throw new Exception("Guarded password session receipt missing.");
+            }
+            var independent=await Login();
             var rotation=Guid.NewGuid();var replay=Guid.NewGuid();
             Models.Autorization.Contracts.Responses.AuthResponse next;
             await using(var db=new AuthDbContext(options))

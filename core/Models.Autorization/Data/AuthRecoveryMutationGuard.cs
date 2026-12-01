@@ -133,7 +133,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
         var receipt=await liveAuth.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
         if(receipt is null||receipt.SessionsRemoved<0||
-            receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or "revoke-other-sessions" or "logout-refresh" or "refresh-rotation" or "refresh-replay" or "create-account" or PasswordChange or AdministratorPasswordReset
+            receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or "revoke-other-sessions" or "logout-refresh" or "refresh-rotation" or "refresh-replay" or "create-account" or "password-session" or "mfa-session" or "passkey-session" or "desktop-session" or "external-session" or PasswordChange or AdministratorPasswordReset
                 or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation or TotpActivation or TotpRetirement or TotpRecovery or PasskeyRegistration or PasskeyRetirement or CandidateEnrollment or CandidateRevocation or RootProvisioning or RootReplacement or RootRevocation or WorkloadRevision or ManagedIdentityProvision or ManagedIdentityRevoke or DeviceGrantRevoke or DeviceScopeWithdraw or DeviceGrantApprove))return false;
         return await CompleteAsync(operation,ct);
     }

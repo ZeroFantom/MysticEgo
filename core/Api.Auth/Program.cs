@@ -27,6 +27,9 @@ public static class Program
             builder.Configuration,
             sectionName: "Authorization");
 
+        if(builder.Configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations")&&
+            !builder.Configuration.GetValue<bool>("Authorization:Session:DetectRefreshReplay"))
+            throw new InvalidOperationException("Guarded Auth requires refresh replay detection.");
         GuardedAccountMutations.Register(builder.Services,builder.Configuration);
 
         // ── MVC + глобальный ToolAuthorizationFilter + JSON
