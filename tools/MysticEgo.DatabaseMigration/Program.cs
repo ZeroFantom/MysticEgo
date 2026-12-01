@@ -1,6 +1,19 @@
 using Models.Data;
+using Models.Autorization.Data;
+
+
 using System.Text.Json;
 
+if(args.Length==2&&args[0]=="--auth-preflight")
+{
+    try
+    {
+        var report=await AuthMigrationPreflight.InspectAsync(args[1]);
+        Console.WriteLine(JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
+        return report.SchemaCompatible?0:3;
+    }
+    catch(Exception){Console.Error.WriteLine("Auth preflight failed. Source unchanged. No transfer or cutover performed.");return 1;}
+}
 if(args.Length!=5||args[0]!="--stage-offline-confirmed")
 {
     Console.Error.WriteLine("Usage: --stage-offline-confirmed NODE_DB AUDIT_DB PRIVATE_POSTGRES_CONNECTION_FILE PRIVATE_BACKUP_DIRECTORY");

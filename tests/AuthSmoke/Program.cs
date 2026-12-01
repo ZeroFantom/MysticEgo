@@ -13,6 +13,7 @@ if(args.Length!=0)
     return;
 }
 
+await AuthMigrationPreflightSmoke.Run();
 await RefreshReplaySmoke.Run();
 JwtKeyRingSmoke.Run();
 SignedPublicTrustSmoke.Run();
