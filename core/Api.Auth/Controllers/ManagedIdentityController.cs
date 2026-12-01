@@ -89,6 +89,9 @@ public sealed class ManagedIdentityController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> Token(CredentialRequest req,CancellationToken ct)
     {
+        Response.Headers.CacheControl="no-store";
+        if(req.IdentityId==Guid.Empty||string.IsNullOrEmpty(req.Secret)||req.Secret.Length>512)
+            return Unauthorized(new {error="invalid_identity_credentials"});
         var d=await _db.ManagedIdentities.FirstOrDefaultAsync(x=>x.Id==req.IdentityId,ct);
         // Даже при отсутствии идентичности проверяем хеш, чтобы уменьшить утечку информации по времени ответа.
         var known=d is not null && d.Enabled && !string.IsNullOrEmpty(req.Secret);

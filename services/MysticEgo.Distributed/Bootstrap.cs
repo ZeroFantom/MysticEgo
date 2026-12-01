@@ -55,7 +55,8 @@ public static class Bootstrap
         builder.Services.AddHttpClient("mysticego-logged-api", client => client.Timeout = TimeSpan.FromSeconds(140))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
         builder.Services.AddOptionalServices();
-        builder.Services.AddSingleton<IdentityTokenSource>();
+        IdentityTokenSource.Register(builder.Services);
+        if(opt.RequireExecutionAuthority||opt.RequireFreshPeerAdmission)_=IdentityTokenSource.Endpoint(opt);
         if(builder.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation")&&
             kind is NodeKind.Global or NodeKind.Local &&
             (!opt.Managed||!builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission")))
