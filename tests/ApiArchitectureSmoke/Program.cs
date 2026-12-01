@@ -137,3 +137,14 @@ Check(denied,"Tutorial session owner isolation");
 interfaceGuide.Close("tutorial-owner",tutorialSession.Id);
 denied=false;try{interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"first-steps",0);}catch(Exception){denied=true;}
 Check(denied,"Closed tutorial cannot navigate");
+
+// Generic capability transport must remain disabled even if a future host registers MCP DI.
+var genericMcp=Read("core/Models.Commands.Mcp/McpEndpoints.cs");
+Check(genericMcp.Contains("throw new InvalidOperationException")&&!genericMcp.Contains(".MapPost(")&&!genericMcp.Contains(".MapGet(")&&!genericMcp.Contains("DispatchAsync("),"Generic MCP mapper fails closed");
+foreach(var folder in new[]{"core","services"})
+foreach(var file in Directory.GetFiles(Path.Combine(root,folder),"*.cs",SearchOption.AllDirectories))
+{
+    var relative=Path.GetRelativePath(root,file).Replace('\\','/');
+    if(relative.Split('/').Any(x=>x is "obj" or "bin")||relative=="core/Models.Commands.Mcp/McpEndpoints.cs")continue;
+    Check(!System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file),@"\.MapMcpEndpoints\s*\("),"No generic MCP transport registration: "+relative);
+}
