@@ -204,6 +204,61 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(!await restartedGuard.ReconcileCommittedAsync(fresh,failedCompletion),"duplicate completion accepted");
                 Require(await writer.AdvanceAsync("fixture",7,Hash(newBytes)),"publication still blocked after reconciliation");
             }
+            const string passwordRealm = "password-fixture";
+            await Exec(store, "INSERT INTO recovery_authority.realm_state VALUES ('password-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(passwordRealm, 0, Hash(oldBytes)), "password checkpoint setup");
+            var passwordGuard = new AuthRecoveryMutationGuard(mutator, passwordRealm);
+            var passwordOperation = Guid.NewGuid();
+            var hasher = new Models.Autorization.Security.BCryptPasswordHasher();
+            const string oldPassword = "Fixture-old!2026";
+            const string newPassword = "Fixture-new!2026";
+            var token = Guid.NewGuid();
+            await using (var db = new AuthDbContext(options))
+            {
+                var account = await db.Users.SingleAsync(x => x.Id == user.Id);
+                account.PasswordHash = hasher.Hash(oldPassword);
+                db.RefreshTokens.Add(new RefreshToken
+                {
+                    UserId = user.Id, SessionId = token, Token = "password-session",
+                    ExpiresAt = DateTime.UtcNow.AddDays(1)
+                });
+                await db.SaveChangesAsync();
+            }
+            using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(
+                new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+            var authOptions = new Models.Autorization.Configuration.AuthorizationOptions();
+            Models.Autorization.Services.UserService PasswordService(AuthDbContext db) =>
+                new(db, hasher, new Models.Autorization.Services.AccessResolver(db, cache, authOptions), authOptions,
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Models.Autorization.Services.UserService>.Instance);
+            await using (var db = new AuthDbContext(options))
+            {
+                try
+                {
+                    await PasswordService(db).ChangePasswordSelfGuardedAsync(user.Id, "wrong", newPassword,
+                        passwordGuard, passwordOperation);
+                    throw new Exception("Wrong current password accepted.");
+                }
+                catch (Models.Autorization.Internal.AuthAuthException) { }
+            }
+            Require((await authority.ReadAsync(passwordRealm)) is { Generation: 1, EnvelopeSha256: not null },
+                "invalid password invalidated a valid checkpoint");
+            await using (var db = new AuthDbContext(options))
+            {
+                var outcome = await PasswordService(db).ChangePasswordSelfGuardedAsync(user.Id, oldPassword, newPassword,
+                    passwordGuard, passwordOperation);
+                Require(outcome is (true, true), "guarded password change not confirmed");
+            }
+            await using (var db = new AuthDbContext(options))
+            {
+                var account = await db.Users.AsNoTracking().SingleAsync(x => x.Id == user.Id);
+                Require(hasher.Verify(newPassword, account.PasswordHash), "new password not committed");
+                Require(!await db.RefreshTokens.AnyAsync(x => x.SessionId == token), "prior session survived");
+                var receipt = await db.Set<AuthRecoveryMutationReceipt>().SingleAsync(x => x.OperationId == passwordOperation);
+                Require(receipt.Kind == "change-password" && receipt.SessionsRemoved == 1, "password receipt mismatch");
+            }
+            Require((await authority.ReadAsync(passwordRealm)) is { Generation: 2, EnvelopeSha256: null },
+                "password change did not invalidate checkpoint");
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
