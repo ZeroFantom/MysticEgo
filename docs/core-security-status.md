@@ -62,3 +62,5 @@ Issues #47, #65, #90, #208, #210, #203, #207, #31, #213 не закрывать 
 - [ ] Workspace and Capacity MCP share opt-in live account request guard, recheck owner/team access, suppress results after revocation; monitor joined before final response decision. Controller metadata smoke added; CI pending. Generic MCP mapper exposure and real endpoint revocation/remote cancellation remain to be verified.
 
 - [ ] Generic MCP transport disabled: legacy MapMcpEndpoints fails closed without registering routes; DI remains available for typed domain controllers. Static architecture gate checks mapper and core/service call sites. CI pending. No claim of complete runtime route/tool coverage; #213 remains open.
+
+- [ ] Agent SignalR receiver execution epoch: disconnect/reconnect/stop cancels connection-local invoker token, old progress/results cannot intentionally route via new connection; epoch smoke added. CI pending. Explicit per-command cancellation message for live connection, alternate receivers, physical side effects and actual cancellation acknowledgment remain open.

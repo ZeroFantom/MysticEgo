@@ -83,6 +83,20 @@ internal static class LiveAccountSessionSmoke
             typeof(MysticEgo.Api.Orchestra.Development.WorkspaceMcpController)})
             if(!type.IsDefined(typeof(RequireCurrentAccountAttribute),true))
                 throw new Exception("MCP controller missing strict account boundary");
+        // Receiver cancellation must survive reconnect without reviving an old command.
+        var epoch=new Models.Commands.SignalR.Clients.AgentExecutionEpoch();
+        if(epoch.Acquire(default)!=null)throw new Exception("Closed agent generation admitted work");
+        epoch.Open();
+        using var oldLease=epoch.Acquire(default)??throw new Exception("Agent generation not opened");
+        epoch.Close();
+        if(!oldLease.IsCancellationRequested||epoch.Acquire(default)!=null)
+            throw new Exception("Disconnect did not cancel agent work");
+        epoch.Open();
+        using var newLease=epoch.Acquire(default)??throw new Exception("Agent reconnect not opened");
+        if(newLease.IsCancellationRequested||!oldLease.IsCancellationRequested)
+            throw new Exception("Reconnect revived old agent work");
+        epoch.Close();
+        if(!newLease.IsCancellationRequested)throw new Exception("Second generation not cancelled");
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})

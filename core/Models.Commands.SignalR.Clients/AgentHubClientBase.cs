@@ -29,6 +29,7 @@ namespace Models.Commands.SignalR.Clients
         private readonly object _stateLock = new();
 
         private HubConnection? _connection;
+        private AgentExecutionEpoch? _executionEpoch;
         private Task? _supervisor;
         private CancellationTokenSource? _cts;
 
@@ -256,6 +257,8 @@ namespace Models.Commands.SignalR.Clients
                     try
                     {
                         await conn.StartAsync(ct).ConfigureAwait(false);
+                        lock (_stateLock)
+                            if(ReferenceEquals(_connection,conn))_executionEpoch?.Open();
                         if (Options.AutoSyncCapabilities) await SyncCapabilitiesAsync(ct).ConfigureAwait(false);
                         attempt = 0;
                     }
@@ -304,9 +307,10 @@ namespace Models.Commands.SignalR.Clients
                 })
                 .Build();
 
-            AttachHandlers(conn);
+            var epoch=new AgentExecutionEpoch();
+            AttachHandlers(conn,epoch);
 
-            lock (_stateLock) _connection = conn;
+            lock (_stateLock) { _connection = conn; _executionEpoch=epoch; }
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(Options.ConnectTimeout);
@@ -314,6 +318,8 @@ namespace Models.Commands.SignalR.Clients
             try
             {
                 await conn.StartAsync(cts.Token).ConfigureAwait(false);
+                lock (_stateLock)
+                    if(ReferenceEquals(_connection,conn))epoch.Open();
                 if (Options.AutoSyncCapabilities) await SyncCapabilitiesAsync(cts.Token).ConfigureAwait(false);
                 _logger.LogInformation("Подключено: {ConnectionId}", conn.ConnectionId);
             }
@@ -332,8 +338,9 @@ namespace Models.Commands.SignalR.Clients
 
         private async Task CloseConnectionAsync()
         {
-            HubConnection? old;
-            lock (_stateLock) { old = _connection; _connection = null; }
+            HubConnection? old;AgentExecutionEpoch? epoch;
+            lock (_stateLock) { old = _connection; _connection = null; epoch=_executionEpoch; _executionEpoch=null; }
+            epoch?.Close();
 
             if (old is null) return;
 
@@ -343,16 +350,19 @@ namespace Models.Commands.SignalR.Clients
 
         // ── Handlers ─────────────────────────────────────────
 
-        private void AttachHandlers(HubConnection conn)
+        private void AttachHandlers(HubConnection conn,AgentExecutionEpoch epoch)
         {
             conn.Reconnecting += ex =>
             {
+                epoch.Close();
                 _logger.LogWarning("Reconnecting: {Msg}", ex?.Message ?? "—");
                 return Task.CompletedTask;
             };
 
             conn.Reconnected += async id =>
             {
+                lock(_stateLock)
+                    if(ReferenceEquals(_connection,conn))epoch.Open();
                 _logger.LogInformation("Reconnected: {ConnectionId}", id);
 
                 try
@@ -372,13 +382,14 @@ namespace Models.Commands.SignalR.Clients
 
             conn.Closed += ex =>
             {
+                epoch.Close();
                 _logger.LogWarning("Closed: {Msg}", ex?.Message ?? "—");
                 return Task.CompletedTask;
             };
 
             conn.On<CommandExecutionRequest, CommandExecutionResult>(
                 nameof(IAgentClient.ExecuteCommand),
-                HandleExecuteCommandAsync);
+                request=>HandleExecuteCommandAsync(request,conn,epoch));
 
             conn.On(nameof(IAgentClient.RequestCapabilities),
                 HandleRequestCapabilitiesAsync);
@@ -391,7 +402,7 @@ namespace Models.Commands.SignalR.Clients
         // ── ExecuteCommand + Progress ────────────────────────
 
         private async Task<CommandExecutionResult> HandleExecuteCommandAsync(
-            CommandExecutionRequest request)
+            CommandExecutionRequest request,HubConnection connection,AgentExecutionEpoch epoch)
         {
             Interlocked.Increment(ref _runningCommands);
 
@@ -402,8 +413,15 @@ namespace Models.Commands.SignalR.Clients
                         Guid.Empty, default, "invalid_request",
                         "Request is null.", TimeSpan.Zero);
 
-                // Прогресс-репортер: fire-and-forget в hub.
-                var progress = new Progress<CommandProgress>(p => _ = SendProgressSafeAsync(p));
+                using var cts=epoch.Acquire(_cts?.Token??new CancellationToken(true));
+                if(cts is null||connection.State!=HubConnectionState.Connected)
+                    return CommandExecutionResult.Fail(request.ExecutionId,request.CommandId,
+                        "connection_revoked","Connection no longer authorized; execution not started.",TimeSpan.Zero);
+                var connectionId=connection.ConnectionId;
+                bool Current()=>!cts.IsCancellationRequested&&ReferenceEquals(Connection,connection)&&
+                    connection.State==HubConnectionState.Connected&&connection.ConnectionId==connectionId;
+                // Old connection progress must not be sent over a replacement connection.
+                var progress = new Progress<CommandProgress>(p => {if(Current())_ = SendProgressSafeAsync(p,connection,connectionId);});
 
                 var context = new CommandContext
                 {
@@ -418,10 +436,10 @@ namespace Models.Commands.SignalR.Clients
 
                 var sw = Stopwatch.StartNew();
 
-                using var cts = new CancellationTokenSource(
-                    request.TimeoutSeconds is int t
+                cts.CancelAfter(request.TimeoutSeconds is int t
                         ? TimeSpan.FromSeconds(t)
                         : Options.CommandTimeout);
+                cts.Token.ThrowIfCancellationRequested();
 
                 var result = await _invoker
                     .InvokeAsync(context, cts.Token)
@@ -439,11 +457,22 @@ namespace Models.Commands.SignalR.Clients
                         result.ErrorMessage ?? "Ошибка выполнения.",
                         sw.Elapsed);
 
-                await ReportExecutionAsync(execResult).ConfigureAwait(false);
-                await OnCommandExecutedAsync(request, execResult, CancellationToken.None)
+                if(!Current())
+                    return CommandExecutionResult.Fail(request.ExecutionId,request.CommandId,
+                        "execution_cancelled","Cancellation requested; side effects may already have occurred.",sw.Elapsed);
+                await ReportExecutionAsync(execResult,connection,connectionId).ConfigureAwait(false);
+                if(!Current())
+                    return CommandExecutionResult.Fail(request.ExecutionId,request.CommandId,
+                        "execution_cancelled","Cancellation requested; side effects may already have occurred.",sw.Elapsed);
+                await OnCommandExecutedAsync(request, execResult, cts.Token)
                     .ConfigureAwait(false);
 
                 return execResult;
+            }
+            catch(OperationCanceledException)
+            {
+                return CommandExecutionResult.Fail(request?.ExecutionId??Guid.Empty,request?.CommandId??default,
+                    "execution_cancelled","Cancellation requested; side effects may already have occurred.",TimeSpan.Zero);
             }
             catch (Exception ex)
             {
@@ -462,12 +491,11 @@ namespace Models.Commands.SignalR.Clients
             }
         }
 
-        private async Task SendProgressSafeAsync(CommandProgress progress)
+        private async Task SendProgressSafeAsync(CommandProgress progress,HubConnection conn,string? connectionId)
         {
             try
             {
-                var conn = Connection;
-                if (conn is null || conn.State != HubConnectionState.Connected) return;
+                if (!ReferenceEquals(Connection,conn)||conn.State != HubConnectionState.Connected||conn.ConnectionId!=connectionId) return;
 
                 await conn.InvokeAsync(nameof(IAgentHub.ReportProgress), progress)
                     .ConfigureAwait(false);
@@ -478,10 +506,9 @@ namespace Models.Commands.SignalR.Clients
             }
         }
 
-        private async Task ReportExecutionAsync(CommandExecutionResult result)
+        private async Task ReportExecutionAsync(CommandExecutionResult result,HubConnection conn,string? connectionId)
         {
-            var conn = Connection;
-            if (conn is null || conn.State != HubConnectionState.Connected) return;
+            if (!ReferenceEquals(Connection,conn)||conn.State != HubConnectionState.Connected||conn.ConnectionId!=connectionId) return;
 
             try
             {
