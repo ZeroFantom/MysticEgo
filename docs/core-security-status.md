@@ -21,9 +21,10 @@
 - [x] ~~Пилот назначения обычной роли.~~ [Auth CI 4/4 на 5f78883](https://github.com/ZeroFantom/MysticEgo/actions/runs/46564840906). Не production.
 - [x] ~~Пилот изменения разрешений обычной роли.~~ [Auth CI 4/4 на 5a6fec2](https://github.com/ZeroFantom/MysticEgo/actions/runs/46565696714). Не production.
 - [x] ~~Пилоты изменения определения и удаления обычной роли.~~ [Auth CI 4/4 на 37ff086](https://github.com/ZeroFantom/MysticEgo/actions/runs/46566363281). Не production.
-- [ ] Пилот создания обычной неназначенной роли с начальным набором разрешений: код и тесты добавлены, CI ожидается.
+- [x] ~~Пилот создания обычной неназначенной роли с начальным набором разрешений.~~ [Auth CI 4/4 на 87c52e4](https://github.com/ZeroFantom/MysticEgo/actions/runs/46567019328). Не production.
 - [ ] Пилоты подтверждения регистрации и вывода TOTP-фактора: код и тесты добавлены, CI ожидается.
-- [ ] Замена/восстановление MFA, Passkey/DarkIdentity и workload/device grants — guarded mutation coverage. Проверить конкуренцию старых путей, distributed permissions, JWT и действующие соединения.
+- [ ] Пилот восстановления/замены TOTP через DarkIdentity: код и тесты добавлены, CI ожидается.
+- [ ] Passkey, жизненный цикл корневых ключей DarkIdentity и workload/device grants — guarded mutation coverage. Проверить конкуренцию старых путей, distributed permissions, JWT и действующие соединения.
 - [ ] Надёжное доказательство исходной live Auth DB, one-use challenge, защищённый транспорт независимого Authority, writer-fenced publication, безопасная сверка неопределённых результатов, retention.
 - [ ] Полная схема ролей Auth, проверяемый перенос с фиксацией в изолированную PG, приёмка реального Auth после переключения, восстановление и native↔Docker с одним хранилищем. Не менять production до приёмки.
 - [ ] Функциональные границы DB: Auth, Orchestra, Collective, Assistant, Creator, Finance, Vault, World/Soul, Global, Local, Agent, Audit, Diagnostics, Observability; никакого cross-domain SQL.
