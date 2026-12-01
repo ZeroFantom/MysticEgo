@@ -138,6 +138,47 @@ internal static class WorkloadTrustSmoke
                 await db.ManagedIdentities.Where(x=>x.Id==id).ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Enabled,false));
             Require(await With(recovered,Proof(recovery))==null,"Revoked workload identity issued a token");
             Require(!await Active(recovered,recoveredToken),"Disabled identity token remained live");
+            // Auth-only device validation accepts the exact signed legacy device shape,
+            // never an account token, a service token or a revoked device.
+            var deviceId=Guid.NewGuid();
+            await using(var db=new AuthDbContext(options))
+            {
+                db.ManagedIdentities.Add(new ManagedIdentity{Id=deviceId,Name="live-device-fixture",Kind="agent",SecretHash="not-used"});
+                await db.SaveChangesAsync();
+            }
+            string DeviceToken(Guid subject,string kind="agent",string use="device",
+                string? target=null,bool extraRole=false,bool expired=false)
+            {
+                var claims=new List<System.Security.Claims.Claim>{
+                    new("sub",subject.ToString("D")),
+                    new(System.Security.Claims.ClaimTypes.NameIdentifier,subject.ToString("D")),
+                    new(System.Security.Claims.ClaimTypes.Role,kind),
+                    new("identity_kind",kind),new("token_use",use),new("identity_id",subject.ToString("D"))};
+                if(extraRole)claims.Add(new("role_code","admin"));
+                var time=DateTime.UtcNow;
+                var jwtToken=new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(jwt.Issuer,target??jwt.Audience,claims,
+                    time.AddMinutes(-20),expired?time.AddMinutes(-10):time.AddMinutes(2),JwtSigningKeys.SigningKey(jwt));
+                return new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().WriteToken(jwtToken);
+            }
+            async Task<bool> DeviceActive(string token,Guid? expected=null,string kind="agent")
+            {
+                await using var db=new AuthDbContext(options);
+                return await DeviceTokenState.IsActiveAsync(db,verifier,token,expected??deviceId,kind,default);
+            }
+            var deviceToken=DeviceToken(deviceId);
+            Require(await DeviceActive(deviceToken),"Live device token rejected");
+            Require(!await DeviceActive(deviceToken,Guid.NewGuid()),"Device identity substitution accepted");
+            Require(!await DeviceActive(deviceToken,kind:"orchestra"),"Device kind substitution accepted");
+            Require(!await DeviceActive(DeviceToken(deviceId,"orchestra"),kind:"orchestra"),"Signed device kind disagreed with DB");
+            Require(!await DeviceActive(DeviceToken(Guid.NewGuid())),"Foreign device token accepted");
+            Require(!await DeviceActive(DeviceToken(deviceId,use:"account")),"Wrong token use accepted");
+            Require(!await DeviceActive(DeviceToken(deviceId,target:jwt.Audience+"/")),"Wrong audience accepted");
+            Require(!await DeviceActive(DeviceToken(deviceId,extraRole:true)),"Account privilege claim accepted");
+            Require(!await DeviceActive(DeviceToken(deviceId,expired:true)),"Expired device token accepted");
+            Require(!await DeviceActive(account)&&!await DeviceActive(issued.AccessToken),"Account/workload token accepted as device");
+            await using(var db=new AuthDbContext(options))
+                await db.ManagedIdentities.Where(x=>x.Id==deviceId).ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,false));
+            Require(!await DeviceActive(deviceToken),"Revoked device token remained live");
             await IdentityOperationsSmoke.RunProvider(options);
             await IdentityOperationsHttpSmoke.RunProvider(options,jwt,dir.FullName);
             Console.WriteLine("Workload trust smoke passed (proof, replay, audience/scope separation, key revisions, rotation and revocation)");

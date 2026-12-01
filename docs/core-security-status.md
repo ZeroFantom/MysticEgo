@@ -29,7 +29,7 @@
 - [ ] Guarded workload key revision registration/rotation/revocation: Auth Security CI 46570371905 succeeded on 9bc65f3; 16 non-release workflows succeeded. Legacy writers remain open.
 - [ ] Guarded managed identity provisioning/revocation: internal administrator-session pilot and independent authority smoke added; CI pending. Live legacy device-token revocation remains open.
 - [ ] Guarded device grant revocation and scope withdrawal: exact owner/session/generation, transactional receipt, independent authority smoke added; CI pending. Auth CI 46571550957 succeeded. Legacy writers remain open.
-- [ ] Guarded device approval and append-only generation IDs: additive SQLite/PostgreSQL schema, existing current generation backfill, synthetic smoke added; CI pending. Previously overwritten legacy generations cannot be reconstructed; require fresh local grants at cutover. No production endpoints.
+- [ ] Guarded device approval and append-only generation IDs: Auth CI 46571975791 succeeded on 17d21d5; additive SQLite/PostgreSQL schema and existing current generation backfill.  Previously overwritten legacy generations cannot be reconstructed; require fresh local grants at cutover. No production endpoints.
 - [ ] Passkey, жизненный цикл корневых ключей DarkIdentity и workload/device grants — guarded mutation coverage. Проверить конкуренцию старых путей, distributed permissions, JWT и действующие соединения.
 - [ ] Надёжное доказательство исходной live Auth DB, one-use challenge, защищённый транспорт независимого Authority, writer-fenced publication, безопасная сверка неопределённых результатов, retention.
 - [ ] Полная схема ролей Auth, проверяемый перенос с фиксацией в изолированную PG, приёмка реального Auth после переключения, восстановление и native↔Docker с одним хранилищем. Не менять production до приёмки.
@@ -44,3 +44,5 @@
 - [ ] R3.6 Finance #204, R3.7 Ether and Chaos #205, R3.8 Observability. Не активировать реальные платежи/KYC без владельца и нужных проверок.
 
 Issues #47, #65, #90, #208, #210, #203, #207, #31, #213 не закрывать на основании отдельных пилотов. Следующая сверка по фактическому HEAD и CI, а не по историческим пометкам «CI pending».
+
+- [ ] Device token live validation pilot: RSA trust ring, exact device JWT claims and live identity check, synthetic tests; CI pending. No network endpoint or live connection cancellation yet.
