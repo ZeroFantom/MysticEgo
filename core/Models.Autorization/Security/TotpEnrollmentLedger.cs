@@ -71,12 +71,30 @@ public sealed class TotpEnrollmentLedger(AuthDbContext db,IDataProtectionProvide
         finally{CryptographicOperations.ZeroMemory(seed);}
     }
 
-    public async Task<bool> ConfirmAsync(Guid owner,Guid session,Guid factor,string password,string? code,
-        DateTimeOffset now,CancellationToken ct)
+    public Task<bool> ConfirmAsync(Guid owner,Guid session,Guid factor,string password,string? code,
+        DateTimeOffset now,CancellationToken ct)=>
+        ConfirmCoreAsync(owner,session,factor,password,code,now,null,Guid.Empty,ct);
+
+    /// <summary>Internal guarded pilot; same upstream principal, DarkIdentity and clock
+    /// requirements as ConfirmAsync. No public registration or recovery authority.</summary>
+    public Task<bool> ConfirmGuardedAsync(Guid owner,Guid session,Guid factor,string password,string? code,
+        DateTimeOffset now,AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(operation==Guid.Empty||db.ChangeTracker.Entries().Any())
+            throw new InvalidOperationException("Fresh guarded MFA context and operation required.");
+        return ConfirmCoreAsync(owner,session,factor,password,code,now,guard,operation,ct);
+    }
+
+    private async Task<bool> ConfirmCoreAsync(Guid owner,Guid session,Guid factor,string password,string? code,
+        DateTimeOffset now,AuthRecoveryMutationGuard? guard,Guid operation,CancellationToken ct)
     {
         if(!Valid(owner,session,password)||factor==Guid.Empty)return false;
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return false;
+        if(guard is not null&&!await MfaSessionPolicy.Assured(db,Active(owner,session,now.UtcDateTime)).AnyAsync(ct))
+            return false;
         var pending=db.Set<TotpEnrollment>().Where(x=>x.UserId==owner&&x.SessionId==session&&x.FactorId==factor&&
             x.Realm==realm&&x.ExpiresUtc>now.UtcDateTime&&!x.Consumed&&x.Attempts<5);
         var reserved=await pending.Where(x=>db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>now.UtcDateTime&&t.User!.IsActive))
@@ -104,6 +122,8 @@ public sealed class TotpEnrollmentLedger(AuthDbContext db,IDataProtectionProvide
             await tx.CommitAsync(ct);
             return false;
         }
+        if(guard is not null&&!await guard.BeginAsync(operation,ct))
+            throw new InvalidOperationException("Recovery mutation admission denied.");
         // Insert only if the session and credential are still valid. No replacement even of a disabled factor.
         var inserted=await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO account_totp_factors ("UserId","FactorId","ProtectedSeed","LastCounter","Enabled")
@@ -112,13 +132,26 @@ public sealed class TotpEnrollmentLedger(AuthDbContext db,IDataProtectionProvide
               AND EXISTS (SELECT 1 FROM refresh_tokens WHERE "UserId"={owner} AND "SessionId"={session} AND "ExpiresAt">{now.UtcDateTime})
             ON CONFLICT ("UserId") DO NOTHING
             """,ct);
-        if(inserted!=1){await tx.CommitAsync(ct);return false;}
+        if(inserted!=1)
+        {
+            if(guard is not null)throw new InvalidOperationException("Guarded factor activation did not commit.");
+            await tx.CommitAsync(ct);return false;
+        }
         var consumed=await db.Set<TotpEnrollment>().Where(x=>x.UserId==owner&&x.FactorId==factor&&!x.Consumed)
             .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.ProtectedSeed,""),ct);
         if(consumed!=1)return false;
         await db.Set<MfaLoginChallenge>().Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
-        await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        var removed=await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        if(guard is not null)
+        {
+            await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&!x.Consumed)
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
+            guard.RecordCommittedMutation(db,operation,AuthRecoveryMutationGuard.TotpActivation,removed);
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
+        if(guard is not null&&!await guard.CompleteAsync(operation,ct))
+            throw new InvalidOperationException("MFA change committed; recovery confirmation unresolved.");
         return true;
     }
 }
