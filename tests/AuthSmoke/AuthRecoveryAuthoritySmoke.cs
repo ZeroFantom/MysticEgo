@@ -565,6 +565,64 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(await writer.AdvanceAsync(roleRealm,6,Hash(newBytes)),"permission reconciliation blocked publication");
             }
 
+            var definitionOperation=Guid.NewGuid();var deleteOperation=Guid.NewGuid();
+            var dSession=Guid.NewGuid();var dSession2=Guid.NewGuid();
+            await using(var db=new AuthDbContext(options))
+            {
+                db.RefreshTokens.AddRange(new RefreshToken{UserId=user.Id,SessionId=dSession,Token="definition-target-one",ExpiresAt=DateTime.UtcNow.AddDays(1)},
+                    new RefreshToken{UserId=third.Id,SessionId=dSession2,Token="definition-target-two",ExpiresAt=DateTime.UtcNow.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            async Task RejectDefinition(Func<Models.Autorization.Services.RoleService,Task<(bool Changed,bool AuthorityConfirmed)>> action)
+            {
+                await using var db=new AuthDbContext(options);
+                try{await action(Roles(db));}
+                catch(Models.Autorization.Internal.ForbiddenException){return;}
+                throw new Exception("Unsafe role definition mutation admitted.");
+            }
+            await RejectDefinition(r=>r.DeleteRoleGuardedAsync(other.Id,primaryRole.Id,roleGuard,Guid.NewGuid()));
+            await RejectDefinition(r=>r.DeleteRoleGuardedAsync(other.Id,systemRole.Id,roleGuard,Guid.NewGuid()));
+            await RejectDefinition(r=>r.DeleteRoleGuardedAsync(other.Id,hiddenRole.Id,roleGuard,Guid.NewGuid()));
+            await RejectDefinition(r=>r.DeleteRoleGuardedAsync(other.Id,adminRole.Id,roleGuard,Guid.NewGuid()));
+            await RejectDefinition(r=>r.DeleteRoleGuardedAsync(user.Id,extraRole.Id,roleGuard,Guid.NewGuid()));
+            await RejectDefinition(r=>r.UpdateRoleGuardedAsync(other.Id,extraRole.Id,new(){Priority=100},roleGuard,Guid.NewGuid()));
+            await RejectDefinition(r=>r.UpdateRoleGuardedAsync(other.Id,extraRole.Id,new(){IsHidden=true},roleGuard,Guid.NewGuid()));
+            await using(var db=new AuthDbContext(options))
+                Require(await Roles(db).UpdateRoleGuardedAsync(other.Id,extraRole.Id,new(){DisplayName="Fixture extra"},roleGuard,Guid.NewGuid()) is (false,false),"no-op definition changed");
+            Require((await authority.ReadAsync(roleRealm)) is {Generation:7,EnvelopeSha256:not null},"denied definition invalidated checkpoint");
+            await using(var db=new AuthDbContext(options))
+                Require(await Roles(db).UpdateRoleGuardedAsync(other.Id,extraRole.Id,new(){DisplayName="Fixture updated",Priority=3},roleGuard,definitionOperation) is (true,true),"definition not confirmed");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Roles.AnyAsync(x=>x.Id==extraRole.Id&&x.DisplayName=="Fixture updated"&&x.Priority==3),"definition not committed");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.SessionId==dSession||x.SessionId==dSession2)&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"definition session isolation");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==definitionOperation&&x.Kind=="update-role-definition"&&x.SessionsRemoved==2),"definition receipt missing");
+                Require(await writer.AdvanceAsync(roleRealm,8,Hash(newBytes)),"definition blocked publication");
+                db.RefreshTokens.Add(new RefreshToken{UserId=third.Id,SessionId=dSession2,Token="deletion-target",ExpiresAt=DateTime.UtcNow.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                await using var db=new AuthDbContext(options);
+                var denied=false;
+                try{await Roles(db).DeleteRoleGuardedAsync(other.Id,extraRole.Id,roleGuard,deleteOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"delete completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(!await db.Roles.AnyAsync(x=>x.Id==extraRole.Id)&&!await db.UserRoles.AnyAsync(x=>x.RoleId==extraRole.Id)&&
+                    !await db.RolePermissions.AnyAsync(x=>x.RoleId==extraRole.Id),"deleted role relationships survived");
+                Require(await db.UserRoles.AnyAsync(x=>x.UserId==user.Id&&x.RoleId==primaryRole.Id&&x.IsPrimary),"primary role lost");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.SessionId==dSession2)&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"deletion session isolation");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==deleteOperation&&x.Kind=="delete-role"&&x.SessionsRemoved==1),"deletion receipt missing");
+                Require(!await writer.AdvanceAsync(roleRealm,10,Hash(newBytes)),"deletion allowed premature publication");
+                Require(await new AuthRecoveryMutationGuard(mutator,roleRealm).ReconcileCommittedAsync(db,deleteOperation),"deletion reconciliation failed");
+                Require(await writer.AdvanceAsync(roleRealm,10,Hash(newBytes)),"deletion reconciliation blocked publication");
+            }
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
