@@ -76,8 +76,9 @@ public static class AuthPrivateSnapshot
             Private(receipt.SnapshotPath,FileModePrivate,false);
             if(File.Exists(receipt.SnapshotPath+"-wal")||File.Exists(receipt.SnapshotPath+"-shm")||
                 File.Exists(receipt.SnapshotPath+"-journal"))return false;
+            var actual=await Hash(receipt.SnapshotPath,ct);
             if(receipt.Sha256.Length!=64||!CryptographicOperations.FixedTimeEquals(
-                Convert.FromHexString(receipt.Sha256),Convert.FromHexString(await Hash(receipt.SnapshotPath,ct))))return false;
+                Convert.FromHexString(receipt.Sha256),Convert.FromHexString(actual)))return false;
             var report=await AuthMigrationPreflight.InspectAsync(receipt.SnapshotPath,ct);
             return report.SchemaCompatible&&receipt.SchemaCompatible&&!receipt.RestoreReady;
         }
