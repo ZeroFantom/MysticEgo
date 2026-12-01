@@ -167,13 +167,52 @@ internal static class AuthRecoveryAuthoritySmoke
                 catch(InvalidOperationException e) when(e.Message=="Recovery mutation admission denied."){rejected=true;}
                 Require(rejected&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==otherSession),"failed admission mutated Auth");
             }
+            // Revoke-all and the commit receipt must survive an authority completion failure.
+            var failedCompletion=Guid.NewGuid();
+            var anotherSession=Guid.NewGuid();
+            await using(var db=new AuthDbContext(options))
+            {
+                db.RefreshTokens.Add(new RefreshToken{UserId=other.Id,SessionId=anotherSession,
+                    Token="fixture-three",ExpiresAt=DateTime.UtcNow.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                await using var db=new AuthDbContext(options);
+                var denied=false;
+                try{await guard.RevokeAllSessionsAsync(db,other.Id,failedCompletion);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"completion failure not surfaced");
+            }
+            finally
+            {
+                await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");
+            }
+            var restartedGuard=new AuthRecoveryMutationGuard(mutator,"fixture");
+            await using(var fresh=new AuthDbContext(options))
+            {
+                Require(!await fresh.RefreshTokens.AnyAsync(x=>x.UserId==other.Id),"committed revoke-all lost");
+                var receipt=await fresh.Set<AuthRecoveryMutationReceipt>().AsNoTracking().SingleAsync(x=>x.OperationId==failedCompletion);
+                Require(receipt.Realm=="fixture"&&receipt.Kind=="revoke-all-sessions"&&receipt.SessionsRemoved==2,"transactional receipt mismatch");
+                Require((await authority.ReadAsync("fixture")) is {Generation:7,EnvelopeSha256:null},"revoke-all did not invalidate");
+                Require(!await writer.AdvanceAsync("fixture",7,Hash(newBytes)),"published before reconciliation");
+                Require(!await restartedGuard.ReconcileCommittedAsync(fresh,Guid.NewGuid()),"unknown receipt accepted");
+                Require(!await new AuthRecoveryMutationGuard(mutator,"foreign").ReconcileCommittedAsync(fresh,failedCompletion),
+                    "cross-realm receipt accepted");
+                Require(await restartedGuard.ReconcileCommittedAsync(fresh,failedCompletion),"committed receipt not reconciled");
+                Require(!await restartedGuard.ReconcileCommittedAsync(fresh,failedCompletion),"duplicate completion accepted");
+                Require(await writer.AdvanceAsync("fixture",7,Hash(newBytes)),"publication still blocked after reconciliation");
+            }
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
             Require(!await guard.BeginAsync(pending),"pending operation replay accepted");
             var afterCrash=new AuthRecoveryAuthority(attester);
-            Require((await afterCrash.ReadAsync("fixture")) is {Generation:7,EnvelopeSha256:null},"pending state lost");
-            Require(!await writer.AdvanceAsync("fixture",7,Hash(oldBytes)),"published during unresolved mutation");
+            Require((await afterCrash.ReadAsync("fixture")) is {Generation:9,EnvelopeSha256:null},"pending state lost");
+            await using(var fresh=new AuthDbContext(options))
+                Require(!await restartedGuard.ReconcileCommittedAsync(fresh,pending),"uncommitted operation cleared");
+            Require(!await writer.AdvanceAsync("fixture",9,Hash(oldBytes)),"published during unresolved mutation");
             Require(await afterCrash.AttestAsync("fixture",AuthRecoveryAuthority.NewChallenge(),signer)==null,"unresolved mutation attested");
         }
         finally{Directory.Delete(dir,true);}

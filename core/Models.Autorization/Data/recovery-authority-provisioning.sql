@@ -22,7 +22,7 @@ REVOKE ALL ON recovery_authority.pending_mutation FROM PUBLIC;
 CREATE FUNCTION recovery_authority.begin_mutation(p_realm text,p_operation uuid)
 RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog
-AS $
+AS $$
 BEGIN
     IF p_operation IS NULL OR p_operation='00000000-0000-0000-0000-000000000000'::uuid THEN RETURN false; END IF;
     PERFORM 1 FROM recovery_authority.realm_state WHERE realm=p_realm FOR UPDATE;
@@ -34,11 +34,11 @@ BEGIN
         WHERE realm=p_realm;
     RETURN true;
 END
-$;
+$$;
 CREATE FUNCTION recovery_authority.complete_mutation(p_realm text,p_operation uuid)
 RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog
-AS $
+AS $$
 BEGIN
     PERFORM 1 FROM recovery_authority.realm_state WHERE realm=p_realm FOR UPDATE;
     IF NOT FOUND THEN RETURN false; END IF;
@@ -46,7 +46,7 @@ BEGIN
         WHERE realm=p_realm AND operation_id=p_operation AND NOT completed;
     RETURN FOUND;
 END
-$;
+$$;
 REVOKE ALL ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM PUBLIC;
 GRANT USAGE ON SCHEMA recovery_authority TO mystic_recovery_mutator;

@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Models.Autorization.Domain.Entities;
 using Models.Autorization.Security;
 using Npgsql;
 
 namespace Models.Autorization.Data;
 
-/// <summary>Internal explicit pilot. Not registered in production, not an API or permission grant.
+/// <summary>Internal explicit pilot, not registered in production, not an API or permission grant.
 /// Caller must already be authorized for the exact account/session. Independent capability
 /// may invalidate but cannot publish backups. Unknown outcomes leave a durable pending marker.</summary>
 public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,string realm)
@@ -26,26 +27,62 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
 
     public sealed record Outcome(int SessionsRemoved,bool AuthorityConfirmed);
 
-    /// <summary>First controlled mutation: revoke one account session. Explicit transaction,
-    /// account lock and exact owner/session predicates. Never use an existing transaction.
-    /// No blind retries; uncertain DB or authority result requires independent reconciliation.</summary>
-    public async Task<Outcome> RevokeSessionAsync(AuthDbContext db,Guid owner,Guid session,Guid operation,CancellationToken ct=default)
+    private static void RequireClean(AuthDbContext db)
     {
-        if(owner==Guid.Empty||session==Guid.Empty||db.Database.CurrentTransaction!=null||
-            db.ChangeTracker.HasChanges())throw new InvalidOperationException("Clean authorized session mutation required.");
+        if(db.Database.CurrentTransaction!=null||db.ChangeTracker.HasChanges()||
+            System.Transactions.Transaction.Current!=null)
+            throw new InvalidOperationException("Clean authorized session mutation required.");
+    }
+
+    public Task<Outcome> RevokeSessionAsync(AuthDbContext db,Guid owner,Guid session,Guid operation,CancellationToken ct=default)
+    {
+        if(session==Guid.Empty)throw new InvalidOperationException("Session required.");
+        return RevokeAsync(db,owner,session,operation,ct);
+    }
+
+    public Task<Outcome> RevokeAllSessionsAsync(AuthDbContext db,Guid owner,Guid operation,CancellationToken ct=default)=>
+        RevokeAsync(db,owner,null,operation,ct);
+
+    private async Task<Outcome> RevokeAsync(AuthDbContext db,Guid owner,Guid? session,Guid operation,CancellationToken ct)
+    {
+        RequireClean(db);
+        if(owner==Guid.Empty)throw new InvalidOperationException("Owner required.");
         if(!await BeginAsync(operation,ct))throw new InvalidOperationException("Recovery mutation admission denied.");
         int removed;
-        // On any exception before confirmed commit, retain the marker. Conservative denial
-        // is intentional even if the local transaction rolled back successfully.
+        // The commit receipt and mutation have the same transaction. No receipt is ever
+        // manufactured by reconciliation or inferred from the absence of a session.
         await using(var tx=await db.Database.BeginTransactionAsync(ct))
         {
-            removed=await AccountLifecycleLock.AcquireAsync(db,owner,ct)
-                ?await db.RefreshTokens.Where(x=>x.UserId==owner&&x.SessionId==session).ExecuteDeleteAsync(ct):0;
+            removed=0;
+            if(await AccountLifecycleLock.AcquireAsync(db,owner,ct))
+            {
+                var query=db.RefreshTokens.Where(x=>x.UserId==owner);
+                if(session.HasValue)query=query.Where(x=>x.SessionId==session.Value);
+                removed=await query.ExecuteDeleteAsync(ct);
+            }
+            db.Set<AuthRecoveryMutationReceipt>().Add(new AuthRecoveryMutationReceipt{
+                Realm=realm,OperationId=operation,Kind=session.HasValue?"revoke-session":"revoke-all-sessions",
+                SessionsRemoved=removed});
+            await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
-        // After confirmed Auth commit a completion failure cannot undo the session revocation.
-        // Do not falsely claim publication is unblocked. Cancellation is not swallowed.
-        var confirmed=await CompleteAsync(operation,ct);
-        return new(removed,confirmed);
+        // Completion errors propagate. The committed receipt is the only supported
+        // reconciliation evidence. Never retry a mutation using an existing operation ID.
+        return new(removed,await CompleteAsync(operation,ct));
+    }
+
+    /// <summary>Trusted offline coordinator only. The caller must provide the original authoritative
+    /// live Auth database, never a restored copy, replica or client-provided connection.
+    /// No receipt means no completion; no mutation or backup publication occurs here.
+    /// False also covers an already-completed or unknown authority marker.</summary>
+    public async Task<bool> ReconcileCommittedAsync(AuthDbContext liveAuth,Guid operation,CancellationToken ct=default)
+    {
+        RequireClean(liveAuth);
+        if(operation==Guid.Empty)return false;
+        var receipt=await liveAuth.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
+            .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
+        if(receipt is null||receipt.SessionsRemoved<0||
+            receipt.Kind is not ("revoke-session" or "revoke-all-sessions"))return false;
+        return await CompleteAsync(operation,ct);
     }
 }

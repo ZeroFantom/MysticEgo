@@ -41,6 +41,13 @@ namespace Models.Autorization.Data
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<AuthRecoveryMutationReceipt>(e =>
+            {
+                e.ToTable("auth_recovery_mutation_receipts");
+                e.HasKey(x=>new{x.Realm,x.OperationId});
+                e.Property(x=>x.Realm).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.Kind).HasMaxLength(32).IsRequired();
+            });
             mb.Entity<KycRecoveryDecision>(e =>
             {
                 e.ToTable("kyc_recovery_decisions");

@@ -43,6 +43,13 @@ public static class AccountSecuritySchema
         var timestamp=db.Database.IsNpgsql()?"timestamp with time zone":"TEXT";
         var boolean=db.Database.IsNpgsql()?"boolean":"INTEGER";
         var sql=$"""
+            CREATE TABLE IF NOT EXISTS auth_recovery_mutation_receipts (
+                "Realm" varchar(128) NOT NULL,
+                "OperationId" {guid} NOT NULL,
+                "Kind" varchar(32) NOT NULL,
+                "SessionsRemoved" INTEGER NOT NULL,
+                PRIMARY KEY ("Realm","OperationId")
+            );
             CREATE TABLE IF NOT EXISTS kyc_recovery_decisions (
                 "CaseId" {guid} NOT NULL PRIMARY KEY,
                 "UserId" {guid} NOT NULL REFERENCES users("Id") ON DELETE CASCADE,
