@@ -11,7 +11,9 @@ using Microsoft.Extensions.Configuration;
 
 internal static class AuthBackupEnvelopeSmoke
 {
-    public static async Task Run()
+    internal sealed record Independent(AuthRecoveryAuthority Publisher,AuthRecoveryAuthority Attester,
+        AuthRecoveryAuthority Consumer,AuthRecoveryMutationGuard Guard,Func<Guid,Task> CloseWindow);
+    public static async Task Run(Independent? independent=null)
     {
         if(OperatingSystem.IsWindows())return;
         var root=Directory.CreateTempSubdirectory("auth-backup-fixture-").FullName;
@@ -111,8 +113,76 @@ internal static class AuthBackupEnvelopeSmoke
             await Reject("fixture",wrong);await Reject("other-realm",key);
             var bytes=File.ReadAllBytes(envelope);bytes[^1]^=1;File.WriteAllBytes(envelope,bytes);
             await Reject("fixture",key);
+            if(independent is not null)
+                await FencedRoundTrip(independent,root,dbPath,ring,key,wrong,async quarantine=>
+                {
+                    using var provider=Build(quarantine.KeyRingPath);
+                    await using var db=new AuthDbContext(Options(quarantine.DatabasePath));
+                    var factor=await db.Set<AccountTotpFactor>().SingleAsync();
+                    if(factor.Enabled||factor.LastCounter!=99||await db.Users.AnyAsync(x=>x.IsActive)||
+                        provider.GetRequiredService<IDataProtectionProvider>().CreateProtector("backup-fixture").Unprotect(factor.ProtectedSeed)!="synthetic-value")
+                        throw new Exception("Fenced restore changed revoked state or lost protected data.");
+                });
             Console.WriteLine("Auth encrypted backup smoke passed (AES-GCM, realm binding, private quarantine, restored encrypted factor and disabled state, wrong key/tamper denial)");
         }
         finally{CryptographicOperations.ZeroMemory(key);CryptographicOperations.ZeroMemory(wrong);Directory.Delete(root,true);}
+    }
+
+    private static async Task FencedRoundTrip(Independent authority,string root,string dbPath,string ring,
+        byte[] key,byte[] wrong,Func<AuthBackupEnvelope.Restored,Task> inspect)
+    {
+        const string realm="fenced-envelope-fixture";
+        void Check(bool ok,string detail){if(!ok)throw new Exception("Fenced recovery: "+detail);}
+        using var signer=RSA.Create(2048);
+        using var verifier=RSA.Create();
+        verifier.ImportSubjectPublicKeyInfo(signer.ExportSubjectPublicKeyInfo(),out _);
+        var window=Guid.NewGuid();
+        Check(await authority.Guard.OpenRuntimeWindowAsync(window),"runtime startup");
+        var snapshotCount=Directory.GetDirectories(root,"auth-snapshot-*").Length;
+        var blocked=false;
+        try{await AuthFencedCheckpointPublisher.PublishAsync(dbPath,ring,root,realm,key,1,authority.Publisher);}
+        catch(InvalidOperationException ex) when(ex.Message=="Checkpoint publication denied by current authority."){blocked=true;}
+        Check(blocked,"published while writer window open");
+        Check(Directory.GetDirectories(root,"auth-snapshot-*").Length==snapshotCount,"plaintext temporary snapshot left after denial");
+        Check((await authority.Attester.ReadAsync(realm)) is {Generation:1,EnvelopeSha256:null},"denial changed authority");
+        // Fixture has no live writers. In production the owner must establish this independently.
+        await authority.CloseWindow(window);
+        var published=await AuthFencedCheckpointPublisher.PublishAsync(dbPath,ring,root,realm,key,1,authority.Publisher);
+        Check(published.Generation==2&&File.Exists(published.EnvelopePath),"fenced publication");
+        Check(Directory.GetDirectories(root,"auth-snapshot-*").Length==snapshotCount,"plaintext temporary snapshot left after publish");
+        Check((await authority.Attester.ReadAsync(realm)) is {Generation:2} state&&state.EnvelopeSha256==published.Sha256,"published digest mismatch");
+        async Task<(AuthRecoveryAuthority.FreshEvidence Proof,string Challenge)> Proof()
+        {
+            var nonce=AuthRecoveryAuthority.NewChallenge();
+            var proof=await authority.Attester.AttestAsync(realm,nonce,signer)??throw new Exception("Current attestation missing.");
+            return(proof,nonce);
+        }
+        Task<AuthBackupEnvelope.Restored> Restore((AuthRecoveryAuthority.FreshEvidence Proof,string Challenge) proof,byte[] wrapping)
+            =>AuthBackupEnvelope.RestoreSingleUseQuarantineAsync(published.EnvelopePath,root,realm,wrapping,
+                authority.Consumer,proof.Proof,proof.Challenge,published.Generation,verifier);
+        async Task Reject((AuthRecoveryAuthority.FreshEvidence Proof,string Challenge) proof,byte[] wrapping,bool crypto=false)
+        {
+            var before=Directory.GetDirectories(root,"auth-quarantine-*").Length;
+            var denied=false;
+            try{await Restore(proof,wrapping);}
+            catch(InvalidOperationException ex) when(!crypto&&ex.Message=="Recovery checkpoint rejected."){denied=true;}
+            catch(CryptographicException) when(crypto){denied=true;}
+            Check(denied&&Directory.GetDirectories(root,"auth-quarantine-*").Length==before,"denied restore produced output");
+        }
+        var fresh=await Proof();
+        var restored=await Restore(fresh,key);
+        Check(!restored.ActivationAllowed,"quarantine granted activation");
+        await inspect(restored);
+        await Reject(fresh,key);
+        var wrongKey=await Proof();
+        await Reject(wrongKey,wrong,true);
+        await Reject(wrongKey,key); // A failed decryption burns independently consumed proof.
+        var stale=await Proof();
+        var nextWindow=Guid.NewGuid();
+        Check(await authority.Guard.OpenRuntimeWindowAsync(nextWindow),"next runtime startup");
+        Check(await authority.Attester.AttestAsync(realm,AuthRecoveryAuthority.NewChallenge(),signer)==null,"stale artifact still attested");
+        await Reject(stale,key);
+        await authority.CloseWindow(nextWindow);
+        Console.WriteLine("Fenced recovery round trip passed: real encrypted SQLite/key ring, independent publication CAS, one-use quarantine, failed decryption and startup invalidation.");
     }
 }

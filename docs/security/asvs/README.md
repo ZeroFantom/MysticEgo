@@ -8,7 +8,7 @@
 
 - requirements.json — закреплённый каталог; обновление версии требует review и миграции.
 - scope.json — восемь критических границ L3 и предварительный placeholder L2. До stable инвентаризировать все веб/API, пути HTTP/SignalR/MCP, конфигурации, зависимости, trust boundaries; заменить placeholder отдельными scopes. Финансовая часть, если включена в stable, сохраняет L3; реальные платежи требуют дополнительных проверок.
-- assessment.csv — 3013 предварительных строк, 4 partial (доказательства Auth актуализированы; HTTP acceptance нового коммита ещё pending), остальные unassessed; 0 verified. Строки не являются новыми задачами. Один контроль может проверяться на нескольких границах. N/A только с обоснованием и проверкой, не для сокрытия отсутствующей защиты.
+- assessment.csv — 3013 предварительных строк, 7 partial (подтверждённые CI-сценарии Auth/Agent сопоставлены, полное соответствие не подтверждено), остальные unassessed; 0 verified. Строки не являются новыми задачами. Один контроль может проверяться на нескольких границах. N/A только с обоснованием и проверкой, не для сокрытия отсутствующей защиты.
 - Статусы: unassessed / partial / failed / verified / not_applicable. verified требует implementation, воспроизводимого evidence (test + результат конкретного commit/configuration), SHA и проверяющего. Partial — кандидатные доказательства, не соответствие. Проверка должна включать negative cases, production-equivalent configuration и ручные меры где необходимы; смена кода/конфигурации требует переоценки.
 - `python3 scripts/security/validate-asvs.py` — проверка структуры. `python3 scripts/security/validate-asvs.py --release` — строгий ledger gate, намеренно не проходит сейчас. Не заменяет внешний аудит, pentest, MASVS, NIST SSDF/800-63 или ISO 27001.
 

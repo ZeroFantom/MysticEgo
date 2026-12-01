@@ -1373,6 +1373,10 @@ internal static class AuthRecoveryAuthoritySmoke
         Require((await new AuthRecoveryAuthority(attester).ReadAsync(windowRealm))?.EnvelopeSha256 is null,"restart revived backup");
         await Exec(store,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowB:D}')");
         Require(await windowWriter.AdvanceAsync(windowRealm,3,digest),"offline publication after all windows closed");
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('fenced-envelope-fixture',0,NULL)");
+        await AuthBackupEnvelopeSmoke.Run(new AuthBackupEnvelopeSmoke.Independent(writer,authority,consumer,
+            new AuthRecoveryMutationGuard(mutator,"fenced-envelope-fixture"),
+            async window=>await Exec(store,$"SELECT recovery_authority.close_runtime_window('fenced-envelope-fixture','{window:D}')")));
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
