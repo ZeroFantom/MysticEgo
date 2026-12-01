@@ -56,10 +56,33 @@ public sealed class UserService : IUserService
         return u is null ? null : AuthService.ToUserDto(u);
     }
 
-    public async Task<UserDto> CreateAsync(
-        Guid callerId, CreateUserRequest req, CancellationToken ct)
+    public Task<UserDto> CreateAsync(Guid callerId,CreateUserRequest req,CancellationToken ct)
+        =>CreateCoreAsync(callerId,req,null,Guid.Empty,null,ct);
+
+    public Task<UserDto> CreateGuardedAsync(Guid callerId,Guid session,CreateUserRequest req,
+        AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct)
     {
-        var caller = await _access.GetUserAccessAsync(callerId, ct);
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if(callerId==Guid.Empty||session==Guid.Empty||operation==Guid.Empty||_db.ChangeTracker.Entries().Any())
+            throw new InvalidOperationException("Fresh account creation context required.");
+        return CreateCoreAsync(callerId,req,guard,operation,session,ct);
+    }
+
+    private async Task<UserDto> CreateCoreAsync(Guid callerId,CreateUserRequest req,AuthRecoveryMutationGuard? guard,
+        Guid operation,Guid? session,CancellationToken ct)
+    {
+        await using var tx=guard is null?null:await _db.Database.BeginTransactionAsync(ct);
+        if(guard is not null)
+        {
+            if(_db.Database.IsNpgsql())await _db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(671021906)",ct);
+            else if(!_db.Database.IsSqlite())throw new InvalidOperationException("Unsupported guarded RBAC provider.");
+            if(!await AccountLifecycleLock.AcquireAsync(_db,callerId,ct)||
+                !await MfaSessionPolicy.Assured(_db,_db.RefreshTokens.AsNoTracking())
+                    .AnyAsync(x=>x.UserId==callerId&&x.SessionId==session&&x.ExpiresAt>DateTime.UtcNow&&x.User!.IsActive,ct))
+                throw new ForbiddenException("Active administrator required.");
+        }
+        var caller=guard is null?await _access.GetUserAccessAsync(callerId,ct):await AccessResolver.ReadUserAccessAsync(_db,callerId,ct);
+        if(guard is not null&&!caller.HasBypass)throw new ForbiddenException("Guarded account creation requires an administrator.");
 
         var login = (req.Login ?? "").Trim();
         if (!CredentialPolicy.ValidLogin(login))
@@ -81,7 +104,11 @@ public sealed class UserService : IUserService
                 throw new ValidationException("Некоторые роли не найдены.");
 
             foreach (var r in roles)
+            {
+                if(guard is not null&&(r.IsSystem||r.IsHidden||r.Priority>=caller.MaxPriority))
+                    throw new ForbiddenException("Guarded creation does not grant system or equal/higher priority roles.");
                 EnsureCanManageRole(caller, r);
+            }
         }
 
         var user = new User
@@ -97,6 +124,8 @@ public sealed class UserService : IUserService
             CreatedByUserId = callerId,
         };
 
+        if(guard is not null&&!await guard.BeginAsync(operation,ct))
+            throw new InvalidOperationException("Recovery admission denied.");
         _db.Users.Add(user);
         await _db.SaveChangesAsync(ct);
 
@@ -112,8 +141,12 @@ public sealed class UserService : IUserService
             });
         }
 
+        guard?.RecordCommittedMutation(_db,operation,"create-account",0);
         await _db.SaveChangesAsync(ct);
+        if(tx is not null)await tx.CommitAsync(ct);
         _access.InvalidateUser(user.Id);
+        if(guard is not null&&!await guard.CompleteAsync(operation,ct))
+            throw new InvalidOperationException("Account creation confirmation unresolved.");
 
         _log.LogInformation(
             "User created: {Login} by {CallerId} with {RoleCount} role(s).",

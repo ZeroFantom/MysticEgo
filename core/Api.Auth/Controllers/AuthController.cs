@@ -67,6 +67,12 @@ public sealed class AuthController : BaseApiController
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
         var ua = Request.Headers.UserAgent.ToString();
 
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunCredentialAsync(async (sp,guard,operation,token)=>
+            {
+                var rotated=await sp.GetRequiredService<AuthService>().RefreshGuardedAsync(req.RefreshToken,ip,ua,guard,operation,token);
+                return rotated is null?ApiError(401,"invalid_refresh_token","Refresh-токен недействителен."):Ok(rotated);
+            },ct);
         var result = await _auth.RefreshAsync(req.RefreshToken, ip, ua, ct);
 
         if (result is null)

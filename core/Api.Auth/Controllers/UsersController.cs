@@ -55,6 +55,12 @@ public sealed class UsersController : BaseApiController
         if (CurrentUserId is not Guid uid)
             return ApiError(401, "unauthorized", "Не авторизован.");
 
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            if(!Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var session))return Unauthorized();
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+                Ok(await ((UserService)sp.GetRequiredService<IUserService>()).CreateGuardedAsync(uid,session,req,guard,operation,token)),ct);
+        }
         return Ok(await _users.CreateAsync(uid, req, ct));
     }
 

@@ -188,8 +188,21 @@ public sealed class AuthService : IAuthService
         return response;
     }
 
-    public async Task<AuthResponse?> RefreshAsync(
+    public Task<AuthResponse?> RefreshAsync(
         string refreshToken, string? ip, string? userAgent, CancellationToken ct)
+        =>RefreshCoreAsync(refreshToken,ip,userAgent,null,Guid.Empty,ct);
+
+    public Task<AuthResponse?> RefreshGuardedAsync(string refreshToken,string? ip,string? userAgent,
+        AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct)
+    {
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if(operation==Guid.Empty||!_opt.Session.DetectRefreshReplay)
+            throw new InvalidOperationException("Guarded refresh requires replay detection and operation identity.");
+        return RefreshCoreAsync(refreshToken,ip,userAgent,guard,operation,ct);
+    }
+
+    private async Task<AuthResponse?> RefreshCoreAsync(string refreshToken,string? ip,string? userAgent,
+        AuthRecoveryMutationGuard? guard,Guid operation,CancellationToken ct)
     {
         if (!ValidRefreshInput(refreshToken)) return null;
         var hash = HashRefreshToken(refreshToken);
@@ -205,6 +218,19 @@ public sealed class AuthService : IAuthService
 
         if (stored is null)
         {
+            if(guard is not null)
+            {
+                var receipt=await _db.ConsumedRefreshTokens.AsNoTracking()
+                    .SingleOrDefaultAsync(x=>x.TokenHash==hash&&x.UserId==owner.Value&&x.ExpiresUtc>DateTime.UtcNow,ct);
+                if(receipt is null)return null;
+                if(!await guard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery admission denied.");
+                var removed=await _db.RefreshTokens.Where(x=>x.UserId==receipt.UserId&&x.SessionId==receipt.SessionId).ExecuteDeleteAsync(ct);
+                guard.RecordCommittedMutation(_db,operation,"refresh-replay",removed);
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                if(!await guard.CompleteAsync(operation,ct))throw new InvalidOperationException("Replay revocation confirmation unresolved.");
+                return null;
+            }
             if (_opt.Session.DetectRefreshReplay) await RevokeReplayedSessionAsync(hash, ct);
             await tx.CommitAsync(ct);
             return null;
@@ -226,9 +252,11 @@ public sealed class AuthService : IAuthService
                     .ExecuteDeleteAsync(ct);
         }
 
+        if(guard is not null&&!await guard.BeginAsync(operation,ct))
+            throw new InvalidOperationException("Recovery admission denied.");
         AuthResponse? response;
         try { response = await BuildAuthResponseAsync(stored.User, ip, userAgent, ct, stored); }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException) when(guard is null)
         {
             // SaveChanges rolls back both the token rotation and its receipt on a lost race.
             _db.ChangeTracker.Clear();
@@ -237,7 +265,7 @@ public sealed class AuthService : IAuthService
             return null;
         }
 
-        catch (DbUpdateException) when (_opt.Session.DetectRefreshReplay)
+        catch (DbUpdateException) when (guard is null&&_opt.Session.DetectRefreshReplay)
         {
             // Some providers can report a duplicate receipt insert before the CAS update.
             _db.ChangeTracker.Clear();
@@ -246,8 +274,19 @@ public sealed class AuthService : IAuthService
             return null;
         }
 
-        if(response is null)return null;
+        if(response is null)
+        {
+            if(guard is not null)throw new InvalidOperationException("Admitted refresh did not produce a successor.");
+            return null;
+        }
+        if(guard is not null)
+        {
+            guard.RecordCommittedMutation(_db,operation,"refresh-rotation",0);
+            await _db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
+        if(guard is not null&&!await guard.CompleteAsync(operation,ct))
+            throw new InvalidOperationException("Refresh confirmation unresolved.");
         _log.LogInformation("auth.session.refresh.succeeded");
         return response;
     }
