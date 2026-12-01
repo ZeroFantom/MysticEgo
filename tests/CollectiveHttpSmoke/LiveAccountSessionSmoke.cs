@@ -222,8 +222,10 @@ internal static class LiveAccountSessionSmoke
         using(var remoteAuthority=new HttpsExecutionReservationAuthority("https://authority.example.invalid",installation,
             _=>Task.FromResult("fixture.jwt.signature"),authorityHttp))
         {
-            if(!await remoteAuthority.TryConsumeAsync(executionProbe,default)||
-                await remoteAuthority.TryConsumeAsync(executionProbe,default))
+            var digest=new string('A',64);
+            if(await remoteAuthority.TryConsumeAsync(executionProbe,default)||authorityHandler.Calls!=0||
+                !await remoteAuthority.TryConsumeBoundAsync(executionProbe,digest,default)||
+                await remoteAuthority.TryConsumeBoundAsync(executionProbe,digest,default))
                 throw new Exception("Execution authority response mapping failed");
             foreach(var status in new[]{HttpStatusCode.OK,HttpStatusCode.Forbidden,HttpStatusCode.Redirect,
                 HttpStatusCode.ServiceUnavailable,HttpStatusCode.TooManyRequests})
@@ -232,7 +234,7 @@ internal static class LiveAccountSessionSmoke
                 var before=authorityHandler.Calls;
                 try
                 {
-                    await remoteAuthority.TryConsumeAsync(executionProbe,default);
+                    await remoteAuthority.TryConsumeBoundAsync(executionProbe,digest,default);
                     throw new Exception("Unconfirmed authority response accepted");
                 }
                 catch(InvalidOperationException){}
@@ -342,7 +344,9 @@ internal static class LiveAccountSessionSmoke
             if(request.RequestUri?.AbsoluteUri!=$"https://authority.example.invalid/api/v1/execution-authority/installations/{installation:D}/executions/{execution:D}/consume"||
                 request.Method!=HttpMethod.Post||request.Content!=null||
                 request.Headers.Authorization?.Parameter!="fixture.jwt.signature"||
-                request.Headers.CacheControl?.NoStore!=true)
+                request.Headers.CacheControl?.NoStore!=true||
+                !request.Headers.TryGetValues("X-Mystic-Execution-Digest",out var values)||
+                values.SingleOrDefault()!=new string('A',64))
                 throw new Exception("Unexpected execution authority request");
             return Task.FromResult(new HttpResponseMessage(Status??(Calls==1?HttpStatusCode.NoContent:HttpStatusCode.Conflict)));
         }

@@ -107,5 +107,6 @@ internal static class ExecutionAuthorityPostgresSmoke
         try{await Call(a,"consume",first,Guid.NewGuid());throw new Exception("Legacy consume still exists");}
         catch(PostgresException ex) when(ex.SqlState=="42883"){}
         Console.WriteLine("Execution authority PostgreSQL smoke passed: bound payload, mismatch refusal, cancellation, legacy retirement and role isolation.");
+        await BoundExecutionEndToEndSmoke.Run(admin,a,first);
     }
 }

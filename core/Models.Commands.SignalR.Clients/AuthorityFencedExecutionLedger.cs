@@ -23,7 +23,7 @@ public sealed class AuthorityFencedExecutionLedger(
 
     public async Task<bool> TryStartAsync(Guid executionId,CancellationToken ct)
     {
-        if(executionId==Guid.Empty)return false;
+        if(executionId==Guid.Empty||authority is IBoundExecutionReservationAuthority)return false;
         ct.ThrowIfCancellationRequested();
         // Consume before local start. A failure at either boundary permanently
         // burns the ID; retrying an uncertain distributed outcome is unsafe.
