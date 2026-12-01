@@ -1,0 +1,69 @@
+{
+  "version": "5.0.0",
+  "scope_reviewed": false,
+  "scopes": [
+    {
+      "id": "auth",
+      "level": 3,
+      "block": 1,
+      "inventory_reviewed": false,
+      "notes": "Provisional verification boundary; inventory routes, dependencies and configurations before review"
+    },
+    {
+      "id": "darkidentity",
+      "level": 3,
+      "block": 1,
+      "inventory_reviewed": false,
+      "notes": "Provisional verification boundary; inventory routes, dependencies and configurations before review"
+    },
+    {
+      "id": "recovery-authority",
+      "level": 3,
+      "block": 1,
+      "inventory_reviewed": false,
+      "notes": "Provisional verification boundary; inventory routes, dependencies and configurations before review"
+    },
+    {
+      "id": "execution-authority",
+      "level": 3,
+      "block": 1,
+      "inventory_reviewed": false,
+      "notes": "Provisional verification boundary; inventory routes, dependencies and configurations before review"
+    },
+    {
+      "id": "orchestra",
+      "level": 3,
+      "block": 1,
+      "inventory_reviewed": false,
+      "notes": "Provisional verification boundary; inventory routes, dependencies and configurations before review"
+    },
+    {
+      "id": "mcp-gateway",
+      "level": 3,
+      "block": 4,
+      "inventory_reviewed": false,
+      "notes": "Provisional verification boundary; inventory routes, dependencies and configurations before review"
+    },
+    {
+      "id": "vault",
+      "level": 3,
+      "block": 3,
+      "inventory_reviewed": false,
+      "notes": "Provisional verification boundary; inventory routes, dependencies and configurations before review"
+    },
+    {
+      "id": "finance-api",
+      "level": 3,
+      "block": 3,
+      "inventory_reviewed": false,
+      "notes": "Provisional verification boundary; inventory routes, dependencies and configurations before review"
+    },
+    {
+      "id": "other-web-api-inventory",
+      "level": 2,
+      "block": 6,
+      "inventory_reviewed": false,
+      "notes": "Replace with individually inventoried applications/APIs before release"
+    }
+  ]
+}

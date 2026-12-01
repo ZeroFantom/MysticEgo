@@ -17,6 +17,10 @@
 | 5 | Deployment & platform acceptance | #206: поддерживаемая топология, HA, native/Docker, desktop/mobile, обновления, rollback, реальные устройства и закрытие Android CI дефекта. |
 | 6 | Stable release gate | Единая приёмка #212: полный CI, проверка всех пяти блоков, документация и инструкции восстановления, проверка открытых issues и PR, явное разрешение владельца на main/release. Не подменять готовность отдельных компонентов релизом. |
 
+## Security assurance (обязательно для stable)
+
+Цель ASVS 5.0.0 L2 для всех веб/API, L3 для критических компонентов; [матрица, правила library-first и критерии проверки](security/asvs/README.md). Строгий gate является частью блока 6, требования распределяются по существующим блокам; не добавляют седьмой блок. До завершения assessment уровень соответствия не объявляется. Использовать зрелые библиотеки до собственного кода, с проверкой лицензии, уязвимостей и совместимости.
+
 ## Правила работы
 
 - Всего 6 блоков. Текущий статус: 0/6 полностью приняты; многие внутренние компоненты уже реализованы и прошли CI.
@@ -46,3 +50,5 @@
 Блок 1: централизованная DI-интеграция mutation guard в AuthService; password/MFA/passkey/desktop/external issuance записывают атомарный receipt в существующей транзакции и возвращают токен только после независимого подтверждения. Внутренние Refresh/Logout/RevokeAll вызовы также используют guard при включении режима. Старт требует DetectRefreshReplay. Расширен независимый PostgreSQL fixture для password session. Не доказано покрытие прямых writers вне AuthService, неудачных MFA attempts/ceremonies, внешнего linking и consent. Новый CI pending; шесть блоков без изменений.
 
 Блок 1: OAuth и Messenger confirm используют guarded одноразовый intent под account lock, с повторной проверкой пароля и assured session; внешний unlink (включая phone) атомарно отзывает сессии и фиксирует receipt. Consent review снова доступен в opt-in режиме, атомарно сохраняет выбор и отзывает несовместимые device grants; не выдаёт OS consent. Phone confirm остаётся fail-closed до guarded proof binding; public signup, bootstrap, прямые фоновые/прочие writers и полный runtime audit ещё не покрыты. CI предыдущего HEAD 88449ab частично успешен, Auth ещё выполнялся при проверке; новый CI не подтверждён. Шесть блоков без изменений.
+
+Сверка 0b6dc23: 9/14 workflow success, пять failed; Auth CI 46593751696 обнаружил CS0117 (internal TelegramIdentityProof.PositiveId). Исправлено переиспользованием MessengerIdentityService и единой проверки provider/realm/subject; новый CI pending. Зафиксирована предварительная ASVS 5.0.0 матрица из официального каталога, 0 verified; добавлены структурный CI, отдельный ручной strict ledger gate и NuGet audit для Auth/distributed. Полный publish gate будет подключён в блоке 6; не считать проверку структуры проверкой безопасности. План 6 блоков неизменен.

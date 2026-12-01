@@ -346,13 +346,11 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         if(actor is null)return Unauthorized();
         if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
         {
-            if(input.Provider!=config.Value.Realm.Provider||input.Realm!="bot:"+config.Value.Realm.BotId||
-                !TelegramIdentityProof.PositiveId(input.Subject))return Conflict();
             return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
             {
-                var result=await new ExternalLinkIntents(sp.GetRequiredService<AuthDbContext>(),TimeProvider.System)
-                    .ConfirmGuardedAsync(actor.Value.User,actor.Value.Session,input.LinkCode,new(input.Provider,input.Realm,input.Subject),
-                        input.Password,sp.GetRequiredService<IPasswordHasher>(),guard,operation,token);
+                var result=await new MessengerIdentityService(sp.GetRequiredService<AuthDbContext>(),TimeProvider.System,sp.GetRequiredService<IPasswordHasher>())
+                    .ConfirmGuardedAsync(actor.Value.User,actor.Value.Session,config.Value.Realm,input.LinkCode,
+                        new(input.Provider,input.Realm,input.Subject),input.Password,guard,operation,token);
                 return result==ExternalIdentityLinkResult.Unavailable?Conflict():NoContent();
             },ct);
         }
