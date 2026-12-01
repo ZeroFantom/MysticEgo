@@ -69,6 +69,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
         return new(removed,await CompleteAsync(operation,ct));
     }
 
+    internal const string RoleCreation = "create-role";
     internal const string RoleDefinitionUpdate = "update-role-definition";
     internal const string RoleDeletion = "delete-role";
     internal const string RolePermissionsReplacement = "replace-role-permissions";
@@ -104,7 +105,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
             .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
         if(receipt is null||receipt.SessionsRemoved<0||
             receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or PasswordChange or AdministratorPasswordReset
-                or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion))return false;
+                or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation))return false;
         return await CompleteAsync(operation,ct);
     }
 }
