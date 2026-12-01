@@ -14,9 +14,15 @@ internal static class AuthRecoveryAuthoritySmoke
         var supplied=new NpgsqlConnectionStringBuilder(raw);
         if(supplied.Host!="127.0.0.1"||supplied.Port!=55433||supplied.Database!="mysticego_recovery_authority_ci"||supplied.Username!="mystic_test")
             throw new Exception("Dedicated independent CI database required.");
+        if(supplied.SslMode!=SslMode.VerifyFull||string.IsNullOrWhiteSpace(supplied.RootCertificate)||
+            !Path.IsPathFullyQualified(supplied.RootCertificate)||!File.Exists(supplied.RootCertificate))
+            throw new Exception("Dedicated authority fixture requires VerifyFull and a disposable CA.");
         var cs=new NpgsqlConnectionStringBuilder{Host="127.0.0.1",Port=55433,Database="mysticego_recovery_authority_ci",
-            Username="mystic_test",Password=supplied.Password,Pooling=false,Timeout=5,CommandTimeout=15}.ConnectionString;
+            Username="mystic_test",Password=supplied.Password,Pooling=false,Timeout=5,CommandTimeout=15,
+            SslMode=SslMode.VerifyFull,RootCertificate=supplied.RootCertificate}.ConnectionString;
         await using var store=NpgsqlDataSource.Create(cs);
+        await using(var tls=store.CreateCommand("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()"))
+            Require(await tls.ExecuteScalarAsync() is true,"independent store did not negotiate TLS");
         await using(var setup=store.CreateCommand("SELECT count(*) FROM pg_namespace WHERE nspname='recovery_authority'"))
             Require(Convert.ToInt64(await setup.ExecuteScalarAsync())==0,"fixture must be fresh");
         // Real login accounts, not simulated permission flags or SET ROLE for runtime tests.
