@@ -9,7 +9,11 @@ namespace MysticEgo.Distributed;
 
 /// <summary>Trusted Global/Local host adapter. A dedicated database login is bound
 /// to the configured parent topology in the independent store. Never provision on Agent.</summary>
-public sealed class ExecutionAuthorityHost: IExecutionDispatchGate, IAsyncDisposable
+public interface IExecutionConsumeStore
+{
+    Task<bool> ConsumeAsync(Guid installation,Guid execution,CancellationToken ct);
+}
+public sealed class ExecutionAuthorityHost: IExecutionDispatchGate,IExecutionConsumeStore,IAsyncDisposable
 {
     private readonly NpgsqlDataSource store;
     public ExecutionAuthorityHost(string connectionFile)
@@ -55,7 +59,7 @@ public sealed class ExecutionAuthorityController(NodeOptions node):ControllerBas
         try
         {
             // No direct database access or dispatch registration is exposed to the device.
-            var authority=HttpContext.RequestServices.GetRequiredService<ExecutionAuthorityHost>();
+            var authority=HttpContext.RequestServices.GetRequiredService<IExecutionConsumeStore>();
             return await authority.ConsumeAsync(installation,execution,ct)?NoContent():Conflict();
         }
         catch(PostgresException ex) when(ex.SqlState=="42501"){return Forbid();}

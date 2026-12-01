@@ -25,7 +25,7 @@ internal static class ExecutionAuthorityPostgresSmoke
         await using var b=Login("fixture_dispatch_b");
         await using var none=Login("fixture_dispatch_none");
         var first=Guid.NewGuid();var second=Guid.NewGuid();
-        await Exec(admin,$"INSERT INTO execution_authority.installations(installation_id) VALUES('{first:D}'),('{second:D}'); INSERT INTO execution_authority.dispatchers VALUES('{first:D}','fixture_dispatch_a'),('{second:D}','fixture_dispatch_b');");
+        await Exec(admin,$"INSERT INTO execution_authority.installations(installation_id,cutover_complete) VALUES('{first:D}',true),('{second:D}',true); INSERT INTO execution_authority.dispatchers VALUES('{first:D}','fixture_dispatch_a'),('{second:D}','fixture_dispatch_b');");
         async Task<bool> Call(NpgsqlDataSource db,string operation,Guid installation,Guid execution)
         {
             if(operation is not ("register_dispatch" or "consume_dispatch" or "consume"))throw new ArgumentException();
@@ -40,6 +40,16 @@ internal static class ExecutionAuthorityPostgresSmoke
             catch(PostgresException e) when(e.SqlState=="42501"){return;}
             throw new Exception("Expected PostgreSQL permission denial.");
         }
+        var migrating=Guid.NewGuid();var historical=Guid.NewGuid();
+        await Exec(admin,$"INSERT INTO execution_authority.installations(installation_id,enabled) VALUES('{migrating:D}',false); INSERT INTO execution_authority.dispatchers VALUES('{migrating:D}','fixture_dispatch_a');");
+        await Denied(()=>Call(a,"register_dispatch",migrating,historical));
+        await Denied(()=>Exec(a,$"SELECT execution_authority.import_legacy_reservations('{migrating:D}',ARRAY['{historical:D}'::uuid])"));
+        await Exec(admin,$"SELECT execution_authority.import_legacy_reservations('{migrating:D}',ARRAY['{historical:D}'::uuid]); SELECT execution_authority.import_legacy_reservations('{migrating:D}',ARRAY['{historical:D}'::uuid]); UPDATE execution_authority.installations SET enabled=true WHERE installation_id='{migrating:D}'");
+        await Denied(()=>Call(a,"register_dispatch",migrating,Guid.NewGuid()));
+        await Exec(admin,$"UPDATE execution_authority.installations SET cutover_complete=true WHERE installation_id='{migrating:D}'");
+        Require(!await Call(a,"register_dispatch",migrating,historical),"imported execution revived");
+        Require(await Call(a,"register_dispatch",migrating,Guid.NewGuid()),"completed cutover not admitted");
+        await Denied(()=>Exec(admin,$"SELECT execution_authority.import_legacy_reservations('{migrating:D}',ARRAY['{historical:D}'::uuid])"));
         var id=Guid.NewGuid();
         await Denied(()=>Call(a,"consume_dispatch",first,id));
         await Denied(()=>Call(b,"register_dispatch",first,id));

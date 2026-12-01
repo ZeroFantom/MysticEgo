@@ -96,6 +96,7 @@ public static class Bootstrap
                     throw new InvalidOperationException("Execution authority host requires strict live account/device/peer admission and independent connection file.");
                 builder.Services.AddSingleton(sp=>new ExecutionAuthorityHost(opt.ExecutionAuthorityConnectionFile!));
                 builder.Services.AddSingleton<IExecutionDispatchGate>(sp=>sp.GetRequiredService<ExecutionAuthorityHost>());
+                builder.Services.AddSingleton<IExecutionConsumeStore>(sp=>sp.GetRequiredService<ExecutionAuthorityHost>());
             }
             else throw new InvalidOperationException("Execution authority is only supported on managed Agent/Global/Local hosts.");
         }

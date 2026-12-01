@@ -2,6 +2,7 @@
 -- Each trusted Global/Local dispatcher gets its own PostgreSQL LOGIN role, bound to allowed installations.
 -- Grant only USAGE + EXECUTE on register_dispatch/consume_dispatch, never on legacy consume or tables.
 BEGIN;
+ALTER TABLE execution_authority.installations ADD COLUMN cutover_complete boolean NOT NULL DEFAULT false;
 CREATE TABLE execution_authority.dispatchers (
     installation_id uuid NOT NULL REFERENCES execution_authority.installations(installation_id),
     dispatcher_role name NOT NULL,
@@ -25,7 +26,7 @@ BEGIN
     END IF;
     PERFORM 1 FROM execution_authority.installations i
         JOIN execution_authority.dispatchers d USING(installation_id)
-        WHERE i.installation_id=p_installation AND i.enabled AND d.dispatcher_role=session_user
+        WHERE i.installation_id=p_installation AND i.enabled AND i.cutover_complete AND d.dispatcher_role=session_user
         FOR SHARE OF i,d;
     IF NOT FOUND THEN RAISE EXCEPTION 'Dispatch denied' USING ERRCODE='42501'; END IF;
     IF EXISTS(SELECT 1 FROM execution_authority.consumed WHERE installation_id=p_installation AND execution_id=p_execution) THEN
@@ -45,7 +46,7 @@ DECLARE expiry timestamptz; inserted integer;
 BEGIN
     PERFORM 1 FROM execution_authority.installations i
         JOIN execution_authority.dispatchers d USING(installation_id)
-        WHERE i.installation_id=p_installation AND i.enabled AND d.dispatcher_role=session_user
+        WHERE i.installation_id=p_installation AND i.enabled AND i.cutover_complete AND d.dispatcher_role=session_user
         FOR SHARE OF i,d;
     IF NOT FOUND THEN RAISE EXCEPTION 'Installation denied' USING ERRCODE='42501'; END IF;
     SELECT expires_at INTO expiry FROM execution_authority.dispatches
@@ -62,6 +63,25 @@ BEGIN
     RETURN inserted=1;
 END;
 $$;
+-- Offline owner-only import; never grant to runtime roles.
+CREATE FUNCTION execution_authority.import_legacy_reservations(p_installation uuid,p_ids uuid[])
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,execution_authority AS $
+DECLARE inserted bigint;
+BEGIN
+    PERFORM 1 FROM execution_authority.installations
+        WHERE installation_id=p_installation AND NOT enabled AND NOT cutover_complete FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Installation must be fenced for import' USING ERRCODE='42501'; END IF;
+    IF p_ids IS NULL OR cardinality(p_ids)>10000 OR EXISTS(
+        SELECT 1 FROM unnest(p_ids) AS u(id) WHERE id IS NULL OR id='00000000-0000-0000-0000-000000000000'::uuid)
+    THEN RAISE EXCEPTION 'Invalid migration batch'; END IF;
+    INSERT INTO execution_authority.consumed(installation_id,execution_id)
+        SELECT p_installation,id FROM unnest(p_ids) AS u(id) ON CONFLICT DO NOTHING;
+    GET DIAGNOSTICS inserted=ROW_COUNT;
+    RETURN inserted;
+END;
+$;
+REVOKE ALL ON FUNCTION execution_authority.import_legacy_reservations(uuid,uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION execution_authority.register_dispatch(uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION execution_authority.consume_dispatch(uuid,uuid) FROM PUBLIC;
 COMMIT;
