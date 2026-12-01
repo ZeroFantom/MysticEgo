@@ -32,6 +32,7 @@ await IdentityRuntimeSmoke.Run();
 await LiveAccountSessionSmoke.Run();
 await DistributedRevocationSmoke.Run();
 await ScopedPeerConnectionSmoke.Run();
+await UiAccountBindingSmoke.Run();
 await BrowserMfaPilotSmoke.Run();
 NodeJwtTrustSmoke.Run();
 ScopedPeerAdmissionSmoke.Run();

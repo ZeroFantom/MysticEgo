@@ -26,6 +26,9 @@ public static class Bootstrap
         builder.Services.AddSingleton<CommandCatalog>();
         builder.Services.AddSingleton<ApiMethodCatalog>();
         builder.Services.AddCommandMcpServer();
+        if(builder.Configuration.GetValue<bool>("UiAutomation:RequireAuthBinding")&&
+            !builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
+            throw new InvalidOperationException("Auth-bound UI requires live account validation.");
         builder.Services.AddUiAutomationBridge();
         builder.Services.AddSingleton<AvatarHandoffQueue>();
         builder.Services.AddLocalAssistant();
