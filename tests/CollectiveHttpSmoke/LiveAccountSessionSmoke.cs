@@ -55,6 +55,29 @@ internal static class LiveAccountSessionSmoke
         strictNode.Managed=true;
         if(await strictPeer.Allow(Guid.NewGuid(),default)||await strictPeer.Allow(Guid.Empty,default))
             throw new Exception("Strict peer fell back without scoped client");
+        // A running MCP operation must receive cooperative cancellation on revocation.
+        var checks=0;var cancelled=false;
+        var revoked=await McpLiveOperation.RunAsync(
+            _=>Task.FromResult(Interlocked.Increment(ref checks)==1?LiveSessionResult.Active:LiveSessionResult.Rejected),
+            async token=>
+            {
+                try{await Task.Delay(TimeSpan.FromSeconds(3),token);return "unexpected";}
+                catch(OperationCanceledException){cancelled=true;throw;}
+            },TimeSpan.FromMilliseconds(20),default);
+        if(revoked.Authorization!=LiveSessionResult.Rejected||revoked.Value!=null||!cancelled)
+            throw new Exception("MCP revocation did not cancel execution");
+        var executed=false;
+        var unavailable=await McpLiveOperation.RunAsync(
+            _=>Task.FromResult(LiveSessionResult.Unavailable),
+            _=>{executed=true;return Task.FromResult("unexpected");},TimeSpan.FromMilliseconds(20),default);
+        if(unavailable.Authorization!=LiveSessionResult.Unavailable||executed)
+            throw new Exception("MCP operation started without current authorization");
+        checks=0;
+        var hidden=await McpLiveOperation.RunAsync(
+            _=>Task.FromResult(Interlocked.Increment(ref checks)==1?LiveSessionResult.Active:LiveSessionResult.Rejected),
+            _=>Task.FromResult("private result"),TimeSpan.FromSeconds(1),default);
+        if(hidden.Authorization!=LiveSessionResult.Rejected||hidden.Value!=null)
+            throw new Exception("MCP result exposed after session revocation");
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})
