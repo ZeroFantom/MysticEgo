@@ -9,6 +9,7 @@ if(args.Length==2&&args[0] is "--initialize-execution-ledger" or "--validate-exe
         throw new ArgumentException("Execution ledger requires an absolute path.");
     if(args[0]=="--initialize-execution-ledger")SqliteExecutionReplayLedger.InitializeNew(args[1]);
     _=new SqliteExecutionReplayLedger(args[1]);
+    Console.WriteLine("MYSTICEGO_EXECUTION_LEDGER_V1_OK");
     return;
 }
 var builder=WebApplication.CreateBuilder(args);

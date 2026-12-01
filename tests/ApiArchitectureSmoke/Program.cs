@@ -153,3 +153,8 @@ var agentInstaller=Read("tools/MysticEgo.Installer/NativeDeployment.cs");
 Check(agentInstaller.Contains("execution-ledger.enabled")&&agentInstaller.Contains("Previously",StringComparison.OrdinalIgnoreCase)&&agentInstaller.Contains("Refusing to recreate")&&agentInstaller.Contains("Node__RequireDurableExecutionLedger")&&agentInstaller.Contains("--validate-execution-ledger"),"Native execution ledger sticky activation and missing-store refusal");
 var agentUpdater=Read("services/Api.Agent/install-agent-update.ps1");
 Check(agentUpdater.Contains(".db-wal")&&agentUpdater.Contains(".db-shm")&&agentUpdater.Contains(".db-journal")&&agentUpdater.Contains("execution-ledger.enabled"),"Agent updater preserves replay ledger sidecars and marker");
+
+var dockerInstaller=Read("tools/MysticEgo.Installer/Program.cs");
+Check(dockerInstaller.Contains("create_host_path: false")&&dockerInstaller.Contains("agent-execution.enabled")&&dockerInstaller.Contains("--initialize-execution-ledger")&&dockerInstaller.Contains("--validate-execution-ledger"),"Docker execution ledger bind and explicit initialization");
+var stationLauncher=Read("tools/MysticEgo.Installer/LabHost.cs");
+Check(stationLauncher.Contains("VerifyLedgerBinary")&&stationLauncher.Contains("MYSTICEGO_EXECUTION_LEDGER_V1_OK")&&stationLauncher.Contains("Existing station execution ledger missing"),"Station ledger sticky activation and binary support gate");
