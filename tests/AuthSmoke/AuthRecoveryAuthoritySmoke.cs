@@ -783,6 +783,95 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(await writer.AdvanceAsync(mfaRealm,4,Hash(newBytes)),"retirement reconciliation blocked publication");
             }
 
+            // Recover the retired factor through the actual signed DarkIdentity ceremony.
+            // Synthetic software keys only: this fixture is not hardware provenance acceptance.
+            now=now.AddMinutes(6);
+            using var rootProvisioner=RSA.Create(2048);
+            using var rootMobile=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var rootCard=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var foreignRoot=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var grant=new Models.Autorization.Services.DarkIdentityRootProvisioning.Grant(Guid.NewGuid(),mfaUser.Id,mfaRealm,
+                Convert.ToBase64String(rootMobile.ExportSubjectPublicKeyInfo()),Convert.ToBase64String(rootCard.ExportSubjectPublicKeyInfo()),
+                now.ToUnixTimeSeconds(),now.ToUnixTimeSeconds()+300);
+            string Proof(ECDsa key,byte[] payload)=>Convert.ToBase64String(key.SignData(payload,HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+            await using(var db=new AuthDbContext(options))
+            {
+                var approval=Convert.ToBase64String(rootProvisioner.SignData(
+                    Models.Autorization.Services.DarkIdentityRootProvisioning.Payload(grant),HashAlgorithmName.SHA256,RSASignaturePadding.Pss));
+                Require(await new Models.Autorization.Services.DarkIdentityRootProvisioning(db,rootProvisioner).ProvisionAsync(
+                    grant,approval,Proof(rootMobile,Models.Autorization.Services.DarkIdentityRootProvisioning.Possession(grant,"mobile")),
+                    Proof(rootCard,Models.Autorization.Services.DarkIdentityRootProvisioning.Possession(grant,"darkcard")),mfaRealm,now,default),"root fixture provisioning failed");
+            }
+            Models.Autorization.Services.DarkIdentityMfaRecoveryLedger.Setup recovery;
+            await using(var db=new AuthDbContext(options))
+                recovery=await new Models.Autorization.Services.DarkIdentityMfaRecoveryLedger(db,protection,mfaRealm)
+                    .BeginAsync(mfaUser.Id,setup.FactorId,"mobile",now,default)??throw new Exception("Recovery fixture setup denied");
+            var payload=Convert.FromBase64String(recovery.PayloadBase64);
+            var recoverySignature=Proof(rootMobile,payload);
+            string RecoveryCode(DateTimeOffset t)
+            {
+                var seed=Convert.FromBase64String(recovery.SecretBase64);
+                try{return Models.Autorization.Security.Totp.Compute(seed,t.ToUnixTimeSeconds()/30)
+                    .ToString("D6",System.Globalization.CultureInfo.InvariantCulture);}
+                finally{CryptographicOperations.ZeroMemory(seed);}
+            }
+            async Task<bool> Recover(string sig,string code,Guid newFactor,AuthRecoveryMutationGuard g)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DarkIdentityMfaRecoveryLedger(db,protection,mfaRealm)
+                    .CompleteGuardedAsync(mfaUser.Id,setup.FactorId,recovery.ChallengeId,newFactor,"mobile",sig,code,now,g);
+            }
+            Require(!await Recover(Proof(foreignRoot,payload),RecoveryCode(now),recovery.NewFactorId,mfaGuard),"foreign root recovered MFA");
+            Require(!await Recover(recoverySignature,"invalid",recovery.NewFactorId,mfaGuard),"invalid replacement code accepted");
+            Require(!await Recover(recoverySignature,RecoveryCode(now),Guid.NewGuid(),mfaGuard),"substituted replacement factor accepted");
+            var wrongRealm=false;
+            try{await Recover(recoverySignature,RecoveryCode(now),recovery.NewFactorId,new AuthRecoveryMutationGuard(mutator,"foreign"));}
+            catch(InvalidOperationException e) when(e.Message=="Recovery authority realm mismatch."){wrongRealm=true;}
+            Require(wrongRealm,"foreign recovery authority realm accepted");
+            Require((await authority.ReadAsync(mfaRealm)) is {Generation:5,EnvelopeSha256:not null},"invalid root proof invalidated checkpoint");
+            // Deny the actual independent begin function; proof consumption and factor change must roll back.
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await Recover(recoverySignature,RecoveryCode(now),recovery.NewFactorId,mfaGuard);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"recovery authority failure was not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==mfaUser.Id&&x.FactorId==setup.FactorId&&!x.Enabled),"denied admission replaced factor");
+                Require(await db.Set<DarkIdentityRootChallenge>().AnyAsync(x=>x.Id==recovery.ChallengeId&&!x.Consumed),"denied admission consumed root proof");
+                Require(!await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==recovery.ChallengeId),"denied admission wrote receipt");
+                db.RefreshTokens.Add(new RefreshToken{UserId=mfaUser.Id,SessionId=Guid.NewGuid(),Token="root-recovery-fixture-session",ExpiresAt=now.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await Recover(recoverySignature,RecoveryCode(now),recovery.NewFactorId,mfaGuard);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"recovery completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==mfaUser.Id&&x.Enabled&&x.FactorId==recovery.NewFactorId&&x.ProtectedSeed!=""),"new factor not committed");
+                Require(!await db.Set<DarkIdentityMfaRecovery>().AnyAsync(x=>x.UserId==mfaUser.Id)&&
+                    await db.Set<DarkIdentityRootChallenge>().AnyAsync(x=>x.Id==recovery.ChallengeId&&x.Consumed),"recovery proof cleanup");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==mfaUser.Id)&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"recovery session isolation");
+                Require(!await new Models.Autorization.Security.TotpFactorLedger(db,protection,mfaRealm)
+                    .VerifyAndConsumeAsync(mfaUser.Id,RecoveryCode(now),now,default),"recovery setup code replay accepted");
+                Require(!await Models.Autorization.Security.MfaSessionPolicy.AllowsAsync(db,mfaUser.Id,setup.FactorId,default),"old factor assurance accepted");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==recovery.ChallengeId&&x.Kind=="recover-totp"&&x.SessionsRemoved==1),"recovery receipt missing");
+                Require(!await writer.AdvanceAsync(mfaRealm,6,Hash(newBytes)),"recovery allowed premature publication");
+                Require(await new AuthRecoveryMutationGuard(mutator,mfaRealm).ReconcileCommittedAsync(db,recovery.ChallengeId),"recovery reconciliation failed");
+                Require(await writer.AdvanceAsync(mfaRealm,6,Hash(newBytes)),"recovery reconciliation blocked publication");
+            }
+            Require(!await Recover(recoverySignature,RecoveryCode(now),recovery.NewFactorId,mfaGuard),"recovery challenge replay accepted");
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");

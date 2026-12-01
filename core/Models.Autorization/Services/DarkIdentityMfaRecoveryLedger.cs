@@ -47,8 +47,25 @@ public sealed class DarkIdentityMfaRecoveryLedger(AuthDbContext db,IDataProtecti
         finally{CryptographicOperations.ZeroMemory(seed);}
     }
 
-    public async Task<bool> CompleteAsync(Guid owner,Guid oldFactor,Guid challenge,Guid newFactor,string kind,
-        string? signature,string? code,DateTimeOffset now,CancellationToken ct)
+    public Task<bool> CompleteAsync(Guid owner,Guid oldFactor,Guid challenge,Guid newFactor,string kind,
+        string? signature,string? code,DateTimeOffset now,CancellationToken ct)=>
+        CompleteCoreAsync(owner,oldFactor,challenge,newFactor,kind,signature,code,now,null,ct);
+
+    /// <summary>Internal guarded recovery pilot. Upstream owner authorization, independently
+    /// verified hardware provenance and protected setup delivery are still required.
+    /// The signed challenge ID is the authority operation ID; no login/session grant.</summary>
+    public Task<bool> CompleteGuardedAsync(Guid owner,Guid oldFactor,Guid challenge,Guid newFactor,string kind,
+        string? signature,string? code,DateTimeOffset now,AuthRecoveryMutationGuard guard,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        guard.RequireRealm(realm);
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(db.ChangeTracker.Entries().Any())throw new InvalidOperationException("Fresh guarded MFA recovery context required.");
+        return CompleteCoreAsync(owner,oldFactor,challenge,newFactor,kind,signature,code,now,guard,ct);
+    }
+
+    private async Task<bool> CompleteCoreAsync(Guid owner,Guid oldFactor,Guid challenge,Guid newFactor,string kind,
+        string? signature,string? code,DateTimeOffset now,AuthRecoveryMutationGuard? guard,CancellationToken ct)
     {
         if(owner==Guid.Empty||oldFactor==Guid.Empty||newFactor==Guid.Empty||newFactor==oldFactor||
            challenge==Guid.Empty||!DarkIdentityProof.ValidRealm(realm)||kind is not ("mobile" or "darkcard"))return false;
@@ -77,6 +94,10 @@ public sealed class DarkIdentityMfaRecoveryLedger(AuthDbContext db,IDataProtecti
             challenge,kind,Digest(newFactor,pending.ProtectedSeed,pending.CredentialFingerprint),signature,now,ct,counter.HasValue);
         if(!verified){await tx.CommitAsync(ct);return false;}
         if(counter is not long value)return false;
+        // The root proof has been consumed only within this transaction. Admission failure
+        // rolls it back along with the factor mutation; no detached authorization is returned.
+        if(guard is not null&&!await guard.BeginAsync(challenge,ct))
+            throw new InvalidOperationException("Recovery mutation admission denied.");
         var changed=await db.Set<AccountTotpFactor>().Where(x=>x.UserId==owner&&x.FactorId==oldFactor)
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.FactorId,newFactor).SetProperty(x=>x.ProtectedSeed,pending.ProtectedSeed)
                 .SetProperty(x=>x.LastCounter,value).SetProperty(x=>x.Enabled,true),ct);
@@ -88,8 +109,15 @@ public sealed class DarkIdentityMfaRecoveryLedger(AuthDbContext db,IDataProtecti
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.ProtectedSeed,""),ct);
         await db.Set<PasskeyCeremony>().Where(x=>x.UserId==owner&&!x.Consumed)
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
-        await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        var removed=await db.RefreshTokens.Where(x=>x.UserId==owner).ExecuteDeleteAsync(ct);
+        if(guard is not null)
+        {
+            guard.RecordCommittedMutation(db,challenge,AuthRecoveryMutationGuard.TotpRecovery,removed);
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
+        if(guard is not null&&!await guard.CompleteAsync(challenge,ct))
+            throw new InvalidOperationException("MFA recovery committed; recovery confirmation unresolved.");
         return true;
     }
 }
