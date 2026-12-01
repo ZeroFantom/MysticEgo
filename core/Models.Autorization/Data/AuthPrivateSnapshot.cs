@@ -26,6 +26,14 @@ public static class AuthPrivateSnapshot
     }
     /// <remarks>Operator must provide a trusted private parent, stop writers for migration,
     /// and arrange encrypted storage. The receipt belongs in protected operator storage, not logs.</remarks>
+    // Offline rehearsal helper: keep the SQLite write reservation throughout snapshot creation.
+    // Releasing this reservation does NOT authorize switching a live service to another database.
+    public static async Task<Receipt> CreateFencedAsync(string sourcePath,string privateParent,CancellationToken ct=default)
+    {
+        await using var fence=await AuthSqliteWriterFence.AcquireAsync(sourcePath,ct);
+        return await CreateAsync(sourcePath,privateParent,ct);
+    }
+
     public static async Task<Receipt> CreateAsync(string sourcePath,string privateParent,CancellationToken ct=default)
     {
         if(OperatingSystem.IsWindows())throw new PlatformNotSupportedException("Windows ACL backup acceptance pending.");
