@@ -5,6 +5,7 @@ using Models.Autorization.Contracts.Responses;
 using Models.Autorization.Data;
 using Models.Autorization.Domain.Entities;
 using Models.Autorization.Internal;
+using Models.Autorization.Security;
 
 namespace Models.Autorization.Services;
 
@@ -309,6 +310,46 @@ public sealed class RoleService : IRoleService
         await _db.SaveChangesAsync(ct);
         _access.InvalidateUser(userId);
         return true;
+    }
+
+    /// <summary>Conservative recovery pilot: a separately authenticated active bypass
+    /// administrator may remove a non-primary, non-system role. No new public endpoint.
+    /// Caller authentication and tool authorization remain upstream responsibilities.</summary>
+    public async Task<(bool Changed,bool AuthorityConfirmed)> UnassignRoleGuardedAsync(
+        Guid callerId,Guid userId,int roleId,AuthRecoveryMutationGuard guard,Guid operation,
+        CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        if(callerId==Guid.Empty||userId==Guid.Empty||callerId==userId||roleId<=0||operation==Guid.Empty)
+            throw new ForbiddenException("Требуется отдельная учётная запись администратора.");
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if(_db.ChangeTracker.Entries().Any())
+            throw new InvalidOperationException("Guarded role mutation requires a fresh Auth context.");
+        await using(var tx=await _db.Database.BeginTransactionAsync(ct))
+        {
+            var (first,second)=callerId.CompareTo(userId)<0?(callerId,userId):(userId,callerId);
+            if(!await AccountLifecycleLock.AcquireAsync(_db,first,ct)||
+                !await AccountLifecycleLock.AcquireAsync(_db,second,ct))return (false,false);
+            var caller=await AccessResolver.ReadUserAccessAsync(_db,callerId,ct);
+            if(!caller.HasBypass||!await _db.Users.AnyAsync(x=>x.Id==callerId&&x.IsActive,ct))
+                throw new ForbiddenException("Пилот требует действующих полномочий bypass.");
+            var assignment=await _db.UserRoles.Include(x=>x.Role)
+                .SingleOrDefaultAsync(x=>x.UserId==userId&&x.RoleId==roleId,ct);
+            if(assignment is null)return (false,false);
+            if(assignment.IsPrimary||assignment.Role.IsSystem)
+                throw new ForbiddenException("Пилот не снимает основную или системную роль.");
+            if(!await guard.BeginAsync(operation,ct))
+                throw new InvalidOperationException("Recovery mutation admission denied.");
+            _db.UserRoles.Remove(assignment);
+            var removed=await _db.RefreshTokens.Where(x=>x.UserId==userId).ExecuteDeleteAsync(ct);
+            await _db.Set<PasskeyCeremony>().Where(x=>x.UserId==userId&&!x.Consumed)
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
+            guard.RecordCommittedMutation(_db,operation,AuthRecoveryMutationGuard.RoleUnassignment,removed);
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        _access.InvalidateUser(userId);
+        return (true,await guard.CompleteAsync(operation,ct));
     }
 
     private static RoleDto ToDto(Role r) => new()

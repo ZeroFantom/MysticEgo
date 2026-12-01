@@ -292,3 +292,11 @@ Corrected two malformed PL/pgSQL dollar delimiters in previous provisioning SQL;
 Внутренний пилот `UserService.SetActiveGuardedAsync` применяет транзакционную проверку прав администратора. После допуска независимое хранилище аннулирует предыдущий контрольный снимок. Auth фиксирует статус аккаунта и квитанцию `deactivate-account` или `reactivate-account` в одной транзакции. При блокировке эта же транзакция закрывает незавершённые церемонии Passkey и отзывает сеансы по действующей политике.
 
 Если подтверждение недоступно после фиксации, новый снимок нельзя опубликовать до сверки квитанции с исходной Auth БД. Повторная активация аннулирует снимок состояния блокировки и сохраняет отзыв уже удалённых сеансов. HTTP-контроллер продолжает использовать прежний путь до общей приёмки.
+
+## Guarded role unassignment pilot (#90 #47 #65)
+
+RoleService.UnassignRoleGuardedAsync is an explicit internal pilot for removing a non-primary/non-system role from another account. Requires fresh Auth context and a separately authenticated active caller with current system.bypass read directly in transaction, deterministic account lock order, exact membership lookup and independent authority begin before mutation. Revokes all target refresh sessions and pending Passkey ceremonies, records unassign-role receipt atomically, invalidates local permission cache and completes authority after commit. Reconciliation supports the new receipt kind. Synthetic SQLite + independent PG role tests cover non-bypass, self and primary-role denial without invalidating checkpoint, actual role/session isolation, post-commit completion failure, receipt reconciliation and blocked publication. CI pending. No new endpoint, no production registration, no expansion of bypass privileges. Other role assignment, role definition/permission changes, legacy writers, global cache/JWT/device revocation and concurrency with unguarded paths remain open. No full RBAC completion claim.
+
+## Актуальный статус
+
+Сводка с проверенными результатами, актуальными блокерами и порядком работ: [core-security-status.md](core-security-status.md). Исторические записи выше описывают состояние на момент соответствующего коммита, а не текущую приёмку.

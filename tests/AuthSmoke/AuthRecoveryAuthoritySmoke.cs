@@ -394,6 +394,64 @@ internal static class AuthRecoveryAuthoritySmoke
             Require((await authority.ReadAsync(passwordRealm)) is { Generation: 8, EnvelopeSha256: null },
                 "reactivation did not invalidate the checkpoint");
 
+            // Dedicated role-revocation pilot. Existing public role APIs remain unchanged.
+            const string roleRealm="role-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('role-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(roleRealm,0,Hash(oldBytes)),"role checkpoint setup");
+            var roleGuard=new AuthRecoveryMutationGuard(mutator,roleRealm);
+            var extraRole=new Role{Code="fixture-extra",DisplayName="Fixture extra",Priority=1};
+            var primaryRole=new Role{Code="fixture-primary",DisplayName="Fixture primary",Priority=2};
+            var adminRole=new Role{Code="fixture-admin",DisplayName="Fixture admin",Priority=100};
+            var permission=new Permission{Code="system.bypass",DisplayName="Fixture bypass"};
+            var roleSession=Guid.NewGuid();
+            var roleOperation=Guid.NewGuid();
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Roles.AddRange(extraRole,primaryRole,adminRole);
+                db.Permissions.Add(permission);await db.SaveChangesAsync();
+                db.RolePermissions.Add(new RolePermission{RoleId=adminRole.Id,PermissionId=permission.Id});
+                db.UserRoles.AddRange(new UserRole{UserId=other.Id,RoleId=adminRole.Id},
+                    new UserRole{UserId=user.Id,RoleId=extraRole.Id},
+                    new UserRole{UserId=user.Id,RoleId=primaryRole.Id,IsPrimary=true});
+                db.RefreshTokens.Add(new RefreshToken{UserId=user.Id,SessionId=roleSession,Token="role-target",ExpiresAt=DateTime.UtcNow.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            Models.Autorization.Services.RoleService Roles(AuthDbContext db)=>
+                new(db,new Models.Autorization.Services.AccessResolver(db,cache,authOptions),
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Models.Autorization.Services.RoleService>.Instance);
+            async Task RejectRole(Guid actor,Guid target,int role)
+            {
+                await using var db=new AuthDbContext(options);
+                try{await Roles(db).UnassignRoleGuardedAsync(actor,target,role,roleGuard,Guid.NewGuid());}
+                catch(Models.Autorization.Internal.ForbiddenException){return;}
+                throw new Exception("Unsafe role removal admitted.");
+            }
+            await RejectRole(user.Id,other.Id,adminRole.Id);
+            await RejectRole(other.Id,user.Id,primaryRole.Id);
+            await RejectRole(other.Id,other.Id,adminRole.Id);
+            Require((await authority.ReadAsync(roleRealm)) is {Generation:1,EnvelopeSha256:not null},"denied role mutation invalidated checkpoint");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                await using var db=new AuthDbContext(options);
+                var denied=false;
+                try{await Roles(db).UnassignRoleGuardedAsync(other.Id,user.Id,extraRole.Id,roleGuard,roleOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"role completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(!await db.UserRoles.AnyAsync(x=>x.UserId==user.Id&&x.RoleId==extraRole.Id)&&
+                    await db.UserRoles.AnyAsync(x=>x.UserId==user.Id&&x.RoleId==primaryRole.Id),"role removal isolation");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.SessionId==roleSession)&&
+                    await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"role session isolation");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==roleOperation&&x.Kind=="unassign-role"&&x.SessionsRemoved==1),"role receipt missing");
+                Require(!await writer.AdvanceAsync(roleRealm,2,Hash(newBytes)),"role mutation allowed premature publication");
+                Require(await new AuthRecoveryMutationGuard(mutator,roleRealm).ReconcileCommittedAsync(db,roleOperation),"role reconciliation failed");
+                Require(await writer.AdvanceAsync(roleRealm,2,Hash(newBytes)),"role reconciliation did not unblock publication");
+            }
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
