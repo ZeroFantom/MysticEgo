@@ -26,7 +26,8 @@
 - [x] ~~Пилот восстановления/замены TOTP через DarkIdentity.~~ #237 merged into acceptance; Auth Security workflows succeeded on 5855319. Не production.
 - [ ] Guarded Passkey registration/retirement: Auth Security CI 46569748986 succeeded on 278fafd; full integration pending (#238). No production routes.
 - [ ] Guarded DarkIdentity root provisioning/replacement/revocation: Auth Security CI 46570049263 succeeded on e80c32e; full integration pending. Synthetic keys only.
-- [ ] Guarded workload key revision registration/rotation/revocation: internal local provisioning pilot and independent authority smoke added; CI pending. Device grants and legacy writers remain open.
+- [ ] Guarded workload key revision registration/rotation/revocation: Auth Security CI 46570371905 succeeded on 9bc65f3; 16 non-release workflows succeeded. Legacy writers remain open.
+- [ ] Guarded managed identity provisioning/revocation: internal administrator-session pilot and independent authority smoke added; CI pending. Device grants and live legacy device-token revocation remain open.
 - [ ] Passkey, жизненный цикл корневых ключей DarkIdentity и workload/device grants — guarded mutation coverage. Проверить конкуренцию старых путей, distributed permissions, JWT и действующие соединения.
 - [ ] Надёжное доказательство исходной live Auth DB, one-use challenge, защищённый транспорт независимого Authority, writer-fenced publication, безопасная сверка неопределённых результатов, retention.
 - [ ] Полная схема ролей Auth, проверяемый перенос с фиксацией в изолированную PG, приёмка реального Auth после переключения, восстановление и native↔Docker с одним хранилищем. Не менять production до приёмки.

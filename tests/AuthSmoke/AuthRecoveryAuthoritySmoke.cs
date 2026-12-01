@@ -947,6 +947,75 @@ internal static class AuthRecoveryAuthoritySmoke
             }
             finally{try{workloadDir.Delete(true);}catch{}}
 
+            // Guarded managed identities: fresh administrator session, independent authority,
+            // credential delivery only after confirmation and revocation without deleting history.
+            const string managedRealm="managed-guard-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('managed-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(managedRealm,0,Hash(oldBytes)),"managed identity checkpoint setup");
+            var managedGuard=new AuthRecoveryMutationGuard(mutator,managedRealm);
+            var managedNow=DateTimeOffset.UtcNow;
+            async Task<Models.Autorization.Services.ManagedIdentityLifecycle.Provisioned> ProvisionManaged(Guid actor,Guid sid,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.ManagedIdentityLifecycle(db,managedRealm)
+                    .ProvisionGuardedAsync(actor,sid,"guarded-managed-fixture","agent",managedNow,managedGuard,op);
+            }
+            var invalidManaged=false;
+            try{await ProvisionManaged(other.Id,Guid.NewGuid(),Guid.NewGuid());}
+            catch(Models.Autorization.Internal.ForbiddenException){invalidManaged=true;}
+            Require(invalidManaged,"unverified session provisioned identity");
+            Require((await authority.ReadAsync(managedRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid session invalidated checkpoint");
+            var managedOperation=Guid.NewGuid();
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await ProvisionManaged(other.Id,callerSession,managedOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"managed provisioning admission failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+                Require(!await db.ManagedIdentities.AnyAsync(x=>x.Name=="guarded-managed-fixture"),"denied admission created identity");
+            var managed=await ProvisionManaged(other.Id,callerSession,managedOperation);
+            await using(var db=new AuthDbContext(options))
+            {
+                var identity=await db.ManagedIdentities.AsNoTracking().SingleAsync(x=>x.Id==managed.IdentityId);
+                Require(identity.Enabled&&identity.SecretHash!=managed.Secret&&BCrypt.Net.BCrypt.Verify(managed.Secret,identity.SecretHash),"managed credential storage invalid");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==managedOperation&&x.Kind=="provision-managed-identity"),"managed receipt missing");
+            }
+            Require(await writer.AdvanceAsync(managedRealm,2,Hash(newBytes)),"managed provisioning blocked publication");
+            var managedRevoke=Guid.NewGuid();
+            async Task<bool> RevokeManaged(Guid actor,Guid sid,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.ManagedIdentityLifecycle(db,managedRealm)
+                    .RevokeGuardedAsync(actor,sid,managed.IdentityId,managedNow,managedGuard,op);
+            }
+            invalidManaged=false;
+            try{await RevokeManaged(user.Id,callerSession,Guid.NewGuid());}
+            catch(Models.Autorization.Internal.ForbiddenException){invalidManaged=true;}
+            Require(invalidManaged,"foreign account revoked managed identity");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await RevokeManaged(other.Id,callerSession,managedRevoke);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"managed revocation completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.ManagedIdentities.AnyAsync(x=>x.Id==managed.IdentityId&&!x.Enabled),"managed revocation missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==managedRevoke&&x.Kind=="revoke-managed-identity"),"managed revocation receipt missing");
+                Require(!await writer.AdvanceAsync(managedRealm,4,Hash(newBytes)),"managed revocation allowed premature publication");
+                Require(await managedGuard.ReconcileCommittedAsync(db,managedRevoke),"managed revocation reconciliation failed");
+            }
+            Require(await writer.AdvanceAsync(managedRealm,4,Hash(newBytes)),"managed revocation blocked publication");
+            Require(!await RevokeManaged(other.Id,callerSession,Guid.NewGuid()),"disabled identity revoked again");
+            Require((await authority.ReadAsync(managedRealm)) is {Generation:5,EnvelopeSha256:not null},"no-op revocation invalidated checkpoint");
+
             // Actual TOTP enrollment and retirement ledgers with independent authority.
             const string mfaRealm="mfa-guard-fixture";
             const string mfaPassword="synthetic-totp-password";
