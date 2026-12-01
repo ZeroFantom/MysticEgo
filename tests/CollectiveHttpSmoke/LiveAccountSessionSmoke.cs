@@ -90,6 +90,18 @@ internal static class LiveAccountSessionSmoke
         // Strict account boundaries must not fall through on missing, duplicate or wrong token claims.
         System.Security.Claims.ClaimsPrincipal Principal(bool auth,params (string Type,string Value)[] claims)=>
             new(new System.Security.Claims.ClaimsIdentity(claims.Select(x=>new System.Security.Claims.Claim(x.Type,x.Value)),auth?"fixture":null));
+        void ExpectDevice(System.Security.Claims.ClaimsPrincipal user,LiveDeviceBoundary.Decision expected)
+        {
+            if(LiveDeviceBoundary.Decide(user)!=expected)throw new Exception("Incorrect device boundary decision");
+        }
+        ExpectDevice(Principal(false,("token_use","device")),LiveDeviceBoundary.Decision.Skip);
+        ExpectDevice(Principal(true),LiveDeviceBoundary.Decision.Skip);
+        ExpectDevice(Principal(true,("token_use","account")),LiveDeviceBoundary.Decision.Skip);
+        ExpectDevice(Principal(true,("token_use","service")),LiveDeviceBoundary.Decision.Skip);
+        ExpectDevice(Principal(true,("token_use","device")),LiveDeviceBoundary.Decision.Validate);
+        ExpectDevice(Principal(true,("token_use","device"),("token_use","account")),LiveDeviceBoundary.Decision.Reject);
+        ExpectDevice(Principal(true,("token_use","device"),("token_use","device")),LiveDeviceBoundary.Decision.Reject);
+        ExpectDevice(Principal(true,("token_use","unknown")),LiveDeviceBoundary.Decision.Reject);
         var sid=Guid.NewGuid().ToString();
         var session=("mystic_session",sid);
         void Expect(System.Security.Claims.ClaimsPrincipal user,bool strict,bool anonymous,LiveAccountBoundary.Decision expected)

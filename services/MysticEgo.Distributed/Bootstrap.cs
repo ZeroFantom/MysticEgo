@@ -46,6 +46,12 @@ public static class Bootstrap
             builder.Services.AddHttpClient("mysticego-live-session",client=>client.Timeout=TimeSpan.FromSeconds(3))
                 .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
         }
+        if(builder.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation"))
+        {
+            _=LiveAccountSession.Endpoint(opt.AuthUrl);
+            builder.Services.AddHttpClient(LiveDeviceBoundary.ClientName,client=>client.Timeout=TimeSpan.FromSeconds(3))
+                .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+        }
         builder.Services.AddHttpClient("mysticego-logged-api", client => client.Timeout = TimeSpan.FromSeconds(140))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
         builder.Services.AddOptionalServices();
@@ -99,6 +105,8 @@ public static class Bootstrap
             app.UseLiveAccountBoundary(endpoint);
         }
         app.UseAuthorization();
+        if(app.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation"))
+            app.UseLiveDeviceBoundary(node.AuthUrl);
         // Validate the selected database before reporting service readiness.
         _ = app.Services.GetRequiredService<NodeState>();
         app.UseCentralConnection(node);

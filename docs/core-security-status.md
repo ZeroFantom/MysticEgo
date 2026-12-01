@@ -52,3 +52,5 @@ Issues #47, #65, #90, #208, #210, #203, #207, #31, #213 не закрывать 
 - [ ] Orchestra opt-in live device checks for peer admission, club enrollment and device configuration; named HTTPS client and controller smoke added. CI pending. Strict local peer cache and established connections still open.
 
 - [ ] Strict peer admission client gate (`Node:RequireFreshPeerAdmission`): requires managed scoped peer mode, never uses legacy cache or fallback; startup validation and smoke added. CI pending. Orchestra must separately require scoped admission and live workload trust; no production switch or full deployment acceptance.
+
+- [ ] Shared node HTTP live device boundary (`Node:RequireLiveDeviceValidation`): configured HTTPS client, post-authorization device checks, mixed token-use rejection, classification smoke. CI pending. Applies to services using Bootstrap.UseNode; alternate hosts, anonymous credential exchanges, secondary parent headers and ongoing SignalR/MCP connections require separate acceptance. No production activation.
