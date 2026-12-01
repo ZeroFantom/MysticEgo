@@ -183,7 +183,8 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
     [HttpGet("{parent:guid}/{agent:guid}")]
     public async Task<IActionResult> Verify(Guid parent, Guid agent,CancellationToken ct=default)
     {
-        if(HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Managed:RequireScopedPeerAdmission"))
+        var config=HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        if(config.GetValue<bool>("Managed:RequireScopedPeerAdmission")||config.GetValue<bool>("Managed:RequireCertificateBoundWorkload"))
             return Forbid();
         if (!Guid.TryParse(User.FindFirstValue("identity_id"), out var device) || device != parent) return Forbid();
         var kind=User.IsInRole("local")?"local":User.IsInRole("global")?"global":"";
@@ -200,7 +201,8 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
         [FromServices] IOptionsMonitor<JwtBearerOptions> bearer,CancellationToken ct=default)
     {
         if(!config.GetValue<bool>("Managed:EnableScopedPeerAdmission")&&
-           !config.GetValue<bool>("Managed:RequireScopedPeerAdmission"))return NotFound();
+           !config.GetValue<bool>("Managed:RequireScopedPeerAdmission")&&
+           !config.GetValue<bool>("Managed:RequireCertificateBoundWorkload"))return NotFound();
         Response.Headers.CacheControl="no-store";
         var header=Request.Headers.Authorization;
         if(header.Count!=1||!AuthenticationHeaderValue.TryParse(header[0],out var supplied)||
@@ -210,11 +212,15 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
         if(!config.GetValue<bool>("Authorization:Jwt:EnableKeyRing")||trust.IssuerSigningKeyResolver is null||
             string.IsNullOrWhiteSpace(trust.ValidIssuer))return StatusCode(503);
         var identity=WorkloadTrust.ValidateWithResolver(supplied.Parameter,trust.ValidIssuer,
-            ScopedPeerAdmissionClient.Audience,ScopedPeerAdmissionClient.Scope,trust.IssuerSigningKeyResolver);
+            ScopedPeerAdmissionClient.Audience,ScopedPeerAdmissionClient.Scope,trust.IssuerSigningKeyResolver,allowCertificateBound:true);
         if(identity is null)return Unauthorized();
         if(identity!=parent)return StatusCode(403);
+        if(!WorkloadCertificateBinding.Matches(supplied.Parameter,
+            Request.IsHttps?HttpContext.Connection.ClientCertificate:null,
+            config.GetValue<bool>("Managed:RequireCertificateBoundWorkload")))return Unauthorized();
         if(config.GetValue<bool>("Managed:RequireLiveWorkloadTrust")||
-           config.GetValue<bool>("Managed:RequireScopedPeerAdmission"))
+           config.GetValue<bool>("Managed:RequireScopedPeerAdmission")||
+           config.GetValue<bool>("Managed:RequireCertificateBoundWorkload"))
         {
             Uri endpoint;
             try{endpoint=new Uri(LiveAccountSession.Endpoint(config["Node:AuthUrl"]??""),"/api/auth/workloads/validate-peer");}

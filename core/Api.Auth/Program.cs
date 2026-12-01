@@ -195,7 +195,8 @@ public static class Program
                 if(headers.Count!=1||!System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(headers[0],out var supplied)||
                    !supplied.Scheme.Equals("Bearer",StringComparison.OrdinalIgnoreCase)||string.IsNullOrEmpty(supplied.Parameter))
                     return (IResult)Results.Unauthorized();
-                var active=await trust.IsActiveAsync(db,supplied.Parameter,"mysticego.service.orchestra","managed.peers.verify",ct);
+                var active=await trust.IsActiveAsync(db,supplied.Parameter,WorkloadTrust.CertificatePilotAudience,
+                    WorkloadTrust.CertificatePilotScope,ct,allowCertificateBound:true);
                 if(!active)return Results.Unauthorized();
                 return Results.NoContent();
             }).AllowAnonymous().RequireRateLimiting("auth-sensitive");

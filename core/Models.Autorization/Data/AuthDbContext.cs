@@ -205,6 +205,7 @@ namespace Models.Autorization.Data
                 e.ToTable("workload_key_states");
                 e.HasKey(x=>x.IdentityId);
                 e.Property(x=>x.KeyId).HasMaxLength(43).IsRequired();
+                e.Property(x=>x.ClientCertificateSha256).HasMaxLength(43).HasDefaultValue("").IsRequired();
                 e.HasIndex(x=>x.KeyId).IsUnique();
                 e.HasOne<ManagedIdentity>().WithMany().HasForeignKey(x=>x.IdentityId).OnDelete(DeleteBehavior.Cascade);
             });

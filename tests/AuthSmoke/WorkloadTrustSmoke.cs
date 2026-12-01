@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.EntityFrameworkCore;
 using Models.Autorization.Configuration;
 using Models.Autorization.Data;
@@ -17,6 +18,9 @@ internal static class WorkloadTrustSmoke
             await using(var db=new AuthDbContext(options))
             {
                 await db.Database.EnsureCreatedAsync();
+                // Rehearse the additive upgrade from the previous revision schema.
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE workload_key_states DROP COLUMN \"ClientCertificateSha256\"");
+                await AccountSecuritySchema.UpgradeAsync(db,default);
                 await AccountSecuritySchema.UpgradeAsync(db,default);
             }
             await RunProvider(options);
@@ -39,8 +43,8 @@ internal static class WorkloadTrustSmoke
             var jwt=new JwtOptions{Issuer="workload-fixture",Audience="account-fixture",EnableKeyRing=true,
                 PrivateKeyPath=privatePath,PublicKeyPath=publicPath};
             var verifier=new JwtOptions{Issuer=jwt.Issuer,Audience=jwt.Audience,EnableKeyRing=true,PublicKeyPath=publicPath};
-            const string audience="mysticego.service.diagnostics";
-            const string scope="diagnostics.write";
+            const string audience=WorkloadTrust.CertificatePilotAudience;
+            const string scope=WorkloadTrust.CertificatePilotScope;
             var id=Guid.NewGuid();
             var trust=new WorkloadTrust(jwt,[new WorkloadGrant{IdentityId=id,PublicKeyPath=nodePath,Audience=audience,Scopes=[scope]}]);
             await using(var db=new AuthDbContext(options))
@@ -102,13 +106,29 @@ internal static class WorkloadTrustSmoke
             Require(await With(registered,Proof())==null,"Unregistered revision issued a token");
             await Apply(registered);await Apply(registered);
             Require(await Exchange(Proof())==null,"Legacy revision bypassed registration");
-            async Task<bool> Active(WorkloadTrust revision,WorkloadAccess token)
+            async Task<bool> Active(WorkloadTrust revision,WorkloadAccess token,bool introspect=false)
             {
                 await using var db=new AuthDbContext(options);
-                return await revision.IsActiveAsync(db,token.AccessToken,audience,scope,default);
+                return await revision.IsActiveAsync(db,token.AccessToken,audience,scope,default,allowCertificateBound:introspect);
             }
             Require(!await Active(registered,issued),"Unversioned token accepted by live validation");
             var registeredToken=await With(registered,Proof())??throw new Exception("Registered key denied");
+            using var tlsKey=RSA.Create(2048);using var wrongTlsKey=RSA.Create(2048);
+            using var cert=new CertificateRequest("CN=fixture-workload",tlsKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(now.AddMinutes(-1),now.AddMinutes(10));
+            using var wrongCert=new CertificateRequest("CN=fixture-other",wrongTlsKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(now.AddMinutes(-1),now.AddMinutes(10));
+            var boundTrust=new WorkloadTrust(jwt,[new WorkloadGrant{IdentityId=id,PublicKeyPath=nodePath,Audience=audience,
+                Scopes=[scope],KeyRevision=1,ClientCertificateSha256=WorkloadCertificateBinding.Thumbprint(cert)}]);
+            async Task<WorkloadAccess?> Bound(X509Certificate2? supplied)
+            {
+                await using var db=new AuthDbContext(options);
+                return await boundTrust.ExchangeAsync(db,Proof(),now,default,supplied);
+            }
+            Require(await Bound(null)==null&&await Bound(wrongCert)==null,"Missing or foreign TLS certificate issued bound token");
+            Require(await Bound(cert)==null,"Configuration-only binding changed an existing revision");
+            await Conflict(boundTrust);
+            Require(!await Active(boundTrust,registeredToken,true),"Configuration-only pin accepted unbound token");
             Require(await Active(registered,registeredToken),"Current key token failed live validation");
             var rotated=Revision(2,replacement);
             await Conflict(Revision(3,replacement));
@@ -179,6 +199,7 @@ internal static class WorkloadTrustSmoke
             await using(var db=new AuthDbContext(options))
                 await db.ManagedIdentities.Where(x=>x.Id==deviceId).ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,false));
             Require(!await DeviceActive(deviceToken),"Revoked device token remained live");
+            await WorkloadCertificateHttpSmoke.RunProvider(options,jwt,dir.FullName);
             await IdentityOperationsSmoke.RunProvider(options);
             await IdentityOperationsHttpSmoke.RunProvider(options,jwt,dir.FullName);
             Console.WriteLine("Workload trust smoke passed (proof, replay, audience/scope separation, key revisions, rotation and revocation)");
