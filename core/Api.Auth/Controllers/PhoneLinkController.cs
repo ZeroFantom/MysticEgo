@@ -51,10 +51,17 @@ public sealed class PhoneLinkController(AuthDbContext db,IPasswordHasher passwor
         if(!Origin())return StatusCode(403);
         if(!verification.Enabled)return NotFound();
         var actor=await Account(input.Password,true,ct);if(actor is null)return Unauthorized();
-        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is not null)
-            return StatusCode(503,new {code="guarded_phone_link_unavailable"});
+        // The provider must consume the exact user/session-bound challenge first.
+        // Never accept the verified subject from the HTTP request.
         var subject=await verification.Confirm(actor.Value.User,actor.Value.Session,input.ChallengeId,input.Code,ct);
         if(subject is null)return BadRequest(new{error="Verification unsuccessful or expired"});
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await new GuardedVerifiedPhoneLink(sp.GetRequiredService<AuthDbContext>(),sp.GetRequiredService<IPasswordHasher>())
+                    .LinkAsync(actor.Value.User,actor.Value.Session,input.ChallengeId,subject,input.Password,guard,token);
+                return result==ExternalIdentityLinkResult.Unavailable?Conflict():NoContent();
+            },ct);
         await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         if(await Account(input.Password,true,ct)!=actor)return Unauthorized();
         var result=await new ExternalIdentityStore(db).RecordVerifiedLink(actor.Value.User,new("phone",PhoneVerification.Realm,subject),ct);
