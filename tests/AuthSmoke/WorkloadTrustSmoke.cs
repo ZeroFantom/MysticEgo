@@ -40,8 +40,8 @@ internal static class WorkloadTrustSmoke
             var jwt=new JwtOptions{Issuer="workload-fixture",Audience="account-fixture",EnableKeyRing=true,
                 PrivateKeyPath=privatePath,PublicKeyPath=publicPath};
             var verifier=new JwtOptions{Issuer=jwt.Issuer,Audience=jwt.Audience,EnableKeyRing=true,PublicKeyPath=publicPath};
-            const string audience="mysticego.service.diagnostics";
-            const string scope="diagnostics.write";
+            const string audience=WorkloadTrust.CertificatePilotAudience;
+            const string scope=WorkloadTrust.CertificatePilotScope;
             var id=Guid.NewGuid();
             var trust=new WorkloadTrust(jwt,[new WorkloadGrant{IdentityId=id,PublicKeyPath=nodePath,Audience=audience,Scopes=[scope]}]);
             await using(var db=new AuthDbContext(options))
@@ -103,10 +103,10 @@ internal static class WorkloadTrustSmoke
             Require(await With(registered,Proof())==null,"Unregistered revision issued a token");
             await Apply(registered);await Apply(registered);
             Require(await Exchange(Proof())==null,"Legacy revision bypassed registration");
-            async Task<bool> Active(WorkloadTrust revision,WorkloadAccess token)
+            async Task<bool> Active(WorkloadTrust revision,WorkloadAccess token,bool introspect=false)
             {
                 await using var db=new AuthDbContext(options);
-                return await revision.IsActiveAsync(db,token.AccessToken,audience,scope,default);
+                return await revision.IsActiveAsync(db,token.AccessToken,audience,scope,default,allowCertificateBound:introspect);
             }
             Require(!await Active(registered,issued),"Unversioned token accepted by live validation");
             var registeredToken=await With(registered,Proof())??throw new Exception("Registered key denied");
@@ -128,8 +128,8 @@ internal static class WorkloadTrustSmoke
                 !WorkloadCertificateBinding.Matches(boundToken.AccessToken,wrongCert,true)&&
                 !WorkloadCertificateBinding.Matches(boundToken.AccessToken,null,false),"Certificate binding not enforced");
             Require(WorkloadTrust.Validate(boundToken.AccessToken,verifier,audience,scope)==null,"Bound token accepted by legacy validator");
-            Require(await Active(boundTrust,boundToken)&&!await Active(boundTrust,registeredToken)&&
-                !await Active(registered,boundToken),"Bound/unbound live trust downgrade");
+            Require(!await Active(boundTrust,boundToken)&&await Active(boundTrust,boundToken,true)&&!await Active(boundTrust,registeredToken,true)&&
+                !await Active(registered,boundToken,true),"Bound/unbound live trust downgrade");
             Require(await Active(registered,registeredToken),"Current key token failed live validation");
             var rotated=Revision(2,replacement);
             await Conflict(Revision(3,replacement));
@@ -200,6 +200,7 @@ internal static class WorkloadTrustSmoke
             await using(var db=new AuthDbContext(options))
                 await db.ManagedIdentities.Where(x=>x.Id==deviceId).ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,false));
             Require(!await DeviceActive(deviceToken),"Revoked device token remained live");
+            await WorkloadCertificateHttpSmoke.RunProvider(options,jwt,dir.FullName);
             await IdentityOperationsSmoke.RunProvider(options);
             await IdentityOperationsHttpSmoke.RunProvider(options,jwt,dir.FullName);
             Console.WriteLine("Workload trust smoke passed (proof, replay, audience/scope separation, key revisions, rotation and revocation)");

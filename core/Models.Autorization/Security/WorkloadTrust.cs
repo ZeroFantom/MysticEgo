@@ -32,6 +32,8 @@ public sealed record WorkloadAccess(string AccessToken,DateTime ExpiresAt);
 /// unconfigured legacy grants remain bearer-only.</summary>
 public sealed class WorkloadTrust
 {
+    public const string CertificatePilotAudience="mysticego.service.orchestra";
+    public const string CertificatePilotScope="managed.peers.verify";
     private sealed record Grant(RSAParameters Key,string KeyId,string Audience,HashSet<string> Scopes,long Revision,bool Revoked,string? CertificateSha256);
     private readonly Dictionary<Guid,Grant> grants=new();
     private readonly JwtOptions jwt;
@@ -53,7 +55,8 @@ public sealed class WorkloadTrust
                 !Path.IsPathFullyQualified(item.PublicKeyPath)||item.Scopes is null||
                 item.Scopes.Length is <1 or >16||item.Scopes.Any(x=>!Label(x,80))||
                 item.KeyRevision<0||item.KeyRevoked&&item.KeyRevision==0||
-                item.ClientCertificateSha256 is not null&&(item.KeyRevision<=0||!WorkloadCertificateBinding.IsCanonical(item.ClientCertificateSha256)))
+                item.ClientCertificateSha256 is not null&&(item.KeyRevision<=0||!WorkloadCertificateBinding.IsCanonical(item.ClientCertificateSha256)||
+                    item.Audience!=CertificatePilotAudience||item.Scopes.Length!=1||item.Scopes[0]!=CertificatePilotScope))
                 throw new InvalidOperationException("Invalid workload grant");
             var key=JwtSigningKeys.ParsePublic(File.ReadAllText(item.PublicKeyPath));
             if(!fingerprints.Add(key.KeyId)||!grants.TryAdd(item.IdentityId,new(key.Parameters,key.KeyId,item.Audience,
@@ -199,12 +202,15 @@ public sealed class WorkloadTrust
 
     /// <summary>Authoritative online check for the specific signed service token.
     /// No arbitrary identity lookup. Only registered, active positive revisions are accepted.
-    /// The caller must still check resource-specific authorization.</summary>
-    public async Task<bool> IsActiveAsync(AuthDbContext db,string token,string audience,string scope,CancellationToken ct)
+    /// Bound tokens are denied by default. Only peer introspection explicitly opts in;
+    /// the Orchestra resource must independently check the presented TLS certificate.</summary>
+    public async Task<bool> IsActiveAsync(AuthDbContext db,string token,string audience,string scope,CancellationToken ct,
+        bool allowCertificateBound=false)
     {
         if(string.IsNullOrEmpty(token)||token.Length>16384)return false;
         var resolver=JwtSigningKeys.ValidationParameters(jwt).IssuerSigningKeyResolver;
-        if(resolver is null||ValidateWithResolver(token,jwt.Issuer,audience,scope,resolver,allowCertificateBound:true) is not Guid identity||
+        if(allowCertificateBound&&(audience!=CertificatePilotAudience||scope!=CertificatePilotScope))return false;
+        if(resolver is null||ValidateWithResolver(token,jwt.Issuer,audience,scope,resolver,allowCertificateBound) is not Guid identity||
            !grants.TryGetValue(identity,out var grant)||grant.Revoked||grant.Revision<=0||
            grant.Audience!=audience||!grant.Scopes.Contains(scope)||
            !WorkloadCertificateBinding.TryRead(token,out var bound)||bound!=grant.CertificateSha256)return false;
