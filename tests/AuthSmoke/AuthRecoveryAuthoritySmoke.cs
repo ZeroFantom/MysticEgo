@@ -88,6 +88,9 @@ internal static class AuthRecoveryAuthoritySmoke
             await using var wrongDb=Login("mysticego_auth_role_ci",role);
             await Denied(wrongDb,"SELECT 1");
         }
+        await Exec(store,"CREATE ROLE fixture_recovery_consumer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '"+secret+"'; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_recovery_consumer; GRANT USAGE ON SCHEMA recovery_authority TO fixture_recovery_consumer; GRANT EXECUTE ON FUNCTION recovery_authority.consume_challenge(text,bigint,text,text) TO fixture_recovery_consumer");
+        await using var consumerStore=Login(supplied.Database,"fixture_recovery_consumer");
+        var consumer=new AuthRecoveryAuthority(consumerStore);
         var authority=new AuthRecoveryAuthority(attester);
         var writer=new AuthRecoveryAuthority(publisher);
         var oldBytes=RandomNumberGenerator.GetBytes(64);
@@ -120,6 +123,17 @@ internal static class AuthRecoveryAuthoritySmoke
         var nonce2=AuthRecoveryAuthority.NewChallenge();
         var current=(await restarted.AttestAsync("fixture",nonce2,signer))!;
         Require(current.Generation==3&&Verify(current,nonce2,3,newBytes),"current proof invalid");
+        Require(!await consumer.VerifyAndConsumeAsync(current,"fixture",nonce2,3,verifier,oldBytes),"wrong envelope consumed challenge");
+        var consumption=await Task.WhenAll(
+            consumer.VerifyAndConsumeAsync(current,"fixture",nonce2,3,verifier,newBytes),
+            consumer.VerifyAndConsumeAsync(current,"fixture",nonce2,3,verifier,newBytes));
+        Require(consumption.Count(x=>x)==1,"challenge consumption not single-use");
+        Require(!await new AuthRecoveryAuthority(consumerStore).VerifyAndConsumeAsync(current,"fixture",nonce2,3,verifier,newBytes),"challenge revived after restart");
+        Require(!await consumer.VerifyAndConsumeAsync(old,"fixture",challenge,1,verifier,oldBytes),"stale proof accepted by authority");
+        await Denied(attester,"SELECT recovery_authority.consume_challenge('fixture',3,NULL,NULL)");
+        await Denied(publisher,"SELECT recovery_authority.consume_challenge('fixture',3,NULL,NULL)");
+        await Denied(consumerStore,"DELETE FROM recovery_authority.consumed_challenge");
+        await Denied(consumerStore,"SELECT recovery_authority.advance_generation('fixture',3,NULL)");
         Require(!Verify(old,challenge,3,oldBytes),"old generation accepted");
         Require(!Verify(old,nonce2,1,oldBytes),"old challenge accepted");
         Require((await restarted.ReadAsync("foreign")) is {Generation:0,EnvelopeSha256:null},"cross realm modification");

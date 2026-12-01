@@ -54,6 +54,23 @@ public sealed class AuthRecoveryAuthority(NpgsqlDataSource independentStore)
         return await cmd.ExecuteScalarAsync(ct) is true;
     }
 
+    /// <summary>Trusted recovery coordinator only. Signature/realm/nonce validation
+    /// precedes the independently durable single-use check. No activation grant.</summary>
+    public async Task<bool> VerifyAndConsumeAsync(FreshEvidence proof,string realm,string challenge,
+        long minimumGeneration,RSA trustedVerifier,byte[] encryptedEnvelope,CancellationToken ct=default)
+    {
+        if(!Verify(proof,realm,challenge,minimumGeneration,DateTimeOffset.UtcNow,trustedVerifier,encryptedEnvelope))
+            return false;
+        await using var cmd=independentStore.CreateCommand(
+            "SELECT recovery_authority.consume_challenge(@realm,@generation,@digest,@challenge)");
+        cmd.CommandTimeout=5;
+        cmd.Parameters.AddWithValue("realm",realm);
+        cmd.Parameters.AddWithValue("generation",proof.Generation);
+        cmd.Parameters.AddWithValue("digest",proof.EnvelopeSha256);
+        cmd.Parameters.AddWithValue("challenge",challenge);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
     private static byte[] Payload(string realm,long generation,string digest,string challenge,long issuedUnix)
     {
         ValidateRealm(realm);
