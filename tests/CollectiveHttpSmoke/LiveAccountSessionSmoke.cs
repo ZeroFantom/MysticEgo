@@ -215,6 +215,30 @@ internal static class LiveAccountSessionSmoke
             catch(IOException){}
         }
         finally{ledgerDir.Delete(true);}
+        // Transport contract: fixed HTTPS installation, exact single-use response, no retry.
+        var installation=Guid.NewGuid();var executionProbe=Guid.NewGuid();
+        var authorityHandler=new ExecutionAuthorityHandler(installation,executionProbe);
+        using(var authorityHttp=new HttpClient(authorityHandler))
+        using(var remoteAuthority=new HttpsExecutionReservationAuthority("https://authority.example.invalid",installation,
+            _=>Task.FromResult("fixture.jwt.signature"),authorityHttp))
+        {
+            if(!await remoteAuthority.TryConsumeAsync(executionProbe,default)||
+                await remoteAuthority.TryConsumeAsync(executionProbe,default))
+                throw new Exception("Execution authority response mapping failed");
+            foreach(var status in new[]{HttpStatusCode.OK,HttpStatusCode.Forbidden,HttpStatusCode.Redirect,
+                HttpStatusCode.ServiceUnavailable,HttpStatusCode.TooManyRequests})
+            {
+                authorityHandler.Status=status;
+                var before=authorityHandler.Calls;
+                try
+                {
+                    await remoteAuthority.TryConsumeAsync(executionProbe,default);
+                    throw new Exception("Unconfirmed authority response accepted");
+                }
+                catch(InvalidOperationException){}
+                if(authorityHandler.Calls!=before+1)throw new Exception("Authority request retried");
+            }
+        }
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})
@@ -298,6 +322,22 @@ internal static class LiveAccountSessionSmoke
             ct.ThrowIfCancellationRequested();
             if(!Available)throw new IOException("Synthetic independent authority unavailable");
             return Task.FromResult(consumed.TryAdd(executionId,0));
+        }
+    }
+
+    private sealed class ExecutionAuthorityHandler(Guid installation,Guid execution):HttpMessageHandler
+    {
+        public int Calls{get;private set;}
+        public HttpStatusCode? Status{get;set;}
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            Calls++;
+            if(request.RequestUri?.AbsoluteUri!=$"https://authority.example.invalid/api/v1/execution-authority/installations/{installation:D}/executions/{execution:D}/consume"||
+                request.Method!=HttpMethod.Post||request.Content!=null||
+                request.Headers.Authorization?.Parameter!="fixture.jwt.signature"||
+                request.Headers.CacheControl?.NoStore!=true)
+                throw new Exception("Unexpected execution authority request");
+            return Task.FromResult(new HttpResponseMessage(Status??(Calls==1?HttpStatusCode.NoContent:HttpStatusCode.Conflict)));
         }
     }
 }
