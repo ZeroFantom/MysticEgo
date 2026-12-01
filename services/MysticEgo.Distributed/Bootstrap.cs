@@ -50,6 +50,8 @@ public static class Bootstrap
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
         builder.Services.AddOptionalServices();
         builder.Services.AddSingleton<IdentityTokenSource>();
+        if(opt.RequireFreshPeerAdmission&&(!opt.Managed||!builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission")))
+            throw new InvalidOperationException("Fresh peer admission requires managed scoped peer mode.");
         ScopedPeerAdmissionClient.Register(builder.Services,builder.Configuration);
         if(builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission"))
             builder.Services.AddSingleton<IExecutionAdmission,ScopedExecutionAdmission>();

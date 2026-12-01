@@ -16,6 +16,7 @@ public sealed class NodeOptions
     public string? DatabaseConnection { get; set; }
     public string? DatabaseConnectionFile { get; set; }
     public bool Managed { get; set; }
+    public bool RequireFreshPeerAdmission { get; set; }
     public string? MachineFingerprint { get; set; }
     public string? GlobalId { get; set; }
     public string? LocalId { get; set; }

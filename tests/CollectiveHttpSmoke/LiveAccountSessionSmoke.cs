@@ -47,6 +47,14 @@ internal static class LiveAccountSessionSmoke
                 await check.CheckAsync(device,"agent","Bearer fixture.jwt.signature",default)!=LiveSessionResult.Unavailable||
                 deviceHandler.Calls!=3)throw new Exception("Device validation cached or failed open");
         }
+        // A strict node must never reach unmanaged allow or legacy positive cache,
+        // even if its scoped client is missing due to misconfiguration.
+        var strictNode=new NodeOptions{Managed=false,RequireFreshPeerAdmission=true};
+        var strictPeer=new PeerAdmission(strictNode,null!,null!);
+        if(await strictPeer.Allow(Guid.NewGuid(),default))throw new Exception("Unmanaged strict peer allowed");
+        strictNode.Managed=true;
+        if(await strictPeer.Allow(Guid.NewGuid(),default)||await strictPeer.Allow(Guid.Empty,default))
+            throw new Exception("Strict peer fell back without scoped client");
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})
