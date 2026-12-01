@@ -452,6 +452,53 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(await writer.AdvanceAsync(roleRealm,2,Hash(newBytes)),"role reconciliation did not unblock publication");
             }
 
+            var hiddenRole=new Role{Code="fixture-hidden",DisplayName="Fixture hidden",IsHidden=true,Priority=1};
+            var systemRole=new Role{Code="fixture-system",DisplayName="Fixture system",IsSystem=true,Priority=1};
+            var grantSession=Guid.NewGuid();
+            var grantOperation=Guid.NewGuid();
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Roles.AddRange(hiddenRole,systemRole);
+                db.RefreshTokens.Add(new RefreshToken{UserId=user.Id,SessionId=grantSession,Token="role-grant-target",ExpiresAt=DateTime.UtcNow.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            async Task RejectAssignment(Guid actor,Guid target,int role)
+            {
+                await using var db=new AuthDbContext(options);
+                try{await Roles(db).AssignRoleGuardedAsync(actor,target,role,roleGuard,Guid.NewGuid());}
+                catch(Models.Autorization.Internal.ForbiddenException){return;}
+                throw new Exception("Unsafe role assignment admitted.");
+            }
+            await RejectAssignment(user.Id,other.Id,extraRole.Id);
+            await RejectAssignment(other.Id,other.Id,extraRole.Id);
+            await RejectAssignment(other.Id,user.Id,adminRole.Id);
+            await RejectAssignment(other.Id,user.Id,hiddenRole.Id);
+            await RejectAssignment(other.Id,user.Id,systemRole.Id);
+            Require((await authority.ReadAsync(roleRealm)) is {Generation:3,EnvelopeSha256:not null},"denied assignment invalidated checkpoint");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                await using var db=new AuthDbContext(options);
+                var denied=false;
+                try{await Roles(db).AssignRoleGuardedAsync(other.Id,user.Id,extraRole.Id,roleGuard,grantOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"assignment completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.UserRoles.AnyAsync(x=>x.UserId==user.Id&&x.RoleId==extraRole.Id&&!x.IsPrimary&&x.AssignedByUserId==other.Id),"ordinary assignment not committed");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.SessionId==grantSession)&&
+                    await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"assignment session isolation");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==grantOperation&&x.Kind=="assign-role"&&x.SessionsRemoved==1),"assignment receipt missing");
+                Require(!await writer.AdvanceAsync(roleRealm,4,Hash(newBytes)),"assignment allowed premature publication");
+                Require(await new AuthRecoveryMutationGuard(mutator,roleRealm).ReconcileCommittedAsync(db,grantOperation),"assignment reconciliation failed");
+                Require(await writer.AdvanceAsync(roleRealm,4,Hash(newBytes)),"assignment reconciliation blocked publication");
+            }
+            await using(var db=new AuthDbContext(options))
+                Require(await Roles(db).AssignRoleGuardedAsync(other.Id,user.Id,extraRole.Id,roleGuard,Guid.NewGuid()) is (false,false),"duplicate assignment was a mutation");
+            Require((await authority.ReadAsync(roleRealm)) is {Generation:5,EnvelopeSha256:not null},"duplicate assignment invalidated checkpoint");
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");

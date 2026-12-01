@@ -315,9 +315,19 @@ public sealed class RoleService : IRoleService
     /// <summary>Conservative recovery pilot: a separately authenticated active bypass
     /// administrator may remove a non-primary, non-system role. No new public endpoint.
     /// Caller authentication and tool authorization remain upstream responsibilities.</summary>
-    public async Task<(bool Changed,bool AuthorityConfirmed)> UnassignRoleGuardedAsync(
+    public Task<(bool Changed,bool AuthorityConfirmed)> UnassignRoleGuardedAsync(
         Guid callerId,Guid userId,int roleId,AuthRecoveryMutationGuard guard,Guid operation,
-        CancellationToken ct=default)
+        CancellationToken ct=default)=>ChangeAssignmentGuardedAsync(callerId,userId,roleId,false,guard,operation,ct);
+
+    /// <summary>Internal conservative pilot: ordinary non-hidden, non-system role assignment.
+    /// No system permissions or bypass grants, no self assignment, no inactive target.</summary>
+    public Task<(bool Changed,bool AuthorityConfirmed)> AssignRoleGuardedAsync(
+        Guid callerId,Guid userId,int roleId,AuthRecoveryMutationGuard guard,Guid operation,
+        CancellationToken ct=default)=>ChangeAssignmentGuardedAsync(callerId,userId,roleId,true,guard,operation,ct);
+
+    private async Task<(bool Changed,bool AuthorityConfirmed)> ChangeAssignmentGuardedAsync(
+        Guid callerId,Guid userId,int roleId,bool assign,AuthRecoveryMutationGuard guard,Guid operation,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(guard);
         if(callerId==Guid.Empty||userId==Guid.Empty||callerId==userId||roleId<=0||operation==Guid.Empty)
@@ -335,16 +345,35 @@ public sealed class RoleService : IRoleService
                 throw new ForbiddenException("Пилот требует действующих полномочий bypass.");
             var assignment=await _db.UserRoles.Include(x=>x.Role)
                 .SingleOrDefaultAsync(x=>x.UserId==userId&&x.RoleId==roleId,ct);
-            if(assignment is null)return (false,false);
-            if(assignment.IsPrimary||assignment.Role.IsSystem)
-                throw new ForbiddenException("Пилот не снимает основную или системную роль.");
+            if(assign)
+            {
+                if(!await _db.Users.AnyAsync(x=>x.Id==userId&&x.IsActive,ct))
+                    throw new ForbiddenException("Нельзя назначать роль отключённой учётной записи.");
+                var role=await _db.Roles.AsNoTracking().Include(x=>x.RolePermissions).ThenInclude(x=>x.Permission)
+                    .SingleOrDefaultAsync(x=>x.Id==roleId,ct);
+                if(role is null)return (false,false);
+                if(role.IsSystem||role.IsHidden||role.RolePermissions.Any(x=>x.Permission.IsSystem||
+                    string.Equals(x.Permission.Code,"system.bypass",StringComparison.OrdinalIgnoreCase)))
+                    throw new ForbiddenException("Пилот не назначает системные, скрытые или привилегированные роли.");
+                if(assignment is not null)return (false,false);
+            }
+            else
+            {
+                if(assignment is null)return (false,false);
+                if(assignment.IsPrimary||assignment.Role.IsSystem)
+                    throw new ForbiddenException("Пилот не снимает основную или системную роль.");
+            }
             if(!await guard.BeginAsync(operation,ct))
                 throw new InvalidOperationException("Recovery mutation admission denied.");
-            _db.UserRoles.Remove(assignment);
+            if(assign)
+                _db.UserRoles.Add(new UserRole{UserId=userId,RoleId=roleId,IsPrimary=false,
+                    AssignedAt=DateTime.UtcNow,AssignedByUserId=callerId});
+            else
+                _db.UserRoles.Remove(assignment!);
             var removed=await _db.RefreshTokens.Where(x=>x.UserId==userId).ExecuteDeleteAsync(ct);
             await _db.Set<PasskeyCeremony>().Where(x=>x.UserId==userId&&!x.Consumed)
                 .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
-            guard.RecordCommittedMutation(_db,operation,AuthRecoveryMutationGuard.RoleUnassignment,removed);
+            guard.RecordCommittedMutation(_db,operation,assign?AuthRecoveryMutationGuard.RoleAssignment:AuthRecoveryMutationGuard.RoleUnassignment,removed);
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
