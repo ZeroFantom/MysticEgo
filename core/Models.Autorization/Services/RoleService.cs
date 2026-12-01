@@ -537,6 +537,60 @@ public sealed class RoleService : IRoleService
         return (true,await guard.CompleteAsync(operation,ct));
     }
 
+    /// <summary>Internal pilot: create an ordinary unassigned role with validated initial permissions.
+    /// No grant to any account, no hidden/system role, no public endpoint.</summary>
+    public async Task<(int RoleId,bool AuthorityConfirmed)> CreateRoleGuardedAsync(
+        Guid callerId,CreateRoleRequest request,AuthRecoveryMutationGuard guard,Guid operation,
+        CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(guard);
+        if(callerId==Guid.Empty||operation==Guid.Empty||request.IsHidden)
+            throw new ForbiddenException("Требуется действующий администратор; скрытые роли запрещены.");
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if(_db.ChangeTracker.Entries().Any())throw new InvalidOperationException("Guarded role mutation requires a fresh Auth context.");
+        var code=(request.Code??"").Trim().ToLowerInvariant();
+        var name=(request.DisplayName??"").Trim();
+        var description=request.Description?.Trim();
+        var priority=request.Priority;
+        var ids=request.PermissionIds?.Take(257).ToArray()??[];
+        if(code.Length is <1 or >100||!System.Text.RegularExpressions.Regex.IsMatch(code,@"\A[a-z0-9][a-z0-9_.-]*\z")||
+            name.Length is <1 or >200||description is {Length:>1000}||priority<0||
+            ids.Length>256||ids.Any(x=>x<=0)||ids.Distinct().Count()!=ids.Length)
+            throw new ValidationException("Некорректное определение роли.");
+        if(code=="system"||code.StartsWith("system.",StringComparison.Ordinal)||
+            code.StartsWith("system-",StringComparison.Ordinal)||code.StartsWith("system_",StringComparison.Ordinal))
+            throw new ForbiddenException("Зарезервированный код роли.");
+        int roleId;
+        await using(var tx=await _db.Database.BeginTransactionAsync(ct))
+        {
+            await LockGuardedRbacAsync(ct);
+            if(!await AccountLifecycleLock.AcquireAsync(_db,callerId,ct))
+                throw new ForbiddenException("Администратор не найден.");
+            var caller=await AccessResolver.ReadUserAccessAsync(_db,callerId,ct);
+            if(!caller.HasBypass||!await _db.Users.AnyAsync(x=>x.Id==callerId&&x.IsActive,ct)||priority>=caller.MaxPriority)
+                throw new ForbiddenException("Недостаточно полномочий для создания роли.");
+            if(await _db.Roles.AnyAsync(x=>x.Code.ToLower()==code,ct))
+                throw new ValidationException("Код роли уже используется.");
+            var permissions=await _db.Permissions.AsNoTracking().Where(x=>ids.Contains(x.Id)).ToListAsync(ct);
+            if(permissions.Count!=ids.Length)throw new ValidationException("Некоторые права не найдены.");
+            if(permissions.Any(x=>x.IsSystem||string.Equals(x.Code,"system.bypass",StringComparison.OrdinalIgnoreCase)))
+                throw new ForbiddenException("Пилот не назначает системные разрешения.");
+            if(!await guard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery mutation admission denied.");
+            var role=new Role{Code=code,DisplayName=name,Description=description,Priority=priority,
+                IsSystem=false,IsHidden=false,CreatedAt=DateTime.UtcNow,CreatedByUserId=callerId};
+            foreach(var id in ids)
+                role.RolePermissions.Add(new RolePermission{PermissionId=id,AssignedByUserId=callerId,AssignedAt=DateTime.UtcNow});
+            _db.Roles.Add(role);
+            guard.RecordCommittedMutation(_db,operation,AuthRecoveryMutationGuard.RoleCreation,0);
+            await _db.SaveChangesAsync(ct);
+            roleId=role.Id;
+            await tx.CommitAsync(ct);
+        }
+        _access.Invalidate();
+        return (roleId,await guard.CompleteAsync(operation,ct));
+    }
+
     private static RoleDto ToDto(Role r) => new()
     {
         Id = r.Id,

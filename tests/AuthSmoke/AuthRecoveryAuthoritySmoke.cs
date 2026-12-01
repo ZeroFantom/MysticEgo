@@ -623,6 +623,63 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(await writer.AdvanceAsync(roleRealm,10,Hash(newBytes)),"deletion reconciliation blocked publication");
             }
 
+            var createOperation=Guid.NewGuid();
+            var createRequest=new Models.Autorization.Contracts.Requests.CreateRoleRequest{
+                Code="fixture-created",DisplayName="Fixture created",Priority=1,PermissionIds=[newPermission.Id]};
+            async Task RejectCreation(Guid actor,Models.Autorization.Contracts.Requests.CreateRoleRequest request)
+            {
+                await using var db=new AuthDbContext(options);
+                try{await Roles(db).CreateRoleGuardedAsync(actor,request,roleGuard,Guid.NewGuid());}
+                catch(Models.Autorization.Internal.ForbiddenException){return;}
+                throw new Exception("Unsafe role creation admitted.");
+            }
+            await RejectCreation(user.Id,createRequest);
+            await RejectCreation(other.Id,new(){Code="system.fixture",DisplayName="Reserved",Priority=1});
+            await RejectCreation(other.Id,new(){Code="fixture-hidden-new",DisplayName="Hidden",Priority=1,IsHidden=true});
+            await RejectCreation(other.Id,new(){Code="fixture-high",DisplayName="High",Priority=100});
+            await RejectCreation(other.Id,new(){Code="fixture-privileged",DisplayName="Privileged",Priority=1,PermissionIds=[permission.Id]});
+            await RejectCreation(other.Id,new(){Code="fixture-restricted",DisplayName="Restricted",Priority=1,PermissionIds=[restrictedPermission.Id]});
+            Require((await authority.ReadAsync(roleRealm)) is {Generation:11,EnvelopeSha256:not null},"denied creation invalidated checkpoint");
+            // First confirm admission failure leaves neither role nor links nor receipt.
+            await using(var db=new AuthDbContext(options))
+            {
+                var denied=false;
+                try{await Roles(db).CreateRoleGuardedAsync(other.Id,createRequest,new AuthRecoveryMutationGuard(mutator,"missing"),Guid.NewGuid());}
+                catch(InvalidOperationException e) when(e.Message=="Recovery mutation admission denied."){denied=true;}
+                Require(denied&&!await db.Roles.AnyAsync(x=>x.Code==createRequest.Code),"failed admission created role");
+            }
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                await using var db=new AuthDbContext(options);
+                var denied=false;
+                try{await Roles(db).CreateRoleGuardedAsync(other.Id,createRequest,roleGuard,createOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"creation completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                var created=await db.Roles.AsNoTracking().SingleAsync(x=>x.Code==createRequest.Code);
+                Require(!created.IsSystem&&!created.IsHidden&&created.CreatedByUserId==other.Id&&created.Priority==1,"ordinary role invalid");
+                Require(await db.RolePermissions.CountAsync(x=>x.RoleId==created.Id)==1&&
+                    await db.RolePermissions.AnyAsync(x=>x.RoleId==created.Id&&x.PermissionId==newPermission.Id),"initial permissions not atomic");
+                Require(!await db.UserRoles.AnyAsync(x=>x.RoleId==created.Id)&&
+                    await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"creation changed account grants or session");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==createOperation&&x.Kind=="create-role"&&x.SessionsRemoved==0),"creation receipt missing");
+                Require(!await writer.AdvanceAsync(roleRealm,12,Hash(newBytes)),"creation allowed premature publication");
+                Require(await new AuthRecoveryMutationGuard(mutator,roleRealm).ReconcileCommittedAsync(db,createOperation),"creation reconciliation failed");
+                Require(await writer.AdvanceAsync(roleRealm,12,Hash(newBytes)),"creation reconciliation blocked publication");
+            }
+            await using(var db=new AuthDbContext(options))
+            {
+                var denied=false;
+                try{await Roles(db).CreateRoleGuardedAsync(other.Id,createRequest,roleGuard,Guid.NewGuid());}
+                catch(Models.Autorization.Internal.ValidationException){denied=true;}
+                Require(denied,"duplicate role code accepted");
+            }
+            Require((await authority.ReadAsync(roleRealm)) is {Generation:13,EnvelopeSha256:not null},"duplicate creation invalidated checkpoint");
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
