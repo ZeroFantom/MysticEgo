@@ -1,5 +1,5 @@
 -- Reference provisioning contract for a dedicated recovery authority database.
--- Run only as trusted administrator after creating the three named NOLOGIN capability roles,
+-- Run only as trusted administrator after creating the four named NOLOGIN capability roles,
 -- revoking PUBLIC database CONNECT, and granting CONNECT to the intended LOGIN principals.
 -- Do not run against Auth DB, do not reset existing generations, do not grant role memberships to Auth.
 BEGIN;
@@ -12,6 +12,46 @@ CREATE TABLE recovery_authority.realm_state(
     envelope_sha256 text NULL CHECK(envelope_sha256 ~ '^[0-9A-F]{64}$'),
     CHECK(generation>0 OR envelope_sha256 IS NULL));
 REVOKE ALL ON recovery_authority.realm_state FROM PUBLIC;
+CREATE TABLE recovery_authority.pending_mutation(
+    realm text NOT NULL REFERENCES recovery_authority.realm_state(realm),
+    operation_id uuid NOT NULL CHECK(operation_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    PRIMARY KEY(realm,operation_id),
+    completed boolean NOT NULL DEFAULT false);
+REVOKE ALL ON recovery_authority.pending_mutation FROM PUBLIC;
+-- Keep completed IDs as replay tombstones. Retention requires a separately reviewed policy.
+CREATE FUNCTION recovery_authority.begin_mutation(p_realm text,p_operation uuid)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog
+AS $
+BEGIN
+    IF p_operation IS NULL OR p_operation='00000000-0000-0000-0000-000000000000'::uuid THEN RETURN false; END IF;
+    PERFORM 1 FROM recovery_authority.realm_state WHERE realm=p_realm FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+    INSERT INTO recovery_authority.pending_mutation(realm,operation_id)
+        VALUES(p_realm,p_operation) ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN RETURN false; END IF;
+    UPDATE recovery_authority.realm_state SET generation=generation+1,envelope_sha256=NULL
+        WHERE realm=p_realm;
+    RETURN true;
+END
+$;
+CREATE FUNCTION recovery_authority.complete_mutation(p_realm text,p_operation uuid)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog
+AS $
+BEGIN
+    PERFORM 1 FROM recovery_authority.realm_state WHERE realm=p_realm FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+    UPDATE recovery_authority.pending_mutation SET completed=true
+        WHERE realm=p_realm AND operation_id=p_operation AND NOT completed;
+    RETURN FOUND;
+END
+$;
+REVOKE ALL ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM PUBLIC;
+GRANT USAGE ON SCHEMA recovery_authority TO mystic_recovery_mutator;
+GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid),recovery_authority.complete_mutation(text,uuid)
+    TO mystic_recovery_mutator;
 CREATE FUNCTION recovery_authority.advance_generation(p_realm text,p_expected bigint,p_digest text)
 RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog
@@ -22,6 +62,13 @@ BEGIN
        (p_digest IS NOT NULL AND p_digest !~ '^[0-9A-F]{64}$') THEN
         RETURN false;
     END IF;
+    -- Lock the same realm row BEFORE checking outstanding mutations.
+    -- Separate statements under READ COMMITTED observe a concurrent committed begin.
+    PERFORM 1 FROM recovery_authority.realm_state WHERE realm=p_realm AND generation=p_expected FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+    IF p_digest IS NOT NULL AND EXISTS(
+        SELECT 1 FROM recovery_authority.pending_mutation WHERE realm=p_realm AND NOT completed)
+        THEN RETURN false; END IF;
     UPDATE recovery_authority.realm_state
        SET generation=generation+1,envelope_sha256=p_digest
        WHERE realm=p_realm AND generation=p_expected;
