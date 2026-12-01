@@ -39,6 +39,7 @@ await UiAccountBindingSmoke.Run();
 await BrowserMfaPilotSmoke.Run();
 NodeJwtTrustSmoke.Run();
 ScopedPeerAdmissionSmoke.Run();
+await ScopedPeerTlsTopologySmoke.Run();
 await IdentityOperationsClientSmoke.Run();
 await IdentityOperationsControllerSmoke.Run();
 FundingLedgerSmoke.Run();
