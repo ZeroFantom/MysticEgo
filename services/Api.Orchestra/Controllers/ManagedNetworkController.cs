@@ -210,9 +210,12 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
         if(!config.GetValue<bool>("Authorization:Jwt:EnableKeyRing")||trust.IssuerSigningKeyResolver is null||
             string.IsNullOrWhiteSpace(trust.ValidIssuer))return StatusCode(503);
         var identity=WorkloadTrust.ValidateWithResolver(supplied.Parameter,trust.ValidIssuer,
-            ScopedPeerAdmissionClient.Audience,ScopedPeerAdmissionClient.Scope,trust.IssuerSigningKeyResolver);
+            ScopedPeerAdmissionClient.Audience,ScopedPeerAdmissionClient.Scope,trust.IssuerSigningKeyResolver,allowCertificateBound:true);
         if(identity is null)return Unauthorized();
         if(identity!=parent)return StatusCode(403);
+        if(!WorkloadCertificateBinding.Matches(supplied.Parameter,
+            Request.IsHttps?HttpContext.Connection.ClientCertificate:null,
+            config.GetValue<bool>("Managed:RequireCertificateBoundWorkload")))return Unauthorized();
         if(config.GetValue<bool>("Managed:RequireLiveWorkloadTrust")||
            config.GetValue<bool>("Managed:RequireScopedPeerAdmission"))
         {

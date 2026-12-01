@@ -2,6 +2,8 @@ using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -19,16 +21,18 @@ public sealed class WorkloadGrant
     public string[] Scopes {get;set;}=[];
     public long KeyRevision {get;set;}
     public bool KeyRevoked {get;set;}
+    public string? ClientCertificateSha256 {get;set;}
 }
 
 public sealed record WorkloadProof(Guid IdentityId,Guid Nonce,long IssuedUnix,string Audience,string Scope,string Signature);
 public sealed record WorkloadAccess(string AccessToken,DateTime ExpiresAt);
 
 /// <summary>Separate proof-of-key workload issuance; never creates account roles, refresh tokens or sessions.
-/// Issued access tokens are short-lived bearers, not sender-constrained tokens.</summary>
+/// Configured certificate-bound grants issue short-lived certificate-bound access tokens;
+/// unconfigured legacy grants remain bearer-only.</summary>
 public sealed class WorkloadTrust
 {
-    private sealed record Grant(RSAParameters Key,string KeyId,string Audience,HashSet<string> Scopes,long Revision,bool Revoked);
+    private sealed record Grant(RSAParameters Key,string KeyId,string Audience,HashSet<string> Scopes,long Revision,bool Revoked,string? CertificateSha256);
     private readonly Dictionary<Guid,Grant> grants=new();
     private readonly JwtOptions jwt;
 
@@ -48,11 +52,12 @@ public sealed class WorkloadTrust
                 string.Equals(item.Audience,jwt.Audience,StringComparison.Ordinal)||
                 !Path.IsPathFullyQualified(item.PublicKeyPath)||item.Scopes is null||
                 item.Scopes.Length is <1 or >16||item.Scopes.Any(x=>!Label(x,80))||
-                item.KeyRevision<0||item.KeyRevoked&&item.KeyRevision==0)
+                item.KeyRevision<0||item.KeyRevoked&&item.KeyRevision==0||
+                item.ClientCertificateSha256 is not null&&(item.KeyRevision<=0||!WorkloadCertificateBinding.IsCanonical(item.ClientCertificateSha256)))
                 throw new InvalidOperationException("Invalid workload grant");
             var key=JwtSigningKeys.ParsePublic(File.ReadAllText(item.PublicKeyPath));
             if(!fingerprints.Add(key.KeyId)||!grants.TryAdd(item.IdentityId,new(key.Parameters,key.KeyId,item.Audience,
-                new HashSet<string>(item.Scopes,StringComparer.Ordinal),item.KeyRevision,item.KeyRevoked)))
+                new HashSet<string>(item.Scopes,StringComparer.Ordinal),item.KeyRevision,item.KeyRevoked,item.ClientCertificateSha256)))
                 throw new InvalidOperationException("Duplicate workload identity or public key");
             if(signingKeys.Contains(key.KeyId))
                 throw new InvalidOperationException("Workload and Auth signing keys must differ");
@@ -143,12 +148,14 @@ public sealed class WorkloadTrust
             proof.IdentityId.ToString("D"),proof.Nonce.ToString("D"),proof.IssuedUnix.ToString(CultureInfo.InvariantCulture),
             proof.Audience,proof.Scope));
 
-    public async Task<WorkloadAccess?> ExchangeAsync(AuthDbContext db,WorkloadProof proof,DateTimeOffset now,CancellationToken ct)
+    public async Task<WorkloadAccess?> ExchangeAsync(AuthDbContext db,WorkloadProof proof,DateTimeOffset now,CancellationToken ct,X509Certificate2? clientCertificate=null)
     {
         if(proof.IdentityId==Guid.Empty||proof.Nonce==Guid.Empty||!grants.TryGetValue(proof.IdentityId,out var grant)||
             grant.Revoked||proof.Audience!=grant.Audience||proof.Scope is null||!grant.Scopes.Contains(proof.Scope)||
             proof.IssuedUnix<now.ToUnixTimeSeconds()-30||proof.IssuedUnix>now.ToUnixTimeSeconds()+30||
-            proof.Signature is not {Length:>0 and <=4096})return null;
+            proof.Signature is not {Length:>0 and <=4096}||
+            grant.CertificateSha256 is not null&&(clientCertificate is null||
+                WorkloadCertificateBinding.Thumbprint(clientCertificate)!=grant.CertificateSha256))return null;
         try
         {
             var signature=Convert.FromBase64String(proof.Signature);
@@ -179,11 +186,13 @@ public sealed class WorkloadTrust
             await db.Set<Models.Autorization.Domain.Entities.WorkloadProofReceipt>()
                 .Where(x=>x.IdentityId==row.IdentityId&&x.Nonce==row.Nonce&&x.ExpiresUtc<=now.UtcDateTime).ExecuteDeleteAsync(ct);
         var expires=now.UtcDateTime.AddMinutes(2);
-        var claims=new[]{new Claim(JwtRegisteredClaimNames.Sub,proof.IdentityId.ToString("D")),
+        var claims=new List<Claim>{new Claim(JwtRegisteredClaimNames.Sub,proof.IdentityId.ToString("D")),
             new Claim(JwtRegisteredClaimNames.Jti,Guid.NewGuid().ToString("D")),
             new Claim("token_use","service"),new Claim("scope",proof.Scope),
             new Claim("identity_id",proof.IdentityId.ToString("D")),
             new Claim("workload_key_id",grant.KeyId),new Claim("workload_key_revision",grant.Revision.ToString(CultureInfo.InvariantCulture),ClaimValueTypes.Integer64)};
+        if(grant.CertificateSha256 is { } thumbprint)
+            claims.Add(new Claim("cnf",JsonSerializer.Serialize(new Dictionary<string,string>{{"x5t#S256",thumbprint}}),JsonClaimValueTypes.Json));
         var token=new JwtSecurityToken(jwt.Issuer,grant.Audience,claims,now.UtcDateTime,expires,JwtSigningKeys.SigningKey(jwt));
         return new(new JwtSecurityTokenHandler().WriteToken(token),expires);
     }
@@ -195,9 +204,10 @@ public sealed class WorkloadTrust
     {
         if(string.IsNullOrEmpty(token)||token.Length>16384)return false;
         var resolver=JwtSigningKeys.ValidationParameters(jwt).IssuerSigningKeyResolver;
-        if(resolver is null||ValidateWithResolver(token,jwt.Issuer,audience,scope,resolver) is not Guid identity||
+        if(resolver is null||ValidateWithResolver(token,jwt.Issuer,audience,scope,resolver,allowCertificateBound:true) is not Guid identity||
            !grants.TryGetValue(identity,out var grant)||grant.Revoked||grant.Revision<=0||
-           grant.Audience!=audience||!grant.Scopes.Contains(scope))return false;
+           grant.Audience!=audience||!grant.Scopes.Contains(scope)||
+           !WorkloadCertificateBinding.TryRead(token,out var bound)||bound!=grant.CertificateSha256)return false;
         // The exact same immutable token was signature-validated immediately above.
         var payload=new JwtSecurityTokenHandler().ReadJwtToken(token);
         var revisions=payload.Claims.Where(x=>x.Type=="workload_key_revision").ToArray();
@@ -225,7 +235,7 @@ public sealed class WorkloadTrust
     }
 
     /// <summary>Reuse the node's active public ring resolver, but never its account authorization policy.</summary>
-    public static Guid? ValidateWithResolver(string token,string issuer,string audience,string scope,IssuerSigningKeyResolver resolver)
+    public static Guid? ValidateWithResolver(string token,string issuer,string audience,string scope,IssuerSigningKeyResolver resolver,bool allowCertificateBound=false)
     {
         if(!Label(issuer,256)||!AudienceValid(audience)||!Label(scope,80)||
            string.IsNullOrEmpty(token)||token.Length>16384||resolver is null)return null;
@@ -242,7 +252,8 @@ public sealed class WorkloadTrust
                     ?Array.Empty<SecurityKey>():resolver(raw,securityToken,kid,p)
             };
             var principal=new JwtSecurityTokenHandler{MapInboundClaims=false}.ValidateToken(token,parameters,out var validated);
-            if(validated is not JwtSecurityToken jwtToken||jwtToken.Audiences.Count()!=1||jwtToken.Audiences.Single()!=audience)return null;
+            if(validated is not JwtSecurityToken jwtToken||jwtToken.Audiences.Count()!=1||jwtToken.Audiences.Single()!=audience||jwtToken.ValidTo<=DateTime.UtcNow||
+                !WorkloadCertificateBinding.TryRead(token,out var bound)||bound is not null&&!allowCertificateBound)return null;
             string? One(string name)
             {
                 var values=principal.FindAll(name).ToArray();

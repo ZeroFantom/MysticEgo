@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.EntityFrameworkCore;
 using Models.Autorization.Configuration;
 using Models.Autorization.Data;
@@ -109,6 +110,26 @@ internal static class WorkloadTrustSmoke
             }
             Require(!await Active(registered,issued),"Unversioned token accepted by live validation");
             var registeredToken=await With(registered,Proof())??throw new Exception("Registered key denied");
+            using var tlsKey=RSA.Create(2048);using var wrongTlsKey=RSA.Create(2048);
+            using var cert=new CertificateRequest("CN=fixture-workload",tlsKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(now.AddMinutes(-1),now.AddMinutes(10));
+            using var wrongCert=new CertificateRequest("CN=fixture-other",wrongTlsKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(now.AddMinutes(-1),now.AddMinutes(10));
+            var boundTrust=new WorkloadTrust(jwt,[new WorkloadGrant{IdentityId=id,PublicKeyPath=nodePath,Audience=audience,
+                Scopes=[scope],KeyRevision=1,ClientCertificateSha256=WorkloadCertificateBinding.Thumbprint(cert)}]);
+            async Task<WorkloadAccess?> Bound(X509Certificate2? supplied)
+            {
+                await using var db=new AuthDbContext(options);
+                return await boundTrust.ExchangeAsync(db,Proof(),now,default,supplied);
+            }
+            Require(await Bound(null)==null&&await Bound(wrongCert)==null,"Missing or foreign TLS certificate issued bound token");
+            var boundToken=await Bound(cert)??throw new Exception("Bound workload issuance denied");
+            Require(WorkloadCertificateBinding.Matches(boundToken.AccessToken,cert,true)&&
+                !WorkloadCertificateBinding.Matches(boundToken.AccessToken,wrongCert,true)&&
+                !WorkloadCertificateBinding.Matches(boundToken.AccessToken,null,false),"Certificate binding not enforced");
+            Require(WorkloadTrust.Validate(boundToken.AccessToken,verifier,audience,scope)==null,"Bound token accepted by legacy validator");
+            Require(await Active(boundTrust,boundToken)&&!await Active(boundTrust,registeredToken)&&
+                !await Active(registered,boundToken),"Bound/unbound live trust downgrade");
             Require(await Active(registered,registeredToken),"Current key token failed live validation");
             var rotated=Revision(2,replacement);
             await Conflict(Revision(3,replacement));

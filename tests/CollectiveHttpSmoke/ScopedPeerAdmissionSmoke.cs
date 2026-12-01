@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
@@ -85,10 +86,11 @@ internal static class ScopedPeerAdmissionSmoke
             void Write()=>File.WriteAllText(Path.Combine(dir.FullName,"managed","nodes.json"),
                 JsonSerializer.Serialize(nodes,new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             Write();
-            string Token(Guid id,string audience=ScopedPeerAdmissionClient.Audience,string scope=ScopedPeerAdmissionClient.Scope,string use="service")
+            string Token(Guid id,string audience=ScopedPeerAdmissionClient.Audience,string scope=ScopedPeerAdmissionClient.Scope,string use="service",string? thumbprint=null)
             {
-                var claims=new[]{new Claim("sub",id.ToString("D")),new Claim("identity_id",id.ToString("D")),
+                var claims=new List<Claim>{new Claim("sub",id.ToString("D")),new Claim("identity_id",id.ToString("D")),
                     new Claim("token_use",use),new Claim("scope",scope),new Claim("jti",Guid.NewGuid().ToString("D"))};
+                if(thumbprint is not null)claims.Add(new Claim("cnf",JsonSerializer.Serialize(new Dictionary<string,string>{{"x5t#S256",thumbprint}}),JsonClaimValueTypes.Json));
                 return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(jwt.Issuer,audience,claims,
                     DateTime.UtcNow.AddSeconds(-1),DateTime.UtcNow.AddMinutes(2),JwtSigningKeys.SigningKey(jwt)));
             }
@@ -110,6 +112,24 @@ internal static class ScopedPeerAdmissionSmoke
             nodes[1]=nodes[1] with {Enabled=true};nodes[0]=nodes[0] with {Enabled=false};Write();
             Check(Call(site,agent,Token(site))==403,"Disabled organization allowed");
             nodes[0]=nodes[0] with {Enabled=true};Write();
+            using var tlsKey=RSA.Create(2048);using var otherKey=RSA.Create(2048);
+            using var cert=new CertificateRequest("CN=fixture-peer",tlsKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(5));
+            using var wrongCert=new CertificateRequest("CN=fixture-other",otherKey,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(5));
+            var bound=Token(site,thumbprint:WorkloadCertificateBinding.Thumbprint(cert));
+            config["Managed:RequireCertificateBoundWorkload"]="true";
+            controller.Request.Scheme="https";
+            Check(Call(site,agent,bound)==401&&Call(site,agent,Token(site))==401,"Unbound or missing certificate accepted");
+            controller.HttpContext.Connection.ClientCertificate=wrongCert;
+            Check(Call(site,agent,bound)==401,"Stolen token accepted on foreign certificate");
+            controller.HttpContext.Connection.ClientCertificate=cert;
+            Check(Call(site,agent,bound)==204,"Bound peer rejected");
+            controller.Request.Scheme="http";
+            Check(Call(site,agent,bound)==401,"Bound peer accepted without HTTPS");
+            controller.Request.Scheme="https";controller.HttpContext.Connection.ClientCertificate=null;
+            config["Managed:RequireCertificateBoundWorkload"]="false";
+            Check(Call(site,agent,bound)==401,"Legacy mode bypassed certificate binding");
             config["Managed:RequireLiveWorkloadTrust"]="true";
             config["Node:AuthUrl"]="https://auth.fixture.invalid";
             Check(Call(site,agent,Token(site))==204&&probe.Calls==1,"Live workload confirmation missing");
