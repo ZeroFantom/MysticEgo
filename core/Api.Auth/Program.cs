@@ -186,20 +186,7 @@ public static class Program
                 app.Logger.LogInformation("auth.workload.key-revisions.applied");
             }
             WorkloadTokenApi.Map(app,trust);
-            // Fixed operation, no caller-chosen audience, scope or identity. The token is the credential.
-            app.MapGet("/api/auth/workloads/validate-peer",async (HttpContext context,
-                Models.Autorization.Data.AuthDbContext db,CancellationToken ct)=>
-            {
-                context.Response.Headers.CacheControl="no-store";
-                var headers=context.Request.Headers.Authorization;
-                if(headers.Count!=1||!System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(headers[0],out var supplied)||
-                   !supplied.Scheme.Equals("Bearer",StringComparison.OrdinalIgnoreCase)||string.IsNullOrEmpty(supplied.Parameter))
-                    return (IResult)Results.Unauthorized();
-                var active=await trust.IsActiveAsync(db,supplied.Parameter,WorkloadTrust.CertificatePilotAudience,
-                    WorkloadTrust.CertificatePilotScope,ct,allowCertificateBound:true);
-                if(!active)return Results.Unauthorized();
-                return Results.NoContent();
-            }).AllowAnonymous().RequireRateLimiting("auth-sensitive");
+            WorkloadTokenApi.MapPeerValidation(app,trust);
         }
 
         var publicationPath=app.Configuration["Authorization:TrustPublication:PackagePath"];
