@@ -680,6 +680,109 @@ internal static class AuthRecoveryAuthoritySmoke
             }
             Require((await authority.ReadAsync(roleRealm)) is {Generation:13,EnvelopeSha256:not null},"duplicate creation invalidated checkpoint");
 
+            // Actual TOTP enrollment and retirement ledgers with independent authority.
+            const string mfaRealm="mfa-guard-fixture";
+            const string mfaPassword="synthetic-totp-password";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('mfa-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(mfaRealm,0,Hash(oldBytes)),"MFA checkpoint setup");
+            var mfaGuard=new AuthRecoveryMutationGuard(mutator,mfaRealm);
+            var protection=new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+            var mfaUser=new User{Login="guarded-totp-user",PasswordHash=hasher.Hash(mfaPassword)};
+            var mfaSession=Guid.NewGuid();var mfaOtherSession=Guid.NewGuid();
+            var now=DateTimeOffset.UtcNow;
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Users.Add(mfaUser);
+                db.RefreshTokens.AddRange(new RefreshToken{UserId=mfaUser.Id,SessionId=mfaSession,
+                    Token="mfa-guard-one",ExpiresAt=now.UtcDateTime.AddDays(1)},
+                    new RefreshToken{UserId=mfaUser.Id,SessionId=mfaOtherSession,
+                    Token="mfa-guard-two",ExpiresAt=now.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            Models.Autorization.Security.TotpEnrollmentLedger.Setup setup;
+            await using(var db=new AuthDbContext(options))
+                setup=await new Models.Autorization.Security.TotpEnrollmentLedger(db,protection,hasher,mfaRealm)
+                    .BeginAsync(mfaUser.Id,mfaSession,mfaPassword,now,default)??throw new Exception("MFA setup denied");
+            byte[] DecodeSeed(string text)
+            {
+                const string alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+                var bytes=new List<byte>();int buffer=0,bits=0;
+                foreach(var c in text)
+                {
+                    int digit=alphabet.IndexOf(c);
+                    if(digit<0)throw new Exception("Invalid fixture seed");
+                    buffer=(buffer<<5)|digit;bits+=5;
+                    if(bits>=8){bits-=8;bytes.Add((byte)(buffer>>bits));}
+                    buffer&=(1<<bits)-1;
+                }
+                return bytes.ToArray();
+            }
+            string CodeAt(DateTimeOffset time)
+            {
+                var seed=DecodeSeed(setup.SecretBase32);
+                try{return Models.Autorization.Security.Totp.Compute(seed,time.ToUnixTimeSeconds()/30)
+                    .ToString("D6",System.Globalization.CultureInfo.InvariantCulture);}
+                finally{CryptographicOperations.ZeroMemory(seed);}
+            }
+            async Task<bool> Confirm(Guid sid,string password,string code,AuthRecoveryMutationGuard g,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Security.TotpEnrollmentLedger(db,protection,hasher,mfaRealm)
+                    .ConfirmGuardedAsync(mfaUser.Id,sid,setup.FactorId,password,code,now,g,op);
+            }
+            Require(!await Confirm(mfaOtherSession,mfaPassword,CodeAt(now),mfaGuard,Guid.NewGuid()),"foreign enrollment session accepted");
+            Require(!await Confirm(mfaSession,"wrong",CodeAt(now),mfaGuard,Guid.NewGuid()),"wrong enrollment password accepted");
+            Require((await authority.ReadAsync(mfaRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid MFA confirmation invalidated checkpoint");
+            var deniedMfa=false;
+            try{await Confirm(mfaSession,mfaPassword,CodeAt(now),new AuthRecoveryMutationGuard(mutator,"missing"),Guid.NewGuid());}
+            catch(InvalidOperationException e) when(e.Message=="Recovery mutation admission denied."){deniedMfa=true;}
+            Require(deniedMfa,"missing authority allowed MFA");
+            await using(var db=new AuthDbContext(options))
+                Require(!await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==mfaUser.Id),"denied admission activated factor");
+            var activation=Guid.NewGuid();
+            Require(await Confirm(mfaSession,mfaPassword,CodeAt(now),mfaGuard,activation),"guarded activation denied");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==mfaUser.Id&&x.FactorId==setup.FactorId&&x.Enabled),"guarded activation lost");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==mfaUser.Id)&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"activation session isolation");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==activation&&x.Kind=="activate-totp"&&x.SessionsRemoved==2),"activation receipt missing");
+                Require(await writer.AdvanceAsync(mfaRealm,2,Hash(newBytes)),"activation blocked publication");
+                now=now.AddMinutes(6);
+                db.RefreshTokens.AddRange(new RefreshToken{UserId=mfaUser.Id,SessionId=mfaSession,Token="mfa-retire-assured",
+                    MfaFactorId=setup.FactorId,ExpiresAt=now.UtcDateTime.AddDays(1)},
+                    new RefreshToken{UserId=mfaUser.Id,SessionId=mfaOtherSession,Token="mfa-retire-unassured",ExpiresAt=now.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            async Task<bool> Retire(Guid sid,string password,string code,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Security.TotpLifecycleLedger(db,protection,hasher,mfaRealm)
+                    .RetireGuardedAsync(mfaUser.Id,sid,setup.FactorId,password,code,now,mfaGuard,op);
+            }
+            Require(!await Retire(mfaOtherSession,mfaPassword,CodeAt(now),Guid.NewGuid()),"unassured retirement accepted");
+            Require(!await Retire(mfaSession,"wrong",CodeAt(now),Guid.NewGuid()),"wrong retirement password accepted");
+            Require((await authority.ReadAsync(mfaRealm)) is {Generation:3,EnvelopeSha256:not null},"invalid retirement invalidated checkpoint");
+            var retirement=Guid.NewGuid();
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                deniedMfa=false;
+                try{await Retire(mfaSession,mfaPassword,CodeAt(now),retirement);}
+                catch(PostgresException e) when(e.SqlState=="42501"){deniedMfa=true;}
+                Require(deniedMfa,"retirement completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountTotpFactor>().AnyAsync(x=>x.UserId==mfaUser.Id&&!x.Enabled&&x.ProtectedSeed==""),"retirement tombstone lost");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==mfaUser.Id)&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"retirement session isolation");
+                Require(!await Models.Autorization.Security.MfaSessionPolicy.AllowsAsync(db,mfaUser.Id,null,default),"retired factor allowed password downgrade");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==retirement&&x.Kind=="retire-totp"&&x.SessionsRemoved==2),"retirement receipt missing");
+                Require(!await writer.AdvanceAsync(mfaRealm,4,Hash(newBytes)),"retirement allowed premature publication");
+                Require(await new AuthRecoveryMutationGuard(mutator,mfaRealm).ReconcileCommittedAsync(db,retirement),"retirement reconciliation failed");
+                Require(await writer.AdvanceAsync(mfaRealm,4,Hash(newBytes)),"retirement reconciliation blocked publication");
+            }
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
