@@ -300,3 +300,7 @@ RoleService.UnassignRoleGuardedAsync is an explicit internal pilot for removing 
 ## Актуальный статус
 
 Сводка с проверенными результатами, актуальными блокерами и порядком работ: [core-security-status.md](core-security-status.md). Исторические записи выше описывают состояние на момент соответствующего коммита, а не текущую приёмку.
+
+## Guarded ordinary role assignment pilot (#90 #47 #65)
+
+Previous 8ddfeca Auth CI 46563526537 passed all four jobs, including guarded unassignment. RoleService.AssignRoleGuardedAsync shares the existing account locking, fresh bypass check, authority begin, target session/Passkey ceremony invalidation and transaction receipt path. Conservative scope: active separate administrator and target, ordinary non-hidden/non-system role with no system permissions or system.bypass, non-primary assignment only, duplicate no-op before authority admission. No public controller integration. assign-role receipt supports reconciliation after confirmed commit. Independent PG+SQLite tests deny non-bypass, self, hidden/system/bypass role grants, verify target membership and session isolation, actual completion permission failure, blocked publication and receipt reconciliation, duplicate no-op. CI pending. No new privileges or automatic grants. Role definition/permission concurrent changes and legacy writers, global JWT/cache/device revocation, actual endpoint admission and full Auth cutover remain open. No production activation.
