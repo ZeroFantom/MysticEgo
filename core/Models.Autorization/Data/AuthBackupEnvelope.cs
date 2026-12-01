@@ -123,13 +123,26 @@ public static class AuthBackupEnvelope
     }
 
     public static async Task<Restored> RestoreQuarantineAsync(string envelopePath,string privateParent,
-        string realm,byte[] key,CancellationToken ct=default)
+        string realm,byte[] key,CancellationToken ct=default)=>
+        RestoreCoreAsync(envelopePath,privateParent,realm,key,null,ct);
+
+    // Independent authority checkpoint required for continuity assessment.
+    // The returned quarantine still cannot authorize activation or override revoked grants.
+    public static Task<Restored> RestoreCheckpointedQuarantineAsync(string envelopePath,string privateParent,
+        string realm,byte[] key,AuthRecoveryCheckpoint.Evidence evidence,long currentGeneration,
+        RSA trustedVerifier,CancellationToken ct=default)=>
+        RestoreCoreAsync(envelopePath,privateParent,realm,key,
+            bytes=>AuthRecoveryCheckpoint.Matches(evidence,realm,currentGeneration,trustedVerifier,bytes),ct);
+
+    private static async Task<Restored> RestoreCoreAsync(string envelopePath,string privateParent,
+        string realm,byte[] key,Func<byte[],bool>? checkpoint,CancellationToken ct)
     {
         ValidateContext(realm,key);Private(privateParent,true);
         var envelope=await Read(envelopePath,EnvelopeLimit,ct);
         byte[]? plain=null;Manifest? manifest=null;string? directory=null;
         try
         {
+            if(checkpoint!=null&&!checkpoint(envelope))throw new InvalidOperationException("Recovery checkpoint rejected.");
             if(envelope.Length<=Magic.Length+28||!envelope.AsSpan(0,Magic.Length).SequenceEqual(Magic))
                 throw new InvalidOperationException("Invalid backup envelope.");
             plain=new byte[envelope.Length-Magic.Length-28];

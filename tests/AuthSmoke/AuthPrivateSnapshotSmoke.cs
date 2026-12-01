@@ -25,8 +25,10 @@ internal static class AuthPrivateSnapshotSmoke
             File.SetUnixFileMode(path,UnixFileMode.UserRead|UnixFileMode.UserWrite);
             var before=SHA256.HashData(File.ReadAllBytes(path));
             var receipt=await AuthPrivateSnapshot.CreateAsync(path,dir);
-            if(!receipt.SchemaCompatible||receipt.RestoreReady||!await AuthPrivateSnapshot.VerifyAsync(receipt))
-                throw new Exception("Private snapshot verification failed.");
+            if(!receipt.SchemaCompatible)throw new Exception("Snapshot schema mismatch.");
+            if(receipt.RestoreReady)throw new Exception("Snapshot unexpectedly restore-ready.");
+            if(File.Exists(receipt.SnapshotPath+"-wal")||File.Exists(receipt.SnapshotPath+"-shm"))throw new Exception("Snapshot retained WAL sidecars.");
+            if(!await AuthPrivateSnapshot.VerifyAsync(receipt))throw new Exception("Private snapshot receipt verification failed.");
             if(!before.SequenceEqual(SHA256.HashData(File.ReadAllBytes(path))))throw new Exception("Snapshot changed source.");
             await using(var copy=new AuthDbContext(new DbContextOptionsBuilder<AuthDbContext>().UseSqlite(
                 new SqliteConnectionStringBuilder{DataSource=receipt.SnapshotPath,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ConnectionString).Options))

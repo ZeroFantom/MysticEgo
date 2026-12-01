@@ -50,12 +50,19 @@ public static class AuthPrivateSnapshot
                 await source.OpenAsync(ct);await copy.OpenAsync(ct);
                 // SQLite backup includes committed WAL contents; not a file copy of a live DB.
                 source.BackupDatabase(copy);
+                // Backup may preserve WAL header from source. Seal the destination as a standalone DB.
+                await using var seal=copy.CreateCommand();
+                seal.CommandText="PRAGMA journal_mode=DELETE";
+                if(!string.Equals(Convert.ToString(await seal.ExecuteScalarAsync(ct)),"delete",StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Snapshot journal mode could not be sealed.");
             }
             ct.ThrowIfCancellationRequested();
             Private(path,FileModePrivate,false);
             if(File.Exists(path+"-wal")||File.Exists(path+"-shm")||File.Exists(path+"-journal"))
                 throw new InvalidOperationException("Snapshot has unsealed sidecars.");
             var report=await AuthMigrationPreflight.InspectAsync(path,ct);
+            if(File.Exists(path+"-wal")||File.Exists(path+"-shm")||File.Exists(path+"-journal"))
+                throw new InvalidOperationException("Snapshot inspection created sidecars.");
             var digest=await Hash(path,ct);
             return new(path,digest,report.SchemaCompatible,false);
         }

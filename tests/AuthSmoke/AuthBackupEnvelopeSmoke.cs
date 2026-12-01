@@ -79,6 +79,35 @@ internal static class AuthBackupEnvelopeSmoke
                 if(!denied||Directory.GetDirectories(root,"auth-quarantine-*").Length!=before)
                     throw new Exception("Unauthenticated restore created output.");
             }
+            // Authority is independent of backup encryption and Data Protection wrapping certificate.
+            using var authority=RSA.Create(2048);
+            using var verifier=RSA.Create();verifier.ImportSubjectPublicKeyInfo(authority.ExportSubjectPublicKeyInfo(),out _);
+            AuthRecoveryCheckpoint.Evidence Sign(string path,long generation)
+            {
+                var hash=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+                var signature=authority.SignData(AuthRecoveryCheckpoint.SigningPayload("fixture",generation,hash),
+                    HashAlgorithmName.SHA256,RSASignaturePadding.Pss);
+                return new("fixture",generation,hash,Convert.ToBase64String(signature));
+            }
+            var old=Sign(envelope,1);
+            var newer=await AuthBackupEnvelope.SealAsync(snapshot,ring,root,"fixture",key);
+            var current=Sign(newer,2);
+            async Task RejectCheckpoint(string path,AuthRecoveryCheckpoint.Evidence evidence,long generation,RSA publicKey)
+            {
+                var before=Directory.GetDirectories(root,"auth-quarantine-*").Length;
+                var denied=false;
+                try{await AuthBackupEnvelope.RestoreCheckpointedQuarantineAsync(path,root,"fixture",key,evidence,generation,publicKey);}
+                catch(InvalidOperationException e) when(e.Message=="Recovery checkpoint rejected."){denied=true;}
+                if(!denied||Directory.GetDirectories(root,"auth-quarantine-*").Length!=before)
+                    throw new Exception("Stale or substituted checkpoint produced output.");
+            }
+            await RejectCheckpoint(envelope,old,2,verifier);
+            await RejectCheckpoint(envelope,current,2,verifier);
+            await RejectCheckpoint(newer,current with {Generation=3},3,verifier);
+            await RejectCheckpoint(newer,current with {Realm="foreign"},2,verifier);
+            using(var unrelated=RSA.Create(2048))await RejectCheckpoint(newer,current,2,unrelated);
+            var checkpointed=await AuthBackupEnvelope.RestoreCheckpointedQuarantineAsync(newer,root,"fixture",key,current,2,verifier);
+            if(checkpointed.ActivationAllowed)throw new Exception("Checkpoint authorized activation.");
             await Reject("fixture",wrong);await Reject("other-realm",key);
             var bytes=File.ReadAllBytes(envelope);bytes[^1]^=1;File.WriteAllBytes(envelope,bytes);
             await Reject("fixture",key);
