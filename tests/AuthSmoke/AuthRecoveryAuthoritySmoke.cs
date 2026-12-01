@@ -860,6 +860,93 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(await writer.AdvanceAsync(rootRealm,6,Hash(newBytes)),"root revocation blocked publication");
             }
 
+            // Explicit workload revision changes: independent recovery authority, synthetic keys.
+            const string workloadRealm="workload-guard-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('workload-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(workloadRealm,0,Hash(oldBytes)),"workload checkpoint setup");
+            var workloadGuard=new AuthRecoveryMutationGuard(mutator,workloadRealm);
+            var workloadDir=Directory.CreateTempSubdirectory("guarded-workload-");
+            try
+            {
+                using var workloadIssuer=RSA.Create(2048);
+                using var workloadKey=RSA.Create(2048);
+                using var workloadReplacement=RSA.Create(2048);
+                var issuerPrivate=Path.Combine(workloadDir.FullName,"issuer.private.pem");
+                var issuerPublic=Path.Combine(workloadDir.FullName,"issuer.public.pem");
+                var workloadPublic=Path.Combine(workloadDir.FullName,"node.public.pem");
+                var replacementPublic=Path.Combine(workloadDir.FullName,"replacement.public.pem");
+                File.WriteAllText(issuerPrivate,workloadIssuer.ExportPkcs8PrivateKeyPem());
+                File.WriteAllText(issuerPublic,workloadIssuer.ExportSubjectPublicKeyInfoPem());
+                File.WriteAllText(workloadPublic,workloadKey.ExportSubjectPublicKeyInfoPem());
+                File.WriteAllText(replacementPublic,workloadReplacement.ExportSubjectPublicKeyInfoPem());
+                var workloadJwt=new Models.Autorization.Configuration.JwtOptions{Issuer="guarded-workload-fixture",
+                    Audience="guarded-account-fixture",EnableKeyRing=true,PrivateKeyPath=issuerPrivate,PublicKeyPath=issuerPublic};
+                var workloadId=Guid.NewGuid();
+                const string workloadAudience="mysticego.service.diagnostics",workloadScope="diagnostics.write";
+                await using(var db=new AuthDbContext(options))
+                {
+                    db.ManagedIdentities.Add(new ManagedIdentity{Id=workloadId,Name="guarded-workload",Kind="agent",SecretHash="not-used"});
+                    await db.SaveChangesAsync();
+                }
+                Models.Autorization.Security.WorkloadTrust Revision(long rev,string path,bool revoked=false)=>new(workloadJwt,
+                    [new Models.Autorization.Security.WorkloadGrant{IdentityId=workloadId,PublicKeyPath=path,
+                        Audience=workloadAudience,Scopes=[workloadScope],KeyRevision=rev,KeyRevoked=revoked}]);
+                async Task ApplyWorkload(Models.Autorization.Security.WorkloadTrust trust,Guid op)
+                {
+                    await using var db=new AuthDbContext(options);
+                    await trust.ApplyKeyRevisionGuardedAsync(db,workloadId,workloadRealm,workloadGuard,op);
+                }
+                var initial=Revision(1,workloadPublic);
+                var initialOp=Guid.NewGuid();
+                await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+                try
+                {
+                    var denied=false;
+                    try{await ApplyWorkload(initial,initialOp);}
+                    catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                    Require(denied,"workload admission failure not surfaced");
+                }
+                finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+                await using(var db=new AuthDbContext(options))
+                    Require(!await db.Set<WorkloadKeyState>().AnyAsync(x=>x.IdentityId==workloadId),"denied admission registered key");
+                await ApplyWorkload(initial,initialOp);
+                await using(var db=new AuthDbContext(options))
+                    Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==initialOp&&x.Kind=="workload-key-revision"),"workload receipt missing");
+                Require(await writer.AdvanceAsync(workloadRealm,2,Hash(newBytes)),"registration blocked publication");
+                var rotated=Revision(2,replacementPublic);
+                var rotationOp=Guid.NewGuid();
+                await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+                try
+                {
+                    var denied=false;
+                    try{await ApplyWorkload(rotated,rotationOp);}
+                    catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                    Require(denied,"workload completion failure not surfaced");
+                }
+                finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+                await using(var db=new AuthDbContext(options))
+                {
+                    Require(await db.Set<WorkloadKeyState>().AnyAsync(x=>x.IdentityId==workloadId&&x.Revision==2&&!x.Revoked),"rotation missing");
+                    Require(!await writer.AdvanceAsync(workloadRealm,4,Hash(newBytes)),"rotation allowed premature publication");
+                    Require(await workloadGuard.ReconcileCommittedAsync(db,rotationOp),"rotation reconciliation failed");
+                }
+                Require(await writer.AdvanceAsync(workloadRealm,4,Hash(newBytes)),"rotation blocked publication");
+                var stale=false;
+                try{await ApplyWorkload(initial,Guid.NewGuid());}
+                catch(InvalidOperationException){stale=true;}
+                Require(stale,"stale workload revision accepted");
+                Require((await authority.ReadAsync(workloadRealm)) is {Generation:5,EnvelopeSha256:not null},"stale revision invalidated checkpoint");
+                var revokeOp=Guid.NewGuid();
+                await ApplyWorkload(Revision(3,replacementPublic,true),revokeOp);
+                await using(var db=new AuthDbContext(options))
+                {
+                    Require(await db.Set<WorkloadKeyState>().AnyAsync(x=>x.IdentityId==workloadId&&x.Revision==3&&x.Revoked),"revocation missing");
+                    Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==revokeOp&&x.Kind=="workload-key-revision"),"revocation receipt missing");
+                }
+                Require(await writer.AdvanceAsync(workloadRealm,6,Hash(newBytes)),"revocation blocked publication");
+            }
+            finally{try{workloadDir.Delete(true);}catch{}}
+
             // Actual TOTP enrollment and retirement ledgers with independent authority.
             const string mfaRealm="mfa-guard-fixture";
             const string mfaPassword="synthetic-totp-password";
