@@ -499,6 +499,72 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(await Roles(db).AssignRoleGuardedAsync(other.Id,user.Id,extraRole.Id,roleGuard,Guid.NewGuid()) is (false,false),"duplicate assignment was a mutation");
             Require((await authority.ReadAsync(roleRealm)) is {Generation:5,EnvelopeSha256:not null},"duplicate assignment invalidated checkpoint");
 
+            var third=new User{Login="fixture-third",PasswordHash="fixture"};
+            var oldPermission=new Permission{Code="fixture.read",DisplayName="Fixture read"};
+            var newPermission=new Permission{Code="fixture.write",DisplayName="Fixture write"};
+            var restrictedPermission=new Permission{Code="fixture.system",DisplayName="Fixture system",IsSystem=true};
+            var pSession=Guid.NewGuid();var pSession2=Guid.NewGuid();var permissionOperation=Guid.NewGuid();
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Users.Add(third);db.Permissions.AddRange(oldPermission,newPermission,restrictedPermission);
+                await db.SaveChangesAsync();
+                db.RolePermissions.Add(new RolePermission{RoleId=extraRole.Id,PermissionId=oldPermission.Id});
+                db.UserRoles.Add(new UserRole{UserId=third.Id,RoleId=extraRole.Id});
+                db.RefreshTokens.AddRange(new RefreshToken{UserId=user.Id,SessionId=pSession,Token="permission-target-one",ExpiresAt=DateTime.UtcNow.AddDays(1)},
+                    new RefreshToken{UserId=third.Id,SessionId=pSession2,Token="permission-target-two",ExpiresAt=DateTime.UtcNow.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            async Task RejectPermissions(Guid actor,int role,int[] ids)
+            {
+                await using var db=new AuthDbContext(options);
+                try{await Roles(db).ReplacePermissionsGuardedAsync(actor,role,ids,roleGuard,Guid.NewGuid());}
+                catch(Models.Autorization.Internal.ForbiddenException){return;}
+                throw new Exception("Unsafe role permissions admitted.");
+            }
+            await RejectPermissions(user.Id,extraRole.Id,[newPermission.Id]);
+            await RejectPermissions(other.Id,adminRole.Id,[]);
+            await RejectPermissions(other.Id,systemRole.Id,[]);
+            await RejectPermissions(other.Id,hiddenRole.Id,[]);
+            await RejectPermissions(other.Id,extraRole.Id,[permission.Id]);
+            await RejectPermissions(other.Id,extraRole.Id,[restrictedPermission.Id]);
+            await using(var db=new AuthDbContext(options))
+                Require(await Roles(db).ReplacePermissionsGuardedAsync(other.Id,extraRole.Id,[oldPermission.Id],roleGuard,Guid.NewGuid()) is (false,false),"unchanged permissions were mutated");
+            Require((await authority.ReadAsync(roleRealm)) is {Generation:5,EnvelopeSha256:not null},"denied/no-op permissions invalidated checkpoint");
+            // Warm both user caches before the mutation.
+            await using(var db=new AuthDbContext(options))
+            {
+                var access=new Models.Autorization.Services.AccessResolver(db,cache,authOptions);
+                Require((await access.GetUserAccessAsync(user.Id)).PermissionIds.Contains(oldPermission.Id),"first cache fixture");
+                Require((await access.GetUserAccessAsync(third.Id)).PermissionIds.Contains(oldPermission.Id),"second cache fixture");
+            }
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                await using var db=new AuthDbContext(options);
+                var denied=false;
+                try{await Roles(db).ReplacePermissionsGuardedAsync(other.Id,extraRole.Id,[newPermission.Id],roleGuard,permissionOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"permission completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.RolePermissions.AnyAsync(x=>x.RoleId==extraRole.Id&&x.PermissionId==newPermission.Id)&&
+                    !await db.RolePermissions.AnyAsync(x=>x.RoleId==extraRole.Id&&x.PermissionId==oldPermission.Id),"role permission replacement not committed");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.SessionId==pSession||x.SessionId==pSession2)&&
+                    await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"multi-account permission session isolation");
+                var access=new Models.Autorization.Services.AccessResolver(db,cache,authOptions);
+                foreach(var member in new[]{user.Id,third.Id})
+                {
+                    var updated=await access.GetUserAccessAsync(member);
+                    Require(updated.PermissionIds.Contains(newPermission.Id)&&!updated.PermissionIds.Contains(oldPermission.Id),"stale permission cache");
+                }
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==permissionOperation&&x.Kind=="replace-role-permissions"&&x.SessionsRemoved==2),"permission receipt missing");
+                Require(!await writer.AdvanceAsync(roleRealm,6,Hash(newBytes)),"permission mutation allowed premature publication");
+                Require(await new AuthRecoveryMutationGuard(mutator,roleRealm).ReconcileCommittedAsync(db,permissionOperation),"permission reconciliation failed");
+                Require(await writer.AdvanceAsync(roleRealm,6,Hash(newBytes)),"permission reconciliation blocked publication");
+            }
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
