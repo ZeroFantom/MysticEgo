@@ -37,11 +37,11 @@ public sealed class ExecutionAuthorityHost: IExecutionDispatchGate, IAsyncDispos
     public ValueTask DisposeAsync()=>store.DisposeAsync();
 }
 
-[ApiController,Authorize,Models.Commands.SkipTool]
+[ApiController,Authorize]
 [Route("api/v1/execution-authority/installations/{installation:guid}/executions/{execution:guid}")]
 public sealed class ExecutionAuthorityController(NodeOptions node):ControllerBase
 {
-    [HttpPost("consume")]
+    [HttpPost("consume"),Models.Commands.SkipTool]
     [RequestSizeLimit(0)]
     public async Task<IActionResult> Consume(Guid installation,Guid execution,CancellationToken ct)
     {

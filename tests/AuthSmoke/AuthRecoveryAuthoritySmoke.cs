@@ -1326,6 +1326,7 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(await afterCrash.AttestAsync("fixture",AuthRecoveryAuthority.NewChallenge(),signer)==null,"unresolved mutation attested");
         }
         finally{Directory.Delete(dir,true);}
+        await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         Console.WriteLine("Recovery authority smoke passed (independent PostgreSQL CAS, invalidation, restart, fresh signed challenge and realm isolation)");
     }
 }
