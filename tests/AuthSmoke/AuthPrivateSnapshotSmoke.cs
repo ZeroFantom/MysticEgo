@@ -1,0 +1,49 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Models.Autorization.Data;
+using Models.Autorization.Domain.Entities;
+using System.Security.Cryptography;
+
+internal static class AuthPrivateSnapshotSmoke
+{
+    public static async Task Run()
+    {
+        if(OperatingSystem.IsWindows())return;
+        var dir=Directory.CreateTempSubdirectory("auth-snapshot-fixture-").FullName;
+        try
+        {
+            File.SetUnixFileMode(dir,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
+            var path=Path.Combine(dir,"source.db");
+            var options=new DbContextOptionsBuilder<AuthDbContext>().UseSqlite(new SqliteConnectionStringBuilder{
+                DataSource=path,Pooling=false}.ConnectionString).Options;
+            await using(var db=new AuthDbContext(options))
+            {
+                await db.Database.EnsureCreatedAsync();
+                db.Users.Add(new User{Login="fixture",PasswordHash="fixture",IsActive=false});
+                await db.SaveChangesAsync();
+            }
+            File.SetUnixFileMode(path,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+            var before=SHA256.HashData(File.ReadAllBytes(path));
+            var receipt=await AuthPrivateSnapshot.CreateAsync(path,dir);
+            if(!receipt.SchemaCompatible||receipt.RestoreReady||!await AuthPrivateSnapshot.VerifyAsync(receipt))
+                throw new Exception("Private snapshot verification failed.");
+            if(!before.SequenceEqual(SHA256.HashData(File.ReadAllBytes(path))))throw new Exception("Snapshot changed source.");
+            await using(var copy=new AuthDbContext(new DbContextOptionsBuilder<AuthDbContext>().UseSqlite(
+                new SqliteConnectionStringBuilder{DataSource=receipt.SnapshotPath,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ConnectionString).Options))
+                if(await copy.Users.CountAsync()!=1||await copy.Users.AnyAsync(u=>u.IsActive))
+                    throw new Exception("Snapshot lost disabled account.");
+            File.SetUnixFileMode(receipt.SnapshotPath,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.GroupRead);
+            if(await AuthPrivateSnapshot.VerifyAsync(receipt))throw new Exception("Shared snapshot accepted.");
+            File.SetUnixFileMode(receipt.SnapshotPath,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+            await using(var file=File.Open(receipt.SnapshotPath,FileMode.Append))file.WriteByte(0);
+            if(await AuthPrivateSnapshot.VerifyAsync(receipt))throw new Exception("Tampered snapshot accepted.");
+            var publicParent=Directory.CreateDirectory(Path.Combine(dir,"shared")).FullName;
+            File.SetUnixFileMode(publicParent,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute|UnixFileMode.GroupRead);
+            var rejected=false;
+            try{await AuthPrivateSnapshot.CreateAsync(path,publicParent);}catch(InvalidOperationException){rejected=true;}
+            if(!rejected||Directory.EnumerateFileSystemEntries(publicParent).Any())throw new Exception("Shared parent accepted.");
+            Console.WriteLine("Auth private snapshot smoke passed (read-only backup, permissions, checksum, disabled account, tamper rejection)");
+        }
+        finally{Directory.Delete(dir,true);}
+    }
+}
