@@ -33,7 +33,7 @@ public static class DeviceTokenState
                 ?Array.Empty<SecurityKey>():resolver(raw,securityToken,kid,p);
             var principal=new JwtSecurityTokenHandler{MapInboundClaims=false}.ValidateToken(token,parameters,out var validated);
             if(validated is not JwtSecurityToken jwt||jwt.Audiences.Count()!=1||
-                jwt.Audiences.Single()!=trust.Audience)return false;
+                jwt.Audiences.Single()!=trust.Audience||jwt.ValidTo<=DateTime.UtcNow)return false;
             string? One(string type)
             {
                 var values=principal.FindAll(type).ToArray();
