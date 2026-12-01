@@ -391,17 +391,13 @@ namespace Models.Commands.SignalR.Clients
                 nameof(IAgentClient.ExecuteCommand),
                 request=>HandleExecuteCommandAsync(request,conn,epoch));
 
-            conn.On<Guid>(nameof(IAgentClient.CancelExecution), executionId=>
+            conn.On<Guid>(nameof(IAgentClient.CancelExecution), async executionId=>
             {
-                if(ReferenceEquals(Connection,conn)&&conn.State==HubConnectionState.Connected)
-                    epoch.Cancel(executionId);
+                await ConfirmCancellationAsync(executionId,conn,epoch).ConfigureAwait(false);
             });
 
             conn.On<Guid,ExecutionCancellationReceipt>(
-                nameof(IAgentClient.CancelExecutionConfirmed),executionId=>Task.FromResult(
-                    ReferenceEquals(Connection,conn)&&conn.State==HubConnectionState.Connected
-                        ?epoch.RequestCancellation(executionId)
-                        :new ExecutionCancellationReceipt(executionId,ExecutionCancellationState.Unavailable)));
+                nameof(IAgentClient.CancelExecutionConfirmed),executionId=>ConfirmCancellationAsync(executionId,conn,epoch));
 
             conn.On(nameof(IAgentClient.RequestCapabilities),
                 HandleRequestCapabilitiesAsync);
@@ -409,6 +405,24 @@ namespace Models.Commands.SignalR.Clients
             conn.On<ConfigurationUpdate>(
                 nameof(IAgentClient.UpdateConfiguration),
                 HandleUpdateConfigurationAsync);
+        }
+
+        private async Task<ExecutionCancellationReceipt> ConfirmCancellationAsync(Guid id,HubConnection conn,AgentExecutionEpoch epoch)
+        {
+            if(!ReferenceEquals(Connection,conn)||conn.State!=HubConnectionState.Connected)
+                return new(id,ExecutionCancellationState.Unavailable);
+            var receipt=epoch.RequestCancellation(id);
+            if(Options.ExecutionReplayLedger is IExecutionLifecycleLedger ledger &&
+                receipt.State is ExecutionCancellationState.Requested or ExecutionCancellationState.StartBlocked)
+            {
+                try{await ledger.RecordCancellationAsync(id,receipt.State==ExecutionCancellationState.Requested,CancellationToken.None).ConfigureAwait(false);}
+                catch(Exception)
+                {
+                    _logger.LogWarning("command.cancellation-ledger.unavailable");
+                    return new(id,ExecutionCancellationState.Unavailable);
+                }
+            }
+            return receipt;
         }
 
         // ── ExecuteCommand + Progress ────────────────────────
@@ -468,9 +482,27 @@ namespace Models.Commands.SignalR.Clients
                 }
                 cts.Token.ThrowIfCancellationRequested();
 
-                var result = await _invoker
-                    .InvokeAsync(context, cts.Token)
-                    .ConfigureAwait(false);
+                var lifecycle=Options.ExecutionReplayLedger as IExecutionLifecycleLedger;
+                if(lifecycle is not null&&!await lifecycle.TryStartAsync(request.ExecutionId,cts.Token).ConfigureAwait(false))
+                    return CommandExecutionResult.Fail(request.ExecutionId,request.CommandId,
+                        "execution_start_blocked","Durable start denied.",TimeSpan.Zero);
+                CommandResult result;
+                try
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    result = await _invoker.InvokeAsync(context,cts.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    if(lifecycle is not null)
+                        await lifecycle.RecordOutcomeAsync(request.ExecutionId,ExecutionLedgerOutcome.Unknown,CancellationToken.None).ConfigureAwait(false);
+                    throw;
+                }
+                if(lifecycle is not null)
+                    await lifecycle.RecordOutcomeAsync(request.ExecutionId,
+                        cts.IsCancellationRequested?ExecutionLedgerOutcome.ReturnedAfterCancellation:
+                        result.Success?ExecutionLedgerOutcome.ReturnedSuccess:ExecutionLedgerOutcome.ReturnedFailure,
+                        CancellationToken.None).ConfigureAwait(false);
 
                 sw.Stop();
 

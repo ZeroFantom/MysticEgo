@@ -7,3 +7,12 @@ public interface IExecutionReplayLedger
 {
     Task<bool> TryReserveAsync(Guid executionId,CancellationToken ct);
 }
+
+public enum ExecutionLedgerOutcome { ReturnedSuccess, ReturnedFailure, ReturnedAfterCancellation, Unknown }
+
+public interface IExecutionLifecycleLedger:IExecutionReplayLedger
+{
+    Task<bool> TryStartAsync(Guid executionId,CancellationToken ct);
+    Task RecordOutcomeAsync(Guid executionId,ExecutionLedgerOutcome outcome,CancellationToken ct);
+    Task RecordCancellationAsync(Guid executionId,bool activeLease,CancellationToken ct);
+}

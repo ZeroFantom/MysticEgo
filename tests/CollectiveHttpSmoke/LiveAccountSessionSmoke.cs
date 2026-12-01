@@ -156,6 +156,27 @@ internal static class LiveAccountSessionSmoke
                 Task.Run(()=>two.TryReserveAsync(execution,default)));
             if(results.Count(x=>x)!=1)throw new Exception("Duplicate durable reservation");
             var reopened=new SqliteExecutionReplayLedger(ledgerPath);
+            var blocked=Guid.NewGuid();
+            await reopened.RecordCancellationAsync(blocked,false,default);
+            if(await one.TryReserveAsync(blocked,default)||await two.TryStartAsync(blocked,default))
+                throw new Exception("Durable early cancellation did not block start");
+            var running=Guid.NewGuid();
+            if(!await one.TryReserveAsync(running,default)||!await one.TryStartAsync(running,default)||
+                await two.TryStartAsync(running,default))
+                throw new Exception("Durable lifecycle start was not single-use");
+            await two.RecordCancellationAsync(running,true,default);
+            await one.RecordOutcomeAsync(running,Models.Commands.SignalR.Clients.ExecutionLedgerOutcome.ReturnedAfterCancellation,default);
+            if(await reopened.TryReserveAsync(running,default)||await reopened.TryStartAsync(running,default))
+                throw new Exception("Terminal execution was replayed");
+            using(var inspect=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+ledgerPath))
+            {
+                inspect.Open();
+                using var query=inspect.CreateCommand();
+                query.CommandText="SELECT state||':'||cancel_requested FROM execution_reservations WHERE execution_id=$id";
+                query.Parameters.AddWithValue("$id",running.ToString("D"));
+                if((string?)query.ExecuteScalar()!="returned_after_cancellation:1")
+                    throw new Exception("Durable cancellation/outcome missing");
+            }
             if(await reopened.TryReserveAsync(execution,default)||
                 !await reopened.TryReserveAsync(Guid.NewGuid(),default))
                 throw new Exception("Durable reservation did not survive reopen");
