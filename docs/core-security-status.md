@@ -20,7 +20,7 @@
 - [x] ~~Пилот отзыва обычной назначенной роли.~~ [Auth CI 4/4 на 8ddfeca](https://github.com/ZeroFantom/MysticEgo/actions/runs/46563526537). Не production.
 - [x] ~~Пилот назначения обычной роли.~~ [Auth CI 4/4 на 5f78883](https://github.com/ZeroFantom/MysticEgo/actions/runs/46564840906). Не production.
 - [x] ~~Пилот изменения разрешений обычной роли.~~ [Auth CI 4/4 на 5a6fec2](https://github.com/ZeroFantom/MysticEgo/actions/runs/46565696714). Не production.
-- [ ] Пилоты изменения определения и удаления обычной роли: добавлены, CI ожидается.
+- [x] ~~Пилоты изменения определения и удаления обычной роли.~~ [Auth CI 4/4 на 37ff086](https://github.com/ZeroFantom/MysticEgo/actions/runs/46566363281). Не production.
 - [ ] Пилот создания обычной неназначенной роли с начальным набором разрешений: код и тесты добавлены, CI ожидается.
 - [ ] MFA/Passkey/DarkIdentity и workload/device grants — guarded mutation coverage. Проверить конкуренцию старых путей, distributed permissions, JWT и действующие соединения.
 - [ ] Надёжное доказательство исходной live Auth DB, one-use challenge, защищённый транспорт независимого Authority, writer-fenced publication, безопасная сверка неопределённых результатов, retention.
