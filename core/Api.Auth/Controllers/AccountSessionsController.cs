@@ -60,6 +60,14 @@ public sealed class AccountSessionsController(AuthDbContext db) : BaseApiControl
         if(!ValidAccount)return Unauthorized();
         if(id==SessionId)return Conflict(new {code="use_logout_for_current_session"});
         var uid=CurrentUserId!.Value;
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                if(id==Guid.Empty)return BadRequest();
+                var result=await guard.RevokeSessionAsync(sp.GetRequiredService<AuthDbContext>(),uid,id,operation,token);
+                return !result.AuthorityConfirmed?GuardedAccountMutations.Unconfirmed():
+                    result.SessionsRemoved==0?NotFound():Ok(new {revoked=result.SessionsRemoved});
+            },ct);
         var count=await db.RefreshTokens.Where(x=>x.UserId==uid&&x.SessionId==id).ExecuteDeleteAsync(ct);
         return count==0?NotFound():Ok(new {revoked=count});
     }
@@ -69,6 +77,12 @@ public sealed class AccountSessionsController(AuthDbContext db) : BaseApiControl
     {
         if(!ValidAccount)return Unauthorized();
         var uid=CurrentUserId!.Value;var sid=SessionId!.Value;
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await guard.RevokeOtherSessionsAsync(sp.GetRequiredService<AuthDbContext>(),uid,sid,operation,token);
+                return result.AuthorityConfirmed?Ok(new {revoked=result.SessionsRemoved}):GuardedAccountMutations.Unconfirmed();
+            },ct);
         var count=await db.RefreshTokens.Where(x=>x.UserId==uid&&(x.SessionId==null||x.SessionId!=sid)).ExecuteDeleteAsync(ct);
         return Ok(new {revoked=count});
     }

@@ -279,6 +279,27 @@ public sealed class AuthService : IAuthService
         return removed==1;
     }
 
+    public async Task<bool> LogoutGuardedAsync(string refreshToken,AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct)
+    {
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if(!ValidRefreshInput(refreshToken))return false;
+        var hash=HashRefreshToken(refreshToken);
+        var owner=await _db.RefreshTokens.AsNoTracking().Where(t=>t.Token==hash)
+            .Select(t=>(Guid?)t.UserId).SingleOrDefaultAsync(ct);
+        if(owner is null)return false;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return false;
+        var target=_db.RefreshTokens.Where(t=>t.Token==hash&&t.UserId==owner.Value);
+        if(!await target.AnyAsync(ct))return false;
+        if(!await guard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery admission denied.");
+        var removed=await target.ExecuteDeleteAsync(ct);
+        guard.RecordCommittedMutation(_db,operation,"logout-refresh",removed);
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        if(!await guard.CompleteAsync(operation,ct))throw new InvalidOperationException("Logout confirmation unresolved.");
+        return removed==1;
+    }
+
     public async Task<int> RevokeAllAsync(Guid userId, CancellationToken ct)
     {
         await using var tx=await _db.Database.BeginTransactionAsync(ct);

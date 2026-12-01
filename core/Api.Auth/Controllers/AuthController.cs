@@ -84,6 +84,12 @@ public sealed class AuthController : BaseApiController
     public async Task<IActionResult> Logout(
         [FromBody] RefreshRequest req, CancellationToken ct)
     {
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunCredentialAsync(async (sp,guard,operation,token)=>
+            {
+                await sp.GetRequiredService<AuthService>().LogoutGuardedAsync(req.RefreshToken,guard,operation,token);
+                return Ok(new SimpleResult {Success=true});
+            },ct);
         await _auth.LogoutAsync(req.RefreshToken, ct);
         return Ok(new SimpleResult { Success = true });
     }
@@ -98,6 +104,12 @@ public sealed class AuthController : BaseApiController
         if (CurrentUserId is not Guid uid)
             return ApiError(401, "unauthorized", "Не авторизован.");
 
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await guard.RevokeAllSessionsAsync(sp.GetRequiredService<Models.Autorization.Data.AuthDbContext>(),uid,operation,token);
+                return result.AuthorityConfirmed?Ok(new {success=true,revoked=result.SessionsRemoved}):GuardedAccountMutations.Unconfirmed();
+            },ct);
         var count = await _auth.RevokeAllAsync(uid, ct);
         return Ok(new { success = true, revoked = count });
     }

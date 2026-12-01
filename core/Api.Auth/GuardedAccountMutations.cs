@@ -11,6 +11,7 @@ namespace Api.Auth;
 /// Database credentials are confined to the Auth host, with mutation-only capability.</summary>
 public sealed class GuardedAccountMutations(NpgsqlDataSource authority,string realm,IServiceScopeFactory scopes):IAsyncDisposable
 {
+    public string Realm=>realm;
     public ValueTask DisposeAsync()=>authority.DisposeAsync();
     public static void Register(IServiceCollection services,IConfiguration configuration)
     {
@@ -34,6 +35,13 @@ public sealed class GuardedAccountMutations(NpgsqlDataSource authority,string re
         await using(var check=scopes.CreateAsyncScope())
             if(!await AccountSessionState.IsActiveAsync(check.ServiceProvider.GetRequiredService<AuthDbContext>(),caller,DateTime.UtcNow,ct))
                 return new UnauthorizedResult();
+        return await RunCredentialAsync(mutate,ct);
+    }
+    // Only for the existing refresh-token logout route: the token itself must be
+    // validated and bound to the exact row by the trusted AuthService.
+    internal async Task<IActionResult> RunCredentialAsync(
+        Func<IServiceProvider,AuthRecoveryMutationGuard,Guid,CancellationToken,Task<IActionResult>> mutate,CancellationToken ct)
+    {
         await using var scope=scopes.CreateAsyncScope();
         try{return await mutate(scope.ServiceProvider,new AuthRecoveryMutationGuard(authority,realm),Guid.NewGuid(),ct);}
         catch(NpgsqlException){return Unconfirmed();}

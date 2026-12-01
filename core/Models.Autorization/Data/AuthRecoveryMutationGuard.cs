@@ -43,7 +43,13 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
     public Task<Outcome> RevokeAllSessionsAsync(AuthDbContext db,Guid owner,Guid operation,CancellationToken ct=default)=>
         RevokeAsync(db,owner,null,operation,ct);
 
-    private async Task<Outcome> RevokeAsync(AuthDbContext db,Guid owner,Guid? session,Guid operation,CancellationToken ct)
+    public Task<Outcome> RevokeOtherSessionsAsync(AuthDbContext db,Guid owner,Guid current,Guid operation,CancellationToken ct=default)
+    {
+        if(current==Guid.Empty)throw new InvalidOperationException("Current session required.");
+        return RevokeAsync(db,owner,null,operation,ct,current);
+    }
+
+    private async Task<Outcome> RevokeAsync(AuthDbContext db,Guid owner,Guid? session,Guid operation,CancellationToken ct,Guid? preserve=null)
     {
         RequireClean(db);
         if(owner==Guid.Empty)throw new InvalidOperationException("Owner required.");
@@ -58,9 +64,10 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
             {
                 var query=db.RefreshTokens.Where(x=>x.UserId==owner);
                 if(session.HasValue)query=query.Where(x=>x.SessionId==session.Value);
+                if(preserve.HasValue)query=query.Where(x=>x.SessionId==null||x.SessionId!=preserve.Value);
                 removed=await query.ExecuteDeleteAsync(ct);
             }
-            RecordCommittedMutation(db, operation, session.HasValue ? "revoke-session" : "revoke-all-sessions", removed);
+            RecordCommittedMutation(db, operation, preserve.HasValue ? "revoke-other-sessions" : session.HasValue ? "revoke-session" : "revoke-all-sessions", removed);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
@@ -124,7 +131,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
         var receipt=await liveAuth.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
         if(receipt is null||receipt.SessionsRemoved<0||
-            receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or PasswordChange or AdministratorPasswordReset
+            receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or "revoke-other-sessions" or "logout-refresh" or PasswordChange or AdministratorPasswordReset
                 or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation or TotpActivation or TotpRetirement or TotpRecovery or PasskeyRegistration or PasskeyRetirement or RootProvisioning or RootReplacement or RootRevocation or WorkloadRevision or ManagedIdentityProvision or ManagedIdentityRevoke or DeviceGrantRevoke or DeviceScopeWithdraw or DeviceGrantApprove))return false;
         return await CompleteAsync(operation,ct);
     }
