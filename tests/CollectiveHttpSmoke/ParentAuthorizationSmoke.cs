@@ -43,20 +43,20 @@ internal static class ParentAuthorizationSmoke
         var boundary=new ParentAuthorization(provider.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>());
         var auth=new Auth(id);
         using var http=new HttpClient(auth);
-        string Token(string kind="global",string use="device",string audience="fixture",bool duplicate=false)
+        string Token(string kind="global",string use="device",string audience="fixture",bool duplicate=false,DateTime? expires=null)
         {
             var claims=new List<Claim>{new("sub",id.ToString("D")),new(ClaimTypes.NameIdentifier,id.ToString("D")),
                 new("identity_id",id.ToString("D")),new("identity_kind",kind),new(ClaimTypes.Role,kind),new("token_use",use)};
             if(duplicate)claims.Add(new("identity_id",id.ToString("D")));
             return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("fixture",audience,claims,
-                expires:DateTime.UtcNow.AddMinutes(5),signingCredentials:new SigningCredentials(key,SecurityAlgorithms.RsaSha256)));
+                expires:expires??DateTime.UtcNow.AddMinutes(5),signingCredentials:new SigningCredentials(key,SecurityAlgorithms.RsaSha256)));
         }
         var headers=new HeaderDictionary();
         headers["Authorization"]="Bearer unrelated-account-token";
         async Task<ParentAuthorization.Decision> Check()=>await boundary.CheckRequiredAsync(headers,http,"https://auth.fixture.invalid",default);
         void Require(bool ok,string detail){if(!ok)throw new Exception("Parent boundary: "+detail);}
         Require(await Check() is {Status:LiveSessionResult.Active,Identity:null}&&auth.Calls==0,"absent header");
-        foreach(var invalid in new[]{"",Token("agent"),Token(use:"account"),Token(audience:"wrong"),Token(duplicate:true),"bad.token"})
+        foreach(var invalid in new[]{"",Token("agent"),Token(use:"account"),Token(audience:"wrong"),Token(duplicate:true),Token(expires:DateTime.UtcNow.AddSeconds(-30)),"bad.token"})
         {
             headers[ParentAuthorization.Header]=invalid;
             Require(await Check() is {Status:LiveSessionResult.Rejected,Identity:null}&&auth.Calls==0,"malformed credential forwarded");

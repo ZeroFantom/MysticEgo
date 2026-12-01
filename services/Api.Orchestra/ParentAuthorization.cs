@@ -35,7 +35,7 @@ public sealed class ParentAuthorization(IOptionsMonitor<JwtBearerOptions> option
         if(supplied.Count!=1||supplied[0] is not {Length:>0 and <=8192} token||
             token.Any(c=>!(char.IsAsciiLetterOrDigit(c)||c is '-' or '_' or '.')))
             return new(LiveSessionResult.Rejected,null,null);
-        Guid identity;string kind;
+        Guid identity;string kind;DateTime expiresAt;
         try
         {
             var trust=options.Get(JwtBearerDefaults.AuthenticationScheme).TokenValidationParameters.Clone();
@@ -57,14 +57,14 @@ public sealed class ParentAuthorization(IOptionsMonitor<JwtBearerOptions> option
                 return values.Length==1?values[0].Value:null;
             }
             var id=One("identity_id");var role=One("identity_kind");
-            if(validated is not JwtSecurityToken jwt||jwt.Audiences.Count()!=1||
+            if(validated is not JwtSecurityToken jwt||jwt.Audiences.Count()!=1||jwt.ValidTo<=DateTime.UtcNow||
                 One("token_use")!="device"||role is not ("local" or "global")||
                 !Guid.TryParseExact(id,"D",out identity)||identity==Guid.Empty||id!=identity.ToString("D")||
                 One("sub")!=id||One(ClaimTypes.NameIdentifier)!=id||One(ClaimTypes.Role)!=role||
                 parsed.HasClaim(x=>x.Type is "role" or "roles" or "role_code" or "permission" or "scope" or
                     "mystic_session" or "workload_key_id" or "workload_key_revision"))
                 return new(LiveSessionResult.Rejected,null,null);
-            kind=role;
+            kind=role;expiresAt=jwt.ValidTo;
         }
         catch(Exception ex) when(ex is SecurityTokenException or ArgumentException)
         {return new(LiveSessionResult.Rejected,null,null);}
@@ -73,6 +73,8 @@ public sealed class ParentAuthorization(IOptionsMonitor<JwtBearerOptions> option
         try
         {
             var result=await new LiveDeviceValidation(http,authUrl).CheckAsync(identity,kind,"Bearer "+token,ct);
+            if(result==LiveSessionResult.Active&&expiresAt<=DateTime.UtcNow)
+                return new(LiveSessionResult.Rejected,null,null);
             return result==LiveSessionResult.Active?new(result,identity,kind):new(result,null,null);
         }
         catch(InvalidOperationException){return new(LiveSessionResult.Unavailable,null,null);}
