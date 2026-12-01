@@ -166,6 +166,8 @@ public static class Program
             // Explicit provisioning flag; ordinary replicas must not mutate key revisions at startup.
             if(app.Configuration.GetValue<bool>("Authorization:WorkloadTrust:ApplyKeyRevisions"))
             {
+                if(app.Configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations"))
+                    throw new InvalidOperationException("Legacy startup workload revision provisioning is disabled with guarded mutations. Use a separately authorized guarded offline operation.");
                 await using var scope=app.Services.CreateAsyncScope();
                 await trust.ApplyKeyRevisionsAsync(scope.ServiceProvider.GetRequiredService<Models.Autorization.Data.AuthDbContext>(),default);
                 app.Logger.LogInformation("auth.workload.key-revisions.applied");

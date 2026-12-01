@@ -47,6 +47,18 @@ public sealed class GuardedAccountMutations(NpgsqlDataSource authority,string re
         catch(NpgsqlException){return Unconfirmed();}
         catch(InvalidOperationException){return Unconfirmed();}
     }
+    public async Task<IResult> RunMinimalAsync(ClaimsPrincipal caller,
+        Func<IServiceProvider,AuthRecoveryMutationGuard,Guid,CancellationToken,Task<IResult>> mutate,CancellationToken ct)
+    {
+        await using(var check=scopes.CreateAsyncScope())
+            if(!await AccountSessionState.IsActiveAsync(check.ServiceProvider.GetRequiredService<AuthDbContext>(),caller,DateTime.UtcNow,ct))
+                return Results.Unauthorized();
+        await using var scope=scopes.CreateAsyncScope();
+        try{return await mutate(scope.ServiceProvider,new AuthRecoveryMutationGuard(authority,realm),Guid.NewGuid(),ct);}
+        catch(NpgsqlException){return Results.StatusCode(503);}
+        catch(InvalidOperationException){return Results.StatusCode(503);}
+    }
+
     public static IActionResult Unconfirmed()=>new ObjectResult(new {code="recovery_authority_unconfirmed",message="Mutation outcome unconfirmed; verify current state before retrying."}){StatusCode=503};
     public static IActionResult Result(bool changed,bool confirmed)=>!changed?new NotFoundResult():
         !confirmed?Unconfirmed():new OkObjectResult(new {success=true});

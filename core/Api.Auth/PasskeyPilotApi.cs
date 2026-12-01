@@ -88,6 +88,15 @@ public static class PasskeyPilotApi
             var account=await Account(c,db,ct);
             if(account is not {} a)return Results.Unauthorized();
             if(request.Attestation.ValueKind!=JsonValueKind.Object)return Results.BadRequest();
+            if(c.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            {
+                if(guarded.Realm!=realm)return Results.StatusCode(503);
+                return await guarded.RunMinimalAsync(c.User,async (sp,guard,operation,token)=>
+                    await new PasskeyLedger(sp.GetRequiredService<AuthDbContext>(),sp.GetRequiredService<IPasswordHasher>(),realm,origin)
+                        .CompleteRegistrationGuardedAsync(a.Owner,a.Session,request.Challenge,request.Password,
+                            request.Attestation.GetRawText(),DateTimeOffset.UtcNow,guard,token)
+                        ?Results.NoContent():Results.Unauthorized(),ct);
+            }
             return await new PasskeyLedger(db,hasher,realm,origin).CompleteAsync(a.Owner,a.Session,request.Challenge,
                 request.Password,true,request.Attestation.GetRawText(),DateTimeOffset.UtcNow,ct)?Results.NoContent():Results.Unauthorized();
         }).RequireAuthorization().RequireRateLimiting("auth-sensitive").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(73728));
@@ -97,6 +106,15 @@ public static class PasskeyPilotApi
             if(!Local(c))return (IResult)Results.NotFound();
             var account=await Account(c,db,ct);
             if(account is not {} a)return Results.Unauthorized();
+            if(c.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            {
+                if(guarded.Realm!=realm)return Results.StatusCode(503);
+                return await guarded.RunMinimalAsync(c.User,async (sp,guard,operation,token)=>
+                    await new PasskeyLedger(sp.GetRequiredService<AuthDbContext>(),sp.GetRequiredService<IPasswordHasher>(),realm,origin)
+                        .RevokeGuardedAsync(a.Owner,a.Session,request.Password,request.CredentialHash,
+                            protection,request.Code,DateTimeOffset.UtcNow,guard,operation,token)
+                        ?Results.NoContent():Results.Unauthorized(),ct);
+            }
             return await new PasskeyLedger(db,hasher,realm,origin).RevokeAsync(a.Owner,a.Session,request.Password,
                 request.CredentialHash,protection,request.Code,DateTimeOffset.UtcNow,ct)?Results.NoContent():Results.Unauthorized();
         }).RequireAuthorization().RequireRateLimiting("auth-sensitive").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
