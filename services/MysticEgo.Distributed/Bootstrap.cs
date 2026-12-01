@@ -56,6 +56,10 @@ public static class Bootstrap
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
         builder.Services.AddOptionalServices();
         builder.Services.AddSingleton<IdentityTokenSource>();
+        if(builder.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation")&&
+            kind is NodeKind.Global or NodeKind.Local &&
+            (!opt.Managed||!builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission")))
+            throw new InvalidOperationException("Live device validation on managed peer hosts requires scoped connection admission.");
         if(opt.RequireFreshPeerAdmission&&(!opt.Managed||!builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission")))
             throw new InvalidOperationException("Fresh peer admission requires managed scoped peer mode.");
         ScopedPeerAdmissionClient.Register(builder.Services,builder.Configuration);
@@ -117,7 +121,8 @@ public static class Bootstrap
         if(hub)app.MapHub<ClusterAgentHub>("/hub/agents",options=>
         {
             // Existing device connections cannot survive token expiry in scoped mode.
-            options.CloseOnAuthenticationExpiration=app.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission");
+            options.CloseOnAuthenticationExpiration=app.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission")||
+                app.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation");
         }).RequireAuthorization("device-agent");
     }
 }
