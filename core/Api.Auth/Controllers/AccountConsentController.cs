@@ -52,10 +52,14 @@ namespace Api.Auth.Controllers
             if(docs is null)return StatusCode(503);
             if(input.TermsVersion!=docs.Terms.Version||input.PrivacyVersion!=docs.Privacy.Version||input.LicenseVersion!=docs.License.Version||
                 input.PermissionPolicyVersion!=AccountConsentPolicy.Version||!AccountConsentPolicy.Valid(input.EnabledScopes))return BadRequest(new{code="invalid_consent"});
-            // Consent review is another writer of device grants. Until it has a
-            // guarded atomic implementation, refuse it rather than bypass recovery.
-            if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is not null)
-                return StatusCode(503,new {code="guarded_consent_review_unavailable"});
+            if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            {
+                if(!Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var session))return Unauthorized();
+                return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+                    await new Models.Autorization.Services.GuardedConsentReview(sp.GetRequiredService<AuthDbContext>())
+                        .ApplyAsync(uid,session,docs.Terms.Version,docs.Privacy.Version,docs.License.Version,
+                            AccountConsentPolicy.Version,input.EnabledScopes,guard,operation,token)?NoContent():Unauthorized(),ct);
+            }
             var now=DateTime.UtcNow;
             var acceptance=await db.AuditRegistrationAcceptances.SingleOrDefaultAsync(x=>x.UserId==uid,ct);
             if(acceptance is null){acceptance=new(){UserId=uid,TermsVersion=docs.Terms.Version,PrivacyVersion=docs.Privacy.Version,AcceptedUtc=now};db.Add(acceptance);}

@@ -51,6 +51,8 @@ public sealed class PhoneLinkController(AuthDbContext db,IPasswordHasher passwor
         if(!Origin())return StatusCode(403);
         if(!verification.Enabled)return NotFound();
         var actor=await Account(input.Password,true,ct);if(actor is null)return Unauthorized();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is not null)
+            return StatusCode(503,new {code="guarded_phone_link_unavailable"});
         var subject=await verification.Confirm(actor.Value.User,actor.Value.Session,input.ChallengeId,input.Code,ct);
         if(subject is null)return BadRequest(new{error="Verification unsuccessful or expired"});
         await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,ct);
@@ -69,6 +71,13 @@ public sealed class PhoneLinkController(AuthDbContext db,IPasswordHasher passwor
         var actor=await Account(null,false,ct);if(actor is null)return Unauthorized();
         var subject=await Linked(actor.Value.User).AsNoTracking().Select(x=>x.Subject).SingleOrDefaultAsync(ct);
         if(subject is null)return NotFound();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await new ExternalIdentityRevocation(sp.GetRequiredService<AuthDbContext>(),sp.GetRequiredService<IPasswordHasher>(),TimeProvider.System)
+                    .UnlinkGuardedAsync(actor.Value.User,actor.Value.Session,new("phone",PhoneVerification.Realm,subject),input.Password,guard,operation,token);
+                return result is null?Conflict():Ok(new {reauthenticate=true,revokedSessions=result.RevokedSessions});
+            },ct);
         var result=await new ExternalIdentityRevocation(db,passwords,TimeProvider.System).Unlink(actor.Value.User,actor.Value.Session,new("phone",PhoneVerification.Realm,subject),input.Password,ct);
         return result is null?Conflict():Ok(new{reauthenticate=true,revokedSessions=result.RevokedSessions});
     }
