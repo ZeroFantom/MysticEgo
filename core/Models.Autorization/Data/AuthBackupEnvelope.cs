@@ -77,7 +77,7 @@ public static class AuthBackupEnvelope
     /// <remarks>Input snapshot and ring must be from the same stopped Auth deployment.
     /// Caller supplies a separately provisioned random 256-bit backup key, not a password.
     /// Trusted private storage and no concurrent filesystem writers required.</remarks>
-    public static async Task SealAsync(AuthPrivateSnapshot.Receipt snapshot,string ringPath,string privateParent,
+    public static async Task<string> SealAsync(AuthPrivateSnapshot.Receipt snapshot,string ringPath,string privateParent,
         string realm,byte[] key,CancellationToken ct=default)
     {
         ValidateContext(realm,key);Private(privateParent,true);Private(ringPath,true);
@@ -109,7 +109,9 @@ public static class AuthBackupEnvelope
             using(var aes=new AesGcm(key,16))
                 aes.Encrypt(nonce,plain,envelope.AsSpan(Magic.Length+28),envelope.AsSpan(Magic.Length+12,16),Associated(realm));
             Directory.CreateDirectory(directory,DirMode);created=true;Private(directory,true);
-            await Write(Path.Combine(directory,"auth.backup"),envelope,ct);
+            var output=Path.Combine(directory,"auth.backup");
+            await Write(output,envelope,ct);
+            return output;
         }
         catch{if(created)try{Directory.Delete(directory,true);}catch{}throw;}
         finally

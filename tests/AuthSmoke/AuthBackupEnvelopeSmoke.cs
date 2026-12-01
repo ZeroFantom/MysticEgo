@@ -56,8 +56,9 @@ internal static class AuthBackupEnvelopeSmoke
             }
             File.SetUnixFileMode(dbPath,fileMode);
             var snapshot=await AuthPrivateSnapshot.CreateAsync(dbPath,root);
-            await AuthBackupEnvelope.SealAsync(snapshot,ring,root,"fixture",key);
-            var envelope=Directory.GetFiles(Directory.GetDirectories(root,"auth-sealed-*").Single()).Single();
+            var envelope=await AuthBackupEnvelope.SealAsync(snapshot,ring,root,"fixture",key);
+            if(!File.Exists(envelope)||File.GetUnixFileMode(envelope)!=fileMode)
+                throw new Exception("Sealed backup not private.");
             var restored=await AuthBackupEnvelope.RestoreQuarantineAsync(envelope,root,"fixture",key);
             if(restored.ActivationAllowed||Directory.GetFiles(restored.Directory).Length!=1)
                 throw new Exception("Quarantine leaked custody material or allowed activation.");
