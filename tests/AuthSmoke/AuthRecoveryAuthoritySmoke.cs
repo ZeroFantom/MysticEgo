@@ -765,6 +765,101 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(await writer.AdvanceAsync(pkRealm,4,Hash(newBytes)),"retirement reconciliation blocked publication");
             }
 
+            // Guarded root provisioning, replacement and revocation: independent authority and synthetic possession.
+            const string rootRealm="root-guard-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('root-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(rootRealm,0,Hash(oldBytes)),"root checkpoint setup");
+            var rootGuard=new AuthRecoveryMutationGuard(mutator,rootRealm);
+            var rootUser=new User{Login="guarded-root-user",PasswordHash=hasher.Hash("synthetic-root-password")};
+            var rootNow=DateTimeOffset.UtcNow;
+            using var rootSigner=RSA.Create(2048);
+            using var rootA=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var rootB=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var rootC=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            string RootPub(ECDsa k)=>Convert.ToBase64String(k.ExportSubjectPublicKeyInfo());
+            string RootSign(ECDsa k,byte[] payload)=>Convert.ToBase64String(k.SignData(payload,HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+            string RootApprove(byte[] payload)=>Convert.ToBase64String(rootSigner.SignData(payload,HashAlgorithmName.SHA256,RSASignaturePadding.Pss));
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Users.Add(rootUser);
+                db.RefreshTokens.Add(new RefreshToken{UserId=rootUser.Id,SessionId=Guid.NewGuid(),Token="root-guard-initial",ExpiresAt=rootNow.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            var rootGrant=new Models.Autorization.Services.DarkIdentityRootProvisioning.Grant(Guid.NewGuid(),rootUser.Id,rootRealm,
+                RootPub(rootA),RootPub(rootB),rootNow.ToUnixTimeSeconds(),rootNow.ToUnixTimeSeconds()+300);
+            var rootApproval=RootApprove(Models.Autorization.Services.DarkIdentityRootProvisioning.Payload(rootGrant));
+            var proofA=RootSign(rootA,Models.Autorization.Services.DarkIdentityRootProvisioning.Possession(rootGrant,"mobile"));
+            var proofB=RootSign(rootB,Models.Autorization.Services.DarkIdentityRootProvisioning.Possession(rootGrant,"darkcard"));
+            async Task<bool> ProvisionRoot(string proof)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DarkIdentityRootProvisioning(db,rootSigner)
+                    .ProvisionGuardedAsync(rootGrant,rootApproval,proof,proofB,rootRealm,rootNow,rootGuard);
+            }
+            Require(!await ProvisionRoot("invalid"),"invalid root possession accepted");
+            Require((await authority.ReadAsync(rootRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid root proof invalidated checkpoint");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await ProvisionRoot(proofA);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"root provisioning admission failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+                Require(!await db.Set<DarkIdentityRootKey>().AnyAsync(x=>x.UserId==rootUser.Id),"denied admission created roots");
+            Require(await ProvisionRoot(proofA),"guarded root provisioning failed");
+            Require(!await ProvisionRoot(proofA),"root provisioning replay accepted");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<DarkIdentityRootKey>().CountAsync(x=>x.UserId==rootUser.Id)==2,"root pair missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==rootGrant.Id&&x.Kind=="provision-root"&&x.SessionsRemoved==1),"root provisioning receipt missing");
+                Require(await writer.AdvanceAsync(rootRealm,2,Hash(newBytes)),"root provisioning blocked publication");
+            }
+            Models.Autorization.Security.DarkIdentityProof.CanonicalKey(RootPub(rootA),out var rootAFp);
+            Models.Autorization.Security.DarkIdentityProof.CanonicalKey(RootPub(rootB),out var rootBFp);
+            Models.Autorization.Security.DarkIdentityProof.CanonicalKey(RootPub(rootC),out var rootCFp);
+            var rootChange=new Models.Autorization.Services.DarkIdentityRootLifecycle.Change(Guid.NewGuid(),rootUser.Id,rootRealm,"replace","mobile",
+                rootGrant.Id,rootAFp,false,rootGrant.Id,rootBFp,RootPub(rootC),rootNow.ToUnixTimeSeconds(),rootNow.ToUnixTimeSeconds()+120);
+            async Task<bool> ChangeRoot(Models.Autorization.Services.DarkIdentityRootLifecycle.Change change,ECDsa survivor,ECDsa? replacement)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DarkIdentityRootLifecycle(db,rootSigner,rootRealm)
+                    .ApplyGuardedAsync(change,RootApprove(Models.Autorization.Services.DarkIdentityRootLifecycle.Payload(change)),
+                    RootSign(survivor,Models.Autorization.Services.DarkIdentityRootLifecycle.Proof(change,"surviving-root")),
+                    replacement is null?null:RootSign(replacement,Models.Autorization.Services.DarkIdentityRootLifecycle.Proof(change,"replacement-root")),rootNow,rootGuard);
+            }
+            Require(!await ChangeRoot(rootChange,rootA,rootC),"wrong survivor authorized replacement");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await ChangeRoot(rootChange,rootB,rootC);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"root replacement completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<DarkIdentityRootKey>().AnyAsync(x=>x.UserId==rootUser.Id&&x.Kind=="mobile"&&x.Fingerprint==rootCFp),"replacement root missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==rootChange.Id&&x.Kind=="replace-root"),"replacement receipt missing");
+                Require(!await writer.AdvanceAsync(rootRealm,4,Hash(newBytes)),"replacement allowed premature publication");
+                Require(await rootGuard.ReconcileCommittedAsync(db,rootChange.Id),"root replacement reconciliation failed");
+                Require(await writer.AdvanceAsync(rootRealm,4,Hash(newBytes)),"root replacement blocked publication");
+            }
+            var rootRevoke=new Models.Autorization.Services.DarkIdentityRootLifecycle.Change(Guid.NewGuid(),rootUser.Id,rootRealm,"revoke","darkcard",
+                rootGrant.Id,rootBFp,false,rootChange.Id,rootCFp,null,rootNow.ToUnixTimeSeconds(),rootNow.ToUnixTimeSeconds()+120);
+            Require(await ChangeRoot(rootRevoke,rootC,null),"guarded root revocation failed");
+            Require(!await ChangeRoot(rootRevoke,rootC,null),"root revocation replay accepted");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<DarkIdentityRootKey>().AnyAsync(x=>x.UserId==rootUser.Id&&x.Kind=="darkcard"&&x.RevokedUtc!=null),"root revocation tombstone missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==rootRevoke.Id&&x.Kind=="revoke-root"),"root revocation receipt missing");
+                Require(await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"root lifecycle revoked unrelated session");
+                Require(await writer.AdvanceAsync(rootRealm,6,Hash(newBytes)),"root revocation blocked publication");
+            }
+
             // Actual TOTP enrollment and retirement ledgers with independent authority.
             const string mfaRealm="mfa-guard-fixture";
             const string mfaPassword="synthetic-totp-password";

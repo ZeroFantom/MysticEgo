@@ -75,6 +75,9 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
             throw new InvalidOperationException("Recovery authority realm mismatch.");
     }
 
+    internal const string RootProvisioning = "provision-root";
+    internal const string RootReplacement = "replace-root";
+    internal const string RootRevocation = "revoke-root";
     internal const string PasskeyRegistration = "register-passkey";
     internal const string PasskeyRetirement = "retire-passkey";
     internal const string TotpRecovery = "recover-totp";
@@ -116,7 +119,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
             .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
         if(receipt is null||receipt.SessionsRemoved<0||
             receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or PasswordChange or AdministratorPasswordReset
-                or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation or TotpActivation or TotpRetirement or TotpRecovery or PasskeyRegistration or PasskeyRetirement))return false;
+                or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation or TotpActivation or TotpRetirement or TotpRecovery or PasskeyRegistration or PasskeyRetirement or RootProvisioning or RootReplacement or RootRevocation))return false;
         return await CompleteAsync(operation,ct);
     }
 }
