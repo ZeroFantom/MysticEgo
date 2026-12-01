@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using System.Security.Claims;
 
 namespace MysticEgo.Distributed;
 
@@ -106,7 +105,8 @@ public sealed class UiAutomationBridge(IConfiguration configuration, IHttpClient
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         try
         {
-            using var response = await clients.CreateClient("mysticego-local-ui").SendAsync(
+            using var client=clients.CreateClient("mysticego-local-ui");
+            using var response = await client.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, cancellation);
             context.Response.StatusCode = (int)response.StatusCode;
             if (response.Content.Headers.ContentType is { } contentType)
