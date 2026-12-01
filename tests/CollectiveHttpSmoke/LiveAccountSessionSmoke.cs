@@ -3,7 +3,7 @@ using MysticEgo.Distributed;
 
 internal static class LiveAccountSessionSmoke
 {
-    private sealed class Handler(HttpStatusCode status,bool fail=false):HttpMessageHandler
+    private sealed class Handler(HttpStatusCode status,bool fail=false,Uri? final=null):HttpMessageHandler
     {
         public int Calls {get;private set;}
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
@@ -11,10 +11,11 @@ internal static class LiveAccountSessionSmoke
             Calls++;
             if(request.RequestUri?.AbsoluteUri!="https://auth.example.invalid/api/auth/sessions/validate"||
                request.Method!=HttpMethod.Get||request.Headers.Authorization?.Scheme!="Bearer"||
-               request.Headers.Authorization.Parameter!="fixture.jwt.signature"||request.Content!=null)
+               request.Headers.Authorization.Parameter!="fixture.jwt.signature"||request.Content!=null||
+               request.Headers.CacheControl?.NoStore!=true||request.Headers.CacheControl?.NoCache!=true)
                 throw new Exception("Invalid remote session request");
             if(fail)throw new HttpRequestException("Fixture network unavailable");
-            return Task.FromResult(new HttpResponseMessage(status));
+            return Task.FromResult(new HttpResponseMessage(status){RequestMessage=final is null?request:new HttpRequestMessage(HttpMethod.Get,final)});
         }
     }
 
@@ -270,6 +271,9 @@ internal static class LiveAccountSessionSmoke
             if(await LiveAccountSession.CheckAsync(client,endpoint,"Bearer fixture.jwt.signature",default)!=expected||handler.Calls!=1)
                 throw new Exception("Incorrect remote session status");
         }
+        using(var redirected=new HttpClient(new Handler(HttpStatusCode.NoContent,final:new Uri("https://other.example.invalid/api/auth/sessions/validate"))))
+            if(await LiveAccountSession.CheckAsync(redirected,endpoint,"Bearer fixture.jwt.signature",default)!=LiveSessionResult.Unavailable)
+                throw new Exception("A successful response from a different endpoint was accepted");
         var network=new Handler(HttpStatusCode.NoContent,true);
         using(var client=new HttpClient(network))
         {
