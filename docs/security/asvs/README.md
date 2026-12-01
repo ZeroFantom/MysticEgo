@@ -20,6 +20,7 @@
 
 | Область | Базовая стратегия |
 |---|---|
+| TOTP/HOTP | Otp.NET 1.4.1 (MIT), standard OTP calculation; preserve existing counter ledger, seed protection and replay semantics |
 | WebAuthn | Уже используется Fido2; переиспользовать проверку attestation/assertion, не писать собственный WebAuthn |
 | JWT и криптография | Уже используются ASP.NET Core JwtBearer, Microsoft.IdentityModel.Tokens, System.IdentityModel.Tokens.Jwt и .NET cryptography; не изобретать криптопримитивы |
 | Пароли | Уже есть BCrypt.Net-Next; проверить существующую политику и миграцию хешей, не вводить самодельный алгоритм |

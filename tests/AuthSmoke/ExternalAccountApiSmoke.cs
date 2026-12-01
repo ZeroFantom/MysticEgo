@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Models.Autorization.Data;
 using Models.Autorization.Domain.Entities;
 using Models.Autorization.Services;
@@ -43,12 +44,13 @@ internal static class ExternalAccountApiSmoke
         var flows = new ExternalOAuthFlows(db, TimeProvider.System, new EphemeralDataProtectionProvider());
         using var telegram = new TelegramOAuthExchange();
         using var vk = new VkIdentityProof();
+        using var legacyServices=new ServiceCollection().BuildServiceProvider();
         var controller = new ExternalAccountsController(db, hasher, config, links, flows, new(flows, telegram, vk));
         void Context(Guid user, Guid session, string origin = "https://example.invalid", bool device = false)
         {
             var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user.ToString()), new("mystic_session", session.ToString()) };
             if (device) claims.Add(new("token_use", "device"));
-            var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "fixture")) };
+            var http = new DefaultHttpContext { RequestServices=legacyServices, User = new ClaimsPrincipal(new ClaimsIdentity(claims, "fixture")) };
             http.Request.Headers.Origin = origin;
             controller.ControllerContext = new ControllerContext { HttpContext = http };
         }

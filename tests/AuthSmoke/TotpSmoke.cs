@@ -22,6 +22,13 @@ internal static class TotpSmoke
             (1234567890,005924),(2000000000,279037),(20000000000,353130)})
             if(Totp.Compute(seed,unix/30)!=expected)
                 throw new Exception("RFC 6238 vector mismatch");
+        // RFC 4226 Appendix D validates the library's six-digit HOTP profile.
+        var hotpVectors=new[]{755224,287082,359152,969429,338314,254676,287922,162583,399871,520489};
+        for(var i=0;i<hotpVectors.Length;i++)
+            if(Totp.Compute(seed,i)!=hotpVectors[i])throw new Exception("RFC 4226 vector mismatch");
+        if(Totp.Match(seed,"755224",DateTimeOffset.UnixEpoch)!=0||
+            Totp.Match(seed,"755224",DateTimeOffset.UnixEpoch.AddSeconds(-1))!=null)
+            throw new Exception("Epoch boundary regression");
         var now=DateTimeOffset.FromUnixTimeSeconds(1234567890);
         string Code(long counter)=>Totp.Compute(seed,counter).ToString("D6",CultureInfo.InvariantCulture);
         var center=now.ToUnixTimeSeconds()/30;
