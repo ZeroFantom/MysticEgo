@@ -50,20 +50,27 @@ public sealed class SystemHealthCommand : ICommand
 [CommandRisk(CommandRisk.Privileged,true,"node.command")]
 public sealed class TerminateAllowlistedProcessCommand : ICommand
 {
-    public Task<CommandResult> ExecuteAsync(CommandContext ctx,CancellationToken ct=default)
+    public async Task<CommandResult> ExecuteAsync(CommandContext ctx,CancellationToken ct=default)
     {
+        ct.ThrowIfCancellationRequested();
         var allow=(Environment.GetEnvironmentVariable("MYSTICEGO_TERMINABLE_PROCESSES")??"").Split(';',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if(allow.Count==0)return Task.FromResult(CommandResult.Fail("disabled","Termination is disabled. Configure an explicit process allowlist."));
-        if(!int.TryParse(ctx.RawArgs?.Trim(),out var pid)||pid<1||pid==Environment.ProcessId)return Task.FromResult(CommandResult.Fail("invalid_pid","Supply a valid other process ID."));
+        if(allow.Count==0)return CommandResult.Fail("disabled","Termination is disabled. Configure an explicit process allowlist.");
+        if(!int.TryParse(ctx.RawArgs?.Trim(),out var pid)||pid<1||pid==Environment.ProcessId)return CommandResult.Fail("invalid_pid","Supply a valid other process ID.");
         try
         {
             using var target=Process.GetProcessById(pid);
-            if(!allow.Contains(target.ProcessName))return Task.FromResult(CommandResult.Fail("not_allowlisted","Process is not allowlisted on this machine."));
+            if(!allow.Contains(target.ProcessName))return CommandResult.Fail("not_allowlisted","Process is not allowlisted on this machine.");
             ct.ThrowIfCancellationRequested();
             target.Kill(entireProcessTree:false);
-            return Task.FromResult(CommandResult.Ok($"Termination requested for {target.ProcessName} PID {pid}"));
+            using var wait=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromSeconds(3));
+            try{await target.WaitForExitAsync(wait.Token);}
+            catch(OperationCanceledException) when(!ct.IsCancellationRequested)
+            {return CommandResult.Fail("termination_unconfirmed","Termination requested; process exit not confirmed.");}
+            ct.ThrowIfCancellationRequested();
+            return CommandResult.Ok($"Exit confirmed for PID {pid}");
         }
         catch(Exception e) when(e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {return Task.FromResult(CommandResult.Fail("terminate_failed",e.Message));}
+        {return CommandResult.Fail("terminate_failed",e.Message);}
     }
 }

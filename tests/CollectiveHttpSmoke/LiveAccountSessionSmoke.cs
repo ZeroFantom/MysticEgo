@@ -124,6 +124,20 @@ internal static class LiveAccountSessionSmoke
         epoch.Close();
         if(epoch.RequestCancellation(blockedId).State!=Models.Commands.SignalR.ExecutionCancellationState.Unavailable)
             throw new Exception("Closed connection acknowledged cancellation");
+        // Portable synthetic effect: no native input, shell or real process termination.
+        using(var aborted=new CancellationTokenSource())
+        {
+            aborted.Cancel();
+            var effects=0;
+            try
+            {
+                AgentEffectBoundary.Invoke(aborted.Token,()=>++effects);
+                throw new Exception("Cancelled native effect executed");
+            }
+            catch(OperationCanceledException) when(aborted.IsCancellationRequested){}
+            if(effects!=0||AgentEffectBoundary.Invoke(default,()=>++effects)!=1)
+                throw new Exception("Effect boundary failed");
+        }
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})
