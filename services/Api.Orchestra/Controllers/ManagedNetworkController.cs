@@ -138,6 +138,8 @@ public sealed class ClubEnrollmentController(ManagedNetwork network) : Controlle
     public async Task<IActionResult> Enroll(ClubJoin input, CancellationToken ct)
     {
         if (!User.IsInRole("local") || !Guid.TryParse(User.FindFirstValue("identity_id"), out var local)) return Forbid();
+        var live=await LiveDeviceBoundary.CheckAsync(HttpContext,local,"local",ct);
+        if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
         try { return Ok(await network.EnrollAgent(local, input, ct)); }
         catch (NodeApiException error) { return StatusCode(error.StatusCode, new { error = error.Message }); }
     }
@@ -147,11 +149,14 @@ public sealed class ClubEnrollmentController(ManagedNetwork network) : Controlle
 public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBase
 {
     [HttpGet("{parent:guid}/{agent:guid}")]
-    public IActionResult Verify(Guid parent, Guid agent)
+    public async Task<IActionResult> Verify(Guid parent, Guid agent,CancellationToken ct=default)
     {
         if(HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Managed:RequireScopedPeerAdmission"))
             return Forbid();
         if (!Guid.TryParse(User.FindFirstValue("identity_id"), out var device) || device != parent) return Forbid();
+        var kind=User.IsInRole("local")?"local":User.IsInRole("global")?"global":"";
+        var live=await LiveDeviceBoundary.CheckAsync(HttpContext,parent,kind,ct);
+        if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
         return VerifyTopology(parent,agent,User.IsInRole("local"),User.IsInRole("global"));
     }
 
@@ -238,6 +243,8 @@ public sealed class DeviceConfigurationController(ManagedNetwork network) : Cont
     public async Task<IActionResult> Read(CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirstValue("identity_id"), out var device)) return Forbid();
+        var live=await LiveDeviceBoundary.CheckAsync(HttpContext,device,User.FindFirstValue("identity_kind")??"",ct);
+        if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
         try { return Ok(await network.RefreshDevice(device, ct)); }
         catch (NodeApiException error) { return StatusCode(error.StatusCode, new { error = error.Message }); }
     }

@@ -31,6 +31,20 @@ internal static class ScopedPeerAdmissionSmoke
         }
     }
 
+    private sealed class DeviceProbe : HttpMessageHandler
+    {
+        public System.Net.HttpStatusCode Status=System.Net.HttpStatusCode.NoContent;
+        public int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            Calls++;
+            if(request.RequestUri?.AbsolutePath.StartsWith("/api/auth/devices/validate/",StringComparison.Ordinal)!=true||
+                request.Headers.Authorization?.Parameter!="fixture.device.jwt")
+                throw new Exception("Unexpected live device probe");
+            return Task.FromResult(new HttpResponseMessage(Status));
+        }
+    }
+
     public static void Run()
     {
         var dir=Directory.CreateTempSubdirectory("scoped-peer-");
@@ -47,6 +61,8 @@ internal static class ScopedPeerAdmissionSmoke
             var services=new ServiceCollection();
             services.AddSingleton<IConfiguration>(config);
             services.AddHttpClient();
+            var deviceProbe=new DeviceProbe();
+            services.AddHttpClient(LiveDeviceBoundary.ClientName).ConfigurePrimaryHttpMessageHandler(()=>deviceProbe);
             var probe=new LiveProbe();
             services.AddHttpClient("mysticego-live-workload").ConfigurePrimaryHttpMessageHandler(()=>probe);
             services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).Configure(o=>
@@ -104,10 +120,24 @@ internal static class ScopedPeerAdmissionSmoke
             Check(Call(site,agent,Token(org))==403&&probe.Calls==3,"Foreign token forwarded");
             config["Node:AuthUrl"]="http://auth.fixture.invalid";
             Check(Call(site,agent,Token(site))==503&&probe.Calls==3,"Insecure Auth probe accepted");
+            config["Managed:RequireLiveDeviceValidation"]="true";
+            config["Node:AuthUrl"]="https://auth.fixture.invalid";
+            controller.HttpContext.User=new ClaimsPrincipal(new ClaimsIdentity(new[]{
+                new Claim("token_use","device"),new Claim("identity_id",site.ToString("D")),
+                new Claim("identity_kind","local"),new Claim(ClaimTypes.Role,"local")},"fixture"));
+            controller.Request.Headers.Authorization="Bearer fixture.device.jwt";
+            int Legacy()=>((IStatusCodeActionResult)controller.Verify(site,agent).GetAwaiter().GetResult()).StatusCode??0;
+            Check(Legacy()==204&&deviceProbe.Calls==1,"Live device confirmation missing");
+            deviceProbe.Status=System.Net.HttpStatusCode.Unauthorized;
+            Check(Legacy()==401&&deviceProbe.Calls==2,"Revoked device admitted");
+            deviceProbe.Status=System.Net.HttpStatusCode.ServiceUnavailable;
+            Check(Legacy()==503&&deviceProbe.Calls==3,"Device Auth unavailable failed open");
+            config["Node:AuthUrl"]="http://auth.fixture.invalid";
+            Check(Legacy()==503&&deviceProbe.Calls==3,"Insecure device probe accepted");
             config["Managed:EnableScopedPeerAdmission"]="false";
             Check(Call(site,agent,Token(site))==404,"Disabled pilot exposed route");
             config["Managed:RequireScopedPeerAdmission"]="true";
-            Check(controller.Verify(site,agent) is ForbidResult,"Legacy bypass under strict mode");
+            Check(controller.Verify(site,agent).GetAwaiter().GetResult() is ForbidResult,"Legacy bypass under strict mode");
             Console.WriteLine("Scoped peer admission smoke passed (scope, identity, live topology, disabled ancestors and strict legacy gate)");
         }
         finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();try{dir.Delete(true);}catch{}}

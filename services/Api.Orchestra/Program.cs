@@ -52,6 +52,8 @@ builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Controllers.Stream
 builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Controllers.AuditCallRegistry(TimeProvider.System));
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.StickerStore>();
 builder.Services.AddSingleton<ManagedNetwork>();
+builder.Services.AddHttpClient(MysticEgo.Distributed.LiveDeviceBoundary.ClientName,client=>client.Timeout=TimeSpan.FromSeconds(3))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
 builder.Services.AddHttpClient("mysticego-live-workload",client=>client.Timeout=TimeSpan.FromSeconds(3))
     .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
 builder.Services.AddSingleton<DevelopmentTeam>();

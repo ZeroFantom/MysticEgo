@@ -48,3 +48,5 @@ Issues #47, #65, #90, #208, #210, #203, #207, #31, #213 не закрывать 
 - [ ] Device token live validation pilot: RSA trust ring, exact device JWT claims and live identity check, synthetic tests; CI pending. No network endpoint or live connection cancellation yet.
 
 - [ ] Opt-in device bearer validation route and fail-closed HTTPS client; no positive cache, client smoke added. CI pending. Production callers and real HTTP acceptance not switched; connection cancellation remains open.
+
+- [ ] Orchestra opt-in live device checks for peer admission, club enrollment and device configuration; named HTTPS client and controller smoke added. CI pending. Strict local peer cache and established connections still open.
