@@ -156,6 +156,33 @@ internal static class LiveAccountSessionSmoke
                 Task.Run(()=>two.TryReserveAsync(execution,default)));
             if(results.Count(x=>x)!=1)throw new Exception("Duplicate durable reservation");
             var reopened=new SqliteExecutionReplayLedger(ledgerPath);
+            // Restore an actual earlier local snapshot while keeping the independent
+            // authority state. No system effects or network credentials in this fixture.
+            var snapshotPath=Path.Combine(ledgerDir.FullName,"earlier.db");
+            SqliteExecutionReplayLedger.InitializeNew(snapshotPath);
+            var authority=new TestExecutionAuthority();
+            var fence=new Models.Commands.SignalR.Clients.AuthorityFencedExecutionLedger(reopened,authority);
+            var fencedId=Guid.NewGuid();
+            if(!await fence.TryReserveAsync(fencedId,default)||!await fence.TryStartAsync(fencedId,default))
+                throw new Exception("Initial authority fenced start denied");
+            var restored=new Models.Commands.SignalR.Clients.AuthorityFencedExecutionLedger(
+                new SqliteExecutionReplayLedger(snapshotPath),authority);
+            if(!await restored.TryReserveAsync(fencedId,default)||await restored.TryStartAsync(fencedId,default))
+                throw new Exception("Local rollback bypassed independent authority");
+            var cancelledId=Guid.NewGuid();
+            await fence.RecordCancellationAsync(cancelledId,false,default);
+            if(!await restored.TryReserveAsync(cancelledId,default)||await restored.TryStartAsync(cancelledId,default))
+                throw new Exception("Rollback revived early cancellation");
+            authority.Available=false;
+            var unavailableId=Guid.NewGuid();
+            if(!await restored.TryReserveAsync(unavailableId,default))throw new Exception("Fixture reservation failed");
+            try
+            {
+                await restored.TryStartAsync(unavailableId,default);
+                throw new Exception("Unavailable independent authority allowed execution");
+            }
+            catch(IOException){}
+            authority.Available=true;
             var blocked=Guid.NewGuid();
             await reopened.RecordCancellationAsync(blocked,false,default);
             if(await one.TryReserveAsync(blocked,default)||await two.TryStartAsync(blocked,default))
@@ -260,5 +287,17 @@ internal static class LiveAccountSessionSmoke
         foreach(var controller in new[]{typeof(DiagnosticsMcpController),typeof(UiAutomationController)})
             if(!controller.IsDefined(typeof(RequireCurrentAccountAttribute),true))throw new Exception("Sensitive controller missing live account boundary");
         Console.WriteLine("Live session smoke passed (trusted HTTPS origin, status mapping, malformed bearer and network failure)");
+    }
+
+    private sealed class TestExecutionAuthority:Models.Commands.SignalR.Clients.IExecutionReservationAuthority
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,byte> consumed=new();
+        public bool Available{get;set;}=true;
+        public Task<bool> TryConsumeAsync(Guid executionId,CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if(!Available)throw new IOException("Synthetic independent authority unavailable");
+            return Task.FromResult(consumed.TryAdd(executionId,0));
+        }
     }
 }
