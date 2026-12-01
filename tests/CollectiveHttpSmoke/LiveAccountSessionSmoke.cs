@@ -97,6 +97,18 @@ internal static class LiveAccountSessionSmoke
             throw new Exception("Reconnect revived old agent work");
         epoch.Close();
         if(!newLease.IsCancellationRequested)throw new Exception("Second generation not cancelled");
+        // Addressed cancellation cannot affect another running command.
+        epoch.Open();
+        var firstId=Guid.NewGuid();var secondId=Guid.NewGuid();var earlyId=Guid.NewGuid();
+        using var first=epoch.Acquire(firstId,default)??throw new Exception("Missing first lease");
+        using var second=epoch.Acquire(secondId,default)??throw new Exception("Missing second lease");
+        if(!epoch.Cancel(firstId)||!first.IsCancellationRequested||second.IsCancellationRequested)
+            throw new Exception("Addressed cancellation not isolated");
+        epoch.Cancel(earlyId);
+        if(epoch.Acquire(earlyId,default)!=null||epoch.Acquire(firstId,default)!=null)
+            throw new Exception("Cancelled or duplicate execution admitted");
+        epoch.Close();
+        if(!second.IsCancellationRequested)throw new Exception("Disconnect did not cancel addressed lease");
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})

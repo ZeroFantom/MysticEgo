@@ -391,6 +391,12 @@ namespace Models.Commands.SignalR.Clients
                 nameof(IAgentClient.ExecuteCommand),
                 request=>HandleExecuteCommandAsync(request,conn,epoch));
 
+            conn.On<Guid>(nameof(IAgentClient.CancelExecution), executionId=>
+            {
+                if(ReferenceEquals(Connection,conn)&&conn.State==HubConnectionState.Connected)
+                    epoch.Cancel(executionId);
+            });
+
             conn.On(nameof(IAgentClient.RequestCapabilities),
                 HandleRequestCapabilitiesAsync);
 
@@ -413,7 +419,7 @@ namespace Models.Commands.SignalR.Clients
                         Guid.Empty, default, "invalid_request",
                         "Request is null.", TimeSpan.Zero);
 
-                using var cts=epoch.Acquire(_cts?.Token??new CancellationToken(true));
+                using var cts=epoch.Acquire(request.ExecutionId,_cts?.Token??new CancellationToken(true));
                 if(cts is null||connection.State!=HubConnectionState.Connected)
                     return CommandExecutionResult.Fail(request.ExecutionId,request.CommandId,
                         "connection_revoked","Connection no longer authorized; execution not started.",TimeSpan.Zero);

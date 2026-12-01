@@ -98,8 +98,11 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
             using var reg = timeoutCts.Token.Register(() =>
             {
                 if(RemoveOwned(request.ExecutionId,pending))
+                {
                     tcs.TrySetResult(Failure(request,ct.IsCancellationRequested?"caller_cancelled":"timeout",
-                        "Server stopped waiting; remote execution outcome unknown."));
+                        "Server stopped waiting; remote cancellation requested, outcome unknown."));
+                    _=RequestCancellationAsync(pending.ConnectionId,request.ExecutionId);
+                }
             });
 
             try
@@ -120,12 +123,25 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
                 {
                     _log.LogWarning("command.dispatch.transport-failed");
                     tcs.TrySetResult(Failure(request,"send_failed","Transport failed; remote execution outcome unknown."));
+                    _=RequestCancellationAsync(pending.ConnectionId,request.ExecutionId);
                 }
             }
 
             return await tcs.Task.ConfigureAwait(false);
         }
         finally { RemoveOwned(request.ExecutionId,pending); }
+    }
+
+    private async Task RequestCancellationAsync(string connectionId,Guid executionId)
+    {
+        try
+        {
+            // Use the immutable originating connection, never a current client registry lookup.
+            var send=_hub.Clients.Client(connectionId).CancelExecution(executionId);
+            try{await send.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);}
+            catch(TimeoutException){_=ObserveLateSend(send);throw;}
+        }
+        catch(Exception){_log.LogWarning("command.cancel.delivery-unconfirmed");}
     }
 
     private static async Task ObserveLateSend(Task send)
@@ -165,6 +181,7 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
             if(!RemoveOwned(entry.Key,entry.Value))continue;
             entry.Value.Tcs.TrySetResult(CommandExecutionResult.Fail(entry.Key,entry.Value.CommandId,
                 "peer_connection_revoked","Peer connection no longer authorized; execution outcome unknown.",TimeSpan.Zero));
+            _=RequestCancellationAsync(entry.Value.ConnectionId,entry.Key);
             count++;
         }
         return count;
