@@ -69,6 +69,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
         return new(removed,await CompleteAsync(operation,ct));
     }
 
+    internal const string AdministratorPasswordReset = "admin-reset-password";
     internal const string PasswordChange = "change-password";
 
     internal void RecordCommittedMutation(AuthDbContext db, Guid operation, string kind, int removed)
@@ -95,7 +96,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
         var receipt=await liveAuth.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
         if(receipt is null||receipt.SessionsRemoved<0||
-            receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or PasswordChange))return false;
+            receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or PasswordChange or AdministratorPasswordReset))return false;
         return await CompleteAsync(operation,ct);
     }
 }
