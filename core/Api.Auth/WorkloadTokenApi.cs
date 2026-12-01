@@ -12,7 +12,8 @@ public static class WorkloadTokenApi
             Models.Autorization.Data.AuthDbContext db,CancellationToken ct)=>
         {
             context.Response.Headers.CacheControl="no-store";
-            var issued=await trust.ExchangeAsync(db,proof,DateTimeOffset.UtcNow,ct);
+            var issued=await trust.ExchangeAsync(db,proof,DateTimeOffset.UtcNow,ct,
+                context.Request.IsHttps?context.Connection.ClientCertificate:null);
             if(issued is null)
             {
                 app.Logger.LogWarning("auth.workload.exchange.rejected");

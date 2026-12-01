@@ -2,6 +2,8 @@ using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -19,16 +21,20 @@ public sealed class WorkloadGrant
     public string[] Scopes {get;set;}=[];
     public long KeyRevision {get;set;}
     public bool KeyRevoked {get;set;}
+    public string? ClientCertificateSha256 {get;set;}
 }
 
 public sealed record WorkloadProof(Guid IdentityId,Guid Nonce,long IssuedUnix,string Audience,string Scope,string Signature);
 public sealed record WorkloadAccess(string AccessToken,DateTime ExpiresAt);
 
 /// <summary>Separate proof-of-key workload issuance; never creates account roles, refresh tokens or sessions.
-/// Issued access tokens are short-lived bearers, not sender-constrained tokens.</summary>
+/// Configured certificate-bound grants issue short-lived certificate-bound access tokens;
+/// unconfigured legacy grants remain bearer-only.</summary>
 public sealed class WorkloadTrust
 {
-    private sealed record Grant(RSAParameters Key,string KeyId,string Audience,HashSet<string> Scopes,long Revision,bool Revoked);
+    public const string CertificatePilotAudience="mysticego.service.orchestra";
+    public const string CertificatePilotScope="managed.peers.verify";
+    private sealed record Grant(RSAParameters Key,string KeyId,string Audience,HashSet<string> Scopes,long Revision,bool Revoked,string? CertificateSha256);
     private readonly Dictionary<Guid,Grant> grants=new();
     private readonly JwtOptions jwt;
 
@@ -48,11 +54,13 @@ public sealed class WorkloadTrust
                 string.Equals(item.Audience,jwt.Audience,StringComparison.Ordinal)||
                 !Path.IsPathFullyQualified(item.PublicKeyPath)||item.Scopes is null||
                 item.Scopes.Length is <1 or >16||item.Scopes.Any(x=>!Label(x,80))||
-                item.KeyRevision<0||item.KeyRevoked&&item.KeyRevision==0)
+                item.KeyRevision<0||item.KeyRevoked&&item.KeyRevision==0||
+                item.ClientCertificateSha256 is not null&&(item.KeyRevision<=0||!WorkloadCertificateBinding.IsCanonical(item.ClientCertificateSha256)||
+                    item.Audience!=CertificatePilotAudience||item.Scopes.Length!=1||item.Scopes[0]!=CertificatePilotScope))
                 throw new InvalidOperationException("Invalid workload grant");
             var key=JwtSigningKeys.ParsePublic(File.ReadAllText(item.PublicKeyPath));
             if(!fingerprints.Add(key.KeyId)||!grants.TryAdd(item.IdentityId,new(key.Parameters,key.KeyId,item.Audience,
-                new HashSet<string>(item.Scopes,StringComparer.Ordinal),item.KeyRevision,item.KeyRevoked)))
+                new HashSet<string>(item.Scopes,StringComparer.Ordinal),item.KeyRevision,item.KeyRevoked,item.ClientCertificateSha256)))
                 throw new InvalidOperationException("Duplicate workload identity or public key");
             if(signingKeys.Contains(key.KeyId))
                 throw new InvalidOperationException("Workload and Auth signing keys must differ");
@@ -88,11 +96,15 @@ public sealed class WorkloadTrust
             throw new InvalidOperationException("Active workload identity required.");
         var state=await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.IdentityId==identity,ct);
-        if(state is not null&&state.Revision==grant.Revision&&state.KeyId==grant.KeyId&&state.Revoked==grant.Revoked)
+        if(state is not null&&state.Revision==grant.Revision&&state.KeyId==grant.KeyId&&state.Revoked==grant.Revoked&&
+            state.ClientCertificateSha256==(grant.CertificateSha256??""))
             throw new InvalidOperationException("Revision already applied; reconcile the original operation if needed.");
         if(state is null?(grant.Revision!=1||grant.Revoked):
             (grant.Revision<=1||state.Revision!=grant.Revision-1||
-             !(state.KeyId==grant.KeyId&&!state.Revoked&&grant.Revoked||state.KeyId!=grant.KeyId&&!grant.Revoked)))
+             !(state.KeyId==grant.KeyId&&!state.Revoked&&grant.Revoked&&
+                 state.ClientCertificateSha256==(grant.CertificateSha256??"")||
+               state.KeyId!=grant.KeyId&&!grant.Revoked&&
+                 (state.ClientCertificateSha256==""||grant.CertificateSha256 is not null))))
             throw new InvalidOperationException("Workload key revision conflict");
         if(!await guard.BeginAsync(operation,ct))
             throw new InvalidOperationException("Recovery mutation admission denied.");
@@ -109,8 +121,8 @@ public sealed class WorkloadTrust
             if(grant.Revision==1&&!grant.Revoked)
             {
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT INTO workload_key_states ("IdentityId","Revision","KeyId","Revoked")
-                    SELECT {id},{grant.Revision},{grant.KeyId},{false}
+                    INSERT INTO workload_key_states ("IdentityId","Revision","KeyId","Revoked","ClientCertificateSha256")
+                    SELECT {id},{grant.Revision},{grant.KeyId},{false},{grant.CertificateSha256??""}
                     WHERE EXISTS (SELECT 1 FROM managed_identities WHERE "Id"={id} AND "Enabled"={true})
                     ON CONFLICT ("IdentityId") DO NOTHING
                     """,ct);
@@ -119,16 +131,20 @@ public sealed class WorkloadTrust
             {
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE workload_key_states
-                    SET "Revision"={grant.Revision},"KeyId"={grant.KeyId},"Revoked"={grant.Revoked}
+                    SET "Revision"={grant.Revision},"KeyId"={grant.KeyId},"Revoked"={grant.Revoked},
+                        "ClientCertificateSha256"={grant.CertificateSha256??""}
                     WHERE "IdentityId"={id} AND "Revision"={grant.Revision-1}
-                      AND (("KeyId"={grant.KeyId} AND "Revoked"={false} AND {grant.Revoked}={true})
-                        OR ("KeyId"<>{grant.KeyId} AND {grant.Revoked}={false}))
+                      AND (("KeyId"={grant.KeyId} AND "Revoked"={false} AND {grant.Revoked}={true}
+                            AND "ClientCertificateSha256"={grant.CertificateSha256??""})
+                        OR ("KeyId"<>{grant.KeyId} AND {grant.Revoked}={false}
+                            AND ("ClientCertificateSha256"='' OR {grant.CertificateSha256??""}<>'')))
                       AND EXISTS (SELECT 1 FROM managed_identities WHERE "Id"={id} AND "Enabled"={true})
                     """,ct);
             }
             var state=await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
                 .SingleOrDefaultAsync(x=>x.IdentityId==id,ct);
-            if(state is null||state.Revision!=grant.Revision||state.KeyId!=grant.KeyId||state.Revoked!=grant.Revoked)
+            if(state is null||state.Revision!=grant.Revision||state.KeyId!=grant.KeyId||state.Revoked!=grant.Revoked||
+                state.ClientCertificateSha256!=(grant.CertificateSha256??""))
                 throw new InvalidOperationException("Workload key revision conflict");
     }
 
@@ -143,12 +159,14 @@ public sealed class WorkloadTrust
             proof.IdentityId.ToString("D"),proof.Nonce.ToString("D"),proof.IssuedUnix.ToString(CultureInfo.InvariantCulture),
             proof.Audience,proof.Scope));
 
-    public async Task<WorkloadAccess?> ExchangeAsync(AuthDbContext db,WorkloadProof proof,DateTimeOffset now,CancellationToken ct)
+    public async Task<WorkloadAccess?> ExchangeAsync(AuthDbContext db,WorkloadProof proof,DateTimeOffset now,CancellationToken ct,X509Certificate2? clientCertificate=null)
     {
         if(proof.IdentityId==Guid.Empty||proof.Nonce==Guid.Empty||!grants.TryGetValue(proof.IdentityId,out var grant)||
             grant.Revoked||proof.Audience!=grant.Audience||proof.Scope is null||!grant.Scopes.Contains(proof.Scope)||
             proof.IssuedUnix<now.ToUnixTimeSeconds()-30||proof.IssuedUnix>now.ToUnixTimeSeconds()+30||
-            proof.Signature is not {Length:>0 and <=4096})return null;
+            proof.Signature is not {Length:>0 and <=4096}||
+            grant.CertificateSha256 is not null&&(clientCertificate is null||
+                WorkloadCertificateBinding.Thumbprint(clientCertificate)!=grant.CertificateSha256))return null;
         try
         {
             var signature=Convert.FromBase64String(proof.Signature);
@@ -169,7 +187,8 @@ public sealed class WorkloadTrust
               AND (({grant.Revision}=0 AND NOT EXISTS
                   (SELECT 1 FROM workload_key_states WHERE "IdentityId"={proof.IdentityId}))
                 OR EXISTS (SELECT 1 FROM workload_key_states WHERE "IdentityId"={proof.IdentityId}
-                    AND "Revision"={grant.Revision} AND "KeyId"={grant.KeyId} AND "Revoked"={false}))
+                    AND "Revision"={grant.Revision} AND "KeyId"={grant.KeyId} AND "Revoked"={false}
+                    AND "ClientCertificateSha256"={grant.CertificateSha256??""}))
             ON CONFLICT ("IdentityId","Nonce") DO NOTHING
             """,ct);
         if(inserted!=1)return null;
@@ -179,25 +198,31 @@ public sealed class WorkloadTrust
             await db.Set<Models.Autorization.Domain.Entities.WorkloadProofReceipt>()
                 .Where(x=>x.IdentityId==row.IdentityId&&x.Nonce==row.Nonce&&x.ExpiresUtc<=now.UtcDateTime).ExecuteDeleteAsync(ct);
         var expires=now.UtcDateTime.AddMinutes(2);
-        var claims=new[]{new Claim(JwtRegisteredClaimNames.Sub,proof.IdentityId.ToString("D")),
+        var claims=new List<Claim>{new Claim(JwtRegisteredClaimNames.Sub,proof.IdentityId.ToString("D")),
             new Claim(JwtRegisteredClaimNames.Jti,Guid.NewGuid().ToString("D")),
             new Claim("token_use","service"),new Claim("scope",proof.Scope),
             new Claim("identity_id",proof.IdentityId.ToString("D")),
             new Claim("workload_key_id",grant.KeyId),new Claim("workload_key_revision",grant.Revision.ToString(CultureInfo.InvariantCulture),ClaimValueTypes.Integer64)};
+        if(grant.CertificateSha256 is { } thumbprint)
+            claims.Add(new Claim("cnf",JsonSerializer.Serialize(new Dictionary<string,string>{{"x5t#S256",thumbprint}}),JsonClaimValueTypes.Json));
         var token=new JwtSecurityToken(jwt.Issuer,grant.Audience,claims,now.UtcDateTime,expires,JwtSigningKeys.SigningKey(jwt));
         return new(new JwtSecurityTokenHandler().WriteToken(token),expires);
     }
 
     /// <summary>Authoritative online check for the specific signed service token.
     /// No arbitrary identity lookup. Only registered, active positive revisions are accepted.
-    /// The caller must still check resource-specific authorization.</summary>
-    public async Task<bool> IsActiveAsync(AuthDbContext db,string token,string audience,string scope,CancellationToken ct)
+    /// Bound tokens are denied by default. Only peer introspection explicitly opts in;
+    /// the Orchestra resource must independently check the presented TLS certificate.</summary>
+    public async Task<bool> IsActiveAsync(AuthDbContext db,string token,string audience,string scope,CancellationToken ct,
+        bool allowCertificateBound=false)
     {
         if(string.IsNullOrEmpty(token)||token.Length>16384)return false;
         var resolver=JwtSigningKeys.ValidationParameters(jwt).IssuerSigningKeyResolver;
-        if(resolver is null||ValidateWithResolver(token,jwt.Issuer,audience,scope,resolver) is not Guid identity||
+        if(allowCertificateBound&&(audience!=CertificatePilotAudience||scope!=CertificatePilotScope))return false;
+        if(resolver is null||ValidateWithResolver(token,jwt.Issuer,audience,scope,resolver,allowCertificateBound) is not Guid identity||
            !grants.TryGetValue(identity,out var grant)||grant.Revoked||grant.Revision<=0||
-           grant.Audience!=audience||!grant.Scopes.Contains(scope))return false;
+           grant.Audience!=audience||!grant.Scopes.Contains(scope)||
+           !WorkloadCertificateBinding.TryRead(token,out var bound)||bound!=grant.CertificateSha256)return false;
         // The exact same immutable token was signature-validated immediately above.
         var payload=new JwtSecurityTokenHandler().ReadJwtToken(token);
         var revisions=payload.Claims.Where(x=>x.Type=="workload_key_revision").ToArray();
@@ -207,7 +232,7 @@ public sealed class WorkloadTrust
            revision!=grant.Revision||keys[0].Value!=grant.KeyId)return false;
         return await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
             .AnyAsync(x=>x.IdentityId==identity&&x.Revision==revision&&x.KeyId==grant.KeyId&&!x.Revoked&&
-                db.ManagedIdentities.Any(d=>d.Id==identity&&d.Enabled),ct);
+                x.ClientCertificateSha256==(grant.CertificateSha256??"")&&db.ManagedIdentities.Any(d=>d.Id==identity&&d.Enabled),ct);
     }
 
     /// <summary>Dedicated consumer validation. Never use the ordinary account/device scheme for service tokens.</summary>
@@ -225,7 +250,7 @@ public sealed class WorkloadTrust
     }
 
     /// <summary>Reuse the node's active public ring resolver, but never its account authorization policy.</summary>
-    public static Guid? ValidateWithResolver(string token,string issuer,string audience,string scope,IssuerSigningKeyResolver resolver)
+    public static Guid? ValidateWithResolver(string token,string issuer,string audience,string scope,IssuerSigningKeyResolver resolver,bool allowCertificateBound=false)
     {
         if(!Label(issuer,256)||!AudienceValid(audience)||!Label(scope,80)||
            string.IsNullOrEmpty(token)||token.Length>16384||resolver is null)return null;
@@ -242,7 +267,8 @@ public sealed class WorkloadTrust
                     ?Array.Empty<SecurityKey>():resolver(raw,securityToken,kid,p)
             };
             var principal=new JwtSecurityTokenHandler{MapInboundClaims=false}.ValidateToken(token,parameters,out var validated);
-            if(validated is not JwtSecurityToken jwtToken||jwtToken.Audiences.Count()!=1||jwtToken.Audiences.Single()!=audience)return null;
+            if(validated is not JwtSecurityToken jwtToken||jwtToken.Audiences.Count()!=1||jwtToken.Audiences.Single()!=audience||jwtToken.ValidTo<=DateTime.UtcNow||
+                !WorkloadCertificateBinding.TryRead(token,out var bound)||bound is not null&&!allowCertificateBound)return null;
             string? One(string name)
             {
                 var values=principal.FindAll(name).ToArray();
