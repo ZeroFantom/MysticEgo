@@ -60,13 +60,15 @@ internal static class WorkloadCertificateHttpSmoke
         const string audience=WorkloadTrust.CertificatePilotAudience,scope=WorkloadTrust.CertificatePilotScope;
         var now=DateTimeOffset.UtcNow;
         using var rootKey=RSA.Create(2048);using var serverKey=RSA.Create(2048);using var clientKey=RSA.Create(2048);
-        using var otherKey=RSA.Create(2048);using var proofKey=RSA.Create(2048);
+        using var otherKey=RSA.Create(2048);using var proofKey=RSA.Create(2048);using var rotatedKey=RSA.Create(2048);
         using var root=Root(rootKey,now);
         using var server=Leaf(serverKey,root,"fixture-server","1.3.6.1.5.5.7.3.1",now);
         using var clientCert=Leaf(clientKey,root,"fixture-client","1.3.6.1.5.5.7.3.2",now);
         using var otherCert=Leaf(otherKey,root,"fixture-other","1.3.6.1.5.5.7.3.2",now);
         var keyPath=Path.Combine(directory,"certificate-pilot-proof.pub.pem");
         File.WriteAllText(keyPath,proofKey.ExportSubjectPublicKeyInfoPem());
+        var rotatedPath=Path.Combine(directory,"certificate-pilot-rotated.pub.pem");
+        File.WriteAllText(rotatedPath,rotatedKey.ExportSubjectPublicKeyInfoPem());
         var id=Guid.NewGuid();
         WorkloadGrant Grant(string target,string permission)=>new(){IdentityId=id,PublicKeyPath=keyPath,
             Audience=target,Scopes=[permission],KeyRevision=1,ClientCertificateSha256=WorkloadCertificateBinding.Thumbprint(clientCert)};
@@ -81,10 +83,10 @@ internal static class WorkloadCertificateHttpSmoke
             await db.SaveChangesAsync();
             await trust.ApplyKeyRevisionsAsync(db,default);
         }
-        WorkloadProof Proof()
+        WorkloadProof Proof(RSA? signer=null)
         {
             var proof=new WorkloadProof(id,Guid.NewGuid(),DateTimeOffset.UtcNow.ToUnixTimeSeconds(),audience,scope,"");
-            return proof with{Signature=Convert.ToBase64String(proofKey.SignData(WorkloadTrust.SigningInput(jwt.Issuer,proof),
+            return proof with{Signature=Convert.ToBase64String((signer??proofKey).SignData(WorkloadTrust.SigningInput(jwt.Issuer,proof),
                 HashAlgorithmName.SHA256,RSASignaturePadding.Pss))};
         }
         var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});
@@ -145,8 +147,58 @@ internal static class WorkloadCertificateHttpSmoke
         Require(await Resource(good)==HttpStatusCode.NoContent&&await Resource(wrong)==HttpStatusCode.Unauthorized&&
             await Resource(absent,true)==HttpStatusCode.Unauthorized,"Resource certificate binding failed");
         await using(var db=new AuthDbContext(options))
-            await db.Set<WorkloadKeyState>().Where(x=>x.IdentityId==id).ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Revoked,true));
-        Require(await Resource(good)==HttpStatusCode.Unauthorized,"Revoked workload accepted over valid TLS");
+            {
+            var saved=await db.Set<WorkloadKeyState>().AsNoTracking().SingleAsync(x=>x.IdentityId==id);
+            Require(saved.ClientCertificateSha256==WorkloadCertificateBinding.Thumbprint(clientCert),"Certificate pin not persisted");
+        }
+        WorkloadTrust Revision(long rev,string path,string? pin,bool revoked=false)=>new(jwt,[new WorkloadGrant{
+            IdentityId=id,PublicKeyPath=path,Audience=audience,Scopes=[scope],KeyRevision=rev,
+            ClientCertificateSha256=pin,KeyRevoked=revoked}]);
+        async Task Apply(WorkloadTrust revision)
+        {
+            await using var db=new AuthDbContext(options);
+            await revision.ApplyKeyRevisionsAsync(db,default);
+        }
+        async Task Conflict(WorkloadTrust revision)
+        {
+            try{await Apply(revision);}
+            catch(InvalidOperationException){return;}
+            throw new Exception("Certificate revision conflict accepted");
+        }
+        var oldPin=WorkloadCertificateBinding.Thumbprint(clientCert);
+        var newPin=WorkloadCertificateBinding.Thumbprint(otherCert);
+        var staleUnbound=Revision(1,keyPath,null);
+        var changedSameRevision=Revision(1,keyPath,newPin);
+        await Conflict(staleUnbound);
+        await Conflict(changedSameRevision);
+        await Conflict(Revision(2,rotatedPath,null));
+        await Conflict(Revision(2,keyPath,newPin,true));
+        async Task<WorkloadAccess?> Exchange(WorkloadTrust revision,WorkloadProof proof,X509Certificate2? cert)
+        {
+            await using var db=new AuthDbContext(options);
+            return await revision.ExchangeAsync(db,proof,DateTimeOffset.UtcNow,default,cert);
+        }
+        Require(await Exchange(staleUnbound,Proof(),null)==null&&
+            await Exchange(changedSameRevision,Proof(),otherCert)==null,"Stale replica issued token with wrong pin");
+        var rotated=Revision(2,rotatedPath,newPin);
+        await Apply(rotated);await Apply(rotated);
+        Require(await Resource(good)==HttpStatusCode.Unauthorized,"Old token survived certificate rotation");
+        Require(await Exchange(trust,Proof(),clientCert)==null&&
+            await Exchange(rotated,Proof(rotatedKey),clientCert)==null&&
+            await Exchange(rotated,Proof(),otherCert)==null,"Old proof key or certificate survived rotation");
+        var replacement=await Exchange(rotated,Proof(rotatedKey),otherCert)??throw new Exception("Rotated certificate denied");
+        async Task<bool> Active(WorkloadTrust revision,string accessToken)
+        {
+            await using var db=new AuthDbContext(options);
+            return await revision.IsActiveAsync(db,accessToken,audience,scope,default,allowCertificateBound:true);
+        }
+        Require(await Active(rotated,replacement.AccessToken)&&!await Active(trust,token.AccessToken),
+            "Rotation was not visible to all revisions");
+        await Conflict(Revision(3,rotatedPath,oldPin,true));
+        var revoked=Revision(3,rotatedPath,newPin,true);
+        await Apply(revoked);await Apply(revoked);
+        Require(!await Active(rotated,replacement.AccessToken)&&
+            await Exchange(rotated,Proof(rotatedKey),otherCert)==null,"Revoked certificate revision retained access");
         await app.StopAsync();
         Console.WriteLine("Workload certificate HTTP smoke passed (real Kestrel TLS, fixture CA, bound issuance, resource proof, revocation)");
     }

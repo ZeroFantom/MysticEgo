@@ -274,6 +274,7 @@ public static class AccountSecuritySchema
                 "IdentityId" {guid} NOT NULL PRIMARY KEY REFERENCES managed_identities("Id") ON DELETE CASCADE,
                 "Revision" bigint NOT NULL,
                 "KeyId" varchar(43) NOT NULL,
+                "ClientCertificateSha256" varchar(43) NOT NULL DEFAULT '',
                 "Revoked" {boolean} NOT NULL
             );
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_workload_key_states_KeyId" ON workload_key_states ("KeyId");
@@ -555,6 +556,26 @@ public static class AccountSecuritySchema
                 ON CONFLICT ("GrantId") DO NOTHING;
             """;
         await db.Database.ExecuteSqlRawAsync(sql,ct);
+        // Existing revisions remain unbound until an explicitly authorized new revision.
+        if(db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE workload_key_states ADD COLUMN IF NOT EXISTS \"ClientCertificateSha256\" varchar(43) NOT NULL DEFAULT ''",ct);
+        else
+        {
+            var connection=db.Database.GetDbConnection();var opened=connection.State!=ConnectionState.Open;
+            if(opened)await connection.OpenAsync(ct);
+            try
+            {
+                var found=false;
+                await using(var command=connection.CreateCommand())
+                {
+                    command.CommandText="PRAGMA table_info(workload_key_states)";
+                    await using var reader=await command.ExecuteReaderAsync(ct);
+                    while(await reader.ReadAsync(ct))if(reader.GetString(1)=="ClientCertificateSha256")found=true;
+                }
+                if(!found)await db.Database.ExecuteSqlRawAsync("ALTER TABLE workload_key_states ADD COLUMN \"ClientCertificateSha256\" varchar(43) NOT NULL DEFAULT ''",ct);
+            }
+            finally{if(opened)await connection.CloseAsync();}
+        }
         if(db.Database.IsNpgsql())
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE dark_identity_challenges ADD COLUMN IF NOT EXISTS \"TargetMobileAgentId\" uuid NULL",ct);
         else

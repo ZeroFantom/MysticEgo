@@ -96,11 +96,15 @@ public sealed class WorkloadTrust
             throw new InvalidOperationException("Active workload identity required.");
         var state=await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
             .SingleOrDefaultAsync(x=>x.IdentityId==identity,ct);
-        if(state is not null&&state.Revision==grant.Revision&&state.KeyId==grant.KeyId&&state.Revoked==grant.Revoked)
+        if(state is not null&&state.Revision==grant.Revision&&state.KeyId==grant.KeyId&&state.Revoked==grant.Revoked&&
+            state.ClientCertificateSha256==(grant.CertificateSha256??""))
             throw new InvalidOperationException("Revision already applied; reconcile the original operation if needed.");
         if(state is null?(grant.Revision!=1||grant.Revoked):
             (grant.Revision<=1||state.Revision!=grant.Revision-1||
-             !(state.KeyId==grant.KeyId&&!state.Revoked&&grant.Revoked||state.KeyId!=grant.KeyId&&!grant.Revoked)))
+             !(state.KeyId==grant.KeyId&&!state.Revoked&&grant.Revoked&&
+                 state.ClientCertificateSha256==(grant.CertificateSha256??"")||
+               state.KeyId!=grant.KeyId&&!grant.Revoked&&
+                 (state.ClientCertificateSha256==""||grant.CertificateSha256 is not null))))
             throw new InvalidOperationException("Workload key revision conflict");
         if(!await guard.BeginAsync(operation,ct))
             throw new InvalidOperationException("Recovery mutation admission denied.");
@@ -117,8 +121,8 @@ public sealed class WorkloadTrust
             if(grant.Revision==1&&!grant.Revoked)
             {
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT INTO workload_key_states ("IdentityId","Revision","KeyId","Revoked")
-                    SELECT {id},{grant.Revision},{grant.KeyId},{false}
+                    INSERT INTO workload_key_states ("IdentityId","Revision","KeyId","Revoked","ClientCertificateSha256")
+                    SELECT {id},{grant.Revision},{grant.KeyId},{false},{grant.CertificateSha256??""}
                     WHERE EXISTS (SELECT 1 FROM managed_identities WHERE "Id"={id} AND "Enabled"={true})
                     ON CONFLICT ("IdentityId") DO NOTHING
                     """,ct);
@@ -127,16 +131,20 @@ public sealed class WorkloadTrust
             {
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE workload_key_states
-                    SET "Revision"={grant.Revision},"KeyId"={grant.KeyId},"Revoked"={grant.Revoked}
+                    SET "Revision"={grant.Revision},"KeyId"={grant.KeyId},"Revoked"={grant.Revoked},
+                        "ClientCertificateSha256"={grant.CertificateSha256??""}
                     WHERE "IdentityId"={id} AND "Revision"={grant.Revision-1}
-                      AND (("KeyId"={grant.KeyId} AND "Revoked"={false} AND {grant.Revoked}={true})
-                        OR ("KeyId"<>{grant.KeyId} AND {grant.Revoked}={false}))
+                      AND (("KeyId"={grant.KeyId} AND "Revoked"={false} AND {grant.Revoked}={true}
+                            AND "ClientCertificateSha256"={grant.CertificateSha256??""})
+                        OR ("KeyId"<>{grant.KeyId} AND {grant.Revoked}={false}
+                            AND ("ClientCertificateSha256"='' OR {grant.CertificateSha256??""}<>'')))
                       AND EXISTS (SELECT 1 FROM managed_identities WHERE "Id"={id} AND "Enabled"={true})
                     """,ct);
             }
             var state=await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
                 .SingleOrDefaultAsync(x=>x.IdentityId==id,ct);
-            if(state is null||state.Revision!=grant.Revision||state.KeyId!=grant.KeyId||state.Revoked!=grant.Revoked)
+            if(state is null||state.Revision!=grant.Revision||state.KeyId!=grant.KeyId||state.Revoked!=grant.Revoked||
+                state.ClientCertificateSha256!=(grant.CertificateSha256??""))
                 throw new InvalidOperationException("Workload key revision conflict");
     }
 
@@ -179,7 +187,8 @@ public sealed class WorkloadTrust
               AND (({grant.Revision}=0 AND NOT EXISTS
                   (SELECT 1 FROM workload_key_states WHERE "IdentityId"={proof.IdentityId}))
                 OR EXISTS (SELECT 1 FROM workload_key_states WHERE "IdentityId"={proof.IdentityId}
-                    AND "Revision"={grant.Revision} AND "KeyId"={grant.KeyId} AND "Revoked"={false}))
+                    AND "Revision"={grant.Revision} AND "KeyId"={grant.KeyId} AND "Revoked"={false}
+                    AND "ClientCertificateSha256"={grant.CertificateSha256??""}))
             ON CONFLICT ("IdentityId","Nonce") DO NOTHING
             """,ct);
         if(inserted!=1)return null;
@@ -223,7 +232,7 @@ public sealed class WorkloadTrust
            revision!=grant.Revision||keys[0].Value!=grant.KeyId)return false;
         return await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
             .AnyAsync(x=>x.IdentityId==identity&&x.Revision==revision&&x.KeyId==grant.KeyId&&!x.Revoked&&
-                db.ManagedIdentities.Any(d=>d.Id==identity&&d.Enabled),ct);
+                x.ClientCertificateSha256==(grant.CertificateSha256??"")&&db.ManagedIdentities.Any(d=>d.Id==identity&&d.Enabled),ct);
     }
 
     /// <summary>Dedicated consumer validation. Never use the ordinary account/device scheme for service tokens.</summary>

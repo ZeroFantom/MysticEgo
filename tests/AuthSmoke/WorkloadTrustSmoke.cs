@@ -18,6 +18,9 @@ internal static class WorkloadTrustSmoke
             await using(var db=new AuthDbContext(options))
             {
                 await db.Database.EnsureCreatedAsync();
+                // Rehearse the additive upgrade from the previous revision schema.
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE workload_key_states DROP COLUMN \"ClientCertificateSha256\"");
+                await AccountSecuritySchema.UpgradeAsync(db,default);
                 await AccountSecuritySchema.UpgradeAsync(db,default);
             }
             await RunProvider(options);
@@ -123,13 +126,9 @@ internal static class WorkloadTrustSmoke
                 return await boundTrust.ExchangeAsync(db,Proof(),now,default,supplied);
             }
             Require(await Bound(null)==null&&await Bound(wrongCert)==null,"Missing or foreign TLS certificate issued bound token");
-            var boundToken=await Bound(cert)??throw new Exception("Bound workload issuance denied");
-            Require(WorkloadCertificateBinding.Matches(boundToken.AccessToken,cert,true)&&
-                !WorkloadCertificateBinding.Matches(boundToken.AccessToken,wrongCert,true)&&
-                !WorkloadCertificateBinding.Matches(boundToken.AccessToken,null,false),"Certificate binding not enforced");
-            Require(WorkloadTrust.Validate(boundToken.AccessToken,verifier,audience,scope)==null,"Bound token accepted by legacy validator");
-            Require(!await Active(boundTrust,boundToken)&&await Active(boundTrust,boundToken,true)&&!await Active(boundTrust,registeredToken,true)&&
-                !await Active(registered,boundToken,true),"Bound/unbound live trust downgrade");
+            Require(await Bound(cert)==null,"Configuration-only binding changed an existing revision");
+            await Conflict(boundTrust);
+            Require(!await Active(boundTrust,registeredToken,true),"Configuration-only pin accepted unbound token");
             Require(await Active(registered,registeredToken),"Current key token failed live validation");
             var rotated=Revision(2,replacement);
             await Conflict(Revision(3,replacement));
