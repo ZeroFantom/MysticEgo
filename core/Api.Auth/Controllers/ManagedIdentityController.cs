@@ -35,6 +35,18 @@ public sealed class ManagedIdentityController : ControllerBase
     {
         if (!Admin && !(OrchestraPeer && req.Kind is "local" or "agent" or "audit")) return Forbid();
         if (req.Name is null || req.Name.Length is <1 or >160 || req.Kind is not ("agent" or "local" or "global" or "audit" or "orchestra")) return BadRequest(new {error="invalid_identity"});
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            if(!Admin||OrchestraPeer||!Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value,out var actor)||
+                !Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var session))return Forbid();
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var lifecycle=new Models.Autorization.Services.ManagedIdentityLifecycle(sp.GetRequiredService<AuthDbContext>(),guarded.Realm);
+                var result=await lifecycle.ProvisionGuardedAsync(actor,session,req.Name,req.Kind,DateTimeOffset.UtcNow,guard,operation,token);
+                Response.Headers.CacheControl="no-store";
+                return Ok(new {identityId=result.IdentityId,kind=result.Kind,secret=result.Secret,warning="Store this secret securely: it will never be returned again"});
+            },ct);
+        }
         var secret=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var device=new ManagedIdentity {Name=req.Name,Kind=req.Kind,SecretHash=BCrypt.Net.BCrypt.HashPassword(secret)};
         _db.ManagedIdentities.Add(device);
@@ -55,6 +67,17 @@ public sealed class ManagedIdentityController : ControllerBase
     public async Task<IActionResult> Revoke(Guid id,CancellationToken ct)
     {
         if(!Admin && !OrchestraPeer) return Forbid();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            if(!Admin||OrchestraPeer||!Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value,out var actor)||
+                !Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var session))return Forbid();
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var lifecycle=new Models.Autorization.Services.ManagedIdentityLifecycle(sp.GetRequiredService<AuthDbContext>(),guarded.Realm);
+                return await lifecycle.RevokeGuardedAsync(actor,session,id,DateTimeOffset.UtcNow,guard,operation,token)?
+                    Ok(new {revoked=true}):NotFound();
+            },ct);
+        }
         var d=await _db.ManagedIdentities.FindAsync(new object[]{id},ct);
         if(d is null) return NotFound();
         if (!Admin && d.Kind is not ("local" or "agent" or "audit")) return Forbid();
@@ -66,6 +89,9 @@ public sealed class ManagedIdentityController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> Token(CredentialRequest req,CancellationToken ct)
     {
+        Response.Headers.CacheControl="no-store";
+        if(req.IdentityId==Guid.Empty||string.IsNullOrEmpty(req.Secret)||req.Secret.Length>512)
+            return Unauthorized(new {error="invalid_identity_credentials"});
         var d=await _db.ManagedIdentities.FirstOrDefaultAsync(x=>x.Id==req.IdentityId,ct);
         // Даже при отсутствии идентичности проверяем хеш, чтобы уменьшить утечку информации по времени ответа.
         var known=d is not null && d.Enabled && !string.IsNullOrEmpty(req.Secret);

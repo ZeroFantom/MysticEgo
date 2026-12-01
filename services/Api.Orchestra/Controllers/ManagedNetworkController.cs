@@ -53,17 +53,25 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
 
     [HttpPost("nodes")]
     [ApiCapability("managed.deployment.prepare", "Подготовить конфигурацию Global или Local", "management", RequiresConfirmation = true)]
-    public Task<IActionResult> Create(NewManagedNode input, CancellationToken ct) =>
-        Run(() => network.Create(input, Actor(), Login, Owner, Parent(), Request.Headers.Authorization.ToString(), ct));
+    public async Task<IActionResult> Create(NewManagedNode input, CancellationToken ct)
+    {
+        var parent=await ResolveParent(ct);
+        if(parent.Status!=LiveSessionResult.Active)return ParentDenied(parent);
+        return await Run(() => network.Create(input, Actor(), Login, Owner, parent.Identity, Request.Headers.Authorization.ToString(), ct));
+    }
 
     [HttpPost("home/connect"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public Task<IActionResult> Home(HomeInput input, CancellationToken ct) =>
         Run(() => network.AttachHome(Actor(), Login, input.Machine, ct));
 
     [HttpPost("club/assignment"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public Task<IActionResult> Assignment(CancellationToken ct) =>
-        Parent("local") is { } local ? Run(() => network.IssueClub(local, Actor(), Login, Owner, ct)) :
-            Task.FromResult<IActionResult>(Forbid());
+    public async Task<IActionResult> Assignment(CancellationToken ct)
+    {
+        var parent=await ResolveParent(ct);
+        if(parent.Status!=LiveSessionResult.Active)return ParentDenied(parent);
+        return parent is {Kind:"local",Identity:{ } local}
+            ?await Run(() => network.IssueClub(local, Actor(), Login, Owner, ct)):Forbid();
+    }
 
     [HttpPut("nodes/{id:guid}")]
     public Task<IActionResult> Edit(Guid id, ManagedNodeEdit input, CancellationToken ct) =>
@@ -74,38 +82,42 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
         Run(() => network.SetMember(id, member, input.Allowed, Actor(), Login, MayManageAsDeveloper(id), ct));
 
     [HttpGet("nodes/{id:guid}/profile"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public IActionResult Profile(Guid id)
+    public async Task<IActionResult> Profile(Guid id,CancellationToken ct=default)
     {
+        var parent=await ResolveParent(ct);
+        if(parent.Status!=LiveSessionResult.Active)return ParentDenied(parent);
         var node = network.Find(id);
         if (node is null || node.Kind is "audit" or "agent" || !network.CanManage(node, Actor(), MayManageAsDeveloper(node.Id)) ||
-            node.Kind == "local" && Parent("global") != node.ParentId || !System.IO.File.Exists(network.ProfilePath(id))) return NotFound();
+            node.Kind == "local" && (parent.Kind!="global"||parent.Identity!=node.ParentId) || !System.IO.File.Exists(network.ProfilePath(id))) return NotFound();
         state.Log(Login, "deployment.profile.download", id.ToString(), true);
         return PhysicalFile(network.ProfilePath(id), "application/json", $"mysticego-{node.Kind}-{id:N}.json");
     }
 
     [HttpGet("nodes/{id:guid}/deployment-target")]
     [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
-    public Task<IActionResult> DeploymentTarget(Guid id,CancellationToken ct)=>WithNode(id,node=>provider.Resolve(node,ct));
+    public Task<IActionResult> DeploymentTarget(Guid id,CancellationToken ct)=>WithNode(id,node=>provider.Resolve(node,ct),ct);
 
     [HttpPost("nodes/{id:guid}/preflight")]
     [ApiCapability("managed.deployment.check", "Проверить SSH и Docker на выбранном целевом компьютере", "management")]
     public Task<IActionResult> Preflight(Guid id, SshTarget target, CancellationToken ct) => WithNode(id,
-        node => deployment.Preflight(node, target, Developer, ct));
+        node => deployment.Preflight(node, target, Developer, ct),ct);
 
     [HttpPost("nodes/{id:guid}/deploy")]
     [ApiCapability("managed.deployment.run", "Передать пакет и запустить узел", "management", RequiresConfirmation = true)]
     public Task<IActionResult> Deploy(Guid id, SshTarget target,CancellationToken ct) => WithNode(id,
-        node => deployment.Enqueue(node, target, Developer, Login,ct));
+        node => deployment.Enqueue(node, target, Developer, Login,ct),ct);
 
     [HttpGet("jobs")]
     public IActionResult Jobs() => Ok(deployment.Jobs().Where(x =>
         network.Find(x.NodeId) is { } node && network.CanManage(node, Actor(), MayManageAsDeveloper(node.Id))));
 
-    private Task<IActionResult> WithNode<T>(Guid id, Func<ManagedNode, Task<T>> action)
+    private async Task<IActionResult> WithNode<T>(Guid id, Func<ManagedNode, Task<T>> action,CancellationToken ct)
     {
+        var parent=await ResolveParent(ct);
+        if(parent.Status!=LiveSessionResult.Active)return ParentDenied(parent);
         var node = network.Find(id);
-        return node is { Kind: "global" } && Developer && Parent() is null
-            ? Run(() => action(node)) : Task.FromResult<IActionResult>(Forbid());
+        return node is { Kind: "global" } && Developer && parent.Identity is null
+            ? await Run(() => action(node)) : Forbid();
     }
 
     private async Task<IActionResult> Run<T>(Func<Task<T>> action)
@@ -116,11 +128,31 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
         catch (HttpRequestException) { return StatusCode(502, new { error = "Не удалось выполнить запрос к Auth. Проверьте журналы сервера." }); }
     }
 
-    private Guid? Parent(string? kind = null)
+    private IActionResult ParentDenied(ParentAuthorization.Decision parent)
     {
-        var principal = peers.Validate(Request.Headers[ParentAuthorization.Header].ToString());
-        return principal is not null && (kind is null || principal.IsInRole(kind)) &&
-            Guid.TryParse(principal.FindFirstValue("identity_id"), out var id) ? id : null;
+        Response.Headers.CacheControl="no-store";
+        return StatusCode(parent.Status==LiveSessionResult.Rejected?401:503);
+    }
+
+    private async Task<ParentAuthorization.Decision> ResolveParent(CancellationToken ct)
+    {
+        var config=HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        if(config.GetValue<bool>("Managed:RequireLiveDeviceValidation")||config.GetValue<bool>("Managed:RequireScopedPeerAdmission"))
+        {
+            using var client=HttpContext.RequestServices.GetRequiredService<IHttpClientFactory>()
+                .CreateClient(LiveDeviceBoundary.ClientName);
+            var result=await peers.CheckRequiredAsync(Request.Headers,client,config["Node:AuthUrl"]??"",ct);
+            if(result is {Status:LiveSessionResult.Active,Identity:{ } parent}&&
+                network.Find(parent) is not {Enabled:true})
+                return new(LiveSessionResult.Rejected,null,null);
+            if(result is {Status:LiveSessionResult.Active,Identity:{ } known}&&network.Find(known)?.Kind!=result.Kind)
+                return new(LiveSessionResult.Rejected,null,null);
+            return result;
+        }
+        var principal=peers.Validate(Request.Headers[ParentAuthorization.Header].ToString());
+        return principal is not null&&Guid.TryParse(principal.FindFirstValue("identity_id"),out var id)
+            ?new(LiveSessionResult.Active,id,principal.IsInRole("global")?"global":"local")
+            :new(LiveSessionResult.Active,null,null);
     }
 
     public sealed record ApplicationInput(string Name, string Description, string? Address = null, string? Contact = null, string? Website = null);
@@ -138,6 +170,8 @@ public sealed class ClubEnrollmentController(ManagedNetwork network) : Controlle
     public async Task<IActionResult> Enroll(ClubJoin input, CancellationToken ct)
     {
         if (!User.IsInRole("local") || !Guid.TryParse(User.FindFirstValue("identity_id"), out var local)) return Forbid();
+        var live=await LiveDeviceBoundary.CheckAsync(HttpContext,local,"local",ct);
+        if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
         try { return Ok(await network.EnrollAgent(local, input, ct)); }
         catch (NodeApiException error) { return StatusCode(error.StatusCode, new { error = error.Message }); }
     }
@@ -147,11 +181,14 @@ public sealed class ClubEnrollmentController(ManagedNetwork network) : Controlle
 public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBase
 {
     [HttpGet("{parent:guid}/{agent:guid}")]
-    public IActionResult Verify(Guid parent, Guid agent)
+    public async Task<IActionResult> Verify(Guid parent, Guid agent,CancellationToken ct=default)
     {
         if(HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Managed:RequireScopedPeerAdmission"))
             return Forbid();
         if (!Guid.TryParse(User.FindFirstValue("identity_id"), out var device) || device != parent) return Forbid();
+        var kind=User.IsInRole("local")?"local":User.IsInRole("global")?"global":"";
+        var live=await LiveDeviceBoundary.CheckAsync(HttpContext,parent,kind,ct);
+        if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
         return VerifyTopology(parent,agent,User.IsInRole("local"),User.IsInRole("global"));
     }
 
@@ -238,6 +275,8 @@ public sealed class DeviceConfigurationController(ManagedNetwork network) : Cont
     public async Task<IActionResult> Read(CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirstValue("identity_id"), out var device)) return Forbid();
+        var live=await LiveDeviceBoundary.CheckAsync(HttpContext,device,User.FindFirstValue("identity_kind")??"",ct);
+        if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
         try { return Ok(await network.RefreshDevice(device, ct)); }
         catch (NodeApiException error) { return StatusCode(error.StatusCode, new { error = error.Message }); }
     }

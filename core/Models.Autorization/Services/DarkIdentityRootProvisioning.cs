@@ -38,6 +38,20 @@ public sealed class DarkIdentityRootProvisioning(AuthDbContext db,RSA provisione
 
     public async Task<bool> ProvisionAsync(Grant grant,string? approval,string? mobileProof,string? cardProof,
         string expectedRealm,DateTimeOffset now,CancellationToken ct)
+        =>await ProvisionCoreAsync(grant,approval,mobileProof,cardProof,expectedRealm,now,null,ct);
+
+    public Task<bool> ProvisionGuardedAsync(Grant grant,string? approval,string? mobileProof,string? cardProof,
+        string expectedRealm,DateTimeOffset now,AuthRecoveryMutationGuard guard,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        guard.RequireRealm(expectedRealm);
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(db.ChangeTracker.Entries().Any())throw new InvalidOperationException("Fresh guarded root context required.");
+        return ProvisionCoreAsync(grant,approval,mobileProof,cardProof,expectedRealm,now,guard,ct);
+    }
+
+    private async Task<bool> ProvisionCoreAsync(Grant grant,string? approval,string? mobileProof,string? cardProof,
+        string expectedRealm,DateTimeOffset now,AuthRecoveryMutationGuard? guard,CancellationToken ct)
     {
         if(grant.Id==Guid.Empty||grant.Owner==Guid.Empty||
            !DarkIdentityProof.ValidRealm(expectedRealm)||grant.Realm!=expectedRealm||
@@ -67,6 +81,8 @@ public sealed class DarkIdentityRootProvisioning(AuthDbContext db,RSA provisione
            await db.Set<DarkIdentityRootHistory>().AnyAsync(x=>x.ProvisioningId==grant.Id||x.Fingerprint==mobile||x.Fingerprint==card,ct)||
            await db.DarkIdentityKeys.AnyAsync(x=>x.Fingerprint==mobile||x.Fingerprint==card,ct))
             return false;
+        if(guard is not null&&!await guard.BeginAsync(grant.Id,ct))
+            throw new InvalidOperationException("Recovery mutation admission denied.");
         // Never promote a candidate, even one belonging to the same owner.
         // Unique indexes arbitrate concurrent root enrollment across different accounts.
         roots.AddRange(new DarkIdentityRootKey{UserId=grant.Owner,Kind="mobile",Realm=grant.Realm,
@@ -76,7 +92,27 @@ public sealed class DarkIdentityRootProvisioning(AuthDbContext db,RSA provisione
         db.Set<DarkIdentityRootHistory>().AddRange(
             new DarkIdentityRootHistory{Fingerprint=mobile,UserId=grant.Owner,Kind="mobile",ProvisioningId=grant.Id,CreatedUtc=now.UtcDateTime},
             new DarkIdentityRootHistory{Fingerprint=card,UserId=grant.Owner,Kind="darkcard",ProvisioningId=grant.Id,CreatedUtc=now.UtcDateTime});
-        try{await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return true;}
-        catch(DbUpdateException){db.ChangeTracker.Clear();return false;}
+        try
+        {
+            if(guard is not null)
+            {
+                await db.Set<DarkIdentityMfaRecovery>().Where(x=>x.UserId==grant.Owner).ExecuteDeleteAsync(ct);
+                await db.Set<DarkIdentityRootChallenge>().Where(x=>x.UserId==grant.Owner&&!x.Consumed)
+                    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true),ct);
+                await db.Set<MfaLoginChallenge>().Where(x=>x.UserId==grant.Owner&&!x.Consumed)
+                    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true),ct);
+                await db.Set<TotpEnrollment>().Where(x=>x.UserId==grant.Owner&&!x.Consumed)
+                    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.ProtectedSeed,""),ct);
+                await db.Set<PasskeyCeremony>().Where(x=>x.UserId==grant.Owner&&!x.Consumed)
+                    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
+                var removed=await db.RefreshTokens.Where(x=>x.UserId==grant.Owner).ExecuteDeleteAsync(ct);
+                guard.RecordCommittedMutation(db,grant.Id,AuthRecoveryMutationGuard.RootProvisioning,removed);
+            }
+            await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        }
+        catch(DbUpdateException){db.ChangeTracker.Clear();if(guard is not null)throw;return false;}
+        if(guard is not null&&!await guard.CompleteAsync(grant.Id,ct))
+            throw new InvalidOperationException("Root provisioning committed; recovery confirmation unresolved.");
+        return true;
     }
 }

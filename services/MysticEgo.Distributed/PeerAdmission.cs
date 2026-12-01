@@ -11,6 +11,13 @@ public sealed class PeerAdmission(NodeOptions node, IdentityTokenSource identity
 
     public async Task<bool> Allow(Guid agent, CancellationToken ct)
     {
+        if (node.RequireFreshPeerAdmission)
+        {
+            // Require the existing scoped protocol: a fresh topology and live workload
+            // decision at Orchestra. Never fall back to a legacy device token or cache.
+            if(!node.Managed||agent==Guid.Empty||scoped is null)return false;
+            return await scoped.Allow(agent,ct);
+        }
         if (!node.Managed) return true;
         if(scoped is not null)return await scoped.Allow(agent,ct);
         if (!Guid.TryParse(node.IdentityId, out var own) || !Uri.TryCreate(node.OrchestraUrl, UriKind.Absolute, out var central))

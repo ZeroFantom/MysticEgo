@@ -19,13 +19,14 @@ public sealed class AuthService : IAuthService
     private readonly AuthorizationOptions _opt;
     private readonly ILogger<AuthService> _log;
     private readonly DesktopPairing _pairing;
+    private readonly AuthRecoveryMutationGuard? _issuanceGuard;
 
     public AuthService(
         AuthDbContext db,
         IPasswordHasher hasher,
         IJwtTokenService jwt,
         AuthorizationOptions opt,
-        ILogger<AuthService> log, DesktopPairing pairing)
+        ILogger<AuthService> log, DesktopPairing pairing,AuthRecoveryMutationGuard? issuanceGuard=null)
     {
         _db = db;
         _hasher = hasher;
@@ -33,6 +34,7 @@ public sealed class AuthService : IAuthService
         _opt = opt;
         _log = log;
         _pairing = pairing;
+        _issuanceGuard=issuanceGuard;
     }
 
     public async Task<AuthResponse?> LoginAsync(
@@ -51,10 +53,16 @@ public sealed class AuthService : IAuthService
         if(!await MfaSessionPolicy.AllowsAsync(_db,user.Id,null,ct))return null;
 
         user.LastLoginAt = DateTime.UtcNow;
+        var issuance=await BeginIssuanceAsync(ct);
         var response = await BuildAuthResponseAsync(user, ip, userAgent, ct);
-
-        if(response is null)return null;
+        if(response is null)
+        {
+            if(issuance!=Guid.Empty)throw new InvalidOperationException("Admitted session did not issue credentials.");
+            return null;
+        }
+        await RecordIssuanceAsync(issuance,"password-session",ct);
         await tx.CommitAsync(ct);
+        await ConfirmIssuanceAsync(issuance,ct);
         _log.LogInformation("Login OK: {Login} ({UserId})", user.Login, user.Id);
         return response;
     }
@@ -139,9 +147,16 @@ public sealed class AuthService : IAuthService
             .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.Consumed,true),ct);
         if(consumed!=1)return null;
         user.LastLoginAt=now.UtcDateTime;
+        var issuance=await BeginIssuanceAsync(ct);
         var response=await BuildAuthResponseAsync(user,ip,userAgent,ct,verifiedFactor:row.FactorId);
-        if(response is null)return null;
+        if(response is null)
+        {
+            if(issuance!=Guid.Empty)throw new InvalidOperationException("Admitted session did not issue credentials.");
+            return null;
+        }
+        await RecordIssuanceAsync(issuance,"mfa-session",ct);
         await tx.CommitAsync(ct);
+        await ConfirmIssuanceAsync(issuance,ct);
         _log.LogInformation("auth.mfa.challenge.succeeded");
         return response;
     }
@@ -181,15 +196,36 @@ public sealed class AuthService : IAuthService
         var proof=await new PasskeyLedger(_db,_hasher,realm,origin).CompleteLoginLockedAsync(user,challenge,responseJson,code,protection,now,ct);
         if(proof is not { } verified){await tx.CommitAsync(ct);return null;}
         user.LastLoginAt=now.UtcDateTime;
+        var issuance=await BeginIssuanceAsync(ct);
         var response=await BuildAuthResponseAsync(user,ip,userAgent,ct,verifiedFactor:verified.Factor,verifiedPasskey:verified.Hash);
-        if(response is null)return null;
+        if(response is null)
+        {
+            if(issuance!=Guid.Empty)throw new InvalidOperationException("Admitted session did not issue credentials.");
+            return null;
+        }
+        await RecordIssuanceAsync(issuance,"passkey-session",ct);
         await tx.CommitAsync(ct);
+        await ConfirmIssuanceAsync(issuance,ct);
         _log.LogInformation("auth.passkey.login.succeeded");
         return response;
     }
 
-    public async Task<AuthResponse?> RefreshAsync(
+    public Task<AuthResponse?> RefreshAsync(
         string refreshToken, string? ip, string? userAgent, CancellationToken ct)
+        =>_issuanceGuard is null?RefreshCoreAsync(refreshToken,ip,userAgent,null,Guid.Empty,ct):
+            RefreshGuardedAsync(refreshToken,ip,userAgent,_issuanceGuard,Guid.NewGuid(),ct);
+
+    public Task<AuthResponse?> RefreshGuardedAsync(string refreshToken,string? ip,string? userAgent,
+        AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct)
+    {
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if(operation==Guid.Empty||!_opt.Session.DetectRefreshReplay)
+            throw new InvalidOperationException("Guarded refresh requires replay detection and operation identity.");
+        return RefreshCoreAsync(refreshToken,ip,userAgent,guard,operation,ct);
+    }
+
+    private async Task<AuthResponse?> RefreshCoreAsync(string refreshToken,string? ip,string? userAgent,
+        AuthRecoveryMutationGuard? guard,Guid operation,CancellationToken ct)
     {
         if (!ValidRefreshInput(refreshToken)) return null;
         var hash = HashRefreshToken(refreshToken);
@@ -205,6 +241,19 @@ public sealed class AuthService : IAuthService
 
         if (stored is null)
         {
+            if(guard is not null)
+            {
+                var receipt=await _db.ConsumedRefreshTokens.AsNoTracking()
+                    .SingleOrDefaultAsync(x=>x.TokenHash==hash&&x.UserId==owner.Value&&x.ExpiresUtc>DateTime.UtcNow,ct);
+                if(receipt is null)return null;
+                if(!await guard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery admission denied.");
+                var removed=await _db.RefreshTokens.Where(x=>x.UserId==receipt.UserId&&x.SessionId==receipt.SessionId).ExecuteDeleteAsync(ct);
+                guard.RecordCommittedMutation(_db,operation,"refresh-replay",removed);
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                if(!await guard.CompleteAsync(operation,ct))throw new InvalidOperationException("Replay revocation confirmation unresolved.");
+                return null;
+            }
             if (_opt.Session.DetectRefreshReplay) await RevokeReplayedSessionAsync(hash, ct);
             await tx.CommitAsync(ct);
             return null;
@@ -226,9 +275,11 @@ public sealed class AuthService : IAuthService
                     .ExecuteDeleteAsync(ct);
         }
 
+        if(guard is not null&&!await guard.BeginAsync(operation,ct))
+            throw new InvalidOperationException("Recovery admission denied.");
         AuthResponse? response;
         try { response = await BuildAuthResponseAsync(stored.User, ip, userAgent, ct, stored); }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException) when(guard is null)
         {
             // SaveChanges rolls back both the token rotation and its receipt on a lost race.
             _db.ChangeTracker.Clear();
@@ -237,7 +288,7 @@ public sealed class AuthService : IAuthService
             return null;
         }
 
-        catch (DbUpdateException) when (_opt.Session.DetectRefreshReplay)
+        catch (DbUpdateException) when (guard is null&&_opt.Session.DetectRefreshReplay)
         {
             // Some providers can report a duplicate receipt insert before the CAS update.
             _db.ChangeTracker.Clear();
@@ -246,8 +297,19 @@ public sealed class AuthService : IAuthService
             return null;
         }
 
-        if(response is null)return null;
+        if(response is null)
+        {
+            if(guard is not null)throw new InvalidOperationException("Admitted refresh did not produce a successor.");
+            return null;
+        }
+        if(guard is not null)
+        {
+            guard.RecordCommittedMutation(_db,operation,"refresh-rotation",0);
+            await _db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
+        if(guard is not null&&!await guard.CompleteAsync(operation,ct))
+            throw new InvalidOperationException("Refresh confirmation unresolved.");
         _log.LogInformation("auth.session.refresh.succeeded");
         return response;
     }
@@ -267,6 +329,7 @@ public sealed class AuthService : IAuthService
 
     public async Task<bool> LogoutAsync(string refreshToken, CancellationToken ct)
     {
+        if(_issuanceGuard is not null)return await LogoutGuardedAsync(refreshToken,_issuanceGuard,Guid.NewGuid(),ct);
         if (!ValidRefreshInput(refreshToken)) return false;
         var hash = HashRefreshToken(refreshToken);
         var owner=await _db.RefreshTokens.AsNoTracking().Where(t=>t.Token==hash)
@@ -279,8 +342,35 @@ public sealed class AuthService : IAuthService
         return removed==1;
     }
 
+    public async Task<bool> LogoutGuardedAsync(string refreshToken,AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct)
+    {
+        AuthRecoveryMutationGuard.RequireClean(_db);
+        if(!ValidRefreshInput(refreshToken))return false;
+        var hash=HashRefreshToken(refreshToken);
+        var owner=await _db.RefreshTokens.AsNoTracking().Where(t=>t.Token==hash)
+            .Select(t=>(Guid?)t.UserId).SingleOrDefaultAsync(ct);
+        if(owner is null)return false;
+        await using var tx=await _db.Database.BeginTransactionAsync(ct);
+        if(!await AccountLifecycleLock.AcquireAsync(_db,owner.Value,ct))return false;
+        var target=_db.RefreshTokens.Where(t=>t.Token==hash&&t.UserId==owner.Value);
+        if(!await target.AnyAsync(ct))return false;
+        if(!await guard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery admission denied.");
+        var removed=await target.ExecuteDeleteAsync(ct);
+        guard.RecordCommittedMutation(_db,operation,"logout-refresh",removed);
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        if(!await guard.CompleteAsync(operation,ct))throw new InvalidOperationException("Logout confirmation unresolved.");
+        return removed==1;
+    }
+
     public async Task<int> RevokeAllAsync(Guid userId, CancellationToken ct)
     {
+        if(_issuanceGuard is not null)
+        {
+            var result=await _issuanceGuard.RevokeAllSessionsAsync(_db,userId,Guid.NewGuid(),ct);
+            if(!result.AuthorityConfirmed)throw new InvalidOperationException("Session revocation confirmation unresolved.");
+            return result.SessionsRemoved;
+        }
         await using var tx=await _db.Database.BeginTransactionAsync(ct);
         if(!await AccountLifecycleLock.AcquireAsync(_db,userId,ct))return 0;
         var removed=await _db.RefreshTokens.Where(t=>t.UserId==userId).ExecuteDeleteAsync(ct);
@@ -309,9 +399,16 @@ public sealed class AuthService : IAuthService
         if(stored is null||stored.ExpiresAt<=DateTime.UtcNow||stored.User?.IsActive!=true)return null;
         if(stored.PasskeyCredentialHash is not null||await MfaSessionPolicy.HasFactorHistoryAsync(_db,stored.UserId,ct))return null;
         _log.LogInformation("Desktop browser pairing redeemed: {UserId}",g.UserId);
+        var issuance=await BeginIssuanceAsync(ct);
         var response=await BuildAuthResponseAsync(stored.User,ip,userAgent,ct);
-        if(response is null)return null;
+        if(response is null)
+        {
+            if(issuance!=Guid.Empty)throw new InvalidOperationException("Admitted session did not issue credentials.");
+            return null;
+        }
+        await RecordIssuanceAsync(issuance,"desktop-session",ct);
         await tx.CommitAsync(ct);
+        await ConfirmIssuanceAsync(issuance,ct);
         return response;
     }
 
@@ -333,9 +430,40 @@ public sealed class AuthService : IAuthService
             .SingleOrDefaultAsync(u => u.Id == account.Value && u.IsActive, ct);
         if (user is null||await MfaSessionPolicy.HasFactorHistoryAsync(_db,user.Id,ct)) return null;
         user.LastLoginAt = DateTime.UtcNow;
+        var issuance=await BeginIssuanceAsync(ct);
         var response = await BuildAuthResponseAsync(user, ip, userAgent, ct, externalProof: proof);
+        if(response is null)
+        {
+            if(issuance!=Guid.Empty)throw new InvalidOperationException("Admitted session did not issue credentials.");
+            return null;
+        }
+        await RecordIssuanceAsync(issuance,"external-session",ct);
         await tx.CommitAsync(ct);
+        await ConfirmIssuanceAsync(issuance,ct);
         return response;
+    }
+
+    // All supported session issuance paths share the same independent admission.
+    // These helpers must run in the existing account-locked transaction; no token
+    // is returned until the independent authority confirms the committed receipt.
+    private async Task<Guid> BeginIssuanceAsync(CancellationToken ct)
+    {
+        if(_issuanceGuard is null)return Guid.Empty;
+        if(_db.Database.CurrentTransaction is null)throw new InvalidOperationException("Session issuance requires transaction.");
+        var operation=Guid.NewGuid();
+        if(!await _issuanceGuard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery admission denied.");
+        return operation;
+    }
+    private async Task RecordIssuanceAsync(Guid operation,string kind,CancellationToken ct)
+    {
+        if(operation==Guid.Empty)return;
+        _issuanceGuard!.RecordCommittedMutation(_db,operation,kind,0);
+        await _db.SaveChangesAsync(ct);
+    }
+    private async Task ConfirmIssuanceAsync(Guid operation,CancellationToken ct)
+    {
+        if(operation!=Guid.Empty&&!await _issuanceGuard!.CompleteAsync(operation,ct))
+            throw new InvalidOperationException("Session issuance confirmation unresolved.");
     }
 
     private async Task<AuthResponse?> BuildAuthResponseAsync(

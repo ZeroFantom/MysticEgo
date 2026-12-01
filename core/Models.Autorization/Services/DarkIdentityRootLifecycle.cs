@@ -40,6 +40,20 @@ public sealed class DarkIdentityRootLifecycle(AuthDbContext db,RSA provisionerPu
     }
     public async Task<bool> ApplyAsync(Change change,string? approval,string? survivingProof,string? replacementProof,
         DateTimeOffset now,CancellationToken ct)
+        =>await ApplyCoreAsync(change,approval,survivingProof,replacementProof,now,null,ct);
+
+    public Task<bool> ApplyGuardedAsync(Change change,string? approval,string? survivingProof,string? replacementProof,
+        DateTimeOffset now,AuthRecoveryMutationGuard guard,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        guard.RequireRealm(realm);
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(db.ChangeTracker.Entries().Any())throw new InvalidOperationException("Fresh guarded root context required.");
+        return ApplyCoreAsync(change,approval,survivingProof,replacementProof,now,guard,ct);
+    }
+
+    private async Task<bool> ApplyCoreAsync(Change change,string? approval,string? survivingProof,string? replacementProof,
+        DateTimeOffset now,AuthRecoveryMutationGuard? guard,CancellationToken ct)
     {
         if(change.Id==Guid.Empty||change.Owner==Guid.Empty||
            !DarkIdentityProof.ValidRealm(realm)||change.Realm!=realm||
@@ -91,16 +105,22 @@ public sealed class DarkIdentityRootLifecycle(AuthDbContext db,RSA provisionerPu
             if(await history.AnyAsync(x=>x.Fingerprint==replacement||x.ProvisioningId==change.Id,ct)||
                await roots.AnyAsync(x=>x.Fingerprint==replacement||x.ProvisioningId==change.Id,ct)||
                await db.DarkIdentityKeys.AnyAsync(x=>x.Fingerprint==replacement,ct))return false;
+            if(guard is not null&&!await guard.BeginAsync(change.Id,ct))
+                throw new InvalidOperationException("Recovery mutation admission denied.");
             history.Add(new DarkIdentityRootHistory{Fingerprint=replacement,UserId=change.Owner,Kind=change.TargetKind,
                 ProvisioningId=change.Id,CreatedUtc=now.UtcDateTime});
             try{await db.SaveChangesAsync(ct);}
-            catch(DbUpdateException){db.ChangeTracker.Clear();return false;}
+            catch(DbUpdateException){db.ChangeTracker.Clear();if(guard is not null)throw;return false;}
             if(await exact.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Fingerprint,replacement)
                 .SetProperty(x=>x.PublicKey,change.ReplacementPublicKey!).SetProperty(x=>x.ProvisioningId,change.Id)
                 .SetProperty(x=>x.CreatedUtc,now.UtcDateTime).SetProperty(x=>x.RevokedUtc,(DateTime?)null),ct)!=1)return false;
         }
-        else if(await exact.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,(DateTime?)now.UtcDateTime),ct)!=1)
-            return false;
+        else
+        {
+            if(guard is not null&&!await guard.BeginAsync(change.Id,ct))
+                throw new InvalidOperationException("Recovery mutation admission denied.");
+            if(await exact.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,(DateTime?)now.UtcDateTime),ct)!=1)return false;
+        }
 
         // Preserve the account and MFA factor. Invalidate previous recovery proofs and all refresh sessions.
         await db.Set<DarkIdentityMfaRecovery>().Where(x=>x.UserId==change.Owner).ExecuteDeleteAsync(ct);
@@ -112,8 +132,15 @@ public sealed class DarkIdentityRootLifecycle(AuthDbContext db,RSA provisionerPu
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.ProtectedSeed,""),ct);
         await db.Set<PasskeyCeremony>().Where(x=>x.UserId==change.Owner&&!x.Consumed)
             .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
-        await db.RefreshTokens.Where(x=>x.UserId==change.Owner).ExecuteDeleteAsync(ct);
+        var removed=await db.RefreshTokens.Where(x=>x.UserId==change.Owner).ExecuteDeleteAsync(ct);
+        if(guard is not null)
+        {
+            guard.RecordCommittedMutation(db,change.Id,replacement is not null?AuthRecoveryMutationGuard.RootReplacement:AuthRecoveryMutationGuard.RootRevocation,removed);
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
+        if(guard is not null&&!await guard.CompleteAsync(change.Id,ct))
+            throw new InvalidOperationException("Root lifecycle committed; recovery confirmation unresolved.");
         return true;
     }
 }

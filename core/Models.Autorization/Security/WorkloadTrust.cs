@@ -66,7 +66,46 @@ public sealed class WorkloadTrust
     {
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         foreach(var (id,grant) in grants.Where(x=>x.Value.Revision>0).OrderBy(x=>x.Key))
-        {
+            await ApplyRevisionLockedAsync(db,id,grant,ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>Internal explicit local provisioning pilot. Trusted caller authorizes the
+    /// configured identity and realm. No network endpoint or permission grant is provided.</summary>
+    public async Task ApplyKeyRevisionGuardedAsync(AuthDbContext db,Guid identity,string expectedRealm,
+        AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        guard.RequireRealm(expectedRealm);
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(!DarkIdentityProof.ValidRealm(expectedRealm)||operation==Guid.Empty||db.ChangeTracker.Entries().Any()||
+            !grants.TryGetValue(identity,out var grant)||grant.Revision<=0)
+            throw new InvalidOperationException("Explicit guarded workload revision required.");
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        // Serialize guarded changes on the identity row before inspecting its revision.
+        if(await db.ManagedIdentities.Where(x=>x.Id==identity&&x.Enabled)
+            .ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,true),ct)!=1)
+            throw new InvalidOperationException("Active workload identity required.");
+        var state=await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
+            .SingleOrDefaultAsync(x=>x.IdentityId==identity,ct);
+        if(state is not null&&state.Revision==grant.Revision&&state.KeyId==grant.KeyId&&state.Revoked==grant.Revoked)
+            throw new InvalidOperationException("Revision already applied; reconcile the original operation if needed.");
+        if(state is null?(grant.Revision!=1||grant.Revoked):
+            (grant.Revision<=1||state.Revision!=grant.Revision-1||
+             !(state.KeyId==grant.KeyId&&!state.Revoked&&grant.Revoked||state.KeyId!=grant.KeyId&&!grant.Revoked)))
+            throw new InvalidOperationException("Workload key revision conflict");
+        if(!await guard.BeginAsync(operation,ct))
+            throw new InvalidOperationException("Recovery mutation admission denied.");
+        await ApplyRevisionLockedAsync(db,identity,grant,ct);
+        guard.RecordCommittedMutation(db,operation,AuthRecoveryMutationGuard.WorkloadRevision,0);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        if(!await guard.CompleteAsync(operation,ct))
+            throw new InvalidOperationException("Workload revision committed; recovery confirmation unresolved.");
+    }
+
+    private static async Task ApplyRevisionLockedAsync(AuthDbContext db,Guid id,Grant grant,CancellationToken ct)
+    {
             if(grant.Revision==1&&!grant.Revoked)
             {
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -91,8 +130,6 @@ public sealed class WorkloadTrust
                 .SingleOrDefaultAsync(x=>x.IdentityId==id,ct);
             if(state is null||state.Revision!=grant.Revision||state.KeyId!=grant.KeyId||state.Revoked!=grant.Revoked)
                 throw new InvalidOperationException("Workload key revision conflict");
-        }
-        await tx.CommitAsync(ct);
     }
 
     private static bool Label(string? s,int max)=>s is {Length:>0}&&s.Length<=max&&

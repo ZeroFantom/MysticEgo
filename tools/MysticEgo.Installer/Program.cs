@@ -213,6 +213,29 @@ if(serviceRoles.Length>0 || roles.Contains("vpn"))
   await File.WriteAllLinesAsync(envFile,secrets.Select(kv=>kv.Key+"="+kv.Value));
   if(!OperatingSystem.IsWindows())File.SetUnixFileMode(envFile,UnixFileMode.UserRead|UnixFileMode.UserWrite);
  }
+ var ledgerFolder=Path.Combine(output,"agent-execution");
+ var ledgerPath=Path.Combine(ledgerFolder,"execution.db");
+ var ledgerMarker=Path.Combine(output,"agent-execution.enabled");
+ var existingLedgerMode=File.Exists(ledgerMarker)||File.Exists(ledgerPath)||
+     (File.Exists(Path.Combine(output,"compose.yaml"))&&File.ReadAllText(Path.Combine(output,"compose.yaml")).Contains("Node__RequireDurableExecutionLedger"));
+ var durableAgent=roles.Contains("agent")&&(existingLedgerMode||flags.ContainsKey("enable-durable-execution-ledger"));
+ if(durableAgent)
+ {
+   flags["enable-durable-execution-ledger"]="true";
+   if(existingLedgerMode&&!File.Exists(ledgerPath))
+   {Console.Error.WriteLine("Existing Agent ledger missing; refusing to recreate.");Environment.ExitCode=2;return;}
+   if(!dryRun&&!File.Exists(ledgerPath)&&flags.ContainsKey("config-only"))
+   {Console.Error.WriteLine("Initial durable ledger activation requires container initialization, not --config-only.");Environment.ExitCode=2;return;}
+   if(!dryRun)
+   {
+     Directory.CreateDirectory(ledgerFolder);
+     if(!File.Exists(ledgerMarker))
+     {
+       using var marker=new FileStream(ledgerMarker,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+       marker.Write(Encoding.UTF8.GetBytes("v1\n"));marker.Flush(true);
+     }
+   }
+ }
  var compose=Compose(roles.Where(x=>x!="desktop").ToArray(),root,output,flags);
  var composeFile=Path.Combine(output,"compose.yaml");
  if(!dryRun)await File.WriteAllTextAsync(composeFile,compose);
@@ -247,6 +270,13 @@ if(serviceRoles.Length>0 || roles.Contains("vpn"))
   Console.WriteLine("Configuration generated. Keep deployment/.env and deployment/secrets private.");
   if(!flags.ContainsKey("config-only"))
   {
+   if(durableAgent)
+   {
+     if(!await Run("docker",["compose","--env-file",envFile,"-f",composeFile,"build","agent"],root))return;
+     if(!File.Exists(ledgerPath)&&!await Run("docker",["compose","--env-file",envFile,"-f",composeFile,"run","--rm","--no-deps","agent","--initialize-execution-ledger","/execution-ledger/execution.db"],root))return;
+     if(!File.Exists(ledgerPath)||!await Run("docker",["compose","--env-file",envFile,"-f",composeFile,"run","--rm","--no-deps","agent","--validate-execution-ledger","/execution-ledger/execution.db"],root))
+     {Console.Error.WriteLine("Agent ledger validation failed.");Environment.ExitCode=2;return;}
+   }
    if(!await Run("docker",["compose","--env-file",envFile,"-f",composeFile,"up","-d","--build"],root))return;
    Console.WriteLine("Services started. Verify health and provision node identities using Auth before production.");
   }
@@ -418,8 +448,12 @@ static string Compose(string[] roles,string root,string output,IReadOnlyDictiona
     else if(roles.Contains("local"))text.Append("      Node__LocalUrl: http://local:8080\n");
     else text.Append("      Node__AuditUrl: ").Append(JsonSerializer.Serialize(flags.GetValueOrDefault("audit-url")??"http://audit:8080")).Append('\n');
   }
+  if(role=="agent"&&flags.ContainsKey("enable-durable-execution-ledger"))
+    text.Append("      Node__RequireDurableExecutionLedger: 'true'\n      Node__ExecutionLedgerPath: /execution-ledger/execution.db\n");
   if(role is "local" or "agent" or "audit")text.Append("      Node__IdentityId: ${").Append(role.ToUpperInvariant()).Append("_IDENTITY_ID}\n      Node__IdentitySecret: ${").Append(role.ToUpperInvariant()).Append("_IDENTITY_SECRET}\n");
   text.Append("    volumes:\n      - ").Append(JsonSerializer.Serialize(Path.Combine(output,"secrets"))).Append(":/secrets:ro\n      - ").Append(role).Append("-data:/data\n");
+  if(role=="agent"&&flags.ContainsKey("enable-durable-execution-ledger"))
+    text.Append("      - type: bind\n        source: ").Append(JsonSerializer.Serialize(Path.Combine(output,"agent-execution"))).Append("\n        target: /execution-ledger\n        bind:\n          create_host_path: false\n");
  }
  if(roles.Contains("vpn"))
  {

@@ -547,6 +547,12 @@ public static class AccountSecuritySchema
                 "RevokedUtc" {timestamp} NULL,
                 PRIMARY KEY ("UserId","DeviceId","Scope")
             );
+            CREATE TABLE IF NOT EXISTS account_device_grant_history (
+                "GrantId" {guid} NOT NULL PRIMARY KEY
+            );
+            INSERT INTO account_device_grant_history ("GrantId")
+                SELECT DISTINCT "GrantId" FROM account_device_grants WHERE 1=1
+                ON CONFLICT ("GrantId") DO NOTHING;
             """;
         await db.Database.ExecuteSqlRawAsync(sql,ct);
         if(db.Database.IsNpgsql())

@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Models.Commands.SignalR.Hub;
@@ -7,7 +9,8 @@ namespace MysticEgo.Distributed;
 
 // Scoped-mode device connection gate. Never accepts an identity supplied as a method argument.
 public sealed class ScopedPeerHubFilter(IExecutionAdmission admission,IExecutionDispatcher dispatcher,
-    IHostApplicationLifetime lifetime,ILogger<ScopedPeerHubFilter> logger):IHubFilter
+    IHostApplicationLifetime lifetime,ILogger<ScopedPeerHubFilter> logger,
+    IConfiguration? config=null):IHubFilter
 {
     private static readonly object WatchKey=new();
     private sealed record Watch(CancellationTokenSource Stop,Task Loop);
@@ -25,7 +28,19 @@ public sealed class ScopedPeerHubFilter(IExecutionAdmission admission,IExecution
     private async Task<bool> Allowed(HubCallerContext context,CancellationToken ct)
     {
         if(ct.IsCancellationRequested||!TryIdentity(context.User,out var id))return false;
-        try{return await admission.AllowAsync(id,ct)&&!ct.IsCancellationRequested;}
+        try
+        {
+            if(config?.GetValue<bool>("Node:RequireLiveDeviceValidation")==true)
+            {
+                var http=context.GetHttpContext();
+                var kinds=context.User!.FindAll("identity_kind").ToArray();
+                if(http is null||kinds.Length!=1||
+                    await LiveDeviceBoundary.CheckRequiredAsync(http,id,kinds[0].Value,
+                        config["Node:AuthUrl"]??"",ct)!=LiveSessionResult.Active)
+                    return false;
+            }
+            return await admission.AllowAsync(id,ct)&&!ct.IsCancellationRequested;
+        }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){return false;}
         catch(Exception)
         {

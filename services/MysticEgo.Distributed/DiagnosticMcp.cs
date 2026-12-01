@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Models.Commands.Mcp;
 using Models.Commands.SignalR;
@@ -162,6 +163,23 @@ public sealed class DiagnosticsMcpController(NodeOptions node, INodeAccessPolicy
         var localConsole = owner == actor && HttpContext.Connection.RemoteIpAddress is { } address && IPAddress.IsLoopback(address) && !Request.Headers.ContainsKey("Forwarded") &&
             !Request.Headers.ContainsKey("X-Forwarded-For") && !Request.Headers.ContainsKey("Origin") &&
             User.FindFirst("token_use")?.Value != "device";
-        return Ok(await service.Dispatch(request, actor, localConsole, ct));
+        var config=HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        if(!config.GetValue<bool>("Node:RequireLiveAccountSession"))
+            return Ok(await service.Dispatch(request, actor, localConsole, ct));
+        if(LiveAccountBoundary.Decide(User,true,false)!=LiveAccountBoundary.Decision.Validate)return Unauthorized();
+        Uri endpoint;
+        try{endpoint=LiveAccountSession.Endpoint(node.AuthUrl);}
+        catch(InvalidOperationException){return StatusCode(503);}
+        var headers=Request.Headers.Authorization;
+        var authorization=headers.Count==1?headers[0]:null;
+        using var client=HttpContext.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("mysticego-live-session");
+        var outcome=await McpLiveOperation.RunAsync(
+            token=>LiveAccountSession.CheckAsync(client,endpoint,authorization,token),
+            token=>service.Dispatch(request,actor,localConsole,token),
+            TimeSpan.FromSeconds(5),ct);
+        Response.Headers.CacheControl="no-store";
+        if(outcome.Authorization!=LiveSessionResult.Active)
+            return StatusCode(outcome.Authorization==LiveSessionResult.Rejected?401:503);
+        return Ok(outcome.Value);
     }
 }

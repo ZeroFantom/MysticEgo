@@ -30,6 +30,9 @@ if(args.Length!=0)
 
 await IdentityRuntimeSmoke.Run();
 await LiveAccountSessionSmoke.Run();
+await IdentityExchangeSmoke.Run();
+await ParentAuthorizationSmoke.Run();
+await ExecutionAuthorityHttpSmoke.Run();
 await DistributedRevocationSmoke.Run();
 await ScopedPeerConnectionSmoke.Run();
 await UiAccountBindingSmoke.Run();

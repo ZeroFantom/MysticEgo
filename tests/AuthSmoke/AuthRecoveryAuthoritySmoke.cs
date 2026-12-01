@@ -48,6 +48,10 @@ internal static class AuthRecoveryAuthoritySmoke
             throw new Exception("Recovery authority provisioning resource missing."))
         using(var reader=new StreamReader(stream))
             await Exec(store,await reader.ReadToEndAsync());
+        using(var stream=assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.Runtime.Sql")??
+            throw new Exception("Recovery runtime window migration missing."))
+        using(var reader=new StreamReader(stream))
+            await Exec(store,await reader.ReadToEndAsync());
         await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('fixture',0,NULL),('foreign',0,NULL)");
         await Exec(store,"CREATE DATABASE mysticego_auth_role_ci");
         await Exec(store,"REVOKE ALL ON DATABASE mysticego_auth_role_ci FROM PUBLIC; GRANT CONNECT ON DATABASE mysticego_auth_role_ci TO fixture_auth_runtime,fixture_auth_migrator");
@@ -88,6 +92,9 @@ internal static class AuthRecoveryAuthoritySmoke
             await using var wrongDb=Login("mysticego_auth_role_ci",role);
             await Denied(wrongDb,"SELECT 1");
         }
+        await Exec(store,"CREATE ROLE fixture_recovery_consumer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '"+secret+"'; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_recovery_consumer; GRANT USAGE ON SCHEMA recovery_authority TO fixture_recovery_consumer; GRANT EXECUTE ON FUNCTION recovery_authority.consume_challenge(text,bigint,text,text) TO fixture_recovery_consumer");
+        await using var consumerStore=Login(supplied.Database,"fixture_recovery_consumer");
+        var consumer=new AuthRecoveryAuthority(consumerStore);
         var authority=new AuthRecoveryAuthority(attester);
         var writer=new AuthRecoveryAuthority(publisher);
         var oldBytes=RandomNumberGenerator.GetBytes(64);
@@ -120,6 +127,17 @@ internal static class AuthRecoveryAuthoritySmoke
         var nonce2=AuthRecoveryAuthority.NewChallenge();
         var current=(await restarted.AttestAsync("fixture",nonce2,signer))!;
         Require(current.Generation==3&&Verify(current,nonce2,3,newBytes),"current proof invalid");
+        Require(!await consumer.VerifyAndConsumeAsync(current,"fixture",nonce2,3,verifier,oldBytes),"wrong envelope consumed challenge");
+        var consumption=await Task.WhenAll(
+            consumer.VerifyAndConsumeAsync(current,"fixture",nonce2,3,verifier,newBytes),
+            consumer.VerifyAndConsumeAsync(current,"fixture",nonce2,3,verifier,newBytes));
+        Require(consumption.Count(x=>x)==1,"challenge consumption not single-use");
+        Require(!await new AuthRecoveryAuthority(consumerStore).VerifyAndConsumeAsync(current,"fixture",nonce2,3,verifier,newBytes),"challenge revived after restart");
+        Require(!await consumer.VerifyAndConsumeAsync(old,"fixture",challenge,1,verifier,oldBytes),"stale proof accepted by authority");
+        await Denied(attester,"SELECT recovery_authority.consume_challenge('fixture',3,NULL,NULL)");
+        await Denied(publisher,"SELECT recovery_authority.consume_challenge('fixture',3,NULL,NULL)");
+        await Denied(consumerStore,"DELETE FROM recovery_authority.consumed_challenge");
+        await Denied(consumerStore,"SELECT recovery_authority.advance_generation('fixture',3,NULL)");
         Require(!Verify(old,challenge,3,oldBytes),"old generation accepted");
         Require(!Verify(old,nonce2,1,oldBytes),"old challenge accepted");
         Require((await restarted.ReadAsync("foreign")) is {Generation:0,EnvelopeSha256:null},"cross realm modification");
@@ -680,6 +698,448 @@ internal static class AuthRecoveryAuthoritySmoke
             }
             Require((await authority.ReadAsync(roleRealm)) is {Generation:13,EnvelopeSha256:not null},"duplicate creation invalidated checkpoint");
 
+            // Guarded passkey lifecycle with a real synthetic WebAuthn attestation.
+            const string pkRealm="passkey-guard-fixture",pkOrigin="https://passkey-guard.example.invalid";
+            const string pkRp="passkey-guard.example.invalid",pkPassword="synthetic-passkey-password";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('passkey-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(pkRealm,0,Hash(oldBytes)),"passkey checkpoint setup");
+            var pkGuard=new AuthRecoveryMutationGuard(mutator,pkRealm);
+            var pkUser=new User{Login="guarded-passkey-user",PasswordHash=hasher.Hash(pkPassword)};
+            var pkSession=Guid.NewGuid();var pkNow=DateTimeOffset.UtcNow;
+            using var pkKey=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var pkId=RandomNumberGenerator.GetBytes(32);
+            var pkHash=Convert.ToHexString(SHA256.HashData(pkId)).ToLowerInvariant();
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Users.Add(pkUser);
+                db.RefreshTokens.Add(new RefreshToken{UserId=pkUser.Id,SessionId=pkSession,Token="guarded-passkey-session",ExpiresAt=pkNow.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            Models.Autorization.Services.PasskeyLedger.Ticket pkTicket;
+            await using(var db=new AuthDbContext(options))
+                pkTicket=await new Models.Autorization.Services.PasskeyLedger(db,hasher,pkRealm,pkOrigin)
+                    .BeginAsync(pkUser.Id,pkSession,pkPassword,true,pkNow,default)??throw new Exception("passkey setup denied");
+            var pkProof=PasskeyCryptoSmoke.Registration(pkTicket,pkKey,pkId,pkOrigin,pkRp);
+            async Task<bool> RegisterPk(string password)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.PasskeyLedger(db,hasher,pkRealm,pkOrigin)
+                    .CompleteRegistrationGuardedAsync(pkUser.Id,pkSession,pkTicket.Id,password,pkProof,pkNow,pkGuard);
+            }
+            Require(!await RegisterPk("wrong"),"wrong passkey password accepted");
+            Require((await authority.ReadAsync(pkRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid registration invalidated checkpoint");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await RegisterPk(pkPassword);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"passkey registration admission failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(!await db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==pkUser.Id),"denied registration created key");
+                Require(await db.Set<PasskeyCeremony>().AnyAsync(x=>x.Id==pkTicket.Id&&!x.Consumed),"denied registration consumed proof");
+            }
+            Require(await RegisterPk(pkPassword),"guarded passkey registration failed");
+            Require(!await RegisterPk(pkPassword),"guarded registration replay accepted");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==pkUser.Id&&x.CredentialHash==pkHash&&x.RevokedUtc==null),"registered key missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==pkTicket.Id&&x.Kind=="register-passkey"&&x.SessionsRemoved==1),"registration receipt missing");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==pkUser.Id),"registration did not revoke session");
+                Require(await writer.AdvanceAsync(pkRealm,2,Hash(newBytes)),"registration blocked publication");
+                pkNow=pkNow.AddMinutes(6);pkSession=Guid.NewGuid();
+                db.RefreshTokens.Add(new RefreshToken{UserId=pkUser.Id,SessionId=pkSession,Token="guarded-passkey-retire",ExpiresAt=pkNow.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            var pkProtection=new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+            var pkOperation=Guid.NewGuid();
+            async Task<bool> RetirePk(string password,Guid operation)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.PasskeyLedger(db,hasher,pkRealm,pkOrigin)
+                    .RevokeGuardedAsync(pkUser.Id,pkSession,password,pkHash,pkProtection,null,pkNow,pkGuard,operation);
+            }
+            Require(!await RetirePk("wrong",Guid.NewGuid()),"wrong retirement password accepted");
+            Require((await authority.ReadAsync(pkRealm)) is {Generation:3,EnvelopeSha256:not null},"invalid retirement invalidated checkpoint");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await RetirePk(pkPassword,pkOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"passkey retirement completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==pkUser.Id&&x.CredentialHash==pkHash&&x.RevokedUtc!=null),"passkey retirement tombstone missing");
+                Require(!await db.RefreshTokens.AnyAsync(x=>x.UserId==pkUser.Id)&&await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"passkey retirement session isolation");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==pkOperation&&x.Kind=="retire-passkey"&&x.SessionsRemoved==1),"retirement receipt missing");
+                Require(!await writer.AdvanceAsync(pkRealm,4,Hash(newBytes)),"retirement allowed premature publication");
+                Require(await pkGuard.ReconcileCommittedAsync(db,pkOperation),"passkey retirement reconciliation failed");
+                Require(await writer.AdvanceAsync(pkRealm,4,Hash(newBytes)),"retirement reconciliation blocked publication");
+            }
+
+            // Guarded root provisioning, replacement and revocation: independent authority and synthetic possession.
+            const string rootRealm="root-guard-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('root-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(rootRealm,0,Hash(oldBytes)),"root checkpoint setup");
+            var rootGuard=new AuthRecoveryMutationGuard(mutator,rootRealm);
+            var rootUser=new User{Login="guarded-root-user",PasswordHash=hasher.Hash("synthetic-root-password")};
+            var rootNow=DateTimeOffset.UtcNow;
+            using var rootSigner=RSA.Create(2048);
+            using var rootA=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var rootB=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var rootC=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            string RootPub(ECDsa k)=>Convert.ToBase64String(k.ExportSubjectPublicKeyInfo());
+            string RootSign(ECDsa k,byte[] payload)=>Convert.ToBase64String(k.SignData(payload,HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence));
+            string RootApprove(byte[] payload)=>Convert.ToBase64String(rootSigner.SignData(payload,HashAlgorithmName.SHA256,RSASignaturePadding.Pss));
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Users.Add(rootUser);
+                db.RefreshTokens.Add(new RefreshToken{UserId=rootUser.Id,SessionId=Guid.NewGuid(),Token="root-guard-initial",ExpiresAt=rootNow.UtcDateTime.AddDays(1)});
+                await db.SaveChangesAsync();
+            }
+            var rootGrant=new Models.Autorization.Services.DarkIdentityRootProvisioning.Grant(Guid.NewGuid(),rootUser.Id,rootRealm,
+                RootPub(rootA),RootPub(rootB),rootNow.ToUnixTimeSeconds(),rootNow.ToUnixTimeSeconds()+300);
+            var rootApproval=RootApprove(Models.Autorization.Services.DarkIdentityRootProvisioning.Payload(rootGrant));
+            var proofA=RootSign(rootA,Models.Autorization.Services.DarkIdentityRootProvisioning.Possession(rootGrant,"mobile"));
+            var proofB=RootSign(rootB,Models.Autorization.Services.DarkIdentityRootProvisioning.Possession(rootGrant,"darkcard"));
+            async Task<bool> ProvisionRoot(string proof)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DarkIdentityRootProvisioning(db,rootSigner)
+                    .ProvisionGuardedAsync(rootGrant,rootApproval,proof,proofB,rootRealm,rootNow,rootGuard);
+            }
+            Require(!await ProvisionRoot("invalid"),"invalid root possession accepted");
+            Require((await authority.ReadAsync(rootRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid root proof invalidated checkpoint");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await ProvisionRoot(proofA);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"root provisioning admission failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+                Require(!await db.Set<DarkIdentityRootKey>().AnyAsync(x=>x.UserId==rootUser.Id),"denied admission created roots");
+            Require(await ProvisionRoot(proofA),"guarded root provisioning failed");
+            Require(!await ProvisionRoot(proofA),"root provisioning replay accepted");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<DarkIdentityRootKey>().CountAsync(x=>x.UserId==rootUser.Id)==2,"root pair missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==rootGrant.Id&&x.Kind=="provision-root"&&x.SessionsRemoved==1),"root provisioning receipt missing");
+                Require(await writer.AdvanceAsync(rootRealm,2,Hash(newBytes)),"root provisioning blocked publication");
+            }
+            Models.Autorization.Security.DarkIdentityProof.CanonicalKey(RootPub(rootA),out var rootAFp);
+            Models.Autorization.Security.DarkIdentityProof.CanonicalKey(RootPub(rootB),out var rootBFp);
+            Models.Autorization.Security.DarkIdentityProof.CanonicalKey(RootPub(rootC),out var rootCFp);
+            var rootChange=new Models.Autorization.Services.DarkIdentityRootLifecycle.Change(Guid.NewGuid(),rootUser.Id,rootRealm,"replace","mobile",
+                rootGrant.Id,rootAFp,false,rootGrant.Id,rootBFp,RootPub(rootC),rootNow.ToUnixTimeSeconds(),rootNow.ToUnixTimeSeconds()+120);
+            async Task<bool> ChangeRoot(Models.Autorization.Services.DarkIdentityRootLifecycle.Change change,ECDsa survivor,ECDsa? replacement)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DarkIdentityRootLifecycle(db,rootSigner,rootRealm)
+                    .ApplyGuardedAsync(change,RootApprove(Models.Autorization.Services.DarkIdentityRootLifecycle.Payload(change)),
+                    RootSign(survivor,Models.Autorization.Services.DarkIdentityRootLifecycle.Proof(change,"surviving-root")),
+                    replacement is null?null:RootSign(replacement,Models.Autorization.Services.DarkIdentityRootLifecycle.Proof(change,"replacement-root")),rootNow,rootGuard);
+            }
+            Require(!await ChangeRoot(rootChange,rootA,rootC),"wrong survivor authorized replacement");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await ChangeRoot(rootChange,rootB,rootC);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"root replacement completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<DarkIdentityRootKey>().AnyAsync(x=>x.UserId==rootUser.Id&&x.Kind=="mobile"&&x.Fingerprint==rootCFp),"replacement root missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==rootChange.Id&&x.Kind=="replace-root"),"replacement receipt missing");
+                Require(!await writer.AdvanceAsync(rootRealm,4,Hash(newBytes)),"replacement allowed premature publication");
+                Require(await rootGuard.ReconcileCommittedAsync(db,rootChange.Id),"root replacement reconciliation failed");
+                Require(await writer.AdvanceAsync(rootRealm,4,Hash(newBytes)),"root replacement blocked publication");
+            }
+            var rootRevoke=new Models.Autorization.Services.DarkIdentityRootLifecycle.Change(Guid.NewGuid(),rootUser.Id,rootRealm,"revoke","darkcard",
+                rootGrant.Id,rootBFp,false,rootChange.Id,rootCFp,null,rootNow.ToUnixTimeSeconds(),rootNow.ToUnixTimeSeconds()+120);
+            Require(await ChangeRoot(rootRevoke,rootC,null),"guarded root revocation failed");
+            Require(!await ChangeRoot(rootRevoke,rootC,null),"root revocation replay accepted");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<DarkIdentityRootKey>().AnyAsync(x=>x.UserId==rootUser.Id&&x.Kind=="darkcard"&&x.RevokedUtc!=null),"root revocation tombstone missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==rootRevoke.Id&&x.Kind=="revoke-root"),"root revocation receipt missing");
+                Require(await db.RefreshTokens.AnyAsync(x=>x.SessionId==callerSession),"root lifecycle revoked unrelated session");
+                Require(await writer.AdvanceAsync(rootRealm,6,Hash(newBytes)),"root revocation blocked publication");
+            }
+
+            // Explicit workload revision changes: independent recovery authority, synthetic keys.
+            const string workloadRealm="workload-guard-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('workload-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(workloadRealm,0,Hash(oldBytes)),"workload checkpoint setup");
+            var workloadGuard=new AuthRecoveryMutationGuard(mutator,workloadRealm);
+            var workloadDir=Directory.CreateTempSubdirectory("guarded-workload-");
+            try
+            {
+                using var workloadIssuer=RSA.Create(2048);
+                using var workloadKey=RSA.Create(2048);
+                using var workloadReplacement=RSA.Create(2048);
+                var issuerPrivate=Path.Combine(workloadDir.FullName,"issuer.private.pem");
+                var issuerPublic=Path.Combine(workloadDir.FullName,"issuer.public.pem");
+                var workloadPublic=Path.Combine(workloadDir.FullName,"node.public.pem");
+                var replacementPublic=Path.Combine(workloadDir.FullName,"replacement.public.pem");
+                File.WriteAllText(issuerPrivate,workloadIssuer.ExportPkcs8PrivateKeyPem());
+                File.WriteAllText(issuerPublic,workloadIssuer.ExportSubjectPublicKeyInfoPem());
+                File.WriteAllText(workloadPublic,workloadKey.ExportSubjectPublicKeyInfoPem());
+                File.WriteAllText(replacementPublic,workloadReplacement.ExportSubjectPublicKeyInfoPem());
+                var workloadJwt=new Models.Autorization.Configuration.JwtOptions{Issuer="guarded-workload-fixture",
+                    Audience="guarded-account-fixture",EnableKeyRing=true,PrivateKeyPath=issuerPrivate,PublicKeyPath=issuerPublic};
+                var workloadId=Guid.NewGuid();
+                const string workloadAudience="mysticego.service.diagnostics",workloadScope="diagnostics.write";
+                await using(var db=new AuthDbContext(options))
+                {
+                    db.ManagedIdentities.Add(new ManagedIdentity{Id=workloadId,Name="guarded-workload",Kind="agent",SecretHash="not-used"});
+                    await db.SaveChangesAsync();
+                }
+                Models.Autorization.Security.WorkloadTrust Revision(long rev,string path,bool revoked=false)=>new(workloadJwt,
+                    [new Models.Autorization.Security.WorkloadGrant{IdentityId=workloadId,PublicKeyPath=path,
+                        Audience=workloadAudience,Scopes=[workloadScope],KeyRevision=rev,KeyRevoked=revoked}]);
+                async Task ApplyWorkload(Models.Autorization.Security.WorkloadTrust trust,Guid op)
+                {
+                    await using var db=new AuthDbContext(options);
+                    await trust.ApplyKeyRevisionGuardedAsync(db,workloadId,workloadRealm,workloadGuard,op);
+                }
+                var initial=Revision(1,workloadPublic);
+                var initialOp=Guid.NewGuid();
+                await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+                try
+                {
+                    var denied=false;
+                    try{await ApplyWorkload(initial,initialOp);}
+                    catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                    Require(denied,"workload admission failure not surfaced");
+                }
+                finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+                await using(var db=new AuthDbContext(options))
+                    Require(!await db.Set<WorkloadKeyState>().AnyAsync(x=>x.IdentityId==workloadId),"denied admission registered key");
+                await ApplyWorkload(initial,initialOp);
+                await using(var db=new AuthDbContext(options))
+                    Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==initialOp&&x.Kind=="workload-key-revision"),"workload receipt missing");
+                Require(await writer.AdvanceAsync(workloadRealm,2,Hash(newBytes)),"registration blocked publication");
+                var rotated=Revision(2,replacementPublic);
+                var rotationOp=Guid.NewGuid();
+                await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+                try
+                {
+                    var denied=false;
+                    try{await ApplyWorkload(rotated,rotationOp);}
+                    catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                    Require(denied,"workload completion failure not surfaced");
+                }
+                finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+                await using(var db=new AuthDbContext(options))
+                {
+                    Require(await db.Set<WorkloadKeyState>().AnyAsync(x=>x.IdentityId==workloadId&&x.Revision==2&&!x.Revoked),"rotation missing");
+                    Require(!await writer.AdvanceAsync(workloadRealm,4,Hash(newBytes)),"rotation allowed premature publication");
+                    Require(await workloadGuard.ReconcileCommittedAsync(db,rotationOp),"rotation reconciliation failed");
+                }
+                Require(await writer.AdvanceAsync(workloadRealm,4,Hash(newBytes)),"rotation blocked publication");
+                var stale=false;
+                try{await ApplyWorkload(initial,Guid.NewGuid());}
+                catch(InvalidOperationException){stale=true;}
+                Require(stale,"stale workload revision accepted");
+                Require((await authority.ReadAsync(workloadRealm)) is {Generation:5,EnvelopeSha256:not null},"stale revision invalidated checkpoint");
+                var revokeOp=Guid.NewGuid();
+                await ApplyWorkload(Revision(3,replacementPublic,true),revokeOp);
+                await using(var db=new AuthDbContext(options))
+                {
+                    Require(await db.Set<WorkloadKeyState>().AnyAsync(x=>x.IdentityId==workloadId&&x.Revision==3&&x.Revoked),"revocation missing");
+                    Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==revokeOp&&x.Kind=="workload-key-revision"),"revocation receipt missing");
+                }
+                Require(await writer.AdvanceAsync(workloadRealm,6,Hash(newBytes)),"revocation blocked publication");
+            }
+            finally{try{workloadDir.Delete(true);}catch{}}
+
+            // Guarded managed identities: fresh administrator session, independent authority,
+            // credential delivery only after confirmation and revocation without deleting history.
+            const string managedRealm="managed-guard-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('managed-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(managedRealm,0,Hash(oldBytes)),"managed identity checkpoint setup");
+            var managedGuard=new AuthRecoveryMutationGuard(mutator,managedRealm);
+            var managedNow=DateTimeOffset.UtcNow;
+            async Task<Models.Autorization.Services.ManagedIdentityLifecycle.Provisioned> ProvisionManaged(Guid actor,Guid sid,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.ManagedIdentityLifecycle(db,managedRealm)
+                    .ProvisionGuardedAsync(actor,sid,"guarded-managed-fixture","agent",managedNow,managedGuard,op);
+            }
+            var invalidManaged=false;
+            try{await ProvisionManaged(other.Id,Guid.NewGuid(),Guid.NewGuid());}
+            catch(Models.Autorization.Internal.ForbiddenException){invalidManaged=true;}
+            Require(invalidManaged,"unverified session provisioned identity");
+            Require((await authority.ReadAsync(managedRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid session invalidated checkpoint");
+            var managedOperation=Guid.NewGuid();
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await ProvisionManaged(other.Id,callerSession,managedOperation);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"managed provisioning admission failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+                Require(!await db.ManagedIdentities.AnyAsync(x=>x.Name=="guarded-managed-fixture"),"denied admission created identity");
+            var managed=await ProvisionManaged(other.Id,callerSession,managedOperation);
+            await using(var db=new AuthDbContext(options))
+            {
+                var identity=await db.ManagedIdentities.AsNoTracking().SingleAsync(x=>x.Id==managed.IdentityId);
+                Require(identity.Enabled&&identity.SecretHash!=managed.Secret&&BCrypt.Net.BCrypt.Verify(managed.Secret,identity.SecretHash),"managed credential storage invalid");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==managedOperation&&x.Kind=="provision-managed-identity"),"managed receipt missing");
+            }
+            Require(await writer.AdvanceAsync(managedRealm,2,Hash(newBytes)),"managed provisioning blocked publication");
+            var managedRevoke=Guid.NewGuid();
+            async Task<bool> RevokeManaged(Guid actor,Guid sid,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.ManagedIdentityLifecycle(db,managedRealm)
+                    .RevokeGuardedAsync(actor,sid,managed.IdentityId,managedNow,managedGuard,op);
+            }
+            invalidManaged=false;
+            try{await RevokeManaged(user.Id,callerSession,Guid.NewGuid());}
+            catch(Models.Autorization.Internal.ForbiddenException){invalidManaged=true;}
+            Require(invalidManaged,"foreign account revoked managed identity");
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await RevokeManaged(other.Id,callerSession,managedRevoke);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"managed revocation completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.ManagedIdentities.AnyAsync(x=>x.Id==managed.IdentityId&&!x.Enabled),"managed revocation missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==managedRevoke&&x.Kind=="revoke-managed-identity"),"managed revocation receipt missing");
+                Require(!await writer.AdvanceAsync(managedRealm,4,Hash(newBytes)),"managed revocation allowed premature publication");
+                Require(await managedGuard.ReconcileCommittedAsync(db,managedRevoke),"managed revocation reconciliation failed");
+            }
+            Require(await writer.AdvanceAsync(managedRealm,4,Hash(newBytes)),"managed revocation blocked publication");
+            Require(!await RevokeManaged(other.Id,callerSession,Guid.NewGuid()),"disabled identity revoked again");
+            Require((await authority.ReadAsync(managedRealm)) is {Generation:5,EnvelopeSha256:not null},"no-op revocation invalidated checkpoint");
+
+            // Revocation-only device grant pilot: exact generation and scope withdrawal.
+            const string deviceRealm="device-grant-guard-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('device-grant-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(deviceRealm,0,Hash(oldBytes)),"device checkpoint setup");
+            var deviceGuard=new AuthRecoveryMutationGuard(mutator,deviceRealm);
+            var deviceOwner=new User{Login="guarded-device-owner",PasswordHash=hasher.Hash("fixture-device-password")};
+            var deviceSession=Guid.NewGuid();
+            var deviceOne=Guid.NewGuid();var deviceTwo=Guid.NewGuid();
+            var deviceGeneration=Guid.NewGuid();var deviceNow=DateTimeOffset.UtcNow;
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Users.Add(deviceOwner);
+                db.RefreshTokens.Add(new RefreshToken{UserId=deviceOwner.Id,SessionId=deviceSession,Token="guarded-device-session",ExpiresAt=deviceNow.UtcDateTime.AddDays(1)});
+                db.AccountFeatureConsents.Add(new AccountFeatureConsent{UserId=deviceOwner.Id,Scope="desktop-control",PolicyVersion="1",Enabled=true,UpdatedUtc=deviceNow.UtcDateTime});
+                db.AccountDeviceGrants.AddRange(
+                    new AccountDeviceGrant{UserId=deviceOwner.Id,DeviceId=deviceOne,GrantId=deviceGeneration,Scope="desktop-control",PolicyVersion="1",GrantedUtc=deviceNow.UtcDateTime},
+                    new AccountDeviceGrant{UserId=deviceOwner.Id,DeviceId=deviceTwo,GrantId=Guid.NewGuid(),Scope="desktop-control",PolicyVersion="1",GrantedUtc=deviceNow.UtcDateTime},
+                    new AccountDeviceGrant{UserId=deviceOwner.Id,DeviceId=deviceOne,GrantId=Guid.NewGuid(),Scope="recording",PolicyVersion="1",GrantedUtc=deviceNow.UtcDateTime},
+                    new AccountDeviceGrant{UserId=other.Id,DeviceId=deviceOne,GrantId=Guid.NewGuid(),Scope="desktop-control",PolicyVersion="1",GrantedUtc=deviceNow.UtcDateTime});
+                await db.SaveChangesAsync();
+            }
+            async Task<bool> RevokeDevice(Guid sid,Guid generation,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DeviceGrantRevocation(db,deviceRealm)
+                    .RevokeDeviceGuardedAsync(deviceOwner.Id,sid,deviceOne,generation,"desktop-control",deviceNow,deviceGuard,op);
+            }
+            Require(!await RevokeDevice(callerSession,deviceGeneration,Guid.NewGuid()),"foreign session revoked device grant");
+            Require(!await RevokeDevice(deviceSession,Guid.NewGuid(),Guid.NewGuid()),"stale generation revoked device grant");
+            Require((await authority.ReadAsync(deviceRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid device request invalidated checkpoint");
+            var deviceOp=Guid.NewGuid();
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await RevokeDevice(deviceSession,deviceGeneration,deviceOp);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"device admission failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+                Require(await db.AccountDeviceGrants.AnyAsync(x=>x.GrantId==deviceGeneration&&x.RevokedUtc==null),"denied admission revoked grant");
+            Require(await RevokeDevice(deviceSession,deviceGeneration,deviceOp),"device revocation failed");
+            Require(await writer.AdvanceAsync(deviceRealm,2,Hash(newBytes)),"device revocation blocked publication");
+            var scopeOp=Guid.NewGuid();
+            async Task<bool> WithdrawDeviceScope(Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DeviceGrantRevocation(db,deviceRealm)
+                    .WithdrawScopeGuardedAsync(deviceOwner.Id,deviceSession,"desktop-control",deviceNow,deviceGuard,op);
+            }
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await WithdrawDeviceScope(scopeOp);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"scope withdrawal completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(!await db.AccountFeatureConsents.AnyAsync(x=>x.UserId==deviceOwner.Id&&x.Scope=="desktop-control"&&x.Enabled),"scope consent remained enabled");
+                Require(!await db.AccountDeviceGrants.AnyAsync(x=>x.UserId==deviceOwner.Id&&x.Scope=="desktop-control"&&x.RevokedUtc==null),"scope grant remained active");
+                Require(await db.AccountDeviceGrants.AnyAsync(x=>x.UserId==deviceOwner.Id&&x.Scope=="recording"&&x.RevokedUtc==null)&&
+                    await db.AccountDeviceGrants.AnyAsync(x=>x.UserId==other.Id&&x.DeviceId==deviceOne&&x.RevokedUtc==null),"scope withdrawal crossed account or scope");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==deviceOp&&x.Kind=="revoke-device-grant")&&
+                    await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==scopeOp&&x.Kind=="withdraw-device-scope"),"device receipt missing");
+                Require(!await writer.AdvanceAsync(deviceRealm,4,Hash(newBytes)),"scope withdrawal allowed premature publication");
+                Require(await deviceGuard.ReconcileCommittedAsync(db,scopeOp),"scope reconciliation failed");
+            }
+            Require(await writer.AdvanceAsync(deviceRealm,4,Hash(newBytes)),"scope withdrawal blocked publication");
+            Require(!await WithdrawDeviceScope(Guid.NewGuid()),"withdrawn scope mutated again");
+            Require((await authority.ReadAsync(deviceRealm)) is {Generation:5,EnvelopeSha256:not null},"no-op scope withdrawal invalidated checkpoint");
+
+            // Guarded approvals cannot re-use an overwritten or revoked generation.
+            await using(var db=new AuthDbContext(options))
+            {
+                db.AuditRegistrationAcceptances.Add(new AuditRegistrationAcceptance{UserId=deviceOwner.Id,TermsVersion="1",PrivacyVersion="1",AcceptedUtc=deviceNow.UtcDateTime});
+                db.AccountLicenseAcceptances.Add(new AccountLicenseAcceptance{UserId=deviceOwner.Id,Version="1",AcceptedUtc=deviceNow.UtcDateTime});
+                await db.SaveChangesAsync();
+            }
+            var approvalPolicy=new Models.Autorization.Services.DeviceGrantApproval.Policy("1","1","1","1");
+            async Task<bool> ApproveDevice(Guid generation,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DeviceGrantApproval(db,deviceRealm)
+                    .ApproveGuardedAsync(deviceOwner.Id,deviceSession,deviceOne,generation,"desktop-control",approvalPolicy,deviceNow,deviceGuard,op);
+            }
+            Require(!await ApproveDevice(Guid.NewGuid(),Guid.NewGuid()),"withdrawn scope approved");
+            await using(var db=new AuthDbContext(options))
+                await db.AccountFeatureConsents.Where(x=>x.UserId==deviceOwner.Id&&x.Scope=="desktop-control")
+                    .ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,true));
+            var newGeneration=Guid.NewGuid();var approveOp=Guid.NewGuid();
+            Require(!await ApproveDevice(deviceGeneration,Guid.NewGuid()),"revoked generation reused");
+            Require(await ApproveDevice(newGeneration,approveOp),"guarded approval denied");
+            Require(await writer.AdvanceAsync(deviceRealm,6,Hash(newBytes)),"approval blocked publication");
+            Require(!await ApproveDevice(deviceGeneration,Guid.NewGuid()),"overwritten generation reused");
+            Require(!await ApproveDevice(newGeneration,Guid.NewGuid()),"current generation replayed");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountDeviceGrantHistory>().CountAsync(x=>x.GrantId==deviceGeneration||x.GrantId==newGeneration)==2,"grant history missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==approveOp&&x.Kind=="approve-device-grant"),"approval receipt missing");
+                Require(await db.AccountDeviceGrants.AnyAsync(x=>x.UserId==deviceOwner.Id&&x.DeviceId==deviceOne&&x.Scope=="desktop-control"&&x.GrantId==newGeneration&&x.RevokedUtc==null),"new grant missing");
+            }
+
             // Actual TOTP enrollment and retirement ledgers with independent authority.
             const string mfaRealm="mfa-guard-fixture";
             const string mfaPassword="synthetic-totp-password";
@@ -884,6 +1344,42 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(await afterCrash.AttestAsync("fixture",AuthRecoveryAuthority.NewChallenge(),signer)==null,"unresolved mutation attested");
         }
         finally{Directory.Delete(dir,true);}
+        // Runtime window covers all boot/worker/request writers conservatively,
+        // even if an individual operation has no recovery receipt.
+        const string windowRealm="runtime-window-fixture";
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('runtime-window-fixture',0,NULL)");
+        var windowWriter=new AuthRecoveryAuthority(publisher);
+        var windowReader=new AuthRecoveryAuthority(attester);
+        var windowGuard=new AuthRecoveryMutationGuard(mutator,windowRealm);
+        var windowA=Guid.NewGuid();var windowB=Guid.NewGuid();
+        var digest=Convert.ToHexString(SHA256.HashData(new byte[]{1,2,3}));
+        Require(await windowWriter.AdvanceAsync(windowRealm,0,digest),"runtime initial publish");
+        Require(await windowGuard.OpenRuntimeWindowAsync(windowA),"runtime startup admission");
+        Require(!await windowGuard.OpenRuntimeWindowAsync(windowA),"runtime window replay");
+        Require((await windowReader.ReadAsync(windowRealm)) is {Generation:2,EnvelopeSha256:null},"startup did not invalidate backup");
+        Require(await windowGuard.OpenRuntimeWindowAsync(windowB),"second runtime window");
+        Require(!await windowWriter.AdvanceAsync(windowRealm,3,digest),"publish while runtimes active");
+        await Denied(mutator,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        await Denied(publisher,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        await Denied(attester,$"SELECT recovery_authority.open_runtime_window('{windowRealm}','{Guid.NewGuid():D}')");
+        await using(var bypass=mutator.CreateCommand("SELECT recovery_authority.complete_mutation(@realm,@operation)"))
+        {
+            bypass.Parameters.AddWithValue("realm",windowRealm);bypass.Parameters.AddWithValue("operation",windowA);
+            Require(await bypass.ExecuteScalarAsync() is false,"ordinary mutation completion closed runtime window");
+        }
+        await Exec(store,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        Require(!await windowWriter.AdvanceAsync(windowRealm,3,digest),"other runtime remained active");
+        // New connection/process does not automatically clear an unresolved window.
+        Require((await new AuthRecoveryAuthority(attester).ReadAsync(windowRealm))?.EnvelopeSha256 is null,"restart revived backup");
+        await Exec(store,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowB:D}')");
+        Require(await windowWriter.AdvanceAsync(windowRealm,3,digest),"offline publication after all windows closed");
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('fenced-envelope-fixture',0,NULL)");
+        await AuthBackupEnvelopeSmoke.Run(new AuthBackupEnvelopeSmoke.Independent(writer,authority,consumer,
+            new AuthRecoveryMutationGuard(mutator,"fenced-envelope-fixture"),
+            async window=>await Exec(store,$"SELECT recovery_authority.close_runtime_window('fenced-envelope-fixture','{window:D}')")));
+        await GuardedRefreshSmoke.Run(store,mutator);
+        await ExecutionAuthorityPostgresSmoke.Run(store,cs);
+        await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
         Console.WriteLine("Recovery authority smoke passed (independent PostgreSQL CAS, invalidation, restart, fresh signed challenge and realm isolation)");
     }
 }

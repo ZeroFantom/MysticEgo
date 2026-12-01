@@ -27,6 +27,11 @@ public static class Program
             builder.Configuration,
             sectionName: "Authorization");
 
+        if(builder.Configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations")&&
+            !builder.Configuration.GetValue<bool>("Authorization:Session:DetectRefreshReplay"))
+            throw new InvalidOperationException("Guarded Auth requires refresh replay detection.");
+        GuardedAccountMutations.Register(builder.Services,builder.Configuration);
+
         // ── MVC + глобальный ToolAuthorizationFilter + JSON
         builder.Services
             .AddControllers(o =>
@@ -124,6 +129,16 @@ public static class Program
         }
         var app = builder.Build();
 
+        // Open a durable independent write window BEFORE schema/seed/discovery and
+        // before any hosted worker or request starts. No auto-close on shutdown:
+        // only the offline independent owner may clear it after verifying all writers stopped.
+        if(app.Services.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            var window=Guid.NewGuid();
+            if(!await guarded.CreateGuard().OpenRuntimeWindowAsync(window))
+                throw new InvalidOperationException("Independent Auth runtime write window denied.");
+            app.Logger.LogInformation("auth.recovery.runtime-window.opened {Window}",window);
+        }
         await app.UseAuthorizationAsync();
         if(identityWorker)
         {
@@ -164,6 +179,8 @@ public static class Program
             // Explicit provisioning flag; ordinary replicas must not mutate key revisions at startup.
             if(app.Configuration.GetValue<bool>("Authorization:WorkloadTrust:ApplyKeyRevisions"))
             {
+                if(app.Configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations"))
+                    throw new InvalidOperationException("Legacy startup workload revision provisioning is disabled with guarded mutations. Use a separately authorized guarded offline operation.");
                 await using var scope=app.Services.CreateAsyncScope();
                 await trust.ApplyKeyRevisionsAsync(scope.ServiceProvider.GetRequiredService<Models.Autorization.Data.AuthDbContext>(),default);
                 app.Logger.LogInformation("auth.workload.key-revisions.applied");

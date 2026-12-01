@@ -137,3 +137,24 @@ Check(denied,"Tutorial session owner isolation");
 interfaceGuide.Close("tutorial-owner",tutorialSession.Id);
 denied=false;try{interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"first-steps",0);}catch(Exception){denied=true;}
 Check(denied,"Closed tutorial cannot navigate");
+
+// Generic capability transport must remain disabled even if a future host registers MCP DI.
+var genericMcp=Read("core/Models.Commands.Mcp/McpEndpoints.cs");
+Check(genericMcp.Contains("throw new InvalidOperationException")&&!genericMcp.Contains(".MapPost(")&&!genericMcp.Contains(".MapGet(")&&!genericMcp.Contains("DispatchAsync("),"Generic MCP mapper fails closed");
+foreach(var folder in new[]{"core","services"})
+foreach(var file in Directory.GetFiles(Path.Combine(root,folder),"*.cs",SearchOption.AllDirectories))
+{
+    var relative=Path.GetRelativePath(root,file).Replace('\\','/');
+    if(relative.Split('/').Any(x=>x is "obj" or "bin")||relative=="core/Models.Commands.Mcp/McpEndpoints.cs")continue;
+    Check(!System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file),@"\.MapMcpEndpoints\s*\("),"No generic MCP transport registration: "+relative);
+}
+
+var agentInstaller=Read("tools/MysticEgo.Installer/NativeDeployment.cs");
+Check(agentInstaller.Contains("execution-ledger.enabled")&&agentInstaller.Contains("Previously",StringComparison.OrdinalIgnoreCase)&&agentInstaller.Contains("Refusing to recreate")&&agentInstaller.Contains("Node__RequireDurableExecutionLedger")&&agentInstaller.Contains("--validate-execution-ledger"),"Native execution ledger sticky activation and missing-store refusal");
+var agentUpdater=Read("services/Api.Agent/install-agent-update.ps1");
+Check(agentUpdater.Contains(".db-wal")&&agentUpdater.Contains(".db-shm")&&agentUpdater.Contains(".db-journal")&&agentUpdater.Contains("execution-ledger.enabled"),"Agent updater preserves replay ledger sidecars and marker");
+
+var dockerInstaller=Read("tools/MysticEgo.Installer/Program.cs");
+Check(dockerInstaller.Contains("create_host_path: false")&&dockerInstaller.Contains("agent-execution.enabled")&&dockerInstaller.Contains("--initialize-execution-ledger")&&dockerInstaller.Contains("--validate-execution-ledger"),"Docker execution ledger bind and explicit initialization");
+var stationLauncher=Read("tools/MysticEgo.Installer/LabHost.cs");
+Check(stationLauncher.Contains("VerifyLedgerBinary")&&stationLauncher.Contains("MYSTICEGO_EXECUTION_LEDGER_V1_OK")&&stationLauncher.Contains("Existing station execution ledger missing"),"Station ledger sticky activation and binary support gate");

@@ -513,6 +513,30 @@ internal sealed class LabHost(Dictionary<string,string> flags)
         start.ArgumentList.Add(Path.Combine(binaryDirectory ?? Bin,project+".dll"));
         var env=start.Environment;
         if(acceptance)foreach(var key in env.Keys.ToArray())if(!AcceptanceLab.Inherit(key))env.Remove(key);
+        if(role=="agent")
+        {
+            var ledgerFolder=Path.Combine(data,"agent-execution");
+            var ledgerPath=Path.Combine(ledgerFolder,"execution.db");
+            var marker=Path.Combine(data,"agent-execution.enabled");
+            var prior=File.Exists(marker)||File.Exists(ledgerPath);
+            if(prior||flags.ContainsKey("enable-durable-execution-ledger"))
+            {
+                if(prior&&!File.Exists(ledgerPath))
+                    throw new InvalidOperationException("Existing station execution ledger missing; refusing to recreate.");
+                Directory.CreateDirectory(ledgerFolder);
+                if(!File.Exists(marker))
+                {
+                    using var mark=new FileStream(marker,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                    mark.Write(System.Text.Encoding.UTF8.GetBytes("v1\n"));mark.Flush(true);
+                }
+                var binary=Path.Combine(binaryDirectory??Bin,project+".dll");
+                if(!File.Exists(ledgerPath))
+                    await VerifyLedgerBinary(binary,"--initialize-execution-ledger",ledgerPath,dir);
+                await VerifyLedgerBinary(binary,"--validate-execution-ledger",ledgerPath,dir);
+                settings["Node__RequireDurableExecutionLedger"]="true";
+                settings["Node__ExecutionLedgerPath"]=ledgerPath;
+            }
+        }
         if (role is "agent" or "audit")
             env["Vision__AssetDirectory"] = Path.Combine(root, "runtime", "vision");
         if (role is "agent" or "audit" or "orchestra")
@@ -571,6 +595,35 @@ internal sealed class LabHost(Dictionary<string,string> flags)
         }
         catch{await Stop(role);throw;}
     }
+    private async Task VerifyLedgerBinary(string binary,string operation,string path,string directory)
+    {
+        var info=new ProcessStartInfo(Dotnet){UseShellExecute=false,WorkingDirectory=directory,
+            CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+        foreach(var arg in new[]{binary,operation,path})info.ArgumentList.Add(arg);
+        // An older binary may ignore the CLI and attempt to run a host. Do not give
+        // it any usable station credentials or reachable listener.
+        info.Environment["ASPNETCORE_URLS"]="http://127.0.0.1:0";
+        info.Environment["Node__IdentityId"]="";
+        info.Environment["Node__IdentitySecret"]="";
+        info.Environment["Node__NodeId"]="";
+        using var child=Process.Start(info)??throw new InvalidOperationException("Agent ledger tool failed to start.");
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var stdout=child.StandardOutput.ReadToEndAsync(timeout.Token);
+            var stderr=child.StandardError.ReadToEndAsync(timeout.Token);
+            await child.WaitForExitAsync(timeout.Token);
+            var output=await stdout;await stderr;
+            if(child.ExitCode!=0||!output.Split('\n').Any(x=>x.Trim()=="MYSTICEGO_EXECUTION_LEDGER_V1_OK"))
+                throw new InvalidOperationException("Agent binary does not confirm durable ledger support.");
+        }
+        finally
+        {
+            if(!child.HasExited){try{child.Kill(true);}catch(InvalidOperationException){}}
+        }
+    }
+
     private async Task<bool> Healthy(string role,string? expectedId)
     {
         try

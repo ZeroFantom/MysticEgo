@@ -1,10 +1,12 @@
-using System.Buffers.Binary;
+using System.Globalization;
 using System.Security.Cryptography;
+using OtpNet;
 
 namespace Models.Autorization.Security;
 
-/// <summary>RFC 6238 TOTP (HMAC-SHA1, 30 seconds, six ASCII digits).
-/// Only Auth uses the seed. This primitive does not authorize an account or recovery.</summary>
+/// <summary>RFC 6238 TOTP via Otp.NET (HOTP counter = Unix time / 30).
+/// Keep the existing six-digit SHA1 profile and all-window constant-time comparison.
+/// The durable factor ledger, not this library, provides replay prevention.</summary>
 public static class Totp
 {
     public const int SeedBytes=20;
@@ -12,38 +14,60 @@ public static class Totp
 
     public static byte[] NewSeed()=>RandomNumberGenerator.GetBytes(SeedBytes);
 
+    // Otp.NET's default InMemoryKey copies the key. Use its key-provider
+    // extension point with a bounded lifetime and clear our copy deterministically.
+    private sealed class EphemeralKey(ReadOnlySpan<byte> seed):IKeyProvider,IDisposable
+    {
+        private readonly byte[] key=seed.ToArray();
+        private bool disposed;
+        public byte[] ComputeHmac(OtpHashMode mode,byte[] data)
+        {
+            ObjectDisposedException.ThrowIf(disposed,this);
+            if(mode!=OtpHashMode.Sha1)throw new InvalidOperationException("Unexpected TOTP hash profile.");
+            return HMACSHA1.HashData(key,data);
+        }
+        public void Dispose()
+        {
+            CryptographicOperations.ZeroMemory(key);
+            disposed=true;
+        }
+    }
+
     public static int Compute(ReadOnlySpan<byte> seed,long counter)
     {
         if(seed.Length!=SeedBytes||counter<0)throw new ArgumentException("Invalid TOTP input");
-        Span<byte> message=stackalloc byte[8];
-        BinaryPrimitives.WriteInt64BigEndian(message,counter);
-        Span<byte> digest=stackalloc byte[20];
-        HMACSHA1.HashData(seed,message,digest);
-        var offset=digest[^1]&15;
-        var value=BinaryPrimitives.ReadInt32BigEndian(digest.Slice(offset,4))&int.MaxValue;
-        CryptographicOperations.ZeroMemory(digest);
-        return value%1000000;
+        using var key=new EphemeralKey(seed);
+        return int.Parse(new Hotp(key,OtpHashMode.Sha1,6).ComputeHOTP(counter),CultureInfo.InvariantCulture);
     }
 
-    // Check all three counters even after a match. If two counters collide, consume the newest.
+    // Check every counter and choose the newest if multiple windows collide.
+    // Avoid the library's first-match verifier, since the ledger consumes a monotonic counter.
     public static long? Match(ReadOnlySpan<byte> seed,string? code,DateTimeOffset now)
     {
         if(seed.Length!=SeedBytes||code is not {Length:6}||code.Any(c=>c is <'0' or >'9'))return null;
         var unix=now.ToUnixTimeSeconds();
         if(unix<0)return null;
         var center=unix/PeriodSeconds;
+        using var key=new EphemeralKey(seed);
+        var hotp=new Hotp(key,OtpHashMode.Sha1,6);
         Span<byte> supplied=stackalloc byte[6];
         Span<byte> expected=stackalloc byte[6];
         for(var i=0;i<6;i++)supplied[i]=(byte)code[i];
         long? match=null;
-        for(var counter=Math.Max(0,center-1);counter<=center+1;counter++)
+        try
         {
-            var value=Compute(seed,counter);
-            for(var i=5;i>=0;i--){expected[i]=(byte)('0'+value%10);value/=10;}
-            if(CryptographicOperations.FixedTimeEquals(supplied,expected))match=counter;
+            for(var counter=Math.Max(0,center-1);counter<=center+1;counter++)
+            {
+                var computed=hotp.ComputeHOTP(counter);
+                for(var i=0;i<6;i++)expected[i]=(byte)computed[i];
+                if(CryptographicOperations.FixedTimeEquals(supplied,expected))match=counter;
+            }
+            return match;
         }
-        CryptographicOperations.ZeroMemory(supplied);
-        CryptographicOperations.ZeroMemory(expected);
-        return match;
+        finally
+        {
+            CryptographicOperations.ZeroMemory(supplied);
+            CryptographicOperations.ZeroMemory(expected);
+        }
     }
 }

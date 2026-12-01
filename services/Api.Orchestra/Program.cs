@@ -52,6 +52,8 @@ builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Controllers.Stream
 builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Controllers.AuditCallRegistry(TimeProvider.System));
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.StickerStore>();
 builder.Services.AddSingleton<ManagedNetwork>();
+builder.Services.AddHttpClient(MysticEgo.Distributed.LiveDeviceBoundary.ClientName,client=>client.Timeout=TimeSpan.FromSeconds(3))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
 builder.Services.AddHttpClient("mysticego-live-workload",client=>client.Timeout=TimeSpan.FromSeconds(3))
     .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
 builder.Services.AddSingleton<DevelopmentTeam>();
@@ -116,7 +118,10 @@ app.UsePanelSocialPreviews();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseNode(hub:false);
-app.MapHub<ClusterAgentHub>("/hub/agents").RequireAuthorization("orchestra-executor");
+// Direct Orchestra execution is legacy; strict parents must use the independently
+// admitted Global/Local chain. No alternate direct hub in scoped mode.
+if(!app.Configuration.GetValue<bool>("Managed:RequireScopedPeerAdmission"))
+    app.MapHub<ClusterAgentHub>("/hub/agents",o=>o.CloseOnAuthenticationExpiration=true).RequireAuthorization("orchestra-executor");
 // Высший уровень — строго для команды разработки. К обычным API другие роли не допускаются.
 app.Use(async (context,next)=>
 {
