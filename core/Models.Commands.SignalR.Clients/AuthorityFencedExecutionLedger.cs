@@ -7,6 +7,11 @@ public interface IExecutionReservationAuthority
 {
     Task<bool> TryConsumeAsync(Guid executionId,CancellationToken ct);
 }
+public interface IBoundExecutionReservationAuthority:IExecutionReservationAuthority
+{
+    Task<bool> TryConsumeBoundAsync(Guid executionId,string digest,CancellationToken ct);
+    Task<bool> TryCancelAsync(Guid executionId,CancellationToken ct);
+}
 
 /// <summary>Trusted composition pilot; the authority is required for every start.
 /// Local state remains useful for diagnostics but is not sufficient to authorize execution.</summary>
@@ -27,6 +32,15 @@ public sealed class AuthorityFencedExecutionLedger(
         return await local.TryStartAsync(executionId,ct);
     }
 
+    public async Task<bool> TryStartBoundAsync(CommandExecutionRequest request,CancellationToken ct)
+    {
+        if(authority is not IBoundExecutionReservationAuthority bound)return false;
+        ct.ThrowIfCancellationRequested();
+        if(!await bound.TryConsumeBoundAsync(request.ExecutionId,ExecutionRequestBinding.Digest(request),ct))return false;
+        ct.ThrowIfCancellationRequested();
+        return await local.TryStartAsync(request.ExecutionId,ct);
+    }
+
     public Task RecordOutcomeAsync(Guid executionId,ExecutionLedgerOutcome outcome,CancellationToken ct)
         =>local.RecordOutcomeAsync(executionId,outcome,ct);
 
@@ -35,7 +49,13 @@ public sealed class AuthorityFencedExecutionLedger(
         if(executionId==Guid.Empty)throw new ArgumentException("Execution ID required.");
         // Prevent a rollback from resurrecting an early cancelled ID as well.
         // Consume is idempotent for cancellation, not for granting a start.
-        await authority.TryConsumeAsync(executionId,ct);
+        // Persist the local cancellation even if independent confirmation is unavailable.
         await local.RecordCancellationAsync(executionId,activeLease,ct);
+        if(authority is IBoundExecutionReservationAuthority bound)
+        {
+            if(!await bound.TryCancelAsync(executionId,ct))
+                throw new InvalidOperationException("Independent cancellation unconfirmed.");
+        }
+        else await authority.TryConsumeAsync(executionId,ct);
     }
 }

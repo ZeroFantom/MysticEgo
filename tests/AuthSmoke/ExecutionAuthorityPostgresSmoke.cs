@@ -79,6 +79,33 @@ internal static class ExecutionAuthorityPostgresSmoke
         await Denied(()=>Call(a,"consume_dispatch",first,disabled));
         await Denied(()=>Call(a,"register_dispatch",first,Guid.NewGuid()));
         Require(await Call(b,"register_dispatch",second,Guid.NewGuid()),"unrelated installation affected");
-        Console.WriteLine("Execution authority PostgreSQL smoke passed: real login isolation, expiry, disabled installation, concurrent consume, restart and restricted privileges.");
+        using(var stream=typeof(ExecutionAuthorityPostgresSmoke).Assembly.GetManifestResourceStream("MysticEgo.ExecutionAuthority.Bound.Sql")??throw new Exception("Bound SQL missing"))
+        using(var reader=new StreamReader(stream))await Exec(admin,await reader.ReadToEndAsync());
+        foreach(var role in new[]{"fixture_dispatch_a","fixture_dispatch_b","fixture_dispatch_none"})
+            await Exec(admin,$"GRANT EXECUTE ON FUNCTION execution_authority.register_bound_dispatch(uuid,uuid,text),execution_authority.consume_bound_dispatch(uuid,uuid,text),execution_authority.cancel_bound_dispatch(uuid,uuid) TO {role}");
+        await Exec(admin,$"UPDATE execution_authority.installations SET enabled=true WHERE installation_id='{first:D}'");
+        async Task<bool> Bound(NpgsqlDataSource db,string operation,Guid installation,Guid execution,string? digest=null)
+        {
+            if(operation is not ("register_bound_dispatch" or "consume_bound_dispatch" or "cancel_bound_dispatch"))throw new ArgumentException();
+            await using var cmd=db.CreateCommand("SELECT execution_authority."+operation+(digest is null?"(@i,@e)":"(@i,@e,@d)"));
+            cmd.Parameters.AddWithValue("i",installation);cmd.Parameters.AddWithValue("e",execution);
+            if(digest is not null)cmd.Parameters.AddWithValue("d",digest);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        var good=new string('A',64);var wrong=new string('B',64);var boundId=Guid.NewGuid();
+        Require(await Bound(a,"register_bound_dispatch",first,boundId,good),"bound registration denied");
+        await Denied(()=>Bound(a,"consume_bound_dispatch",first,boundId,wrong));
+        await Denied(()=>Bound(b,"consume_bound_dispatch",first,boundId,good));
+        Require(await Bound(a,"consume_bound_dispatch",first,boundId,good),"exact digest denied");
+        Require(!await Bound(a,"consume_bound_dispatch",first,boundId,good),"bound replay accepted");
+        var cancel=Guid.NewGuid();
+        Require(await Bound(a,"register_bound_dispatch",first,cancel,good),"cancel fixture registration");
+        Require(await Bound(a,"cancel_bound_dispatch",first,cancel),"bound cancellation denied");
+        Require(await Bound(a,"cancel_bound_dispatch",first,cancel),"cancellation not idempotent");
+        Require(!await Bound(a,"consume_bound_dispatch",first,cancel,good),"cancelled execution revived");
+        await Denied(()=>Bound(a,"consume_bound_dispatch",first,disabled,good));
+        try{await Call(a,"consume",first,Guid.NewGuid());throw new Exception("Legacy consume still exists");}
+        catch(PostgresException ex) when(ex.SqlState=="42883"){}
+        Console.WriteLine("Execution authority PostgreSQL smoke passed: bound payload, mismatch refusal, cancellation, legacy retirement and role isolation.");
     }
 }

@@ -37,6 +37,9 @@ public sealed class SqliteExecutionReplayLedger:IExecutionLifecycleLedger
         {
             cmd.CommandText="ALTER TABLE execution_reservations ADD COLUMN state TEXT NOT NULL DEFAULT 'reserved'";
             cmd.ExecuteNonQuery();
+            // The old schema recorded IDs only: prior execution outcome is unknown.
+            cmd.CommandText="UPDATE execution_reservations SET state='unknown'";
+            cmd.ExecuteNonQuery();
         }
         cmd.CommandText="SELECT COUNT(*) FROM pragma_table_info('execution_reservations') WHERE name='cancel_requested'";
         if(Convert.ToInt64(cmd.ExecuteScalar())==0)

@@ -483,7 +483,9 @@ namespace Models.Commands.SignalR.Clients
                 cts.Token.ThrowIfCancellationRequested();
 
                 var lifecycle=Options.ExecutionReplayLedger as IExecutionLifecycleLedger;
-                if(lifecycle is not null&&!await lifecycle.TryStartAsync(request.ExecutionId,cts.Token).ConfigureAwait(false))
+                if(lifecycle is not null&&!(lifecycle is AuthorityFencedExecutionLedger fenced
+                    ?await fenced.TryStartBoundAsync(request,cts.Token).ConfigureAwait(false)
+                    :await lifecycle.TryStartAsync(request.ExecutionId,cts.Token).ConfigureAwait(false)))
                     return CommandExecutionResult.Fail(request.ExecutionId,request.CommandId,
                         "execution_start_blocked","Durable start denied.",TimeSpan.Zero);
                 CommandResult result;
@@ -533,16 +535,14 @@ namespace Models.Commands.SignalR.Clients
                 return CommandExecutionResult.Fail(request?.ExecutionId??Guid.Empty,request?.CommandId??default,
                     "execution_cancelled","Cancellation requested; side effects may already have occurred.",TimeSpan.Zero);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                _logger.LogError(ex,
-                    "Критическая ошибка обработки команды {CommandId}",
-                    request?.CommandId.Value ?? "—");
+                _logger.LogError("command.handler.outcome-unconfirmed");
 
                 return CommandExecutionResult.Fail(
                     request?.ExecutionId ?? Guid.Empty,
                     request?.CommandId ?? default,
-                    "handler_crashed", ex.Message, TimeSpan.Zero);
+                    "handler_crashed", "Execution outcome unconfirmed; do not retry an uncertain command.", TimeSpan.Zero);
             }
             finally
             {

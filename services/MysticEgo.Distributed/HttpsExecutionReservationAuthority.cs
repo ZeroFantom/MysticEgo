@@ -1,13 +1,14 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Models.Commands.SignalR.Clients;
+using Models.Commands.SignalR;
 
 namespace MysticEgo.Distributed;
 
 /// <summary>Client-side transport pilot. Server must authenticate the fixed installation
 /// and authorize the execution against an independent dispatch record. Not a dispatch grant.
 /// Never connect an agent directly to the independent PostgreSQL authority.</summary>
-public sealed class HttpsExecutionReservationAuthority:IExecutionReservationAuthority,IDisposable
+public sealed class HttpsExecutionReservationAuthority:IBoundExecutionReservationAuthority,IDisposable
 {
     private readonly HttpClient client;
     private readonly bool ownsClient;
@@ -32,7 +33,16 @@ public sealed class HttpsExecutionReservationAuthority:IExecutionReservationAuth
             {AllowAutoRedirect=false,UseCookies=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(5)};
     }
 
-    public async Task<bool> TryConsumeAsync(Guid executionId,CancellationToken ct)
+    public Task<bool> TryConsumeAsync(Guid executionId,CancellationToken ct)=>Task.FromResult(false);
+    public Task<bool> TryConsumeBoundAsync(Guid executionId,string digest,CancellationToken ct)
+    {
+        if(!ExecutionRequestBinding.ValidDigest(digest))throw new ArgumentException("Valid request digest required.");
+        return SendAsync(executionId,"consume",digest,ct);
+    }
+    public Task<bool> TryCancelAsync(Guid executionId,CancellationToken ct)
+        =>SendAsync(executionId,"cancel",null,ct);
+
+    private async Task<bool> SendAsync(Guid executionId,string operation,string? digest,CancellationToken ct)
     {
         if(executionId==Guid.Empty)throw new ArgumentException("Execution ID required.");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -43,9 +53,10 @@ public sealed class HttpsExecutionReservationAuthority:IExecutionReservationAuth
             if(string.IsNullOrEmpty(token)||token.Length>16384||
                 token.Any(c=>!(char.IsAsciiLetterOrDigit(c)||c is '-' or '_' or '.')))
                 throw new InvalidOperationException("Execution authority credential invalid.");
-            var endpoint=new Uri(origin,$"/api/v1/execution-authority/installations/{installation:D}/executions/{executionId:D}/consume");
+            var endpoint=new Uri(origin,$"/api/v1/execution-authority/installations/{installation:D}/executions/{executionId:D}/{operation}");
             using var request=new HttpRequestMessage(HttpMethod.Post,endpoint);
             request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+            if(digest is not null)request.Headers.Add("X-Mystic-Execution-Digest",digest);
             request.Headers.CacheControl=new CacheControlHeaderValue{NoCache=true,NoStore=true};
             using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();

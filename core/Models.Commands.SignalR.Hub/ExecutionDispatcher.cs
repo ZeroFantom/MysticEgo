@@ -22,6 +22,8 @@ public interface IExecutionAdmission
 public interface IExecutionDispatchGate
 {
     Task<bool> RegisterAsync(Guid clientId,Guid executionId,CancellationToken ct);
+    Task<bool> RegisterBoundAsync(Guid clientId,Guid executionId,string digest,CancellationToken ct)
+        =>Task.FromResult(false);
 }
 
 // Server-side result invalidation only: does not promise that remote side effects have stopped.
@@ -79,6 +81,17 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
 
         if (clientId==Guid.Empty||request.ExecutionId==Guid.Empty||request.CommandId.IsEmpty)
             return Failure(request,"invalid_request","Target, ExecutionId and CommandId are required.");
+        string? digest=null;
+        if(_dispatchGate is not null)
+        {
+            try
+            {
+                request=ExecutionRequestBinding.Freeze(request);
+                digest=ExecutionRequestBinding.Digest(request);
+            }
+            catch(Exception)
+            {return Failure(request,"invalid_request","Command cannot be represented in the bound dispatch format.");}
+        }
         // Check the current authoritative relationship even if an old SignalR connection is still registered.
         if(_admission is not null&&!await _admission.AllowAsync(clientId,ct).ConfigureAwait(false))
             return Failure(request,"peer_access_denied","Current peer authorization required.");
@@ -119,7 +132,7 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
             {
                 if(!tcs.Task.IsCompleted&&_dispatchGate is not null)
                 {
-                    if(!await _dispatchGate.RegisterAsync(clientId,request.ExecutionId,timeoutCts.Token).ConfigureAwait(false))
+                    if(!await _dispatchGate.RegisterBoundAsync(clientId,request.ExecutionId,digest!,timeoutCts.Token).ConfigureAwait(false))
                     {
                         if(RemoveOwned(request.ExecutionId,pending))
                             tcs.TrySetResult(Failure(request,"dispatch_not_authorized","Independent dispatch admission denied."));
