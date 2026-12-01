@@ -119,12 +119,14 @@ internal static class ScopedPeerAdmissionSmoke
                 .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(5));
             var bound=Token(site,thumbprint:WorkloadCertificateBinding.Thumbprint(cert));
             config["Managed:RequireCertificateBoundWorkload"]="true";
+            config["Node:AuthUrl"]="https://auth.fixture.invalid";
             controller.Request.Scheme="https";
             Check(Call(site,agent,bound)==401&&Call(site,agent,Token(site))==401,"Unbound or missing certificate accepted");
             controller.HttpContext.Connection.ClientCertificate=wrongCert;
             Check(Call(site,agent,bound)==401,"Stolen token accepted on foreign certificate");
             controller.HttpContext.Connection.ClientCertificate=cert;
-            Check(Call(site,agent,bound)==204,"Bound peer rejected");
+            Check(Call(site,agent,bound)==204&&probe.Calls==1,"Bound peer rejected or live check bypassed");
+            Check(controller.Verify(site,agent).GetAwaiter().GetResult() is ForbidResult,"Certificate flag permitted legacy route");
             controller.Request.Scheme="http";
             Check(Call(site,agent,bound)==401,"Bound peer accepted without HTTPS");
             controller.Request.Scheme="https";controller.HttpContext.Connection.ClientCertificate=null;
@@ -132,14 +134,14 @@ internal static class ScopedPeerAdmissionSmoke
             Check(Call(site,agent,bound)==401,"Legacy mode bypassed certificate binding");
             config["Managed:RequireLiveWorkloadTrust"]="true";
             config["Node:AuthUrl"]="https://auth.fixture.invalid";
-            Check(Call(site,agent,Token(site))==204&&probe.Calls==1,"Live workload confirmation missing");
+            Check(Call(site,agent,Token(site))==204&&probe.Calls==2,"Live workload confirmation missing");
             probe.Status=System.Net.HttpStatusCode.Unauthorized;
-            Check(Call(site,agent,Token(site))==401&&probe.Calls==2,"Revoked workload accepted");
+            Check(Call(site,agent,Token(site))==401&&probe.Calls==3,"Revoked workload accepted");
             probe.Status=System.Net.HttpStatusCode.ServiceUnavailable;
-            Check(Call(site,agent,Token(site))==503&&probe.Calls==3,"Unavailable Auth failed open");
-            Check(Call(site,agent,Token(org))==403&&probe.Calls==3,"Foreign token forwarded");
+            Check(Call(site,agent,Token(site))==503&&probe.Calls==4,"Unavailable Auth failed open");
+            Check(Call(site,agent,Token(org))==403&&probe.Calls==4,"Foreign token forwarded");
             config["Node:AuthUrl"]="http://auth.fixture.invalid";
-            Check(Call(site,agent,Token(site))==503&&probe.Calls==3,"Insecure Auth probe accepted");
+            Check(Call(site,agent,Token(site))==503&&probe.Calls==4,"Insecure Auth probe accepted");
             config["Managed:RequireLiveDeviceValidation"]="true";
             config["Node:AuthUrl"]="https://auth.fixture.invalid";
             controller.HttpContext.User=new ClaimsPrincipal(new ClaimsIdentity(new[]{
