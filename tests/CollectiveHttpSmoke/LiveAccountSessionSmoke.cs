@@ -78,6 +78,11 @@ internal static class LiveAccountSessionSmoke
             _=>Task.FromResult("private result"),TimeSpan.FromSeconds(1),default);
         if(hidden.Authorization!=LiveSessionResult.Rejected||hidden.Value!=null)
             throw new Exception("MCP result exposed after session revocation");
+        // Strict MCP surfaces share the account boundary; no device credential may pass.
+        foreach(var type in new[]{typeof(MysticEgo.Api.Orchestra.CapacityMcpController),
+            typeof(MysticEgo.Api.Orchestra.Development.WorkspaceMcpController)})
+            if(!type.IsDefined(typeof(RequireCurrentAccountAttribute),true))
+                throw new Exception("MCP controller missing strict account boundary");
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})

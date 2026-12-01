@@ -47,7 +47,11 @@ public static class McpLiveOperation
             {return new(await revoked.Task,default);}
             if(revoked.Task.IsCompletedSuccessfully)return new(await revoked.Task,default);
             ct.ThrowIfCancellationRequested();
-            // Recheck before returning results. Do not expose data after revocation.
+            // Stop the monitor and observe its final decision before the last check.
+            // No monitor can publish a rejection after we decide to return the value.
+            await stop.CancelAsync();
+            await monitor;
+            if(revoked.Task.IsCompletedSuccessfully)return new(await revoked.Task,default);
             var final=await Verify(ct);
             if(revoked.Task.IsCompletedSuccessfully)return new(await revoked.Task,default);
             return final==LiveSessionResult.Active?new(final,value):new(final,default);

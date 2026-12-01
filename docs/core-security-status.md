@@ -58,3 +58,5 @@ Issues #47, #65, #90, #208, #210, #203, #207, #31, #213 не закрывать 
 - [ ] Scoped SignalR filter revalidates original authenticated device bearer on connect, invocation and periodic monitor when live device mode is enabled. Global/Local strict startup requires scoped admission; token expiry closes connections. CI pending. Other hub hosts and MCP stream cancellation remain open; no production activation or proof of native command interruption.
 
 - [ ] Diagnostic MCP request live-account guard: initial/periodic/final authorization, cooperative cancellation and suppression of revoked results; smoke added. CI pending. No persistent MCP transport yet; workspace/capacity/other MCP routes, executor cancellation and committed effects require separate acceptance.
+
+- [ ] Workspace and Capacity MCP share opt-in live account request guard, recheck owner/team access, suppress results after revocation; monitor joined before final response decision. Controller metadata smoke added; CI pending. Generic MCP mapper exposure and real endpoint revocation/remote cancellation remain to be verified.
