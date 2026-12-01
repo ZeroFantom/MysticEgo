@@ -2,6 +2,15 @@ using MysticEgo.Avatar;
 using MysticEgo.Distributed;
 using Models.Commands.Scanner;
 using Models.Commands.SignalR.Clients;
+// Explicit local installer operation, before starting any web host or background worker.
+if(args.Length==2&&args[0] is "--initialize-execution-ledger" or "--validate-execution-ledger")
+{
+    if(!Path.IsPathFullyQualified(args[1]))
+        throw new ArgumentException("Execution ledger requires an absolute path.");
+    if(args[0]=="--initialize-execution-ledger")SqliteExecutionReplayLedger.InitializeNew(args[1]);
+    _=new SqliteExecutionReplayLedger(args[1]);
+    return;
+}
 var builder=WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService(options=>options.ServiceName="MysticEgo.Agent");
 var node=Bootstrap.ConfigureNode(builder,NodeKind.Agent);

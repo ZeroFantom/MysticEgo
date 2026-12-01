@@ -148,3 +148,8 @@ foreach(var file in Directory.GetFiles(Path.Combine(root,folder),"*.cs",SearchOp
     if(relative.Split('/').Any(x=>x is "obj" or "bin")||relative=="core/Models.Commands.Mcp/McpEndpoints.cs")continue;
     Check(!System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file),@"\.MapMcpEndpoints\s*\("),"No generic MCP transport registration: "+relative);
 }
+
+var agentInstaller=Read("tools/MysticEgo.Installer/NativeDeployment.cs");
+Check(agentInstaller.Contains("execution-ledger.enabled")&&agentInstaller.Contains("Previously",StringComparison.OrdinalIgnoreCase)&&agentInstaller.Contains("Refusing to recreate")&&agentInstaller.Contains("Node__RequireDurableExecutionLedger")&&agentInstaller.Contains("--validate-execution-ledger"),"Native execution ledger sticky activation and missing-store refusal");
+var agentUpdater=Read("services/Api.Agent/install-agent-update.ps1");
+Check(agentUpdater.Contains(".db-wal")&&agentUpdater.Contains(".db-shm")&&agentUpdater.Contains(".db-journal")&&agentUpdater.Contains("execution-ledger.enabled"),"Agent updater preserves replay ledger sidecars and marker");
