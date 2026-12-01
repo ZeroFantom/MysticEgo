@@ -48,6 +48,10 @@ internal static class AuthRecoveryAuthoritySmoke
             throw new Exception("Recovery authority provisioning resource missing."))
         using(var reader=new StreamReader(stream))
             await Exec(store,await reader.ReadToEndAsync());
+        using(var stream=assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.Runtime.Sql")??
+            throw new Exception("Recovery runtime window migration missing."))
+        using(var reader=new StreamReader(stream))
+            await Exec(store,await reader.ReadToEndAsync());
         await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('fixture',0,NULL),('foreign',0,NULL)");
         await Exec(store,"CREATE DATABASE mysticego_auth_role_ci");
         await Exec(store,"REVOKE ALL ON DATABASE mysticego_auth_role_ci FROM PUBLIC; GRANT CONNECT ON DATABASE mysticego_auth_role_ci TO fixture_auth_runtime,fixture_auth_migrator");
@@ -1340,6 +1344,35 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(await afterCrash.AttestAsync("fixture",AuthRecoveryAuthority.NewChallenge(),signer)==null,"unresolved mutation attested");
         }
         finally{Directory.Delete(dir,true);}
+        // Runtime window covers all boot/worker/request writers conservatively,
+        // even if an individual operation has no recovery receipt.
+        const string windowRealm="runtime-window-fixture";
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('runtime-window-fixture',0,NULL)");
+        var windowWriter=new AuthRecoveryAuthority(publisher);
+        var windowReader=new AuthRecoveryAuthority(attester);
+        var windowGuard=new AuthRecoveryMutationGuard(mutator,windowRealm);
+        var windowA=Guid.NewGuid();var windowB=Guid.NewGuid();
+        var digest=Convert.ToHexString(SHA256.HashData(new byte[]{1,2,3}));
+        Require(await windowWriter.AdvanceAsync(windowRealm,0,digest),"runtime initial publish");
+        Require(await windowGuard.OpenRuntimeWindowAsync(windowA),"runtime startup admission");
+        Require(!await windowGuard.OpenRuntimeWindowAsync(windowA),"runtime window replay");
+        Require((await windowReader.ReadAsync(windowRealm)) is {Generation:2,EnvelopeSha256:null},"startup did not invalidate backup");
+        Require(await windowGuard.OpenRuntimeWindowAsync(windowB),"second runtime window");
+        Require(!await windowWriter.AdvanceAsync(windowRealm,3,digest),"publish while runtimes active");
+        await Denied(mutator,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        await Denied(publisher,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        await Denied(attester,$"SELECT recovery_authority.open_runtime_window('{windowRealm}','{Guid.NewGuid():D}')");
+        await using(var bypass=mutator.CreateCommand("SELECT recovery_authority.complete_mutation(@realm,@operation)"))
+        {
+            bypass.Parameters.AddWithValue("realm",windowRealm);bypass.Parameters.AddWithValue("operation",windowA);
+            Require(await bypass.ExecuteScalarAsync() is false,"ordinary mutation completion closed runtime window");
+        }
+        await Exec(store,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        Require(!await windowWriter.AdvanceAsync(windowRealm,3,digest),"other runtime remained active");
+        // New connection/process does not automatically clear an unresolved window.
+        Require((await new AuthRecoveryAuthority(attester).ReadAsync(windowRealm))?.EnvelopeSha256 is null,"restart revived backup");
+        await Exec(store,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowB:D}')");
+        Require(await windowWriter.AdvanceAsync(windowRealm,3,digest),"offline publication after all windows closed");
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         Console.WriteLine("Recovery authority smoke passed (independent PostgreSQL CAS, invalidation, restart, fresh signed challenge and realm isolation)");

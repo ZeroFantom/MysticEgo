@@ -129,6 +129,16 @@ public static class Program
         }
         var app = builder.Build();
 
+        // Open a durable independent write window BEFORE schema/seed/discovery and
+        // before any hosted worker or request starts. No auto-close on shutdown:
+        // only the offline independent owner may clear it after verifying all writers stopped.
+        if(app.Services.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            var window=Guid.NewGuid();
+            if(!await guarded.CreateGuard().OpenRuntimeWindowAsync(window))
+                throw new InvalidOperationException("Independent Auth runtime write window denied.");
+            app.Logger.LogInformation("auth.recovery.runtime-window.opened {Window}",window);
+        }
         await app.UseAuthorizationAsync();
         if(identityWorker)
         {

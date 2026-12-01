@@ -22,6 +22,11 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
     public Task<bool> BeginAsync(Guid operation,CancellationToken ct=default)=>
         Execute("SELECT recovery_authority.begin_mutation(@realm,@operation)",operation,ct);
 
+    /// <summary>Trusted host startup only; invalidates recovery evidence before any
+    /// runtime or bootstrap write. Only independent offline owner can close this window.</summary>
+    public Task<bool> OpenRuntimeWindowAsync(Guid window,CancellationToken ct=default)=>
+        Execute("SELECT recovery_authority.open_runtime_window(@realm,@operation)",window,ct);
+
     internal Task<bool> CompleteAsync(Guid operation,CancellationToken ct)=>
         Execute("SELECT recovery_authority.complete_mutation(@realm,@operation)",operation,ct);
 

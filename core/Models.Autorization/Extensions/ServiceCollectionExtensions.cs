@@ -81,6 +81,8 @@ public static class ServiceCollectionExtensions
                     var ct=context.HttpContext.RequestAborted;
                     if(principal.FindFirst("mystic_session") is null)
                     {
+                        if(context.HttpContext.RequestServices.GetService<AuthRecoveryMutationGuard>() is not null)
+                        {context.Fail("Guarded Auth requires an active account session");return;}
                         if(principal.GetUserId() is Guid uid&&await MfaSessionPolicy.HasFactorHistoryAsync(db,uid,ct))
                             context.Fail("MFA account session required");
                         return;
