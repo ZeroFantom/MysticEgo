@@ -17,6 +17,13 @@ public sealed class AgentBackgroundService : BackgroundService
         if(!Guid.TryParse(_options.IdentityId,out var id)) throw new InvalidOperationException("Перед запуском агента необходимо зарегистрировать Node:IdentityId");
         var control = _options.Managed && _options.Kind == NodeKind.Agent ? _options.OrchestraUrl : null;
         var urls=new[]{_options.LocalUrl,_options.GlobalUrl,control}.Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct().ToArray();
+        IExecutionReplayLedger? ledger=null;
+        if(_options.RequireDurableExecutionLedger)
+        {
+            if(string.IsNullOrWhiteSpace(_options.ExecutionLedgerPath))
+                throw new InvalidOperationException("Durable execution ledger requires an explicitly provisioned local path.");
+            ledger=new SqliteExecutionReplayLedger(_options.ExecutionLedgerPath);
+        }
         var clients=new List<ClusterAgentClient>();
         try
         {
@@ -25,6 +32,7 @@ public sealed class AgentBackgroundService : BackgroundService
                 if (!Uri.TryCreate(url,UriKind.Absolute,out _)) continue;
                 var hubUrl=url!.TrimEnd('/')+"/hub/agents";
                 var settings=new AgentHubClientOptions {HubUrl=hubUrl,AccessTokenProvider=_tokens.GetAsync,ClientId=id,CommandAssemblies=new[]{typeof(SystemInfoCommand).Assembly}};
+                settings.ExecutionReplayLedger=ledger;
                 settings.AdditionalHeaders["X-Agent-Id"]=id.ToString();
                 clients.Add(new ClusterAgentClient(settings,_services.GetRequiredService<ICapabilityScanner>(),_services.GetRequiredService<ICommandInvoker>(),_services.GetRequiredService<ILogger<ClusterAgentClient>>()));
             }

@@ -138,6 +138,35 @@ internal static class LiveAccountSessionSmoke
             if(effects!=0||AgentEffectBoundary.Invoke(default,()=>++effects)!=1)
                 throw new Exception("Effect boundary failed");
         }
+        var ledgerDir=Directory.CreateTempSubdirectory("execution-ledger-");
+        try
+        {
+            var ledgerPath=Path.Combine(ledgerDir.FullName,"execution.db");
+            try
+            {
+                _=new SqliteExecutionReplayLedger(ledgerPath);
+                throw new Exception("Missing ledger was silently created");
+            }
+            catch(Microsoft.Data.Sqlite.SqliteException){}
+            SqliteExecutionReplayLedger.InitializeNew(ledgerPath);
+            var one=new SqliteExecutionReplayLedger(ledgerPath);
+            var two=new SqliteExecutionReplayLedger(ledgerPath);
+            var execution=Guid.NewGuid();
+            var results=await Task.WhenAll(Task.Run(()=>one.TryReserveAsync(execution,default)),
+                Task.Run(()=>two.TryReserveAsync(execution,default)));
+            if(results.Count(x=>x)!=1)throw new Exception("Duplicate durable reservation");
+            var reopened=new SqliteExecutionReplayLedger(ledgerPath);
+            if(await reopened.TryReserveAsync(execution,default)||
+                !await reopened.TryReserveAsync(Guid.NewGuid(),default))
+                throw new Exception("Durable reservation did not survive reopen");
+            try
+            {
+                SqliteExecutionReplayLedger.InitializeNew(ledgerPath);
+                throw new Exception("Existing ledger was reinitialized");
+            }
+            catch(IOException){}
+        }
+        finally{ledgerDir.Delete(true);}
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})

@@ -452,6 +452,21 @@ namespace Models.Commands.SignalR.Clients
                         ? TimeSpan.FromSeconds(t)
                         : Options.CommandTimeout);
                 cts.Token.ThrowIfCancellationRequested();
+                if(Options.ExecutionReplayLedger is { } ledger)
+                {
+                    bool reserved;
+                    try{reserved=await ledger.TryReserveAsync(request.ExecutionId,cts.Token).ConfigureAwait(false);}
+                    catch(OperationCanceledException){throw;}
+                    catch(Exception)
+                    {
+                        _logger.LogWarning("command.replay-ledger.unavailable");
+                        return CommandExecutionResult.Fail(request.ExecutionId,request.CommandId,
+                            "execution_ledger_unavailable","Durable reservation unavailable; execution not started.",TimeSpan.Zero);
+                    }
+                    if(!reserved)return CommandExecutionResult.Fail(request.ExecutionId,request.CommandId,
+                        "execution_already_reserved","Execution ID already reserved; prior outcome may be unknown.",TimeSpan.Zero);
+                }
+                cts.Token.ThrowIfCancellationRequested();
 
                 var result = await _invoker
                     .InvokeAsync(context, cts.Token)
