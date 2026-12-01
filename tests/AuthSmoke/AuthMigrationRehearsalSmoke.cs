@@ -30,7 +30,7 @@ internal static class AuthMigrationRehearsalSmoke
                 var removed=new RefreshToken{Id=80,UserId=active.Id,SessionId=revoked,Token="synthetic-revoked",CreatedAt=now,ExpiresAt=now.AddDays(1)};
                 db.RefreshTokens.Add(removed);await db.SaveChangesAsync();db.RefreshTokens.Remove(removed);
                 db.ConsumedRefreshTokens.Add(new ConsumedRefreshToken{TokenHash=new string('a',64),UserId=active.Id,SessionId=revoked,ExpiresUtc=now.AddDays(1)});
-                db.Set<WorkloadKeyState>().Add(new WorkloadKeyState{IdentityId=identity.Id,Revision=9,KeyId=new string('b',64),Revoked=true});
+                db.Set<WorkloadKeyState>().Add(new WorkloadKeyState{IdentityId=identity.Id,Revision=9,KeyId=new string('b',43),Revoked=true});
                 db.Set<AccountTotpFactor>().Add(new AccountTotpFactor{UserId=disabled.Id,FactorId=Guid.NewGuid(),ProtectedSeed="synthetic-protected",Enabled=false,LastCounter=900});
                 db.Set<AccountPasskey>().Add(new AccountPasskey{UserId=disabled.Id,CredentialHash=new string('c',64),Realm="fixture",
                     RpId="fixture.invalid",CredentialId="synthetic-id",PublicKey="synthetic-public",CreatedUtc=now,RevokedUtc=now,SignCount=7});
@@ -65,6 +65,17 @@ internal static class AuthMigrationRehearsalSmoke
             try{await AuthMigrationRehearsal.VerifyAsync(path,raw);}
             catch(InvalidOperationException e) when(e.Message=="Unsupported UTC timestamp precision or format."){rejected=true;}
             if(!rejected)throw new Exception("Lossy timestamp accepted.");
+            await Empty();
+            await using(var db=new AuthDbContext(options))
+            {
+                var user=await db.Users.SingleAsync(u=>u.Id==active.Id);user.CreatedAt=now;
+                var state=await db.Set<WorkloadKeyState>().SingleAsync();state.KeyId=new string('b',64);
+                await db.SaveChangesAsync();
+            }
+            rejected=false;
+            try{await AuthMigrationRehearsal.VerifyAsync(path,raw);}
+            catch(PostgresException e) when(e.SqlState=="22001"){rejected=true;}
+            if(!rejected)throw new Exception("Oversized legacy credential identifier accepted.");
             await Empty();
             Console.WriteLine("Auth transfer rehearsal passed (model tables, typed row checks, security records, sequence high-water, rollback, precision rejection)");
         }

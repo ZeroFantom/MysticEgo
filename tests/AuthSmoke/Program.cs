@@ -16,6 +16,7 @@ if(args.Length!=0)
 }
 
 await AuthMigrationPreflightSmoke.Run();
+await AuthPrivateSnapshotSmoke.Run();
 await RefreshReplaySmoke.Run();
 JwtKeyRingSmoke.Run();
 SignedPublicTrustSmoke.Run();

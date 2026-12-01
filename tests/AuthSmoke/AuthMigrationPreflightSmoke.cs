@@ -39,6 +39,13 @@ internal static class AuthMigrationPreflightSmoke
                 await using var conn=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Pooling=false}.ConnectionString);
                 await conn.OpenAsync();await using var cmd=conn.CreateCommand();cmd.CommandText=sql;await cmd.ExecuteNonQueryAsync();
             }
+            // Use the actual historical additive schema creator, not an invented legacy DDL.
+            await Sql("DROP TABLE identity_metric_hours; DROP TABLE identity_worker_heartbeats;");
+            await using(var upgraded=new AuthDbContext(options))
+                await AccountSecuritySchema.UpgradeAsync(upgraded,default);
+            before=Hash();report=await AuthMigrationPreflight.InspectAsync(path);
+            Require(report.SchemaCompatible,"known additive varchar/bigint declarations must match");
+            Require(Hash().SequenceEqual(before),"legacy preflight wrote source");
             await Sql("CREATE TABLE private_unknown_fixture (v TEXT); ALTER TABLE users ADD COLUMN private_unknown_column TEXT; DROP TABLE identity_metric_hours;");
             before=Hash();report=await AuthMigrationPreflight.InspectAsync(path);
             Require(!report.SchemaCompatible&&!report.TransferReady,"unknown and missing schema must block");

@@ -44,6 +44,17 @@ public static class AuthMigrationPreflight
         }).ToArray();
     }
 
+    // Historical AccountSecuritySchema DDL uses these exact declared types.
+    // Do not accept arbitrary SQLite affinity matches or wider varchar declarations.
+    private static bool CompatibleType(string actual,string sqlite,string postgres)
+    {
+        if(actual.Equals(sqlite,StringComparison.OrdinalIgnoreCase))return true;
+        if(sqlite=="INTEGER"&&postgres=="bigint"&&actual.Equals("bigint",StringComparison.OrdinalIgnoreCase))return true;
+        if(sqlite=="TEXT"&&postgres.StartsWith("character varying(",StringComparison.Ordinal)&&
+            actual.Equals("varchar"+postgres["character varying".Length..],StringComparison.OrdinalIgnoreCase))return true;
+        return false;
+    }
+
     private static string Quote(string value)=>"\""+value.Replace("\"","\"\"")+"\"";
     private static SqliteCommand Command(SqliteConnection source,SqliteTransaction tx,string sql)
     {
@@ -91,7 +102,7 @@ public static class AuthMigrationPreflight
             if(missing>0)findings.Add(new("missing-column",table.Table,missing));
             if(extra>0)findings.Add(new("unmapped-column",table.Table,extra));
             var typeMismatches=table.Columns.Select((name,i)=>(name,i)).Count(c=>columns.TryGetValue(c.name,out var v)&&
-                (!v.Type.Equals(table.SqliteTypes[c.i],StringComparison.OrdinalIgnoreCase)||v.Hidden!=0));
+                (!CompatibleType(v.Type,table.SqliteTypes[c.i],table.PostgresTypes[c.i])||v.Hidden!=0));
             if(typeMismatches>0)findings.Add(new("column-storage-type-mismatch",table.Table,typeMismatches));
             var key=columns.Where(c=>c.Value.KeyOrder>0).OrderBy(c=>c.Value.KeyOrder).Select(c=>c.Key);
             if(!key.SequenceEqual(table.PrimaryKey,StringComparer.Ordinal))
