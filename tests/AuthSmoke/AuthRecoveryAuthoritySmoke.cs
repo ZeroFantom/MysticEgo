@@ -1016,6 +1016,81 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(!await RevokeManaged(other.Id,callerSession,Guid.NewGuid()),"disabled identity revoked again");
             Require((await authority.ReadAsync(managedRealm)) is {Generation:5,EnvelopeSha256:not null},"no-op revocation invalidated checkpoint");
 
+            // Revocation-only device grant pilot: exact generation and scope withdrawal.
+            const string deviceRealm="device-grant-guard-fixture";
+            await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('device-grant-guard-fixture',0,NULL)");
+            Require(await writer.AdvanceAsync(deviceRealm,0,Hash(oldBytes)),"device checkpoint setup");
+            var deviceGuard=new AuthRecoveryMutationGuard(mutator,deviceRealm);
+            var deviceOwner=new User{Login="guarded-device-owner",PasswordHash=hasher.Hash("fixture-device-password")};
+            var deviceSession=Guid.NewGuid();
+            var deviceOne=Guid.NewGuid();var deviceTwo=Guid.NewGuid();
+            var deviceGeneration=Guid.NewGuid();var deviceNow=DateTimeOffset.UtcNow;
+            await using(var db=new AuthDbContext(options))
+            {
+                db.Users.Add(deviceOwner);
+                db.RefreshTokens.Add(new RefreshToken{UserId=deviceOwner.Id,SessionId=deviceSession,Token="guarded-device-session",ExpiresAt=deviceNow.UtcDateTime.AddDays(1)});
+                db.AccountFeatureConsents.Add(new AccountFeatureConsent{UserId=deviceOwner.Id,Scope="desktop-control",PolicyVersion="1",Enabled=true,UpdatedUtc=deviceNow.UtcDateTime});
+                db.AccountDeviceGrants.AddRange(
+                    new AccountDeviceGrant{UserId=deviceOwner.Id,DeviceId=deviceOne,GrantId=deviceGeneration,Scope="desktop-control",PolicyVersion="1",GrantedUtc=deviceNow.UtcDateTime},
+                    new AccountDeviceGrant{UserId=deviceOwner.Id,DeviceId=deviceTwo,GrantId=Guid.NewGuid(),Scope="desktop-control",PolicyVersion="1",GrantedUtc=deviceNow.UtcDateTime},
+                    new AccountDeviceGrant{UserId=deviceOwner.Id,DeviceId=deviceOne,GrantId=Guid.NewGuid(),Scope="recording",PolicyVersion="1",GrantedUtc=deviceNow.UtcDateTime},
+                    new AccountDeviceGrant{UserId=other.Id,DeviceId=deviceOne,GrantId=Guid.NewGuid(),Scope="desktop-control",PolicyVersion="1",GrantedUtc=deviceNow.UtcDateTime});
+                await db.SaveChangesAsync();
+            }
+            async Task<bool> RevokeDevice(Guid sid,Guid generation,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DeviceGrantRevocation(db,deviceRealm)
+                    .RevokeDeviceGuardedAsync(deviceOwner.Id,sid,deviceOne,generation,"desktop-control",deviceNow,deviceGuard,op);
+            }
+            Require(!await RevokeDevice(callerSession,deviceGeneration,Guid.NewGuid()),"foreign session revoked device grant");
+            Require(!await RevokeDevice(deviceSession,Guid.NewGuid(),Guid.NewGuid()),"stale generation revoked device grant");
+            Require((await authority.ReadAsync(deviceRealm)) is {Generation:1,EnvelopeSha256:not null},"invalid device request invalidated checkpoint");
+            var deviceOp=Guid.NewGuid();
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await RevokeDevice(deviceSession,deviceGeneration,deviceOp);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"device admission failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+                Require(await db.AccountDeviceGrants.AnyAsync(x=>x.GrantId==deviceGeneration&&x.RevokedUtc==null),"denied admission revoked grant");
+            Require(await RevokeDevice(deviceSession,deviceGeneration,deviceOp),"device revocation failed");
+            Require(await writer.AdvanceAsync(deviceRealm,2,Hash(newBytes)),"device revocation blocked publication");
+            var scopeOp=Guid.NewGuid();
+            async Task<bool> WithdrawDeviceScope(Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DeviceGrantRevocation(db,deviceRealm)
+                    .WithdrawScopeGuardedAsync(deviceOwner.Id,deviceSession,"desktop-control",deviceNow,deviceGuard,op);
+            }
+            await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                var denied=false;
+                try{await WithdrawDeviceScope(scopeOp);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"scope withdrawal completion failure not surfaced");
+            }
+            finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(!await db.AccountFeatureConsents.AnyAsync(x=>x.UserId==deviceOwner.Id&&x.Scope=="desktop-control"&&x.Enabled),"scope consent remained enabled");
+                Require(!await db.AccountDeviceGrants.AnyAsync(x=>x.UserId==deviceOwner.Id&&x.Scope=="desktop-control"&&x.RevokedUtc==null),"scope grant remained active");
+                Require(await db.AccountDeviceGrants.AnyAsync(x=>x.UserId==deviceOwner.Id&&x.Scope=="recording"&&x.RevokedUtc==null)&&
+                    await db.AccountDeviceGrants.AnyAsync(x=>x.UserId==other.Id&&x.DeviceId==deviceOne&&x.RevokedUtc==null),"scope withdrawal crossed account or scope");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==deviceOp&&x.Kind=="revoke-device-grant")&&
+                    await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==scopeOp&&x.Kind=="withdraw-device-scope"),"device receipt missing");
+                Require(!await writer.AdvanceAsync(deviceRealm,4,Hash(newBytes)),"scope withdrawal allowed premature publication");
+                Require(await deviceGuard.ReconcileCommittedAsync(db,scopeOp),"scope reconciliation failed");
+            }
+            Require(await writer.AdvanceAsync(deviceRealm,4,Hash(newBytes)),"scope withdrawal blocked publication");
+            Require(!await WithdrawDeviceScope(Guid.NewGuid()),"withdrawn scope mutated again");
+            Require((await authority.ReadAsync(deviceRealm)) is {Generation:5,EnvelopeSha256:not null},"no-op scope withdrawal invalidated checkpoint");
+
             // Actual TOTP enrollment and retirement ledgers with independent authority.
             const string mfaRealm="mfa-guard-fixture";
             const string mfaPassword="synthetic-totp-password";

@@ -75,6 +75,8 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
             throw new InvalidOperationException("Recovery authority realm mismatch.");
     }
 
+    internal const string DeviceGrantRevoke = "revoke-device-grant";
+    internal const string DeviceScopeWithdraw = "withdraw-device-scope";
     internal const string ManagedIdentityProvision = "provision-managed-identity";
     internal const string ManagedIdentityRevoke = "revoke-managed-identity";
     internal const string WorkloadRevision = "workload-key-revision";
@@ -122,7 +124,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
             .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
         if(receipt is null||receipt.SessionsRemoved<0||
             receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or PasswordChange or AdministratorPasswordReset
-                or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation or TotpActivation or TotpRetirement or TotpRecovery or PasskeyRegistration or PasskeyRetirement or RootProvisioning or RootReplacement or RootRevocation or WorkloadRevision or ManagedIdentityProvision or ManagedIdentityRevoke))return false;
+                or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation or TotpActivation or TotpRetirement or TotpRecovery or PasskeyRegistration or PasskeyRetirement or RootProvisioning or RootReplacement or RootRevocation or WorkloadRevision or ManagedIdentityProvision or ManagedIdentityRevoke or DeviceGrantRevoke or DeviceScopeWithdraw))return false;
         return await CompleteAsync(operation,ct);
     }
 }
