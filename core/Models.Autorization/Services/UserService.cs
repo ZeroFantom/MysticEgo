@@ -141,32 +141,64 @@ public sealed class UserService : IUserService
     }
 
     public async Task<bool> SetActiveAsync(
-        Guid callerId, Guid id, bool active, CancellationToken ct)
+        Guid callerId, Guid id, bool active, CancellationToken ct) =>
+        (await SetActiveCoreAsync(callerId, id, active, null, Guid.Empty, ct)).Changed;
+
+    /// <summary>Recovery pilot for an authenticated administrator changing a managed account's availability.</summary>
+    public Task<(bool Changed, bool AuthorityConfirmed)> SetActiveGuardedAsync(
+        Guid callerId, Guid id, bool active, AuthRecoveryMutationGuard guard, Guid operation,
+        CancellationToken ct = default)
     {
-        var caller = await _access.GetUserAccessAsync(callerId, ct);
-        await using var tx=await _db.Database.BeginTransactionAsync(ct);
-        if(!await AccountLifecycleLock.AcquireAsync(_db,id,ct))return false;
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
-        if (user is null) return false;
+        ValidateGuardedMutation(id, guard, operation);
+        if (callerId == Guid.Empty || callerId == id)
+            throw new ForbiddenException("Изменение статуса требует отдельной учётной записи администратора.");
+        return SetActiveCoreAsync(callerId, id, active, guard, operation, ct);
+    }
 
-        EnsureCanManageUser(caller, user);
-
-        user.IsActive = active;
-        user.UpdatedAt = DateTime.UtcNow;
-
-        if(!active)await _db.Set<PasskeyCeremony>().Where(x=>x.UserId==id&&!x.Consumed)
-            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Consumed,true).SetProperty(x=>x.OptionsJson,""),ct);
-        if (!active && (_opt.Session.RevokeTokensOnDeactivate||await MfaSessionPolicy.HasFactorHistoryAsync(_db,id,ct)||await _db.Set<AccountPasskey>().AnyAsync(x=>x.UserId==id,ct)))
+    private async Task<(bool Changed, bool AuthorityConfirmed)> SetActiveCoreAsync(
+        Guid callerId, Guid id, bool active, AuthRecoveryMutationGuard? guard, Guid operation, CancellationToken ct)
+    {
+        var caller = guard is null ? await _access.GetUserAccessAsync(callerId, ct) : null;
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            var tokens = await _db.RefreshTokens
-                .Where(t => t.UserId == id).ToListAsync(ct);
-            _db.RefreshTokens.RemoveRange(tokens);
+            if (guard is not null)
+                caller = await LockManagedAccountAsync(callerId, id, ct);
+            else if (!await AccountLifecycleLock.AcquireAsync(_db, id, ct))
+                return (false, false);
+
+            if (caller is null) return (false, false);
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+            if (user is null) return (false, false);
+
+            EnsureCanManageUser(caller, user);
+            if (guard is not null && !await guard.BeginAsync(operation, ct))
+                throw new InvalidOperationException("Recovery mutation admission denied.");
+
+            user.IsActive = active;
+            user.UpdatedAt = DateTime.UtcNow;
+            var removed = 0;
+            if (!active)
+            {
+                await _db.Set<PasskeyCeremony>().Where(x => x.UserId == id && !x.Consumed)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Consumed, true).SetProperty(x => x.OptionsJson, ""), ct);
+                if (_opt.Session.RevokeTokensOnDeactivate ||
+                    await MfaSessionPolicy.HasFactorHistoryAsync(_db, id, ct) ||
+                    await _db.Set<AccountPasskey>().AnyAsync(x => x.UserId == id, ct))
+                {
+                    var tokens = await _db.RefreshTokens.Where(t => t.UserId == id).ToListAsync(ct);
+                    removed = tokens.Count;
+                    _db.RefreshTokens.RemoveRange(tokens);
+                }
+            }
+
+            var kind = active ? AuthRecoveryMutationGuard.AccountReactivation : AuthRecoveryMutationGuard.AccountDeactivation;
+            guard?.RecordCommittedMutation(_db, operation, kind, removed);
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
 
-        await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
         _access.InvalidateUser(id);
-        return true;
+        return (true, guard is not null && await guard.CompleteAsync(operation, ct));
     }
 
     public async Task<bool> ChangePasswordAsync(
@@ -178,7 +210,7 @@ public sealed class UserService : IUserService
         Guid callerId, Guid id, string newPassword, AuthRecoveryMutationGuard guard, Guid operation,
         CancellationToken ct = default)
     {
-        ValidateGuardedPasswordChange(id, guard, operation);
+        ValidateGuardedMutation(id, guard, operation);
         if (callerId == Guid.Empty || callerId == id)
             throw new ForbiddenException("Сброс требует отдельной учётной записи администратора.");
         return ChangePasswordAdminCoreAsync(callerId, id, newPassword, guard, operation, ct);
@@ -191,25 +223,15 @@ public sealed class UserService : IUserService
         var caller = guard is null ? await _access.GetUserAccessAsync(callerId, ct) : null;
         await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            if (guard is null)
-            {
-                if (!await AccountLifecycleLock.AcquireAsync(_db, id, ct)) return (false, false);
-            }
-            else
-            {
-                // Both accounts are locked in the same order for concurrent resets.
-                var (first, second) = callerId.CompareTo(id) < 0 ? (callerId, id) : (id, callerId);
-                if (!await AccountLifecycleLock.AcquireAsync(_db, first, ct) ||
-                    !await AccountLifecycleLock.AcquireAsync(_db, second, ct))
-                    return (false, false);
-                if (!await _db.Users.AnyAsync(x => x.Id == callerId && x.IsActive, ct))
-                    throw new ForbiddenException("Учётная запись администратора отключена.");
-                caller = await AccessResolver.ReadUserAccessAsync(_db, callerId, ct);
-            }
+            if (guard is not null)
+                caller = await LockManagedAccountAsync(callerId, id, ct);
+            else if (!await AccountLifecycleLock.AcquireAsync(_db, id, ct))
+                return (false, false);
 
+            if (caller is null) return (false, false);
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
             if (user is null) return (false, false);
-            EnsureCanManageUser(caller!, user);
+            EnsureCanManageUser(caller, user);
             await SavePasswordChangeAsync(user, newPassword, guard, operation,
                 AuthRecoveryMutationGuard.AdministratorPasswordReset, ct);
             await tx.CommitAsync(ct);
@@ -227,18 +249,18 @@ public sealed class UserService : IUserService
         Guid id, string currentPwd, string newPassword, AuthRecoveryMutationGuard guard, Guid operation,
         CancellationToken ct = default)
     {
-        ValidateGuardedPasswordChange(id, guard, operation);
+        ValidateGuardedMutation(id, guard, operation);
         return ChangePasswordSelfCoreAsync(id, currentPwd, newPassword, guard, operation, ct);
     }
 
-    private void ValidateGuardedPasswordChange(Guid id, AuthRecoveryMutationGuard guard, Guid operation)
+    private void ValidateGuardedMutation(Guid id, AuthRecoveryMutationGuard guard, Guid operation)
     {
         ArgumentNullException.ThrowIfNull(guard);
         if (id == Guid.Empty || operation == Guid.Empty)
             throw new ArgumentException("Account and operation IDs are required.");
         AuthRecoveryMutationGuard.RequireClean(_db);
         if (_db.ChangeTracker.Entries().Any())
-            throw new InvalidOperationException("Guarded password change requires a fresh Auth context.");
+            throw new InvalidOperationException("Guarded mutation requires a fresh Auth context.");
     }
 
     private async Task<(bool Changed, bool AuthorityConfirmed)> ChangePasswordSelfCoreAsync(
@@ -286,6 +308,18 @@ public sealed class UserService : IUserService
 
         guard?.RecordCommittedMutation(_db, operation, kind, removed);
         await _db.SaveChangesAsync(ct);
+    }
+
+    private async Task<UserAccessSnapshot?> LockManagedAccountAsync(Guid callerId, Guid id, CancellationToken ct)
+    {
+        // Acquire account locks in the same order across guarded administrative operations.
+        var (first, second) = callerId.CompareTo(id) < 0 ? (callerId, id) : (id, callerId);
+        if (!await AccountLifecycleLock.AcquireAsync(_db, first, ct) ||
+            !await AccountLifecycleLock.AcquireAsync(_db, second, ct))
+            return null;
+        if (!await _db.Users.AnyAsync(x => x.Id == callerId && x.IsActive, ct))
+            throw new ForbiddenException("Учётная запись администратора отключена.");
+        return await AccessResolver.ReadUserAccessAsync(_db, callerId, ct);
     }
 
     private static void EnsureCanManageUser(UserAccessSnapshot caller, User target)

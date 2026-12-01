@@ -317,6 +317,83 @@ internal static class AuthRecoveryAuthoritySmoke
                 Require(await writer.AdvanceAsync(passwordRealm, 4, Hash(newBytes)), "administrator reset blocked publication after reconciliation");
             }
 
+            var deactivationOperation = Guid.NewGuid();
+            var deactivatedSession = Guid.NewGuid();
+            await using (var db = new AuthDbContext(options))
+            {
+                db.RefreshTokens.Add(new RefreshToken
+                {
+                    UserId = user.Id, SessionId = deactivatedSession, Token = "deactivate-target",
+                    ExpiresAt = DateTime.UtcNow.AddDays(1)
+                });
+                await db.SaveChangesAsync();
+            }
+            await using (var db = new AuthDbContext(options))
+            {
+                try
+                {
+                    await PasswordService(db).SetActiveGuardedAsync(user.Id, other.Id, false,
+                        passwordGuard, deactivationOperation);
+                    throw new Exception("Unrelated caller deactivated another account.");
+                }
+                catch (Models.Autorization.Internal.ForbiddenException) { }
+            }
+            Require((await authority.ReadAsync(passwordRealm)) is { Generation: 5, EnvelopeSha256: not null },
+                "denied deactivation invalidated a valid checkpoint");
+
+            await Exec(store, "REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                await using var db = new AuthDbContext(options);
+                try
+                {
+                    await PasswordService(db).SetActiveGuardedAsync(other.Id, user.Id, false,
+                        passwordGuard, deactivationOperation);
+                    throw new Exception("Account deactivation completion failure was hidden.");
+                }
+                catch (PostgresException e) when (e.SqlState == "42501") { }
+            }
+            finally
+            {
+                await Exec(store, "GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");
+            }
+            Require(await authority.AttestAsync(passwordRealm, AuthRecoveryAuthority.NewChallenge(), signer) is null,
+                "prior checkpoint remained eligible after account deactivation");
+            await using (var db = new AuthDbContext(options))
+            {
+                Require(!await db.Users.AnyAsync(x => x.Id == user.Id && x.IsActive), "deactivation not committed");
+                Require(!await db.RefreshTokens.AnyAsync(x => x.SessionId == deactivatedSession) &&
+                    await db.RefreshTokens.AnyAsync(x => x.SessionId == callerSession), "deactivation session isolation");
+                var receipt = await db.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
+                    .SingleAsync(x => x.OperationId == deactivationOperation);
+                Require(receipt.Kind == "deactivate-account" && receipt.SessionsRemoved == 1, "deactivation receipt mismatch");
+                Require(!await writer.AdvanceAsync(passwordRealm, 6, Hash(newBytes)), "publication allowed before deactivation reconciliation");
+                Require(await new AuthRecoveryMutationGuard(mutator, passwordRealm)
+                    .ReconcileCommittedAsync(db, deactivationOperation), "deactivation receipt could not be reconciled");
+                Require(await authority.AttestAsync(passwordRealm, AuthRecoveryAuthority.NewChallenge(), signer) is null,
+                    "reconciliation restored eligibility of a pre-deactivation checkpoint");
+                Require(await writer.AdvanceAsync(passwordRealm, 6, Hash(newBytes)), "publication blocked after deactivation reconciliation");
+            }
+
+            var reactivationOperation = Guid.NewGuid();
+            await using (var db = new AuthDbContext(options))
+            {
+                var outcome = await PasswordService(db).SetActiveGuardedAsync(other.Id, user.Id, true,
+                    passwordGuard, reactivationOperation);
+                Require(outcome is (true, true), "guarded reactivation not confirmed");
+            }
+            await using (var db = new AuthDbContext(options))
+            {
+                Require(await db.Users.AnyAsync(x => x.Id == user.Id && x.IsActive), "reactivation not committed");
+                Require(!await db.RefreshTokens.AnyAsync(x => x.SessionId == deactivatedSession), "reactivation revived an old session");
+                var receipt = await db.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
+                    .SingleAsync(x => x.OperationId == reactivationOperation);
+                Require(receipt.Kind == "reactivate-account" && receipt.SessionsRemoved == 0, "reactivation receipt mismatch");
+                Require(!await passwordGuard.BeginAsync(deactivationOperation), "deactivation operation replay accepted");
+            }
+            Require((await authority.ReadAsync(passwordRealm)) is { Generation: 8, EnvelopeSha256: null },
+                "reactivation did not invalidate the checkpoint");
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
