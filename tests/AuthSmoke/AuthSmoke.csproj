@@ -9,4 +9,7 @@
     <ProjectReference Include="../../core/Models.Autorization/Models.Autorization.csproj"/>
     <ProjectReference Include="../../core/Api.Auth/Api.Auth.csproj"/>
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-provisioning.sql" LogicalName="MysticEgo.RecoveryAuthority.Sql" />
+  </ItemGroup>
 </Project>

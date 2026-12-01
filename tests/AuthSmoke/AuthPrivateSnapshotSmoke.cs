@@ -24,7 +24,24 @@ internal static class AuthPrivateSnapshotSmoke
             }
             File.SetUnixFileMode(path,UnixFileMode.UserRead|UnixFileMode.UserWrite);
             var before=SHA256.HashData(File.ReadAllBytes(path));
-            var receipt=await AuthPrivateSnapshot.CreateAsync(path,dir);
+            await using(var competing=new SqliteConnection(new SqliteConnectionStringBuilder{
+                DataSource=path,Mode=SqliteOpenMode.ReadWrite,Pooling=false,DefaultTimeout=1}.ConnectionString))
+            {
+                await competing.OpenAsync();
+                await using(var fence=await AuthSqliteWriterFence.AcquireAsync(path))
+                {
+                    await using var write=competing.CreateCommand();write.CommandText="UPDATE users SET \"IsActive\"=1";
+                    var denied=false;
+                    try{await write.ExecuteNonQueryAsync();}
+                    catch(SqliteException e) when(e.SqliteErrorCode is 5 or 6){denied=true;}
+                    if(!denied)throw new Exception("Concurrent SQLite writer passed fence.");
+                }
+                // A no-op write after release proves lock cleanup, without reactivating the account.
+                await using var after=competing.CreateCommand();after.CommandText="UPDATE users SET \"IsActive\"=0 WHERE 1=0";
+                await after.ExecuteNonQueryAsync();
+            }
+            before=SHA256.HashData(File.ReadAllBytes(path));
+            var receipt=await AuthPrivateSnapshot.CreateFencedAsync(path,dir);
             if(!receipt.SchemaCompatible)throw new Exception("Snapshot schema mismatch.");
             if(receipt.RestoreReady)throw new Exception("Snapshot unexpectedly restore-ready.");
             if(File.Exists(receipt.SnapshotPath+"-wal")||File.Exists(receipt.SnapshotPath+"-shm"))throw new Exception("Snapshot retained WAL sidecars.");

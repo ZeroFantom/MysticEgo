@@ -47,11 +47,11 @@ public sealed class AuthRecoveryAuthority(NpgsqlDataSource independentStore)
         if(expectedGeneration<0||expectedGeneration==long.MaxValue||(digest!=null&&!HexValid(digest)))
             throw new InvalidOperationException("Invalid authority transition.");
         await using var cmd=independentStore.CreateCommand(
-            "UPDATE recovery_authority.realm_state SET generation=generation+1,envelope_sha256=@digest WHERE realm=@realm AND generation=@expected");
+            "SELECT recovery_authority.advance_generation(@realm,@expected,@digest)");
         cmd.Parameters.AddWithValue("realm",realm);
         cmd.Parameters.AddWithValue("expected",expectedGeneration);
         cmd.Parameters.Add("digest",NpgsqlDbType.Text).Value=(object?)digest??DBNull.Value;
-        return await cmd.ExecuteNonQueryAsync(ct)==1;
+        return await cmd.ExecuteScalarAsync(ct) is true;
     }
 
     private static byte[] Payload(string realm,long generation,string digest,string challenge,long issuedUnix)
