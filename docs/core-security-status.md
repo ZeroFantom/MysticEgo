@@ -46,3 +46,5 @@
 Issues #47, #65, #90, #208, #210, #203, #207, #31, #213 не закрывать на основании отдельных пилотов. Следующая сверка по фактическому HEAD и CI, а не по историческим пометкам «CI pending».
 
 - [ ] Device token live validation pilot: RSA trust ring, exact device JWT claims and live identity check, synthetic tests; CI pending. No network endpoint or live connection cancellation yet.
+
+- [ ] Opt-in device bearer validation route and fail-closed HTTPS client; no positive cache, client smoke added. CI pending. Production callers and real HTTP acceptance not switched; connection cancellation remains open.

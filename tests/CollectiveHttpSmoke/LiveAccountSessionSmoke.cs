@@ -18,8 +18,35 @@ internal static class LiveAccountSessionSmoke
         }
     }
 
+    private sealed class DeviceHandler(Guid identity):HttpMessageHandler
+    {
+        public int Calls {get;private set;}
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            Calls++;
+            if(request.RequestUri?.AbsoluteUri!=$"https://auth.example.invalid/api/auth/devices/validate/{identity:D}/agent"||
+                request.Headers.Authorization?.Parameter!="fixture.jwt.signature"||request.Method!=HttpMethod.Get||
+                request.Headers.CacheControl?.NoStore!=true)
+                throw new Exception("Invalid live device request");
+            if(Calls==3)throw new HttpRequestException("Fixture unavailable");
+            return Task.FromResult(new HttpResponseMessage(Calls==1?HttpStatusCode.NoContent:HttpStatusCode.Unauthorized));
+        }
+    }
+
     public static async Task Run()
     {
+        var device=Guid.NewGuid();
+        var deviceHandler=new DeviceHandler(device);
+        using(var deviceClient=new HttpClient(deviceHandler))
+        {
+            var check=new LiveDeviceValidation(deviceClient,"https://auth.example.invalid");
+            if(await check.CheckAsync(device,"invalid","Bearer fixture.jwt.signature",default)!=LiveSessionResult.Rejected||
+                deviceHandler.Calls!=0)throw new Exception("Invalid device kind forwarded");
+            if(await check.CheckAsync(device,"agent","Bearer fixture.jwt.signature",default)!=LiveSessionResult.Active||
+                await check.CheckAsync(device,"agent","Bearer fixture.jwt.signature",default)!=LiveSessionResult.Rejected||
+                await check.CheckAsync(device,"agent","Bearer fixture.jwt.signature",default)!=LiveSessionResult.Unavailable||
+                deviceHandler.Calls!=3)throw new Exception("Device validation cached or failed open");
+        }
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})
