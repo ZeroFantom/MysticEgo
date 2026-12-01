@@ -60,3 +60,32 @@ jobs:
         env:
           MYSTICEGO_AUTH_RECOVERY_TEST_POSTGRES: Host=127.0.0.1;Port=55432;Database=mysticego_recovery_ci;Username=mystic_test;Password=disposable-ci-only
         run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release -- --recovery-postgres
+
+  migration-rehearsal-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: mysticego_recovery_ci
+          POSTGRES_USER: mystic_test
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U mystic_test -d mysticego_recovery_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Rollback-only Auth transfer rehearsal
+        env:
+          MYSTICEGO_AUTH_RECOVERY_TEST_POSTGRES: Host=127.0.0.1;Port=55432;Database=mysticego_recovery_ci;Username=mystic_test;Password=disposable-ci-only
+        run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release -- --migration-postgres

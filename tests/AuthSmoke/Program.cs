@@ -8,7 +8,9 @@ using Models.Autorization.Security;
 
 if(args.Length!=0)
 {
-    if(args.Length!=1||args[0]!="--recovery-postgres")throw new ArgumentException("Unknown AuthSmoke mode");
+    if(args.Length!=1)throw new ArgumentException("Unknown AuthSmoke mode");
+    if(args[0]=="--migration-postgres"){await AuthMigrationRehearsalSmoke.Run();return;}
+    if(args[0]!="--recovery-postgres")throw new ArgumentException("Unknown AuthSmoke mode");
     await RecoveryPostgresSmoke.Run();
     return;
 }
