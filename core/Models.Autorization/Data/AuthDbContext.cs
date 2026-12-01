@@ -500,6 +500,11 @@ namespace Models.Autorization.Data
                 e.HasIndex(x=>x.UserId);
                 e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
             });
+            mb.Entity<AccountDeviceGrantHistory>(e =>
+            {
+                e.ToTable("account_device_grant_history"); e.HasKey(x=>x.GrantId);
+                e.Property(x=>x.GrantId).ValueGeneratedNever();
+            });
             mb.Entity<AccountDeviceGrant>(e =>
             {
                 e.ToTable("account_device_grants"); e.HasKey(x=>new{x.UserId,x.DeviceId,x.Scope});

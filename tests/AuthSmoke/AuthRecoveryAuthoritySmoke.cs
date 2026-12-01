@@ -1091,6 +1091,37 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(!await WithdrawDeviceScope(Guid.NewGuid()),"withdrawn scope mutated again");
             Require((await authority.ReadAsync(deviceRealm)) is {Generation:5,EnvelopeSha256:not null},"no-op scope withdrawal invalidated checkpoint");
 
+            // Guarded approvals cannot re-use an overwritten or revoked generation.
+            await using(var db=new AuthDbContext(options))
+            {
+                db.AuditRegistrationAcceptances.Add(new AuditRegistrationAcceptance{UserId=deviceOwner.Id,TermsVersion="1",PrivacyVersion="1",AcceptedUtc=deviceNow.UtcDateTime});
+                db.AccountLicenseAcceptances.Add(new AccountLicenseAcceptance{UserId=deviceOwner.Id,Version="1",AcceptedUtc=deviceNow.UtcDateTime});
+                await db.SaveChangesAsync();
+            }
+            var approvalPolicy=new Models.Autorization.Services.DeviceGrantApproval.Policy("1","1","1","1");
+            async Task<bool> ApproveDevice(Guid generation,Guid op)
+            {
+                await using var db=new AuthDbContext(options);
+                return await new Models.Autorization.Services.DeviceGrantApproval(db,deviceRealm)
+                    .ApproveGuardedAsync(deviceOwner.Id,deviceSession,deviceOne,generation,"desktop-control",approvalPolicy,deviceNow,deviceGuard,op);
+            }
+            Require(!await ApproveDevice(Guid.NewGuid(),Guid.NewGuid()),"withdrawn scope approved");
+            await using(var db=new AuthDbContext(options))
+                await db.AccountFeatureConsents.Where(x=>x.UserId==deviceOwner.Id&&x.Scope=="desktop-control")
+                    .ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,true));
+            var newGeneration=Guid.NewGuid();var approveOp=Guid.NewGuid();
+            Require(!await ApproveDevice(deviceGeneration,Guid.NewGuid()),"revoked generation reused");
+            Require(await ApproveDevice(newGeneration,approveOp),"guarded approval denied");
+            Require(await writer.AdvanceAsync(deviceRealm,6,Hash(newBytes)),"approval blocked publication");
+            Require(!await ApproveDevice(deviceGeneration,Guid.NewGuid()),"overwritten generation reused");
+            Require(!await ApproveDevice(newGeneration,Guid.NewGuid()),"current generation replayed");
+            await using(var db=new AuthDbContext(options))
+            {
+                Require(await db.Set<AccountDeviceGrantHistory>().CountAsync(x=>x.GrantId==deviceGeneration||x.GrantId==newGeneration)==2,"grant history missing");
+                Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==approveOp&&x.Kind=="approve-device-grant"),"approval receipt missing");
+                Require(await db.AccountDeviceGrants.AnyAsync(x=>x.UserId==deviceOwner.Id&&x.DeviceId==deviceOne&&x.Scope=="desktop-control"&&x.GrantId==newGeneration&&x.RevokedUtc==null),"new grant missing");
+            }
+
             // Actual TOTP enrollment and retirement ledgers with independent authority.
             const string mfaRealm="mfa-guard-fixture";
             const string mfaPassword="synthetic-totp-password";

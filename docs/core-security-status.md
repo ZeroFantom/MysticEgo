@@ -28,7 +28,8 @@
 - [ ] Guarded DarkIdentity root provisioning/replacement/revocation: Auth Security CI 46570049263 succeeded on e80c32e; full integration pending. Synthetic keys only.
 - [ ] Guarded workload key revision registration/rotation/revocation: Auth Security CI 46570371905 succeeded on 9bc65f3; 16 non-release workflows succeeded. Legacy writers remain open.
 - [ ] Guarded managed identity provisioning/revocation: internal administrator-session pilot and independent authority smoke added; CI pending. Live legacy device-token revocation remains open.
-- [ ] Guarded device grant revocation and scope withdrawal: exact owner/session/generation, transactional receipt, independent authority smoke added; CI pending. Approval, historical generation reuse prevention and legacy writers remain open.
+- [ ] Guarded device grant revocation and scope withdrawal: exact owner/session/generation, transactional receipt, independent authority smoke added; CI pending. Auth CI 46571550957 succeeded. Legacy writers remain open.
+- [ ] Guarded device approval and append-only generation IDs: additive SQLite/PostgreSQL schema, existing current generation backfill, synthetic smoke added; CI pending. Previously overwritten legacy generations cannot be reconstructed; require fresh local grants at cutover. No production endpoints.
 - [ ] Passkey, жизненный цикл корневых ключей DarkIdentity и workload/device grants — guarded mutation coverage. Проверить конкуренцию старых путей, distributed permissions, JWT и действующие соединения.
 - [ ] Надёжное доказательство исходной live Auth DB, one-use challenge, защищённый транспорт независимого Authority, writer-fenced publication, безопасная сверка неопределённых результатов, retention.
 - [ ] Полная схема ролей Auth, проверяемый перенос с фиксацией в изолированную PG, приёмка реального Auth после переключения, восстановление и native↔Docker с одним хранилищем. Не менять production до приёмки.
