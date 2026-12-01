@@ -109,6 +109,21 @@ internal static class LiveAccountSessionSmoke
             throw new Exception("Cancelled or duplicate execution admitted");
         epoch.Close();
         if(!second.IsCancellationRequested)throw new Exception("Disconnect did not cancel addressed lease");
+        epoch.Open();
+        var acknowledgedId=Guid.NewGuid();var blockedId=Guid.NewGuid();
+        using(var lease=epoch.Acquire(acknowledgedId,default)??throw new Exception("Missing cancellation lease"))
+        {
+            var ack=epoch.RequestCancellation(acknowledgedId);
+            if(ack.ExecutionId!=acknowledgedId||ack.State!=Models.Commands.SignalR.ExecutionCancellationState.Requested||!lease.Token.IsCancellationRequested)
+                throw new Exception("Incorrect cancellation receipt");
+        }
+        if(epoch.RequestCancellation(acknowledgedId).State!=Models.Commands.SignalR.ExecutionCancellationState.AlreadySeen||
+            epoch.RequestCancellation(blockedId).State!=Models.Commands.SignalR.ExecutionCancellationState.StartBlocked||
+            epoch.Acquire(blockedId,default)!=null)
+            throw new Exception("Incorrect early or completed cancellation acknowledgement");
+        epoch.Close();
+        if(epoch.RequestCancellation(blockedId).State!=Models.Commands.SignalR.ExecutionCancellationState.Unavailable)
+            throw new Exception("Closed connection acknowledged cancellation");
         var endpoint=LiveAccountSession.Endpoint("https://auth.example.invalid");
         foreach(var invalid in new[]{"http://auth.example.invalid","https://user@auth.example.invalid",
             "https://auth.example.invalid/path","https://auth.example.invalid/?x=1","https://auth.example.invalid/#x"})

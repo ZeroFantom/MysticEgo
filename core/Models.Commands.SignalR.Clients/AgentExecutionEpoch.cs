@@ -35,22 +35,24 @@ public sealed class AgentExecutionEpoch
         }
     }
 
-    public bool Cancel(Guid executionId)
+    public bool Cancel(Guid executionId)=>RequestCancellation(executionId).State==ExecutionCancellationState.Requested;
+
+    public ExecutionCancellationReceipt RequestCancellation(Guid executionId)
     {
+        ExecutionCancellationReceipt Receipt(ExecutionCancellationState state)=>new(executionId,state);
         CommandLease? lease;
         lock(gate)
         {
-            if(current is null||executionId==Guid.Empty)return false;
+            if(current is null||executionId==Guid.Empty)return Receipt(ExecutionCancellationState.Unavailable);
             if(!active.TryGetValue(executionId,out lease))
             {
-                // A tombstone prevents reordered cancellation from becoming a late start.
-                // At capacity, all new execution IDs already fail closed.
-                if(seen.Count<MaxExecutionIds)seen.Add(executionId);
-                return false;
+                if(seen.Contains(executionId))return Receipt(ExecutionCancellationState.AlreadySeen);
+                if(seen.Count>=MaxExecutionIds)return Receipt(ExecutionCancellationState.CapacityBlocked);
+                seen.Add(executionId);
+                return Receipt(ExecutionCancellationState.StartBlocked);
             }
         }
-        lease.Cancel();
-        return true;
+        return Receipt(lease.Cancel()?ExecutionCancellationState.Requested:ExecutionCancellationState.AlreadySeen);
     }
 
     private void Remove(Guid id,CommandLease lease)
@@ -82,13 +84,14 @@ public sealed class AgentExecutionEpoch
         public bool IsCancellationRequested=>Token.IsCancellationRequested;
         public void CancelAfter(TimeSpan timeout)
         {lock(gate){if(!disposed)source.CancelAfter(timeout);}}
-        internal void Cancel()
+        internal bool Cancel()
         {
             lock(gate)
             {
-                if(disposed)return;
+                if(disposed)return false;
                 try{source.Cancel();}
                 catch(AggregateException){/* Cancellation remains requested. */}
+                return source.IsCancellationRequested;
             }
         }
         public void Dispose()

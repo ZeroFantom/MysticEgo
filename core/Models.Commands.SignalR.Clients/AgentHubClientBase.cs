@@ -397,6 +397,12 @@ namespace Models.Commands.SignalR.Clients
                     epoch.Cancel(executionId);
             });
 
+            conn.On<Guid,ExecutionCancellationReceipt>(
+                nameof(IAgentClient.CancelExecutionConfirmed),executionId=>Task.FromResult(
+                    ReferenceEquals(Connection,conn)&&conn.State==HubConnectionState.Connected
+                        ?epoch.RequestCancellation(executionId)
+                        :new ExecutionCancellationReceipt(executionId,ExecutionCancellationState.Unavailable)));
+
             conn.On(nameof(IAgentClient.RequestCapabilities),
                 HandleRequestCapabilitiesAsync);
 

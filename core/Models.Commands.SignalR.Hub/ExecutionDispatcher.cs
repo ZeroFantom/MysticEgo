@@ -137,9 +137,19 @@ public sealed class ExecutionDispatcher<THub> : IExecutionDispatcher,IExecutionR
         try
         {
             // Use the immutable originating connection, never a current client registry lookup.
-            var send=_hub.Clients.Client(connectionId).CancelExecution(executionId);
-            try{await send.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);}
+            var target=_hub.Clients.Client(connectionId);
+            var send=target.CancelExecutionConfirmed(executionId);
+            ExecutionCancellationReceipt receipt;
+            try{receipt=await send.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);}
             catch(TimeoutException){_=ObserveLateSend(send);throw;}
+            if(receipt is null||receipt.ExecutionId!=executionId||!Enum.IsDefined(receipt.State)||
+                receipt.State==ExecutionCancellationState.Unavailable)
+            {
+                _log.LogWarning("command.cancel.ack-unconfirmed");
+                return;
+            }
+            // Never promote the original unknown command outcome to stopped or successful.
+            _log.LogInformation("command.cancel.receiver-ack {State}",receipt.State);
         }
         catch(Exception){_log.LogWarning("command.cancel.delivery-unconfirmed");}
     }
