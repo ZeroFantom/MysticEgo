@@ -259,6 +259,64 @@ internal static class AuthRecoveryAuthoritySmoke
             Require((await authority.ReadAsync(passwordRealm)) is { Generation: 2, EnvelopeSha256: null },
                 "password change did not invalidate checkpoint");
 
+            Require(await writer.AdvanceAsync(passwordRealm, 2, Hash(newBytes)), "admin reset checkpoint setup");
+            var adminOperation = Guid.NewGuid();
+            const string resetPassword = "Fixture-reset!2026";
+            await using (var db = new AuthDbContext(options))
+            {
+                try
+                {
+                    await PasswordService(db).ChangePasswordAdminGuardedAsync(other.Id, user.Id, resetPassword,
+                        passwordGuard, adminOperation);
+                    throw new Exception("Unrelated caller reset another account.");
+                }
+                catch (Models.Autorization.Internal.ForbiddenException) { }
+            }
+            Require((await authority.ReadAsync(passwordRealm)) is { Generation: 3, EnvelopeSha256: not null },
+                "denied administrator reset invalidated a valid checkpoint");
+
+            var resetSession = Guid.NewGuid();
+            var callerSession = Guid.NewGuid();
+            await using (var db = new AuthDbContext(options))
+            {
+                var target = await db.Users.SingleAsync(x => x.Id == user.Id);
+                target.CreatedByUserId = other.Id;
+                db.RefreshTokens.AddRange(
+                    new RefreshToken { UserId = user.Id, SessionId = resetSession, Token = "reset-target", ExpiresAt = DateTime.UtcNow.AddDays(1) },
+                    new RefreshToken { UserId = other.Id, SessionId = callerSession, Token = "reset-caller", ExpiresAt = DateTime.UtcNow.AddDays(1) });
+                await db.SaveChangesAsync();
+            }
+            await Exec(store, "REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+            try
+            {
+                await using var db = new AuthDbContext(options);
+                try
+                {
+                    await PasswordService(db).ChangePasswordAdminGuardedAsync(other.Id, user.Id, resetPassword,
+                        passwordGuard, adminOperation);
+                    throw new Exception("Administrator reset completion failure was hidden.");
+                }
+                catch (PostgresException e) when (e.SqlState == "42501") { }
+            }
+            finally
+            {
+                await Exec(store, "GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");
+            }
+            await using (var db = new AuthDbContext(options))
+            {
+                var account = await db.Users.AsNoTracking().SingleAsync(x => x.Id == user.Id);
+                Require(hasher.Verify(resetPassword, account.PasswordHash), "administrator reset not committed");
+                Require(!await db.RefreshTokens.AnyAsync(x => x.SessionId == resetSession) &&
+                    await db.RefreshTokens.AnyAsync(x => x.SessionId == callerSession), "administrator reset session isolation");
+                var receipt = await db.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
+                    .SingleAsync(x => x.OperationId == adminOperation);
+                Require(receipt.Kind == "admin-reset-password" && receipt.SessionsRemoved == 1, "administrator reset receipt mismatch");
+                Require(!await writer.AdvanceAsync(passwordRealm, 4, Hash(newBytes)), "administrator reset allowed publication before reconciliation");
+                Require(await new AuthRecoveryMutationGuard(mutator, passwordRealm)
+                    .ReconcileCommittedAsync(db, adminOperation), "administrator reset receipt could not be reconciled");
+                Require(await writer.AdvanceAsync(passwordRealm, 4, Hash(newBytes)), "administrator reset blocked publication after reconciliation");
+            }
+
             // Simulate process loss after begin, before local commit. No automatic clear.
             var pending=Guid.NewGuid();
             Require(await guard.BeginAsync(pending),"pending operation not recorded");
