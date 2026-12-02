@@ -1772,6 +1772,7 @@ internal static class AuthRecoveryAuthoritySmoke
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key));
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key,startActual:true));
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key,startActual:true,failAfterStart:true));
+        await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthRestoredProcessDeathSmoke.Run(store,cs,secret,db,ring,root,key));
         // A separate bound realm exercises ordinary guarded admission before,
         // during and after a runtime window, without relying on an active hold.
         const string gatedRealm="bound-window-mutation-fixture";
