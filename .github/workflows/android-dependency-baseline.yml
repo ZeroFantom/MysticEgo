@@ -5,6 +5,9 @@ on:
       - 'mobile/android/settings.gradle.kts'
       - 'mobile/android/build.gradle.kts'
       - 'mobile/android/app/build.gradle.kts'
+      - 'mobile/android/gradle_retry.py'
+      - 'mobile/android/test_gradle_retry.py'
+      - 'mobile/android/gradle_dependency_cache.py'
       - '.github/workflows/android-dependency-baseline.yml'
   workflow_dispatch:
 permissions:
@@ -203,6 +206,7 @@ jobs:
           set -euo pipefail
           test ! -e "$GRADLE_USER_HOME"
           mkdir -p "$GRADLE_USER_HOME"
-          gradle --no-daemon --console=plain --offline --dependency-verification strict --rerun-tasks --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          python3 test_gradle_retry.py
+          python3 gradle_retry.py :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
           python3 gradle_dependency_cache.py validate "$GRADLE_RO_DEP_CACHE"
-          echo "Independent runner portable dependency cache rehearsal passed; no production cache publication."
+          echo "Independent runner portable dependency cache rehearsal passed via release wrapper; no production cache publication."

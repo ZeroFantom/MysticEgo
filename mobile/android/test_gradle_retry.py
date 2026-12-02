@@ -108,6 +108,24 @@ class VerifiedRetryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build(["--dependency-verification=off"], run=run, verified=True)
 
+    def test_offline_cache_requires_baseline(self):
+        with self.assertRaises(ValueError):
+            build([":app:assembleRelease"], run=lambda _: self.fail("unexpected Gradle call"),
+                  offline_cache=True)
+
+    def test_offline_cache_is_strict_and_terminal(self):
+        tasks = [":app:testDebugUnitTest", ":app:lintRelease", ":app:assembleRelease"]
+        for code in (0, 1, 2):
+            with self.subTest(code=code):
+                calls = []
+                def run(args):
+                    calls.append(args)
+                    return code, LOG
+                self.assertEqual(build(tasks, run=run, verified=True, offline_cache=True,
+                                       sleep=lambda _: self.fail("offline retry")), code)
+                self.assertEqual(calls, [["--offline", "--rerun-tasks", "--no-build-cache",
+                                          "--dependency-verification", "strict", *tasks]])
+
     def test_actual_failure_does_not_switch(self):
         calls = []
         def run(args):

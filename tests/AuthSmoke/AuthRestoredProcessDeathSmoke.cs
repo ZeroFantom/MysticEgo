@@ -143,6 +143,27 @@ internal static class AuthRestoredProcessDeathSmoke
         try{await Api.Auth.Program.Main(["--Authorization:ConnectionString="+connection]);}
         catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){denied=true;}
         Require(denied,"ordinary Auth restarted after SIGKILL reconciliation");
+        var custodyScript=Environment.GetEnvironmentVariable("MYSTICEGO_AUTH_CUSTODY_SCRIPT");
+        if(!string.IsNullOrEmpty(custodyScript))
+        {
+            Require(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&Path.IsPathFullyQualified(custodyScript)&&File.Exists(custodyScript),"custody must be explicit disposable CI");
+            var supervisor=new ProcessStartInfo("sudo"){UseShellExecute=false};
+            foreach(var arg in new[]{"-n","env","GITHUB_ACTIONS=true","/usr/bin/python3","-I",custodyScript,"--disposable-ci",root,candidate})
+                supervisor.ArgumentList.Add(arg);
+            using var observer=Process.Start(supervisor)??throw new Exception("Cannot start independent custody observer");
+            using var custodyTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            try
+            {
+                await observer.WaitForExitAsync(custodyTimeout.Token);
+                Require(observer.ExitCode==0,"separate UID custody verification failed");
+            }
+            finally{if(!observer.HasExited){observer.Kill(entireProcessTree:true);await observer.WaitForExitAsync();}}
+            denied=false;
+            try{await AuthRestoreQuarantine.RejectRuntimeAsync(connection);}
+            catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){denied=true;}
+            Require(denied,"quarantine lost after custody check");
+        }
+        else Console.WriteLine("Independent Linux UID custody not requested (local rehearsal only).");
         Console.WriteLine("Restored Auth SIGKILL smoke passed: real health-checked child killed, kernel fence released, exact durable admission survived, quarantine and ordinary window/close denial preserved.");
     }
 }
