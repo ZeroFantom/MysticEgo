@@ -32,6 +32,7 @@ pluginManagement {
             check(map { (it as org.gradle.api.artifacts.repositories.MavenArtifactRepository).url.toString().trimEnd('/') + "/" }.toSet() == expected) {
                 "Unexpected plugin repository in fixed mirror mode"
             }
+            println("Fixed mirror plugin repositories: Google Maven and Google Cloud Central mirror only")
         }
     }
 }
@@ -48,6 +49,16 @@ dependencyResolutionManagement {
                 maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
             }
             else -> error("Unsupported Maven mirror: " + mode)
+        }
+        if (providers.gradleProperty("mysticegoMavenMirror").orNull == "google") {
+            val expected = setOf(
+                "https://dl.google.com/dl/android/maven2/",
+                "https://maven-central.storage-download.googleapis.com/maven2/"
+            )
+            check(map { (it as org.gradle.api.artifacts.repositories.MavenArtifactRepository).url.toString().trimEnd('/') + "/" }.toSet() == expected) {
+                "Unexpected dependency repository in fixed mirror mode"
+            }
+            println("Fixed mirror dependency repositories: Google Maven and Google Cloud Central mirror only")
         }
     }
 }
