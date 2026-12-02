@@ -961,14 +961,68 @@ internal static class AuthRecoveryAuthoritySmoke
                 catch(InvalidOperationException){stale=true;}
                 Require(stale,"stale workload revision accepted");
                 Require((await authority.ReadAsync(workloadRealm)) is {Generation:5,EnvelopeSha256:not null},"stale revision invalidated checkpoint");
+                Models.Autorization.Security.WorkloadProof SignedWorkload()
+                {
+                    var proof=new Models.Autorization.Security.WorkloadProof(workloadId,Guid.NewGuid(),
+                        DateTimeOffset.UtcNow.ToUnixTimeSeconds(),workloadAudience,workloadScope,"");
+                    return proof with {Signature=Convert.ToBase64String(workloadReplacement.SignData(
+                        Models.Autorization.Security.WorkloadTrust.SigningInput(workloadJwt.Issuer,proof),
+                        HashAlgorithmName.SHA256,RSASignaturePadding.Pss))};
+                }
+                async Task<Models.Autorization.Security.WorkloadAccess?> Exchange(Models.Autorization.Security.WorkloadProof proof)
+                {
+                    await using var db=new AuthDbContext(options);
+                    return await rotated.ExchangeAsync(db,proof,DateTimeOffset.UtcNow,default,guard:workloadGuard);
+                }
+                var deniedProof=SignedWorkload();
+                await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
+                try
+                {
+                    var denied=false;
+                    try{await Exchange(deniedProof);}
+                    catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                    Require(denied,"workload exchange ignored authority denial");
+                }
+                finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
+                await using(var db=new AuthDbContext(options))
+                    Require(!await db.Set<WorkloadProofReceipt>().AnyAsync(x=>x.IdentityId==workloadId&&x.Nonce==deniedProof.Nonce),"denied proof consumed");
+                var validProof=SignedWorkload();
+                Require(await Exchange(validProof)!=null,"guarded workload exchange denied");
+                Require(await Exchange(validProof)==null,"workload proof replay accepted");
+                var unconfirmedProof=SignedWorkload();
+                await Exec(store,"REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
+                try
+                {
+                    var denied=false;
+                    try{await Exchange(unconfirmedProof);}
+                    catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                    Require(denied,"unconfirmed workload exchange returned credentials");
+                }
+                finally{await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
+                await using(var db=new AuthDbContext(options))
+                {
+                    Require(await db.Set<WorkloadProofReceipt>().AnyAsync(x=>x.IdentityId==workloadId&&x.Nonce==unconfirmedProof.Nonce),"unconfirmed proof not durably consumed");
+                    var receipts=await db.Set<AuthRecoveryMutationReceipt>().AsNoTracking()
+                        .Where(x=>x.Realm==workloadRealm&&x.Kind=="exchange-workload-proof").ToListAsync();
+                    Require(receipts.Count==2,"workload exchange receipt count");
+                    Require(!await writer.AdvanceAsync(workloadRealm,7,Hash(newBytes)),"unconfirmed exchange allowed publication");
+                    var reconciled=0;
+                    foreach(var receipt in receipts)
+                        if(await workloadGuard.ReconcileCommittedAsync(db,receipt.OperationId))reconciled++;
+                    Require(reconciled==1,"workload exchange reconciliation");
+                }
+                Require(await Exchange(unconfirmedProof)==null,"unconfirmed proof replay accepted");
+                Require(await writer.AdvanceAsync(workloadRealm,7,Hash(newBytes)),"workload exchange blocked publication after reconciliation");
                 var revokeOp=Guid.NewGuid();
                 await ApplyWorkload(Revision(3,replacementPublic,true),revokeOp);
+                Require(await Exchange(SignedWorkload())==null,"revoked workload issued credentials");
+                Console.WriteLine("Guarded workload exchange passed: independent admission, replay denial, committed receipt, unconfirmed issuance and revocation.");
                 await using(var db=new AuthDbContext(options))
                 {
                     Require(await db.Set<WorkloadKeyState>().AnyAsync(x=>x.IdentityId==workloadId&&x.Revision==3&&x.Revoked),"revocation missing");
                     Require(await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==revokeOp&&x.Kind=="workload-key-revision"),"revocation receipt missing");
                 }
-                Require(await writer.AdvanceAsync(workloadRealm,6,Hash(newBytes)),"revocation blocked publication");
+                Require(await writer.AdvanceAsync(workloadRealm,9,Hash(newBytes)),"revocation blocked publication");
             }
             finally{try{workloadDir.Delete(true);}catch{}}
 
