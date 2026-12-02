@@ -1,5 +1,16 @@
 pluginManagement {
     val mode = providers.gradleProperty("mysticegoMavenMirror").orNull
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "org.jetbrains.kotlin.android") {
+                val version = requested.version
+                if (version != null) {
+                    require(version == "2.3.21") { "Kotlin plugin version requires dependency review" }
+                    useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.21")
+                }
+            }
+        }
+    }
     repositories {
         google()
         val central = when (mode) {
@@ -12,12 +23,12 @@ pluginManagement {
             }
             else -> error("Unsupported Maven mirror: " + mode)
         }
-        // Plugin Portal can serve a separately generated marker POM for the
-        // same Kotlin coordinates. Never silently choose alternate metadata.
+        // Kotlin implementation is fetched from the selected Central source.
+        // Do not accept an alternative implementation from Plugin Portal.
         exclusiveContent {
             forRepositories(central)
             filter {
-                includeModule("org.jetbrains.kotlin.android", "org.jetbrains.kotlin.android.gradle.plugin")
+                includeModule("org.jetbrains.kotlin", "kotlin-gradle-plugin")
             }
         }
         // The current Android and Kotlin plugins are published to Google
