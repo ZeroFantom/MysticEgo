@@ -16,8 +16,10 @@ internal static class AuthMigrationRehearsalSmoke
         {
             var path=Path.Combine(dir,"auth.db");
             var now=new DateTime(2026,1,1,0,0,0,DateTimeKind.Utc);
-            var active=new User{Login="fixture-active",PasswordHash="synthetic",CreatedAt=now};
-            var disabled=new User{Login="fixture-disabled",PasswordHash="synthetic",CreatedAt=now,IsActive=false};
+            const string password = "Synthetic-fixture!2026";
+            var passwordHash = new Models.Autorization.Security.VersionedPasswordHasher().Hash(password);
+            var active=new User{Login="fixture-active",PasswordHash=passwordHash,CreatedAt=now};
+            var disabled=new User{Login="fixture-disabled",PasswordHash=passwordHash,CreatedAt=now,IsActive=false};
             var identity=new ManagedIdentity{Name="fixture-node",SecretHash="synthetic",Enabled=false,CreatedUtc=now};
             var revoked=Guid.NewGuid();
             var options=new DbContextOptionsBuilder<AuthDbContext>().UseSqlite(new SqliteConnectionStringBuilder{
@@ -77,6 +79,13 @@ internal static class AuthMigrationRehearsalSmoke
             catch(PostgresException e) when(e.SqlState=="22001"){rejected=true;}
             if(!rejected)throw new Exception("Oversized legacy credential identifier accepted.");
             await Empty();
+            await using(var db=new AuthDbContext(options))
+            {
+                var state=await db.Set<WorkloadKeyState>().SingleAsync();
+                state.KeyId=new string('b',43);
+                await db.SaveChangesAsync();
+            }
+            await AuthMigrationCutoverSmoke.Run(path,dir,raw,active,disabled,password);
             Console.WriteLine("Auth transfer rehearsal passed (model tables, typed row checks, security records, sequence high-water, rollback, precision rejection)");
         }
         finally{Directory.Delete(dir,true);}

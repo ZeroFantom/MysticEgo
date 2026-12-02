@@ -119,7 +119,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Rollback-only Auth transfer rehearsal
+      - name: Rehearse verified transfer, Auth startup and fixture rollback
         env:
           MYSTICEGO_AUTH_RECOVERY_TEST_POSTGRES: Host=127.0.0.1;Port=55432;Database=mysticego_recovery_ci;Username=mystic_test;Password=disposable-ci-only
         run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release -- --migration-postgres
