@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Models.Autorization.Contracts.Responses;
@@ -22,16 +23,28 @@ internal static class AuthMigrationCutoverSmoke
         if (!transfer.ValuesMatched || transfer.TransferReady || transfer.Mode != "disposable-commit-rehearsal")
             throw new InvalidOperationException("The disposable transfer was not verified.");
 
-        var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        string postgresRefresh = "";
+        // The two hosts use the same test key files. Session validity must still come from the selected database.
+        using var key = RSA.Create(2048);
+        var privateKey = Path.Combine(directory, "fixture-signing-private.pem");
+        var publicKey = Path.Combine(directory, "fixture-signing-public.pem");
+        var privateOptions = new FileStreamOptions { Access = FileAccess.Write, Mode = FileMode.CreateNew };
+        if (!OperatingSystem.IsWindows())
+            privateOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        await using (var file = new FileStream(privateKey, privateOptions))
+        await using (var writer = new StreamWriter(file))
+            await writer.WriteAsync(key.ExportPkcs8PrivateKeyPem().AsMemory(), ct);
+        await File.WriteAllTextAsync(publicKey, key.ExportSubjectPublicKeyInfoPem(), ct);
+        var publicKeyHash = SHA256.HashData(await File.ReadAllBytesAsync(publicKey, ct));
+        AuthResponse? postgresSession = null;
         var postgresConnection = new NpgsqlConnectionStringBuilder(postgres)
         {
             Pooling = false,
             IncludeErrorDetail = false
         }.ConnectionString;
-        await WithAuth(postgresConnection, directory, key, async http =>
+        await WithAuth(postgresConnection, directory, privateKey, publicKey, async http =>
         {
-            postgresRefresh = (await CheckAccounts(http, active, disabled, password, ct)).RefreshToken;
+            postgresSession = await CheckAccounts(http, active, disabled, password, ct);
+            await RequireSessionStatus(http, postgresSession.AccessToken, HttpStatusCode.NoContent, ct);
         }, ct);
 
         // Rollback selects a verified SQLite copy after the PostgreSQL host has stopped.
@@ -42,13 +55,18 @@ internal static class AuthMigrationCutoverSmoke
         {
             DataSource = rollback, Mode = SqliteOpenMode.ReadWrite, Pooling = false
         }.ConnectionString;
-        await WithAuth(sqliteConnection, directory, key, async http =>
+        var priorSession = postgresSession ?? throw new InvalidOperationException("PostgreSQL session fixture was not created.");
+        await WithAuth(sqliteConnection, directory, privateKey, publicKey, async http =>
         {
-            using var refresh = await http.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = postgresRefresh }, ct);
+            await RequireSessionStatus(http, priorSession.AccessToken, HttpStatusCode.Unauthorized, ct);
+            using var refresh = await http.PostAsJsonAsync("/api/auth/refresh", new { priorSession.RefreshToken }, ct);
             if (refresh.StatusCode != HttpStatusCode.Unauthorized)
                 throw new InvalidOperationException("PostgreSQL-only session was accepted after fallback.");
-            await CheckAccounts(http, active, disabled, password, ct);
+            var session = await CheckAccounts(http, active, disabled, password, ct);
+            await RequireSessionStatus(http, session.AccessToken, HttpStatusCode.NoContent, ct);
         }, ct);
+        if (!SHA256.HashData(await File.ReadAllBytesAsync(publicKey, ct)).SequenceEqual(publicKeyHash))
+            throw new InvalidOperationException("Switchback changed the signing public key.");
         if (!SHA256.HashData(await File.ReadAllBytesAsync(source, ct)).SequenceEqual(sourceHash))
             throw new InvalidOperationException("SQLite fallback changed the original fixture.");
         Console.WriteLine("Auth cutover rehearsal passed: committed PostgreSQL fixture, real Auth HTTP login, SQLite fallback and session separation.");
@@ -67,7 +85,17 @@ internal static class AuthMigrationCutoverSmoke
         return session;
     }
 
-    private static async Task WithAuth(string connection, string directory, string key, Func<HttpClient, Task> check,
+    private static async Task RequireSessionStatus(HttpClient http, string token, HttpStatusCode expected, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/sessions/validate");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await http.SendAsync(request, ct);
+        if (response.StatusCode != expected)
+            throw new InvalidOperationException("Strict account-session validation returned an unexpected status.");
+    }
+
+    private static async Task WithAuth(string connection, string directory, string privateKey, string publicKey,
+        Func<HttpClient, Task> check,
         CancellationToken ct)
     {
         var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ??
@@ -86,7 +114,9 @@ internal static class AuthMigrationCutoverSmoke
                 start.Environment[name] = value;
         start.Environment["HOME"] = directory;
         start.Environment["Authorization__ConnectionString"] = connection;
-        start.Environment["Authorization__Jwt__SecretKey"] = key;
+        start.Environment["Authorization__Jwt__PrivateKeyPath"] = privateKey;
+        start.Environment["Authorization__Jwt__PublicKeyPath"] = publicKey;
+        start.Environment["Authorization__Jwt__EnableKeyRing"] = "true";
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["Urls__Http"] = "http://127.0.0.1:0";
         foreach (var argument in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(smoke, ".runtimeconfig.json"),

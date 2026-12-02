@@ -29,3 +29,7 @@
 | [a_wide_clean_cinematic_tech_themed_promotional_h_7_batch_6.gif](a_wide_clean_cinematic_tech_themed_promotional_h_7_batch_6.gif) | `20efb8f85b9c1a139ccaf0454ca8177d0fbd1b59` |
 
 Подготовленные для интерфейса файлы находятся в `frontend/packages/ui/src/app/appearance-art`, `desktop/control/appearance-art` и `tools/MysticEgo.CloudDesk/src/appearance-art`. WebP получены обрезкой макетов и кадров GIF. Три беззвучных ролика WebM используют VP9 и длятся около секунды каждый. Пять карточек для соцсетей собраны в PNG на основе тёмного пейзажа. Интерфейс загружает подготовленные ресурсы.
+
+## Проверка реализации
+
+Макеты описывают визуальные ориентиры. Текущее поведение интерфейсов проверяется на сборках пяти панелей. Для проверки мобильного меню, масштабирования и уменьшенного движения используйте [сценарии визуальной приёмки](../../../frontend/visual/README.md).
