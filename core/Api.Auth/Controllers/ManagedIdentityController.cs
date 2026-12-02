@@ -92,15 +92,27 @@ public sealed class ManagedIdentityController : ControllerBase
         Response.Headers.CacheControl="no-store";
         if(req.IdentityId==Guid.Empty||string.IsNullOrEmpty(req.Secret)||req.Secret.Length>512)
             return Unauthorized(new {error="invalid_identity_credentials"});
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunCredentialAsync(async (sp,guard,operation,token)=>
+            {
+                var identity=await new Models.Autorization.Services.ManagedIdentityLifecycle(sp.GetRequiredService<AuthDbContext>(),guarded.Realm)
+                    .AuthenticateGuardedAsync(req.IdentityId,req.Secret,guard,operation,token);
+                return identity is null ? Unauthorized(new {error="invalid_identity_credentials"}) : Issue(identity.Id,identity.Kind);
+            },ct);
         var d=await _db.ManagedIdentities.FirstOrDefaultAsync(x=>x.Id==req.IdentityId,ct);
         // Даже при отсутствии идентичности проверяем хеш, чтобы уменьшить утечку информации по времени ответа.
         var known=d is not null && d.Enabled && !string.IsNullOrEmpty(req.Secret);
         var good=known && BCrypt.Net.BCrypt.Verify(req.Secret,d!.SecretHash);
         if(!good) return Unauthorized(new {error="invalid_identity_credentials"});
         d!.LastAuthenticatedUtc=DateTime.UtcNow;await _db.SaveChangesAsync(ct);
+        return Issue(d.Id,d.Kind);
+    }
+
+    private IActionResult Issue(Guid id,string kind)
+    {
         var expires=DateTime.UtcNow.AddMinutes(10);
-        var claims=new[]{new Claim(JwtRegisteredClaimNames.Sub,d.Id.ToString()),new Claim(ClaimTypes.NameIdentifier,d.Id.ToString()),new Claim(ClaimTypes.Role,d.Kind),new Claim("identity_kind",d.Kind),new Claim("token_use","device"),new Claim("identity_id",d.Id.ToString())};
+        var claims=new[]{new Claim(JwtRegisteredClaimNames.Sub,id.ToString()),new Claim(ClaimTypes.NameIdentifier,id.ToString()),new Claim(ClaimTypes.Role,kind),new Claim("identity_kind",kind),new Claim("token_use","device"),new Claim("identity_id",id.ToString())};
         var jwt=new JwtSecurityToken(_jwt.Issuer,_jwt.Audience,claims,DateTime.UtcNow,expires,Models.Autorization.Security.JwtSigningKeys.SigningKey(_jwt));
-        return Ok(new {accessToken=new JwtSecurityTokenHandler().WriteToken(jwt),expiresAt=expires,identityId=d.Id,kind=d.Kind});
+        return Ok(new {accessToken=new JwtSecurityTokenHandler().WriteToken(jwt),expiresAt=expires,identityId=id,kind});
     }
 }

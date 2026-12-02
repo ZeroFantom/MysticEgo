@@ -159,7 +159,7 @@ public sealed class WorkloadTrust
             proof.IdentityId.ToString("D"),proof.Nonce.ToString("D"),proof.IssuedUnix.ToString(CultureInfo.InvariantCulture),
             proof.Audience,proof.Scope));
 
-    public async Task<WorkloadAccess?> ExchangeAsync(AuthDbContext db,WorkloadProof proof,DateTimeOffset now,CancellationToken ct,X509Certificate2? clientCertificate=null)
+    public async Task<WorkloadAccess?> ExchangeAsync(AuthDbContext db,WorkloadProof proof,DateTimeOffset now,CancellationToken ct,X509Certificate2? clientCertificate=null,AuthRecoveryMutationGuard? guard=null)
     {
         if(proof.IdentityId==Guid.Empty||proof.Nonce==Guid.Empty||!grants.TryGetValue(proof.IdentityId,out var grant)||
             grant.Revoked||proof.Audience!=grant.Audience||proof.Scope is null||!grant.Scopes.Contains(proof.Scope)||
@@ -177,6 +177,25 @@ public sealed class WorkloadTrust
         }
         catch(Exception ex) when(ex is FormatException or CryptographicException or ArgumentException){return null;}
 
+        if(guard is not null)AuthRecoveryMutationGuard.RequireClean(db);
+        await using var transaction=guard is null?null:await db.Database.BeginTransactionAsync(ct);
+        var operation=Guid.NewGuid();
+        if(guard is not null)
+        {
+            // The same row lock serializes guarded revocation/key revision/exchange.
+            // Legacy revision-zero grants are not admitted by the strict path.
+            if(grant.Revision<=0||await db.ManagedIdentities.Where(x=>x.Id==proof.IdentityId&&x.Enabled)
+                .ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,true),ct)!=1)return null;
+            now=DateTimeOffset.UtcNow;
+            if(proof.IssuedUnix<now.ToUnixTimeSeconds()-30||proof.IssuedUnix>now.ToUnixTimeSeconds()+30||
+               !await db.Set<Models.Autorization.Domain.Entities.WorkloadKeyState>().AsNoTracking()
+                    .AnyAsync(x=>x.IdentityId==proof.IdentityId&&x.Revision==grant.Revision&&x.KeyId==grant.KeyId&&!x.Revoked&&
+                        x.ClientCertificateSha256==(grant.CertificateSha256??""),ct)||
+               await db.Set<Models.Autorization.Domain.Entities.WorkloadProofReceipt>().AsNoTracking()
+                    .AnyAsync(x=>x.IdentityId==proof.IdentityId&&x.Nonce==proof.Nonce,ct))return null;
+            if(!await guard.BeginAsync(operation,ct))
+                throw new InvalidOperationException("Recovery mutation admission denied.");
+        }
         // Shared DB uniqueness consumes one proof across replicas. The enabled identity predicate
         // prevents issuance from a previously revoked registration; in-flight revocation can race.
         var receiptExpiry=now.UtcDateTime.AddMinutes(2);
@@ -191,7 +210,11 @@ public sealed class WorkloadTrust
                     AND "ClientCertificateSha256"={grant.CertificateSha256??""}))
             ON CONFLICT ("IdentityId","Nonce") DO NOTHING
             """,ct);
-        if(inserted!=1)return null;
+        if(inserted!=1)
+        {
+            if(guard is not null)throw new InvalidOperationException("Workload proof admission changed.");
+            return null;
+        }
         var expired=await db.Set<Models.Autorization.Domain.Entities.WorkloadProofReceipt>().AsNoTracking()
             .Where(x=>x.ExpiresUtc<=now.UtcDateTime).OrderBy(x=>x.ExpiresUtc).Take(128).ToListAsync(ct);
         foreach(var row in expired)
@@ -206,6 +229,14 @@ public sealed class WorkloadTrust
         if(grant.CertificateSha256 is { } thumbprint)
             claims.Add(new Claim("cnf",JsonSerializer.Serialize(new Dictionary<string,string>{{"x5t#S256",thumbprint}}),JsonClaimValueTypes.Json));
         var token=new JwtSecurityToken(jwt.Issuer,grant.Audience,claims,now.UtcDateTime,expires,JwtSigningKeys.SigningKey(jwt));
+        if(guard is not null)
+        {
+            guard.RecordCommittedMutation(db,operation,AuthRecoveryMutationGuard.WorkloadExchange,0);
+            await db.SaveChangesAsync(ct);
+            await transaction!.CommitAsync(ct);
+            if(!await guard.CompleteAsync(operation,ct))
+                throw new InvalidOperationException("Workload proof exchange unconfirmed.");
+        }
         return new(new JwtSecurityTokenHandler().WriteToken(token),expires);
     }
 

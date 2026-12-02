@@ -155,6 +155,25 @@ internal static class GuardedAuthHttpSmoke
                 using var response=await http.SendAsync(poll);
                 Check(response.StatusCode==HttpStatusCode.Unauthorized,"revoked mobile credential still accepted");
             }
+            var managedId=Guid.NewGuid();
+            var managedSecret=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            await using(var scope=app.Services.CreateAsyncScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+                db.ManagedIdentities.Add(new ManagedIdentity{Id=managedId,Name="HTTP device fixture",Kind="agent",
+                    SecretHash=BCrypt.Net.BCrypt.HashPassword(managedSecret)});
+                await db.SaveChangesAsync();
+            }
+            object DeviceCredentials(string secret)=>new{identityId=managedId,secret};
+            await Expect(HttpMethod.Post,"/api/identities/token",HttpStatusCode.Unauthorized,DeviceCredentials("wrong"));
+            using(var response=await Call(HttpMethod.Post,"/api/identities/token",DeviceCredentials(managedSecret)))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl?.NoStore==true,"guarded device token denied");
+                using var json=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                var token=json.RootElement.GetProperty("accessToken").GetString()!;
+                Check(jwt.ValidateToken(token)?.HasClaim("token_use","device")==true,"incorrect device token kind");
+                Check(await Validate(token)==HttpStatusCode.Unauthorized,"device token accepted as account");
+            }
             var deniedCode=await Ticket(independent.AccessToken);
             // Remove actual PostgreSQL capability, not a mock availability flag.
             await Exec("REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
@@ -164,6 +183,7 @@ internal static class GuardedAuthHttpSmoke
                 await Expect(HttpMethod.Post,"/api/auth/login",HttpStatusCode.ServiceUnavailable,new{login="http-owner",password});
                 await Expect(HttpMethod.Post,"/api/auth/refresh",HttpStatusCode.ServiceUnavailable,new{refreshToken=independent.RefreshToken});
                 await Expect(HttpMethod.Post,mobilePath+"/enroll",HttpStatusCode.ServiceUnavailable,Enrollment(deniedCode));
+                await Expect(HttpMethod.Post,"/api/identities/token",HttpStatusCode.ServiceUnavailable,DeviceCredentials(managedSecret));
             }
             finally{await Exec("GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
             await using(var scope=app.Services.CreateAsyncScope())
@@ -173,6 +193,7 @@ internal static class GuardedAuthHttpSmoke
                 Check(await db.RefreshTokens.CountAsync()==2,"denied login or refresh changed sessions");
                 Check(await db.AccountMobileAgents.CountAsync()==1&&await db.AccountMobileAgents.AnyAsync(x=>x.Id==mobileId&&x.RevokedUtc!=null),
                     "denied mobile enrollment changed credentials");
+                Check(await db.Set<AuthRecoveryMutationReceipt>().CountAsync(x=>x.Kind=="authenticate-managed-identity")==1,"device authentication receipt missing or admission mutated state");
                 Check(await db.Set<AuthRecoveryMutationReceipt>().CountAsync(x=>x.Kind=="enroll-mobile-agent")==1&&
                     await db.Set<AuthRecoveryMutationReceipt>().CountAsync(x=>x.Kind=="revoke-mobile-agent")==1,"mobile HTTP receipts missing");
             }
@@ -186,6 +207,10 @@ internal static class GuardedAuthHttpSmoke
                 Check(failed.StatusCode==HttpStatusCode.ServiceUnavailable,"unconfirmed issuance reported success");
                 var body=await failed.Content.ReadAsStringAsync();
                 Check(!body.Contains("accessToken",StringComparison.OrdinalIgnoreCase)&&!body.Contains("refreshToken",StringComparison.OrdinalIgnoreCase),"unconfirmed credentials leaked");
+                using var failedDevice=await Call(HttpMethod.Post,"/api/identities/token",DeviceCredentials(managedSecret));
+                Check(failedDevice.StatusCode==HttpStatusCode.ServiceUnavailable&&
+                    !(await failedDevice.Content.ReadAsStringAsync()).Contains("accessToken",StringComparison.OrdinalIgnoreCase),
+                    "unconfirmed device token leaked");
                 using var failedMobile=await Call(HttpMethod.Post,mobilePath+"/enroll",Enrollment(unconfirmedCode));
                 Check(failedMobile.StatusCode==HttpStatusCode.ServiceUnavailable,"unconfirmed mobile enrollment reported success");
                 var mobileBody=await failedMobile.Content.ReadAsStringAsync();

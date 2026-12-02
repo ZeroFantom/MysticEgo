@@ -12,8 +12,19 @@ public static class WorkloadTokenApi
             Models.Autorization.Data.AuthDbContext db,CancellationToken ct)=>
         {
             context.Response.Headers.CacheControl="no-store";
-            var issued=await trust.ExchangeAsync(db,proof,DateTimeOffset.UtcNow,ct,
-                context.Request.IsHttps?context.Connection.ClientCertificate:null);
+            Models.Autorization.Security.WorkloadAccess? issued;
+            try
+            {
+                var guard=context.RequestServices.GetService<AuthRecoveryMutationGuard>();
+                if(app.Configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations")&&guard is null)
+                    return (IResult)Results.StatusCode(503);
+                issued=await trust.ExchangeAsync(db,proof,DateTimeOffset.UtcNow,ct,
+                    context.Request.IsHttps?context.Connection.ClientCertificate:null,guard);
+            }
+            catch(Exception e) when(e is Npgsql.NpgsqlException or InvalidOperationException)
+            {
+                return (IResult)Results.StatusCode(503);
+            }
             if(issued is null)
             {
                 app.Logger.LogWarning("auth.workload.exchange.rejected");
