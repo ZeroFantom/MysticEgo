@@ -1665,6 +1665,48 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(Convert.ToInt64(await proof.ExecuteScalarAsync())==1,"cutover durable receipt missing");
         }
         Console.WriteLine("Cutover preparation smoke passed: exact hold/handoff/acknowledged target, owner-only, atomic identity rotation, evidence digest, replay denial, old and new runtime blocked, generic cancellation denied. No activation.");
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.StartupIntent.Sql")
+            ??throw new Exception("Startup intent SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        var intentId=Guid.NewGuid();
+        async Task<bool> StartupIntentCall(NpgsqlDataSource source,bool issue,Guid id,string candidate,string evidence)
+        {
+            await using var cmd=source.CreateCommand(issue?
+                "SELECT recovery_authority.issue_startup_intent(@realm,@hold,@handoff,@intent,@candidate,@evidence)":
+                "SELECT recovery_authority.claim_startup_intent(@realm,@hold,@handoff,@intent,@candidate,@evidence)");
+            cmd.Parameters.AddWithValue("realm",cutoverRealm);cmd.Parameters.AddWithValue("hold",cutHold);
+            cmd.Parameters.AddWithValue("handoff",cutHandoff);cmd.Parameters.AddWithValue("intent",id);
+            cmd.Parameters.AddWithValue("candidate",candidate);cmd.Parameters.AddWithValue("evidence",evidence);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        Require(!await StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence),"unissued startup intent claimed");
+        var intentUnauthorized=false;
+        try{await StartupIntentCall(cutNew,true,intentId,cutCandidate,cutEvidence);}
+        catch(PostgresException e) when(e.SqlState=="42501"){intentUnauthorized=true;}
+        Require(intentUnauthorized,"runtime issued own startup intent");
+        Require(!await StartupIntentCall(offlineOwner,true,intentId,new string('A',64),cutEvidence),"wrong candidate intent issued");
+        Require(!await StartupIntentCall(offlineOwner,true,intentId,cutCandidate,new string('B',64)),"wrong evidence intent issued");
+        Require(await StartupIntentCall(offlineOwner,true,intentId,cutCandidate,cutEvidence),"owner startup intent issuance");
+        Require(!await StartupIntentCall(offlineOwner,true,Guid.NewGuid(),cutCandidate,cutEvidence),"second intent issued");
+        Require(!await StartupIntentCall(cutOld,false,intentId,cutCandidate,cutEvidence),"retired runtime claimed intent");
+        Require(!await StartupIntentCall(cutNew,false,Guid.NewGuid(),cutCandidate,cutEvidence),"wrong intent claimed");
+        Require(!await StartupIntentCall(cutNew,false,intentId,cutCandidate,new string('B',64)),"wrong evidence claimed");
+        // Test a live role drift without weakening the durable hold.
+        await Exec(store,"GRANT mystic_recovery_reader TO fixture_cutover_new");
+        try{Require(!await StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence),"mixed successor role claimed intent");}
+        finally{await Exec(store,"REVOKE mystic_recovery_reader FROM fixture_cutover_new");}
+        var intentClaims=await Task.WhenAll(
+            StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence),
+            StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence));
+        Require(intentClaims.Count(x=>x)==1,"startup intent claim not single-use");
+        await using(var freshCutRuntime=Login(supplied.Database,"fixture_cutover_new"))
+            Require(!await StartupIntentCall(freshCutRuntime,false,intentId,cutCandidate,cutEvidence),"startup intent replay after reconnect");
+        Require(!await new AuthRecoveryMutationGuard(cutNew,cutoverRealm).OpenRuntimeWindowAsync(Guid.NewGuid()),"claimed intent admitted ordinary startup");
+        Require(!await new AuthRecoveryMutationGuard(cutNew,cutoverRealm).BeginAsync(Guid.NewGuid()),"claimed intent admitted mutation");
+        Require(!await HoldCall(cutoverRealm,cutHold,true),"claimed intent released hold");
+        Require(!await windowWriter.AdvanceAsync(cutoverRealm,5,digest),"claimed intent allowed checkpoint publication");
+        Require((await windowReader.ReadAsync(cutoverRealm)) is {Generation:5,EnvelopeSha256:null},"claim changed generation");
+        Console.WriteLine("Startup intent smoke passed: exact owner-issued bounded intent, successor-only claim, role drift denial, concurrent single-use, replay refusal, held startup/mutations/publication. No activation.");
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
