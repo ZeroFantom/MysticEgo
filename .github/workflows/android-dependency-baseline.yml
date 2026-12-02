@@ -96,3 +96,54 @@ jobs:
           gradle --no-daemon --console=plain --offline --dependency-verification strict -PmysticegoMavenMirror=google :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
           printf '%s  %s\n' "$BASELINE_SHA256" gradle/verification-metadata.xml | sha256sum -c -
           echo "Mirror comparison passed; proposal remains UNREVIEWED. No release or cache write."
+  rehearse-read-only-cache:
+    needs: propose-baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-dependency-checksums-UNREVIEWED
+          path: ${{ runner.temp }}/canonical-proposal
+      - name: Rehearse canonical cache staging (no cache publication)
+        working-directory: mobile/android
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-rehearsal-seed
+          BASELINE_SHA256: ${{ needs.propose-baseline.outputs.metadata_sha256 }}
+        run: |
+          set -euo pipefail
+          test ! -e gradle/verification-metadata.xml
+          mkdir -p gradle "$GRADLE_USER_HOME"
+          install -m 0644 "$RUNNER_TEMP/canonical-proposal/verification-metadata.xml" gradle/verification-metadata.xml
+          printf '%s  %s\n' "$BASELINE_SHA256" gradle/verification-metadata.xml | sha256sum -c -
+          python3 test_gradle_dependency_cache.py
+          gradle --no-daemon --console=plain --dependency-verification strict --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          gradle --stop
+          python3 gradle_dependency_cache.py stage "$GRADLE_USER_HOME/caches/modules-2" "$RUNNER_TEMP/mysticego-android-deps"
+      - name: Strict offline build with fresh writable home and read-only dependency cache
+        working-directory: mobile/android
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-rehearsal-offline
+          GRADLE_RO_DEP_CACHE: ${{ runner.temp }}/mysticego-android-deps
+        run: |
+          set -euo pipefail
+          chmod -R a-w "$GRADLE_RO_DEP_CACHE"
+          gradle --no-daemon --console=plain --offline --dependency-verification strict --rerun-tasks --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          python3 gradle_dependency_cache.py validate "$GRADLE_RO_DEP_CACHE"
+          echo "Read-only dependency cache rehearsal passed; no cache write or baseline approval."
