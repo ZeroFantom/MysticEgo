@@ -1758,6 +1758,7 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(Convert.ToInt64(await audit.ExecuteScalarAsync())==1,"failed cutover receipt missing");
         }
         Console.WriteLine("Failed cutover reconciliation smoke passed: exact owner-only recovery after expired claimed intent, atomic fresh hold and credential rotation, old/failed/retry runtime denied, replay and generic cancellation denied, fresh checkpoint permitted. No activation.");
+        await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key));
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));

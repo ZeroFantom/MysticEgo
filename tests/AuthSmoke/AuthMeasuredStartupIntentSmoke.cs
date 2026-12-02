@@ -1,0 +1,99 @@
+using System.Security.Cryptography;
+using Models.Autorization.Data;
+using Npgsql;
+
+internal static class AuthMeasuredStartupIntentSmoke
+{
+    internal static async Task Run(NpgsqlDataSource admin,string cs,string secret,
+        string dbPath,string ring,string root,byte[] key)
+    {
+        void Require(bool ok,string detail){if(!ok)throw new Exception("Measured startup intent: "+detail);}
+        const string realm="measured-startup-fixture";
+        async Task Exec(string sql)
+        {await using var cmd=admin.CreateCommand(sql);await cmd.ExecuteNonQueryAsync();}
+        await Exec("INSERT INTO recovery_authority.realm_state VALUES ('measured-startup-fixture',0,NULL)");
+        foreach(var role in new[]{"fixture_measured_old","fixture_measured_new"})
+            await Exec("CREATE ROLE "+role+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO "+role+"; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO "+role);
+        await Exec("CREATE ROLE fixture_measured_target LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_measured_target; GRANT USAGE ON SCHEMA recovery_authority TO fixture_measured_target; GRANT EXECUTE ON FUNCTION recovery_authority.acknowledge_activation_target(text,bigint,uuid,uuid,uuid,text) TO fixture_measured_target");
+        string Connection(string role)=>new NpgsqlConnectionStringBuilder(cs){Username=role,Password=secret,Pooling=false}.ConnectionString;
+        await using var ownerStore=NpgsqlDataSource.Create(Connection("fixture_offline_owner"));
+        await using var publisherStore=NpgsqlDataSource.Create(Connection("fixture_publisher"));
+        await using var attesterStore=NpgsqlDataSource.Create(Connection("fixture_attester"));
+        await using var consumerStore=NpgsqlDataSource.Create(Connection("fixture_recovery_consumer"));
+        await using var oldStore=NpgsqlDataSource.Create(Connection("fixture_measured_old"));
+        await using var newStore=NpgsqlDataSource.Create(Connection("fixture_measured_new"));
+        string FileFor(string role)
+        {
+            var path=Path.Combine(root,role+".connection");
+            File.WriteAllText(path,Connection(role));
+            File.SetUnixFileMode(path,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+            return path;
+        }
+        await using var owner=new AuthActivationReviewAuthority(FileFor("fixture_offline_owner"));
+        await using var coordinator=new AuthActivationReviewAuthority(FileFor("fixture_activation_coordinator"));
+        await using var target=new AuthActivationReviewAuthority(FileFor("fixture_measured_target"));
+        await using var successor=new AuthActivationReviewAuthority(FileFor("fixture_measured_new"));
+        await using(var enable=ownerStore.CreateCommand("SELECT recovery_authority.enable_exclusive_runtime('measured-startup-fixture')"))
+            Require(await enable.ExecuteScalarAsync() is true,"exclusive enrollment");
+        await using(var bind=ownerStore.CreateCommand("SELECT recovery_authority.bind_runtime_login('measured-startup-fixture',NULL,'fixture_measured_old')"))
+            Require(await bind.ExecuteScalarAsync() is true,"initial runtime binding");
+        var hold=Guid.NewGuid();
+        await using(var enter=ownerStore.CreateCommand("SELECT recovery_authority.enter_offline_hold(@realm,@hold)"))
+        {
+            enter.Parameters.AddWithValue("realm",realm);enter.Parameters.AddWithValue("hold",hold);
+            Require(await enter.ExecuteScalarAsync() is true,"offline hold");
+        }
+        var published=await AuthFencedCheckpointPublisher.PublishAsync(dbPath,ring,root,realm,key,2,new AuthRecoveryAuthority(publisherStore));
+        Require(published.Generation==3,"published generation");
+        using var signer=RSA.Create(2048);using var verifier=RSA.Create();
+        verifier.ImportSubjectPublicKeyInfo(signer.ExportSubjectPublicKeyInfo(),out _);
+        var challenge=AuthRecoveryAuthority.NewChallenge();
+        var proof=await new AuthRecoveryAuthority(attesterStore).AttestAsync(realm,challenge,signer)
+            ??throw new Exception("Missing measured checkpoint proof.");
+        var candidate=await AuthBackupEnvelope.RestoreSingleUseQuarantineAsync(published.EnvelopePath,root,realm,key,
+            new AuthRecoveryAuthority(consumerStore),proof,challenge,published.Generation,verifier);
+        var digest=candidate.CandidateSha256??throw new Exception("Missing measured candidate digest.");
+        var review=new AuthActivationReviewAuthority.Review(realm,published.Generation,published.Sha256,challenge,digest,Guid.NewGuid(),Guid.NewGuid());
+        var handoff=Guid.NewGuid();var intent=Guid.NewGuid();
+        // This digest represents a fixture report, not real host fencing evidence.
+        var evidence=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("disposable-measured-fixture")));
+        Require(await owner.RegisterTargetAsync(realm,review.TargetId,"fixture_measured_target"),"target registration");
+        Require(await owner.ApproveCandidateAsync(review,candidate),"owner review");
+        Require(await coordinator.ClaimCandidateAsync(review,candidate),"coordinator claim");
+        Require(await coordinator.ReserveHandoffAsync(review,candidate,handoff),"handoff reserve");
+        Require(await target.AcknowledgeTargetAsync(review,candidate,handoff),"target acknowledge");
+        var keyFile=Directory.GetFiles(candidate.KeyRingPath,"key-*.xml").Single();
+        async Task RejectTampered(Func<Task<bool>> action,string detail)
+        {
+            var bytes=File.ReadAllBytes(keyFile);
+            try
+            {
+                File.AppendAllText(keyFile,"\n");
+                Require(!await action(),detail);
+            }
+            finally{File.WriteAllBytes(keyFile,bytes);CryptographicOperations.ZeroMemory(bytes);}
+        }
+        Task<bool> Prepare()=>owner.PrepareCutoverAsync(review,candidate,hold,handoff,"fixture_measured_old","fixture_measured_new",evidence);
+        Task<bool> Issue()=>owner.IssueStartupIntentAsync(review,candidate,hold,handoff,intent,evidence);
+        Task<bool> Claim()=>successor.ClaimStartupIntentAsync(review,candidate,hold,handoff,intent,evidence);
+        await RejectTampered(Prepare,"tampered candidate prepared");
+        Require(await Prepare(),"actual measured cutover preparation");
+        await RejectTampered(Issue,"tampered candidate intent issued");
+        Require(await Issue(),"actual measured intent issuance");
+        await RejectTampered(Claim,"tampered candidate intent claimed");
+        Require(await Claim(),"actual measured intent claim");
+        Require(!await Claim(),"measured intent replay");
+        Require(!await new AuthRecoveryMutationGuard(oldStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"old runtime admitted");
+        Require(!await new AuthRecoveryMutationGuard(newStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"successor runtime admitted");
+        var blocked=false;
+        try
+        {
+            await Api.Auth.Program.Main(new[]{"--Authorization:ConnectionString="+new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{
+                DataSource=candidate.DatabasePath,Pooling=false}.ConnectionString});
+        }
+        catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){blocked=true;}
+        Require(blocked,"actual Auth startup bypassed quarantine");
+        Require(digest==await AuthBackupEnvelope.MeasureQuarantineAsync(candidate),"candidate modified by denied startup");
+        Console.WriteLine("Measured startup intent smoke passed: real encrypted SQLite/key-ring restore, candidate remeasurement at prepare/issue/claim, tamper denial, one-use intent, actual Auth startup denial, quarantine unchanged. No activation.");
+    }
+}
