@@ -15,6 +15,28 @@ attempts = {}
 history = []
 SAFE_REASONS = ("CalledProcessError", "TimeoutExpired", "OSError", "PermissionError", "FileNotFoundError", "ValueError", "RuntimeError", "ResourceDeferred", "ModelPortOccupied", "OtherError")
 RETRY_SECONDS = 900
+VOICE_UNIT = "mysticego-voice.service"
+VOICE_START_GRACE_SECONDS = 300
+VOICE_MESSAGES = {
+    "VoiceStarting": "Служба распознавания запускается или выполняет штатный повтор. Перезапуск не выполняется.",
+    "VoiceStartLimit": "Достигнут лимит запусков voice. Требуется проверка причины и подтверждённое восстановление оператором.",
+    "VoiceOomKilled": "Voice завершена из-за нехватки памяти. Проверьте лимиты и доступную RAM.",
+    "VoiceProcessFailed": "Процесс voice завершился с ошибкой. Проверьте журнал службы перед повторным запуском.",
+    "VoiceStateUnknown": "Состояние службы voice не подтверждено; автоматическое изменение запрещено.",
+    "VoiceHealthTimeout": "Voice не ответила на /health после восстановления.",
+}
+SAFE_REASONS += tuple(VOICE_MESSAGES)
+
+
+class VoiceRecoveryError(RuntimeError):
+    def __init__(self, reason):
+        self.reason = reason if reason in VOICE_MESSAGES else "VoiceStateUnknown"
+        super().__init__(self.reason)
+
+
+def safe_reason(error):
+    reason = error.reason if isinstance(error, VoiceRecoveryError) else type(error).__name__
+    return reason if reason in SAFE_REASONS else "OtherError"
 
 def checked(*args):
     try:
@@ -72,6 +94,7 @@ def repair(name, test, action, message):
         message = {
             "ResourceDeferred": "Недостаточно свободной памяти или диска. Установка отложена.",
             "ModelPortOccupied": "Порт модели занят другим процессом. Автоматическое замещение запрещено.",
+            **VOICE_MESSAGES,
         }.get(previous_reason, "Повторная попытка после паузы; проверьте журнал службы.")
         publish(name, "degraded", message, previous_reason if previous_reason in SAFE_REASONS else None)
         return
@@ -84,13 +107,12 @@ def repair(name, test, action, message):
         attempts.pop(name, None)
         publish(name, "available", message)
     except Exception as error:
-        print(name + ": " + type(error).__name__, flush=True)
-        reason = type(error).__name__
-        if reason not in SAFE_REASONS:
-            reason = "OtherError"
+        reason = safe_reason(error)
+        print(name + ": " + reason, flush=True)
         message = {
             "ResourceDeferred": "Недостаточно свободной памяти или диска. Установка отложена.",
             "ModelPortOccupied": "Порт модели занят другим процессом. Автоматическое замещение запрещено.",
+            **VOICE_MESSAGES,
         }.get(reason, "Восстановление не завершилось. Проверьте журнал службы.")
         publish(name, "degraded", message, reason)
 
@@ -170,16 +192,78 @@ def voice_dependencies_ready():
                    "import requests; from faster_whisper import WhisperModel")
 
 
+def voice_unit_state():
+    # Fixed machine-readable metadata, never journal contents or command-line/environment values.
+    fields = ("LoadState", "ActiveState", "SubState", "Result", "ExecMainStartTimestampMonotonic")
+    try:
+        result = subprocess.run(("systemctl", "show", "--no-pager",
+                                 *("--property=" + field for field in fields), VOICE_UNIT),
+                                capture_output=True, text=True, timeout=10, check=True)
+        if len(result.stdout) > 4096:
+            raise ValueError()
+        values = {}
+        for line in result.stdout.splitlines():
+            key, sep, value = line.partition("=")
+            if not sep or key not in fields or key in values:
+                raise ValueError()
+            values[key] = value
+        if set(values) != set(fields) or values["LoadState"] != "loaded":
+            raise ValueError()
+        started = int(values["ExecMainStartTimestampMonotonic"])
+        if started < 0:
+            raise ValueError()
+        return values["ActiveState"], values["SubState"], values["Result"], started
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise VoiceRecoveryError("VoiceStateUnknown") from None
+
+
+def voice_state_policy(state, after_repair=False):
+    active_state, sub_state, result, started = state
+    if result == "oom-kill":
+        raise VoiceRecoveryError("VoiceOomKilled")
+    if result == "start-limit-hit":
+        raise VoiceRecoveryError("VoiceStartLimit")
+    if active_state in ("activating", "reloading", "deactivating") or sub_state == "auto-restart":
+        raise VoiceRecoveryError("VoiceStarting")
+    if active_state == "failed":
+        raise VoiceRecoveryError("VoiceProcessFailed")
+    if active_state == "active" and sub_state == "running":
+        age = time.monotonic() - started / 1_000_000
+        if started <= 0 or age < 0:
+            raise VoiceRecoveryError("VoiceStateUnknown")
+        if age < VOICE_START_GRACE_SECONDS:
+            raise VoiceRecoveryError("VoiceStarting")
+        if result == "success":
+            if after_repair:
+                raise VoiceRecoveryError("VoiceHealthTimeout")
+            return
+    if active_state == "inactive" and sub_state == "dead" and result == "success":
+        if after_repair:
+            raise VoiceRecoveryError("VoiceHealthTimeout")
+        return
+    raise VoiceRecoveryError("VoiceStateUnknown")
+
+
 def voice_repair():
-    if Path("/etc/systemd/system/mysticego-voice.service").is_file() and voice_dependencies_ready():
-        install.run("systemctl", "reset-failed", "mysticego-voice.service", timeout=10)
-        install.run("systemctl", "restart", "mysticego-voice.service", timeout=120)
+    unit = Path("/etc/systemd/system") / VOICE_UNIT
+    if unit.is_symlink():
+        raise VoiceRecoveryError("VoiceStateUnknown")
+    if unit.is_file():
+        state = voice_unit_state()
+        # Do not reset systemd's limiter, restart a loading model, or overwrite
+        # a failed installation blindly. Terminal failures require operator review.
+        voice_state_policy(state)
+        if not voice_dependencies_ready():
+            raise VoiceRecoveryError("VoiceProcessFailed")
+        install.run("systemctl", "restart", VOICE_UNIT, timeout=120)
     else:
         install.run("/bin/bash", str(Path(__file__).with_name("install-voice.sh")), timeout=900)
     for _ in range(45):
         if voice_ready():
             return
         time.sleep(2)
+    voice_state_policy(voice_unit_state(), after_repair=True)
+    raise VoiceRecoveryError("VoiceHealthTimeout")
 
 def cycle():
     global attempts, rows, history
