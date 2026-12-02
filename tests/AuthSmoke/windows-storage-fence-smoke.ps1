@@ -15,6 +15,9 @@ $tag = [Guid]::NewGuid().ToString('N').Substring(0,12)
 $oldName = "meold$tag"
 $newName = "menew$tag"
 $root = Join-Path $env:PUBLIC "mysticego-fence-$tag"
+$control = Join-Path $env:PUBLIC "mysticego-fence-control-$tag"
+$childPath = Join-Path $control "fixture.py"
+$createdControl = $false
 $old = $null
 $new = $null
 $held = $null
@@ -102,7 +105,7 @@ function Start-FixtureChild($Account, [string]$Mode) {
     $info.Domain = $env:COMPUTERNAME
     $info.Password = $Account.Password
     $info.LoadUserProfile = $false
-    foreach ($arg in @('-I','-c',$child,$root,$Mode)) { $info.ArgumentList.Add($arg) }
+    foreach ($arg in @('-I',$childPath,$root,$Mode)) { $info.ArgumentList.Add($arg) }
     return [Diagnostics.Process]::Start($info)
 }
 function Read-FixtureLine($Process, [string]$Expected) {
@@ -124,12 +127,16 @@ function Invoke-FixtureChild($Account, [string]$Mode) {
     }
 }
 try {
-    if ((Test-Path -LiteralPath $root) -or (Get-LocalUser -Name $oldName -ErrorAction SilentlyContinue) -or
+    if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $control) -or (Get-LocalUser -Name $oldName -ErrorAction SilentlyContinue) -or
         (Get-LocalUser -Name $newName -ErrorAction SilentlyContinue)) { throw 'Fixture already exists' }
     New-Item -ItemType Directory -Path $root | Out-Null
     $createdRoot = $true
     Set-FixtureAcl @($root,'/inheritance:r','/grant:r','*S-1-5-32-544:(OI)(CI)F','*S-1-5-18:(OI)(CI)F')
-    & $python -I -c $child $root init
+    New-Item -ItemType Directory -Path $control | Out-Null
+    $createdControl = $true
+    Set-FixtureAcl @($control,'/inheritance:r','/grant:r','*S-1-5-32-544:(OI)(CI)F','*S-1-5-18:(OI)(CI)F','*S-1-5-32-545:(OI)(CI)RX')
+    Set-Content -LiteralPath $childPath -Value $child -Encoding utf8
+    & $python -I $childPath $root init
     if ($LASTEXITCODE -ne 0) { throw 'Fixture initialization failed' }
     $old = New-FixtureCredential $oldName
     $new = New-FixtureCredential $newName
@@ -155,7 +162,7 @@ try {
     Invoke-FixtureChild $old deny
     Invoke-FixtureChild $new replacement
     Invoke-FixtureChild $old deny
-    & $python -I -c $child $root verify
+    & $python -I $childPath $root verify
     if ($LASTEXITCODE -ne 0) { throw 'Replacement verification failed' }
     Write-Output 'Windows storage fence smoke passed: distinct unprivileged SIDs, NTFS ACL denial, existing handle survives ACL change, exact process termination, SQLite rollback and replacement admission. Synthetic key fixture; no activation.'
 } finally {
@@ -164,6 +171,7 @@ try {
         $held.Dispose()
     }
     if ($createdRoot -and (Test-Path -LiteralPath $root)) { Remove-Item -LiteralPath $root -Recurse -Force }
+    if ($createdControl -and (Test-Path -LiteralPath $control)) { Remove-Item -LiteralPath $control -Recurse -Force }
     # The names are randomly generated exclusively for this ephemeral fixture.
     foreach ($name in @($oldName,$newName)) {
         if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $name }
