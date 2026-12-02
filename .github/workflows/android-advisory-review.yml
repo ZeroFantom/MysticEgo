@@ -1,0 +1,38 @@
+name: Android dependency advisory review (experimental)
+on:
+  pull_request:
+    paths:
+      - 'mobile/android/gradle_advisory_review.py'
+      - '.github/workflows/android-advisory-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-dependency-checksums-UNREVIEWED
+          run-id: 46825450813
+          repository: ZeroFantom/MysticEgo
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/canonical-proposal
+      - name: Scan exact unreviewed Maven inventory
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/canonical-proposal/verification-metadata.xml"
+          printf '%s  %s\n' '3f6dfaddf63c2e8e22955205376653e25f2ab56b425bbd9de17e23034ccfebdd' "$baseline" | sha256sum -c -
+          python3 gradle_advisory_review.py "$baseline" "$RUNNER_TEMP/android-advisory-review.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-advisory-review-UNREVIEWED
+          path: ${{ runner.temp }}/android-advisory-review.json
+          retention-days: 7
+          if-no-files-found: error
