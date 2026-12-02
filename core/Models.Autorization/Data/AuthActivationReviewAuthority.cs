@@ -68,6 +68,39 @@ public sealed class AuthActivationReviewAuthority : IAsyncDisposable
         {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed handoff abandonment.")};
     }
 
+    /// <summary>Owner-only registration of the separately provisioned target LOGIN.
+    /// The caller must independently verify custody of its credentials.</summary>
+    public async Task<bool> RegisterTargetAsync(string realm,Guid targetId,string login,CancellationToken ct=default)
+    {
+        if(targetId==Guid.Empty||string.IsNullOrWhiteSpace(login)||login.Length>63)return false;
+        await using var cmd=store.CreateCommand("SELECT recovery_authority.register_activation_target(@realm,@target,CAST(@login AS name))");
+        cmd.CommandTimeout=5;
+        cmd.Parameters.AddWithValue("realm",realm);
+        cmd.Parameters.AddWithValue("target",targetId);
+        cmd.Parameters.AddWithValue("login",login);
+        return (await cmd.ExecuteScalarAsync(ct)) switch
+        {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed target registration.")};
+    }
+
+    /// <summary>Target-only acknowledgement of the exact measured candidate.
+    /// Independent authority checks session_user against the role captured at reservation.
+    /// This does not start Auth or lift the quarantine.</summary>
+    public async Task<bool> AcknowledgeTargetAsync(Review review,AuthBackupEnvelope.Restored candidate,
+        Guid handoffId,CancellationToken ct=default)
+    {
+        if(handoffId==Guid.Empty||!await MatchesCandidateAsync(review,candidate,ct))return false;
+        await using var cmd=store.CreateCommand("SELECT recovery_authority.acknowledge_activation_target(@realm,@gen,@target,@review,@handoff,@candidate)");
+        cmd.CommandTimeout=5;
+        cmd.Parameters.AddWithValue("realm",review.Realm);
+        cmd.Parameters.AddWithValue("gen",review.Generation);
+        cmd.Parameters.AddWithValue("target",review.TargetId);
+        cmd.Parameters.AddWithValue("review",review.ReviewId);
+        cmd.Parameters.AddWithValue("handoff",handoffId);
+        cmd.Parameters.AddWithValue("candidate",review.CandidateSha256);
+        return (await cmd.ExecuteScalarAsync(ct)) switch
+        {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed target acknowledgement.")};
+    }
+
     private static async Task<bool> MatchesCandidateAsync(Review r,AuthBackupEnvelope.Restored candidate,CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(r);

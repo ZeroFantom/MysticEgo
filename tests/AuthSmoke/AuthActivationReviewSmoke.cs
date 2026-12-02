@@ -94,11 +94,38 @@ internal static class AuthActivationReviewSmoke
                 await Denied(()=>runtime.AbandonHandoffAsync(review.Realm,handoff));
             }
             await Denied(()=>coordinator.AbandonHandoffAsync(review.Realm,handoff));
+            // A UUID alone must not be enough: no handoff before independent
+            // provisioning of the destination's dedicated LOGIN.
+            Require(!await coordinator.ReserveHandoffAsync(review,candidate,handoff),"unprovisioned target reserved");
+            await Denied(()=>coordinator.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_activation_target"));
+            Require(!await owner.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_mutator"),"mutation role bound as target");
+            Require(await owner.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_activation_target"),"target registration failed");
+            Require(!await owner.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_activation_foreign"),"target binding replaced");
+            await using var target=new AuthActivationReviewAuthority(FileFor("fixture_activation_target"));
+            await using var foreignTarget=new AuthActivationReviewAuthority(FileFor("fixture_activation_foreign"));
+            Require(!await target.AcknowledgeTargetAsync(review,candidate,handoff),"acknowledged without active reservation");
             var otherHandoff=Guid.NewGuid();
             var reserved=await Task.WhenAll(coordinator.ReserveHandoffAsync(review,candidate,handoff),
                 coordinator.ReserveHandoffAsync(review,candidate,otherHandoff));
             Require(reserved.Count(x=>x)==1,"exclusive handoff reservation");
             var active=reserved[0]?handoff:otherHandoff;
+            await Denied(()=>coordinator.AcknowledgeTargetAsync(review,candidate,active));
+            Require(!await foreignTarget.AcknowledgeTargetAsync(review,candidate,active),"foreign LOGIN acknowledged target");
+            Require(!await target.AcknowledgeTargetAsync(review with{TargetId=Guid.NewGuid()},candidate,active),"wrong target UUID acknowledged");
+            Require(!await target.AcknowledgeTargetAsync(review,candidate,Guid.NewGuid()),"wrong handoff acknowledged");
+            Require(!await owner.RegisterTargetAsync(review.Realm,Guid.NewGuid(),"fixture_activation_foreign"),"target registered during active handoff");
+            var targetBytes=File.ReadAllBytes(ring);
+            try
+            {
+                File.AppendAllText(ring,"\n");
+                Require(!await target.AcknowledgeTargetAsync(review,candidate,active),"tampered target candidate acknowledged");
+            }
+            finally{File.WriteAllBytes(ring,targetBytes);CryptographicOperations.ZeroMemory(targetBytes);}
+            var acknowledgements=await Task.WhenAll(target.AcknowledgeTargetAsync(review,candidate,active),
+                target.AcknowledgeTargetAsync(review,candidate,active));
+            Require(acknowledgements.Count(x=>x)==1,"target acknowledgement not single-use");
+            await using(var restartedTarget=new AuthActivationReviewAuthority(FileFor("fixture_activation_target")))
+                Require(!await restartedTarget.AcknowledgeTargetAsync(review,candidate,active),"target acknowledgement replayed");
             Require(!await RuntimeCall("open",Guid.NewGuid()),"normal runtime admitted during handoff");
             Require(!await RuntimeCall("begin",Guid.NewGuid()),"ordinary mutation admitted during handoff");
             Require(!await RuntimeCall("complete",active),"ordinary mutation completion released handoff");
@@ -119,6 +146,8 @@ internal static class AuthActivationReviewSmoke
             Require(!await owner.AbandonHandoffAsync(review.Realm,Guid.NewGuid()),"unknown handoff abandonment");
             Require(await owner.AbandonHandoffAsync(review.Realm,active),"exact owner abandonment");
             Require(!await owner.AbandonHandoffAsync(review.Realm,active),"repeat abandonment");
+            Require(!await target.AcknowledgeTargetAsync(review,candidate,active),"abandoned handoff acknowledged");
+            Console.WriteLine("Activation target acknowledgement smoke passed: restricted LOGIN bound at reservation, foreign LOGIN/UUID/tamper rejection, concurrent one-use acknowledgement, restart replay and abandoned denial. Quarantine retained.");
             Require(!await coordinator.ReserveHandoffAsync(review,candidate,Guid.NewGuid()),"burned generation reused");
             // Do not open a new runtime in this realm: the enclosing fenced restore
             // regression will check the next guarded startup after abandonment.
@@ -146,6 +175,13 @@ internal static class AuthActivationReviewSmoke
             ??throw new Exception("Activation handoff SQL missing."))
         using(var reader=new StreamReader(stream))await Exec(await reader.ReadToEndAsync());
         await Exec("GRANT EXECUTE ON FUNCTION recovery_authority.reserve_activation_handoff(text,bigint,text,text,text,uuid,uuid,uuid) TO fixture_activation_coordinator");
+        using(var stream=typeof(AuthActivationReviewSmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.Target.Sql")
+            ??throw new Exception("Activation target SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(await reader.ReadToEndAsync());
+        foreach(var role in new[]{"fixture_activation_target","fixture_activation_foreign"})
+        {
+            await Exec("CREATE ROLE "+role+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO "+role+"; GRANT USAGE ON SCHEMA recovery_authority TO "+role+"; GRANT EXECUTE ON FUNCTION recovery_authority.acknowledge_activation_target(text,bigint,uuid,uuid,uuid,text) TO "+role);
+        }
         var root=Directory.CreateTempSubdirectory("activation-review-fixture-");
         try
         {
