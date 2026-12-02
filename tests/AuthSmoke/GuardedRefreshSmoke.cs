@@ -95,6 +95,53 @@ internal static class GuardedRefreshSmoke
                     !await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==challenge&&x.Kind=="verified-phone-link"))
                     throw new Exception("Phone replay or receipt failure.");
             }
+            var mobileTicket=new MobileAgentRequests.Ticket(registered.Id,session,DateTimeOffset.UtcNow.AddMinutes(2));
+            var mobileOp=Guid.NewGuid();var revokeOp=Guid.NewGuid();var actionId=Guid.NewGuid();
+            GuardedMobileAgentLifecycle.Enrollment mobile;
+            await using(var db=new AuthDbContext(options))
+            {
+                var invalid=await new GuardedMobileAgentLifecycle(db,realm).EnrollAsync(mobileTicket with {Session=Guid.NewGuid()},"fixture","Android",guard,Guid.NewGuid(),default);
+                if(invalid.Credential!=null)throw new Exception("Foreign mobile session accepted.");
+            }
+            await using(var db=new AuthDbContext(options))
+            {
+                var missing=new AuthRecoveryMutationGuard(mutator,"missing-mobile-agent-fixture");
+                bool denied=false;
+                try{await new GuardedMobileAgentLifecycle(db,"missing-mobile-agent-fixture").EnrollAsync(mobileTicket,"fixture","Android",missing,Guid.NewGuid(),default);}
+                catch(InvalidOperationException){denied=true;}
+                if(!denied)throw new Exception("Mobile enrollment ignored missing authority.");
+            }
+            await using(var db=new AuthDbContext(options))
+            {
+                if(await db.AccountMobileAgents.AnyAsync())throw new Exception("Denied mobile enrollment persisted.");
+                var result=await new GuardedMobileAgentLifecycle(db,realm).EnrollAsync(mobileTicket,"fixture","Android",guard,mobileOp,default);
+                mobile=result.Credential??throw new Exception("Guarded mobile enrollment denied.");
+            }
+            await using(var db=new AuthDbContext(options))
+            {
+                var row=await db.AccountMobileAgents.SingleAsync(x=>x.Id==mobile.Id);
+                if(row.SecretHash==mobile.Secret||!MobileAgentRequests.Match(row.SecretHash,mobile.Secret)||
+                   !await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==mobileOp&&x.Kind=="enroll-mobile-agent"))
+                    throw new Exception("Mobile enrollment secret or receipt failure.");
+                db.MobileAgentActions.Add(new MobileAgentAction{Id=actionId,UserId=registered.Id,Target=mobile.Id,Source=session,
+                    Action="battery-status",State="pending",CreatedUtc=DateTime.UtcNow,UpdatedUtc=DateTime.UtcNow,ExpiresUtc=DateTime.UtcNow.AddMinutes(2)});
+                await db.SaveChangesAsync();
+            }
+            await using(var db=new AuthDbContext(options))
+                if(await new GuardedMobileAgentLifecycle(db,realm).RevokeAsync(registered.Id,Guid.NewGuid(),mobile.Id,guard,Guid.NewGuid(),default))
+                    throw new Exception("Foreign mobile revoke accepted.");
+            await using(var db=new AuthDbContext(options))
+                if(!await new GuardedMobileAgentLifecycle(db,realm).RevokeAsync(registered.Id,session,mobile.Id,guard,revokeOp,default))
+                    throw new Exception("Guarded mobile revoke denied.");
+            await using(var db=new AuthDbContext(options))
+            {
+                if(await new GuardedMobileAgentLifecycle(db,realm).RevokeAsync(registered.Id,session,mobile.Id,guard,Guid.NewGuid(),default)||
+                    !await db.AccountMobileAgents.AnyAsync(x=>x.Id==mobile.Id&&x.RevokedUtc!=null)||
+                    !await db.MobileAgentActions.AnyAsync(x=>x.Id==actionId&&x.State=="revoked")||
+                    !await db.Set<AuthRecoveryMutationReceipt>().AnyAsync(x=>x.OperationId==revokeOp&&x.Kind=="revoke-mobile-agent"))
+                    throw new Exception("Mobile revoke replay or atomic receipt failure.");
+            }
+            Console.WriteLine("Guarded mobile agent lifecycle passed: assured session, authority denial, enrollment/revocation receipts, secret hash and pending action cancellation.");
             Console.WriteLine("Guarded refresh/signup/phone smoke passed (independent PostgreSQL authority, rotation, replay, receipts and session isolation).");
         }
         finally{Directory.Delete(dir,true);}

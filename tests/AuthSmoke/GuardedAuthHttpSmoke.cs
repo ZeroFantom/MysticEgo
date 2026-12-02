@@ -43,6 +43,7 @@ internal static class GuardedAuthHttpSmoke
             var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});
             builder.WebHost.ConfigureKestrel(k=>k.Listen(IPAddress.Loopback,0,listen=>listen.UseHttps(cert)));
             builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{
+                ["Authorization:Recovery:GuardUserAndRoleMutations"]="true",
                 ["AuditRegistration:Terms:Version"]="terms-v1",
                 ["AuditRegistration:Terms:Url"]="https://example.invalid/terms",
                 ["AuditRegistration:Privacy:Version"]="privacy-v1",
@@ -54,6 +55,7 @@ internal static class GuardedAuthHttpSmoke
                 Session=new SessionPolicy{DetectRefreshReplay=true}};
             builder.Services.AddAuthorizationFramework(options);
             builder.Services.AddScoped<AuthService>();
+            builder.Services.AddSingleton<MobileAgentRequests>();
             builder.Services.AddSingleton(sp=>new GuardedAccountMutations(mutator,realm,sp.GetRequiredService<IServiceScopeFactory>()));
             builder.Services.AddScoped(_=>new AuthRecoveryMutationGuard(mutator,realm));
             builder.Services.AddControllers(o=>o.AddToolAuthorizationFilter()).AddApplicationPart(typeof(AuthController).Assembly);
@@ -122,6 +124,57 @@ internal static class GuardedAuthHttpSmoke
                 Check(await Validate(successor.AccessToken)==HttpStatusCode.Unauthorized,"replayed successor remained active");
                 Check(await Validate(independent.AccessToken)==HttpStatusCode.NoContent,"independent session revoked by replay");
             }
+            // Exercise the real guarded mobile controller, not just its lifecycle service.
+            const string mobilePath="/api/auth/mobile-agent";
+            async Task<string> Ticket(string token)
+            {
+                using var response=await Call(HttpMethod.Post,mobilePath+"/ticket",new{consent=true},token);
+                Check(response.StatusCode==HttpStatusCode.OK,"mobile ticket denied");
+                using var json=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                return json.RootElement.GetProperty("code").GetString()??throw new Exception("Missing mobile ticket");
+            }
+            object Enrollment(string code)=>new{code,name="HTTP fixture",os="Android",consent=true};
+            var code=await Ticket(independent.AccessToken);
+            Guid mobileId;string mobileSecret;
+            using(var response=await Call(HttpMethod.Post,mobilePath+"/enroll",Enrollment(code)))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK,"mobile enrollment denied");
+                using var json=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                mobileId=json.RootElement.GetProperty("id").GetGuid();
+                mobileSecret=json.RootElement.GetProperty("secret").GetString()??throw new Exception("Missing mobile secret");
+                Check(MobileAgentRequests.ValidSecret(mobileSecret),"invalid mobile credential");
+            }
+            await Expect(HttpMethod.Post,mobilePath+"/enroll",HttpStatusCode.Unauthorized,Enrollment(code));
+            await Expect(HttpMethod.Post,mobilePath+"/revoke",HttpStatusCode.NotFound,new{id=mobileId},other.AccessToken);
+            await Expect(HttpMethod.Post,mobilePath+"/revoke",HttpStatusCode.NoContent,new{id=mobileId},independent.AccessToken);
+            await Expect(HttpMethod.Post,mobilePath+"/revoke",HttpStatusCode.NotFound,new{id=mobileId},independent.AccessToken);
+            using(var poll=new HttpRequestMessage(HttpMethod.Post,mobilePath+"/poll"))
+            {
+                poll.Headers.Add("X-Mystic-Agent-Key",mobileSecret);
+                poll.Content=JsonContent.Create(new{id=mobileId});
+                using var response=await http.SendAsync(poll);
+                Check(response.StatusCode==HttpStatusCode.Unauthorized,"revoked mobile credential still accepted");
+            }
+            var managedId=Guid.NewGuid();
+            var managedSecret=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            await using(var scope=app.Services.CreateAsyncScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+                db.ManagedIdentities.Add(new ManagedIdentity{Id=managedId,Name="HTTP device fixture",Kind="agent",
+                    SecretHash=BCrypt.Net.BCrypt.HashPassword(managedSecret)});
+                await db.SaveChangesAsync();
+            }
+            object DeviceCredentials(string secret)=>new{identityId=managedId,secret};
+            await Expect(HttpMethod.Post,"/api/identities/token",HttpStatusCode.Unauthorized,DeviceCredentials("wrong"));
+            using(var response=await Call(HttpMethod.Post,"/api/identities/token",DeviceCredentials(managedSecret)))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl?.NoStore==true,"guarded device token denied");
+                using var json=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                var token=json.RootElement.GetProperty("accessToken").GetString()!;
+                Check(jwt.ValidateToken(token)?.HasClaim("token_use","device")==true,"incorrect device token kind");
+                Check(await Validate(token)==HttpStatusCode.Unauthorized,"device token accepted as account");
+            }
+            var deniedCode=await Ticket(independent.AccessToken);
             // Remove actual PostgreSQL capability, not a mock availability flag.
             await Exec("REVOKE EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) FROM mystic_recovery_mutator");
             try
@@ -129,6 +182,8 @@ internal static class GuardedAuthHttpSmoke
                 await Expect(HttpMethod.Post,"/api/auth/audit/register",HttpStatusCode.ServiceUnavailable,Signup("http-blocked"));
                 await Expect(HttpMethod.Post,"/api/auth/login",HttpStatusCode.ServiceUnavailable,new{login="http-owner",password});
                 await Expect(HttpMethod.Post,"/api/auth/refresh",HttpStatusCode.ServiceUnavailable,new{refreshToken=independent.RefreshToken});
+                await Expect(HttpMethod.Post,mobilePath+"/enroll",HttpStatusCode.ServiceUnavailable,Enrollment(deniedCode));
+                await Expect(HttpMethod.Post,"/api/identities/token",HttpStatusCode.ServiceUnavailable,DeviceCredentials(managedSecret));
             }
             finally{await Exec("GRANT EXECUTE ON FUNCTION recovery_authority.begin_mutation(text,uuid) TO mystic_recovery_mutator");}
             await using(var scope=app.Services.CreateAsyncScope())
@@ -136,7 +191,14 @@ internal static class GuardedAuthHttpSmoke
                 var db=scope.ServiceProvider.GetRequiredService<AuthDbContext>();
                 Check(!await db.Users.AnyAsync(x=>x.Login=="http-blocked"),"denied signup committed");
                 Check(await db.RefreshTokens.CountAsync()==2,"denied login or refresh changed sessions");
+                Check(await db.AccountMobileAgents.CountAsync()==1&&await db.AccountMobileAgents.AnyAsync(x=>x.Id==mobileId&&x.RevokedUtc!=null),
+                    "denied mobile enrollment changed credentials");
+                Check(await db.Set<AuthRecoveryMutationReceipt>().CountAsync(x=>x.Kind=="authenticate-managed-identity")==1,"device authentication receipt missing or admission mutated state");
+                Check(await db.Set<AuthRecoveryMutationReceipt>().CountAsync(x=>x.Kind=="enroll-mobile-agent")==1&&
+                    await db.Set<AuthRecoveryMutationReceipt>().CountAsync(x=>x.Kind=="revoke-mobile-agent")==1,"mobile HTTP receipts missing");
             }
+            await Expect(HttpMethod.Post,mobilePath+"/enroll",HttpStatusCode.Unauthorized,Enrollment(deniedCode));
+            var unconfirmedCode=await Ticket(independent.AccessToken);
             // Commit succeeded but independent confirmation fails: no credentials may escape.
             await Exec("REVOKE EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) FROM mystic_recovery_mutator");
             try
@@ -145,12 +207,21 @@ internal static class GuardedAuthHttpSmoke
                 Check(failed.StatusCode==HttpStatusCode.ServiceUnavailable,"unconfirmed issuance reported success");
                 var body=await failed.Content.ReadAsStringAsync();
                 Check(!body.Contains("accessToken",StringComparison.OrdinalIgnoreCase)&&!body.Contains("refreshToken",StringComparison.OrdinalIgnoreCase),"unconfirmed credentials leaked");
+                using var failedDevice=await Call(HttpMethod.Post,"/api/identities/token",DeviceCredentials(managedSecret));
+                Check(failedDevice.StatusCode==HttpStatusCode.ServiceUnavailable&&
+                    !(await failedDevice.Content.ReadAsStringAsync()).Contains("accessToken",StringComparison.OrdinalIgnoreCase),
+                    "unconfirmed device token leaked");
+                using var failedMobile=await Call(HttpMethod.Post,mobilePath+"/enroll",Enrollment(unconfirmedCode));
+                Check(failedMobile.StatusCode==HttpStatusCode.ServiceUnavailable,"unconfirmed mobile enrollment reported success");
+                var mobileBody=await failedMobile.Content.ReadAsStringAsync();
+                Check(!mobileBody.Contains("\"secret\"",StringComparison.OrdinalIgnoreCase),"unconfirmed mobile secret leaked");
             }
             finally{await Exec("GRANT EXECUTE ON FUNCTION recovery_authority.complete_mutation(text,uuid) TO mystic_recovery_mutator");}
             await Expect(HttpMethod.Post,"/api/auth/logout",HttpStatusCode.OK,new{refreshToken=independent.RefreshToken});
             Check(await Validate(independent.AccessToken)==HttpStatusCode.Unauthorized,"logout session remained active");
             Check(await Validate(other.AccessToken)==HttpStatusCode.NoContent,"logout affected foreign account");
             await app.StopAsync();
+            Console.WriteLine("Guarded mobile HTTPS routes passed: single-use tickets, foreign/repeated revoke, retired credential denial, authority denial and no unconfirmed secret.");
             Console.WriteLine("Guarded Auth HTTPS smoke passed: real JWT/controllers, signup, replay, ownership, no-store, denied admission and unconfirmed issuance.");
         }
         finally
