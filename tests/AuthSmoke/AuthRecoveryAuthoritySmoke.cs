@@ -1441,11 +1441,11 @@ internal static class AuthRecoveryAuthoritySmoke
         await using(var firstHost=Login(supplied.Database,"fixture_mutator"))
         await using(var secondHost=Login(supplied.Database,"fixture_mutator"))
         {
-            var results=await Task.WhenAll(
+            var exclusiveAdmissionResults=await Task.WhenAll(
                 new AuthRecoveryMutationGuard(firstHost,exclusiveRealm).OpenRuntimeWindowAsync(contenders[0]),
                 new AuthRecoveryMutationGuard(secondHost,exclusiveRealm).OpenRuntimeWindowAsync(contenders[1]));
-            Require(results.Count(x=>x)==1,"exclusive admission not atomic");
-            var active=contenders[results[0]?0:1];
+            Require(exclusiveAdmissionResults.Count(x=>x)==1,"exclusive admission not atomic");
+            var active=contenders[exclusiveAdmissionResults[0]?0:1];
             Require((await windowReader.ReadAsync(exclusiveRealm)) is {Generation:3,EnvelopeSha256:null},"denied contender changed generation");
             await Denied(secondHost,$"SELECT recovery_authority.close_runtime_window('{exclusiveRealm}','{active:D}')");
             await using(var bypass=secondHost.CreateCommand("SELECT recovery_authority.complete_mutation(@realm,@operation)"))
