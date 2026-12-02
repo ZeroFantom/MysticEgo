@@ -1412,6 +1412,68 @@ internal static class AuthRecoveryAuthoritySmoke
             new AuthRecoveryMutationGuard(mutator,"fenced-envelope-fixture"),
             async window=>{Require(await CloseWindow("fenced-envelope-fixture",window),"fenced fixture owner close failed");},
             candidate=>AuthActivationReviewSmoke.ReviewActualAsync(store,cs,secret,candidate)));
+        // Apply after the handoff/target migrations; use independent LOGINs over VerifyFull.
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.ExclusiveRuntime.Sql")
+            ??throw new Exception("Exclusive runtime SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        const string exclusiveRealm="exclusive-runtime-fixture";
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('exclusive-runtime-fixture',0,NULL),('exclusive-runtime-other',0,NULL)");
+        async Task<bool> EnableExclusive(string realm)
+        {
+            await using var cmd=offlineOwner.CreateCommand("SELECT recovery_authority.enable_exclusive_runtime(@realm)");
+            cmd.Parameters.AddWithValue("realm",realm);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        await Denied(mutator,"SELECT recovery_authority.enable_exclusive_runtime('exclusive-runtime-fixture')");
+        await Denied(publisher,"SELECT recovery_authority.enable_exclusive_runtime('exclusive-runtime-fixture')");
+        Require(!await EnableExclusive("missing-exclusive-realm"),"unknown exclusive realm enrolled");
+        Require(!await EnableExclusive(windowRealm),"unresolved mutation permitted enrollment");
+        var exclusiveGuard=new AuthRecoveryMutationGuard(mutator,exclusiveRealm);
+        var preexisting=Guid.NewGuid();
+        Require(await exclusiveGuard.OpenRuntimeWindowAsync(preexisting),"preexisting runtime setup");
+        Require(!await EnableExclusive(exclusiveRealm),"active writer permitted exclusive enrollment");
+        Require(await CloseWindow(exclusiveRealm,preexisting),"preexisting runtime close");
+        Require(await EnableExclusive(exclusiveRealm),"owner enrollment failed");
+        Require(!await EnableExclusive(exclusiveRealm),"exclusive enrollment repeated");
+        Require(await EnableExclusive("exclusive-runtime-other"),"independent realm enrollment");
+        Require(await windowWriter.AdvanceAsync(exclusiveRealm,1,digest),"exclusive checkpoint setup");
+        var contenders=new[]{Guid.NewGuid(),Guid.NewGuid()};
+        await using(var firstHost=Login(supplied.Database,"fixture_mutator"))
+        await using(var secondHost=Login(supplied.Database,"fixture_mutator"))
+        {
+            var exclusiveAdmissionResults=await Task.WhenAll(
+                new AuthRecoveryMutationGuard(firstHost,exclusiveRealm).OpenRuntimeWindowAsync(contenders[0]),
+                new AuthRecoveryMutationGuard(secondHost,exclusiveRealm).OpenRuntimeWindowAsync(contenders[1]));
+            Require(exclusiveAdmissionResults.Count(x=>x)==1,"exclusive admission not atomic");
+            var active=contenders[exclusiveAdmissionResults[0]?0:1];
+            Require((await windowReader.ReadAsync(exclusiveRealm)) is {Generation:3,EnvelopeSha256:null},"denied contender changed generation");
+            await Denied(secondHost,$"SELECT recovery_authority.close_runtime_window('{exclusiveRealm}','{active:D}')");
+            await using(var bypass=secondHost.CreateCommand("SELECT recovery_authority.complete_mutation(@realm,@operation)"))
+            {
+                bypass.Parameters.AddWithValue("realm",exclusiveRealm);
+                bypass.Parameters.AddWithValue("operation",active);
+                Require(await bypass.ExecuteScalarAsync() is false,"runtime completed exclusive window");
+            }
+            // Disposing both data sources simulates lost connections. The durable
+            // marker survives and must not be released by a connection lease.
+            await firstHost.DisposeAsync();
+            await secondHost.DisposeAsync();
+            await using var restartedHost=Login(supplied.Database,"fixture_mutator");
+            var restartedExclusive=new AuthRecoveryMutationGuard(restartedHost,exclusiveRealm);
+            Require(!await restartedExclusive.OpenRuntimeWindowAsync(Guid.NewGuid()),"exclusive admission survived neither crash nor disconnect");
+            Require(!await windowWriter.AdvanceAsync(exclusiveRealm,3,digest),"published while exclusive runtime admitted");
+            var otherWindow=Guid.NewGuid();
+            Require(await new AuthRecoveryMutationGuard(restartedHost,"exclusive-runtime-other").OpenRuntimeWindowAsync(otherWindow),"cross-realm exclusion");
+            Require(!await CloseWindow("exclusive-runtime-other",active),"foreign realm close accepted");
+            Require(await CloseWindow("exclusive-runtime-other",otherWindow),"other realm close failed");
+            Require(await CloseWindow(exclusiveRealm,active),"exact offline owner close failed");
+            Require(!await CloseWindow(exclusiveRealm,active),"exclusive close replay");
+            var pendingExclusive=Guid.NewGuid();
+            Require(await restartedExclusive.BeginAsync(pendingExclusive),"unresolved mutation setup");
+            Require(!await restartedExclusive.OpenRuntimeWindowAsync(Guid.NewGuid()),"unresolved mutation allowed new admission");
+            // This is a disposable synthetic marker; deliberately leave unresolved.
+        }
+        Console.WriteLine("Exclusive runtime admission smoke passed: owner-only opt-in, concurrent independent LOGIN connections, restart persistence, generation integrity, exact owner closure, realm isolation, unresolved mutation denial. No activation.");
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
