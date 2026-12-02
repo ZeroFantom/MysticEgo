@@ -1,7 +1,8 @@
 pluginManagement {
+    val mode = providers.gradleProperty("mysticegoMavenMirror").orNull
     repositories {
         google()
-        val central = when (val mode = providers.gradleProperty("mysticegoMavenMirror").orNull) {
+        val central = when (mode) {
             null -> mavenCentral()
             "google" -> {
                 require(file("gradle/verification-metadata.xml").isFile) {
@@ -19,7 +20,19 @@ pluginManagement {
                 includeModule("org.jetbrains.kotlin.android", "org.jetbrains.kotlin.android.gradle.plugin")
             }
         }
-        gradlePluginPortal()
+        // The current Android and Kotlin plugins are published to Google
+        // Maven/Central. The Portal redirects ordinary dependencies to Central;
+        // it must not participate in the fixed mirror mode.
+        if (mode == null) gradlePluginPortal()
+        if (mode == "google") {
+            val expected = setOf(
+                "https://dl.google.com/dl/android/maven2/",
+                "https://maven-central.storage-download.googleapis.com/maven2/"
+            )
+            check(map { (it as org.gradle.api.artifacts.repositories.MavenArtifactRepository).url.toString().trimEnd('/') + "/" }.toSet() == expected) {
+                "Unexpected plugin repository in fixed mirror mode"
+            }
+        }
     }
 }
 dependencyResolutionManagement {
