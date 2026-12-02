@@ -24,6 +24,15 @@ public static class Program
                   ?? "http://127.0.0.1:5400";
         builder.WebHost.UseUrls(url);
 
+        // Opt-in local writer exclusion must precede all Auth initialization.
+        // This never substitutes for the independent durable runtime window.
+        var localFenceRequired=builder.Configuration.GetValue<bool>("Authorization:Recovery:RequireLocalWriterFence");
+        var localFencePath=builder.Configuration["Authorization:Recovery:LocalWriterFencePath"];
+        if((localFenceRequired||!string.IsNullOrWhiteSpace(localFencePath))&&
+            (!localFenceRequired||!builder.Configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations")))
+            throw new InvalidOperationException(AuthLocalWriterFence.Denied);
+        using var localWriterFence=localFenceRequired?AuthLocalWriterFence.Acquire(localFencePath):null;
+
         // Reject restored SQLite before independent runtime admission or any Auth initialization.
         var storage=builder.Configuration.GetSection("Authorization").Get<AuthorizationOptions>()??new AuthorizationOptions();
         await AuthRestoreQuarantine.RejectRuntimeAsync(storage.ConnectionString);
