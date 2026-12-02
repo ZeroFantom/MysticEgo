@@ -66,8 +66,13 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        source: [google, google-eu, google-asia, central-legacy, canonical]
-    name: Compare verified source (${{ matrix.source }})
+        include:
+          - {source: canonical, routing: module}
+          - {source: google, routing: group}
+          - {source: google, routing: central-first}
+          - {source: google-eu, routing: group}
+          - {source: google-asia, routing: group}
+    name: Compare verified source (${{ matrix.source }}, ${{ matrix.routing }})
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,6 +104,7 @@ jobs:
           GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-mirror-comparison
           BASELINE_SHA256: '3f6dfaddf63c2e8e22955205376653e25f2ab56b425bbd9de17e23034ccfebdd'
           SOURCE: ${{ matrix.source }}
+          ROUTING: ${{ matrix.routing }}
         run: |
           set -euo pipefail
           test ! -e gradle/verification-metadata.xml
@@ -119,9 +125,12 @@ jobs:
             central-legacy) endpoint=https://repo1.maven.org/maven2 ;;
             canonical) endpoint=https://repo.maven.apache.org/maven2 ;;
           esac
+          case "$ROUTING" in module|group|central-first) args+=("-PmysticegoKotlinRouting=$ROUTING") ;; *) exit 1 ;; esac
           # Diagnostics only: never trust or ingest bytes from a probe.
-          for file in kotlin-gradle-plugin-2.3.21.pom kotlin-gradle-plugin-2.3.21.module; do
-            curl --proto '=https' --connect-timeout 10 --max-time 30 --silent --show-error --output /dev/null --write-out "$SOURCE $file HTTP %{http_code} redirect %{redirect_url}\n" "$endpoint/org/jetbrains/kotlin/kotlin-gradle-plugin/2.3.21/$file" || echo "Probe transport failure"
+          for rel in kotlin-gradle-plugin/2.3.21/kotlin-gradle-plugin-2.3.21.pom kotlin-gradle-plugin/2.3.21/kotlin-gradle-plugin-2.3.21.module kotlin-gradle-plugins-bom/2.3.21/kotlin-gradle-plugins-bom-2.3.21.pom; do
+            status=$(curl --proto '=https' --connect-timeout 10 --max-time 30 --silent --show-error --output /dev/null --write-out '%{http_code}' "$endpoint/org/jetbrains/kotlin/$rel") || { echo "Probe transport failure"; exit 1; }
+            echo "$SOURCE $rel HTTP $status"
+            if [ "$status" = 429 ]; then echo "Rate limit; stop this trial"; exit 1; fi
           done
           gradle --no-daemon --console=plain --info --stacktrace --dependency-verification strict --no-build-cache "${args[@]}" :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
           gradle --no-daemon --console=plain --offline --dependency-verification strict --rerun-tasks --no-build-cache "${args[@]}" :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
@@ -131,7 +140,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: android-mirror-verification-report-${{ matrix.source }}
+          name: android-mirror-verification-report-${{ matrix.source }}-${{ matrix.routing }}
           path: mobile/android/build/reports/dependency-verification/
           if-no-files-found: ignore
           retention-days: 7
