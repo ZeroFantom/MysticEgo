@@ -1529,6 +1529,53 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(!await nextRuntime.BeginAsync(Guid.NewGuid()),"changed capability mutated");
         }
         Console.WriteLine("Runtime login retirement smoke passed: owner CAS, rotation denial with active window, generation invalidation, old LOGIN startup/mutation/completion refusal, retired identity tombstone, role drift denial. No storage fencing or activation.");
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.OfflineHold.Sql")
+            ??throw new Exception("Offline hold SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        const string holdRealm="offline-hold-fixture";
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('offline-hold-fixture',0,NULL)");
+        await Exec(store,"CREATE ROLE fixture_hold_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO fixture_hold_runtime; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_hold_runtime");
+        async Task<bool> HoldCall(string realm,Guid id,bool cancel=false)
+        {
+            await using var cmd=offlineOwner.CreateCommand(cancel?
+                "SELECT recovery_authority.cancel_offline_hold(@realm,@id)":"SELECT recovery_authority.enter_offline_hold(@realm,@id)");
+            cmd.Parameters.AddWithValue("realm",realm);cmd.Parameters.AddWithValue("id",id);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        var holdA=Guid.NewGuid();var holdB=Guid.NewGuid();
+        await Denied(mutator,$"SELECT recovery_authority.enter_offline_hold('{holdRealm}','{holdA:D}')");
+        await Denied(publisher,$"SELECT recovery_authority.cancel_offline_hold('{holdRealm}','{holdA:D}')");
+        Require(!await HoldCall(holdRealm,holdA),"nonexclusive realm held");
+        Require(await EnableExclusive(holdRealm),"hold realm enrollment");
+        Require(!await HoldCall(holdRealm,holdA),"unbound realm held");
+        await using(var bind=offlineOwner.CreateCommand("SELECT recovery_authority.bind_runtime_login('offline-hold-fixture',NULL,'fixture_hold_runtime')"))
+            Require(await bind.ExecuteScalarAsync() is true,"hold runtime binding");
+        await using var holdRuntime=Login(supplied.Database,"fixture_hold_runtime");
+        var holdGuard=new AuthRecoveryMutationGuard(holdRuntime,holdRealm);
+        var priorWindow=Guid.NewGuid();
+        Require(await holdGuard.OpenRuntimeWindowAsync(priorWindow),"initial hold runtime admission");
+        Require(!await HoldCall(holdRealm,holdA),"hold admitted with active runtime");
+        Require(await CloseWindow(holdRealm,priorWindow),"hold fixture close");
+        Require(await windowWriter.AdvanceAsync(holdRealm,2,digest),"hold initial checkpoint");
+        var holds=await Task.WhenAll(HoldCall(holdRealm,holdA),HoldCall(holdRealm,holdB));
+        Require(holds.Count(x=>x)==1,"concurrent hold not exclusive");
+        var activeHold=holds[0]?holdA:holdB;
+        Require((await windowReader.ReadAsync(holdRealm)) is {Generation:4,EnvelopeSha256:null},"hold did not invalidate checkpoint");
+        Require(!await holdGuard.OpenRuntimeWindowAsync(Guid.NewGuid()),"held runtime started");
+        Require(!await holdGuard.BeginAsync(Guid.NewGuid()),"held runtime mutated");
+        Require(await windowWriter.AdvanceAsync(holdRealm,4,digest),"hold prevented offline checkpoint");
+        await using(var freshHoldRuntime=Login(supplied.Database,"fixture_hold_runtime"))
+            Require(!await new AuthRecoveryMutationGuard(freshHoldRuntime,holdRealm).OpenRuntimeWindowAsync(Guid.NewGuid()),"hold lost on reconnect");
+        Require(!await HoldCall("foreign",activeHold,true),"foreign hold cancelled");
+        Require(!await HoldCall(holdRealm,Guid.NewGuid(),true),"unknown hold cancelled");
+        Require(await HoldCall(holdRealm,activeHold,true),"exact owner cancellation failed");
+        Require((await windowReader.ReadAsync(holdRealm)) is {Generation:6,EnvelopeSha256:null},"cancel did not invalidate checkpoint");
+        Require(!await HoldCall(holdRealm,activeHold,true),"cancellation replay");
+        Require(!await HoldCall(holdRealm,activeHold),"hold ID reused");
+        var resumed=Guid.NewGuid();
+        Require(await holdGuard.OpenRuntimeWindowAsync(resumed),"ordinary runtime denied after explicit cancellation");
+        Require(await CloseWindow(holdRealm,resumed),"hold fixture cleanup");
+        Console.WriteLine("Offline hold smoke passed: owner-only, bound exclusive realm, active-runtime denial, concurrent one-use hold, checkpoint publication without startup, restart persistence, exact cancellation and generation invalidation. No activation.");
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
