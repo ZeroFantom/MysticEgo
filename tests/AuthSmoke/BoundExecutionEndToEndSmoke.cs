@@ -31,30 +31,9 @@ using Npgsql;
 
 internal static class BoundExecutionEndToEndSmoke
 {
-    // Test transport uses the exact provisioned SQL with a real restricted LOGIN.
-    // The production host independently requires VerifyFull; CI PostgreSQL is
-    // loopback and not TLS-enabled. Never expose this adapter outside the fixture.
-    private sealed class Store(NpgsqlDataSource db):IExecutionConsumeStore
-    {
-        private async Task<bool> Call(string sql,Guid installation,Guid execution,string? digest,CancellationToken ct)
-        {
-            await using var cmd=db.CreateCommand(sql);
-            cmd.Parameters.AddWithValue("i",installation);
-            cmd.Parameters.AddWithValue("e",execution);
-            if(digest is not null)cmd.Parameters.AddWithValue("d",digest);
-            return await cmd.ExecuteScalarAsync(ct) is true;
-        }
-        public Task<bool> Register(Guid installation,Guid execution,string digest,CancellationToken ct)
-            =>Call("SELECT execution_authority.register_bound_dispatch(@i,@e,@d)",installation,execution,digest,ct);
-        public Task<bool> ConsumeAsync(Guid installation,Guid execution,CancellationToken ct)=>Task.FromResult(false);
-        public Task<bool> ConsumeBoundAsync(Guid installation,Guid execution,string digest,CancellationToken ct)
-            =>Call("SELECT execution_authority.consume_bound_dispatch(@i,@e,@d)",installation,execution,digest,ct);
-        public Task<bool> CancelAsync(Guid installation,Guid execution,CancellationToken ct)
-            =>Call("SELECT execution_authority.cancel_bound_dispatch(@i,@e)",installation,execution,null,ct);
-    }
     public sealed class FixtureHub:Hub<IAgentClient> { }
 
-    public static async Task Run(NpgsqlDataSource admin,NpgsqlDataSource dispatcher,Guid installation)
+    public static async Task Run(NpgsqlDataSource admin,string dispatcherConnection,Guid installation)
     {
         void Require(bool ok,string detail){if(!ok)throw new Exception("Bound execution E2E: "+detail);}
         async Task Exec(string sql){await using var cmd=admin.CreateCommand(sql);await cmd.ExecuteNonQueryAsync();}
@@ -120,7 +99,47 @@ internal static class BoundExecutionEndToEndSmoke
                 Require(await live.CheckAsync(installation,"agent","Bearer "+Token(installation,expired:true),default)==LiveSessionResult.Rejected,
                     "expired device accepted during clock skew");
             }
-            var store=new Store(dispatcher);
+            // Exercise the production adapter, including its VerifyFull requirement.
+            var connectionOptions=new NpgsqlConnectionStringBuilder(dispatcherConnection);
+            var connectionFile=Path.Combine(dir.FullName,"authority.connection");
+            File.WriteAllText(connectionFile,connectionOptions.ConnectionString);
+            await using var store=new ExecutionAuthorityHost(connectionFile);
+            var wrongCa=Environment.GetEnvironmentVariable("MYSTICEGO_RECOVERY_AUTHORITY_WRONG_CA");
+            if(string.IsNullOrWhiteSpace(wrongCa)||!Path.IsPathFullyQualified(wrongCa)||!File.Exists(wrongCa))
+                throw new Exception("Disposable foreign CA required.");
+            var probeId=Guid.NewGuid();var probeDigest=new string('A',64);
+            async Task RejectTls(NpgsqlConnectionStringBuilder bad,string name)
+            {
+                var file=Path.Combine(dir.FullName,name+".connection");
+                File.WriteAllText(file,bad.ConnectionString);
+                await using var untrusted=new ExecutionAuthorityHost(file);
+                try{_ = await untrusted.RegisterBoundAsync(installation,probeId,probeDigest,default);}
+                catch(NpgsqlException e) when(HasAuthenticationFailure(e)){return;}
+                throw new Exception("Authority accepted or did not prove TLS rejection: "+name);
+            }
+            static bool HasAuthenticationFailure(Exception? error)
+            {
+                for(var current=error;current is not null;current=current.InnerException)
+                    if(current is System.Security.Authentication.AuthenticationException)return true;
+                return false;
+            }
+            var weak=new NpgsqlConnectionStringBuilder(dispatcherConnection){SslMode=SslMode.Disable};
+            var weakFile=Path.Combine(dir.FullName,"weak.connection");
+            File.WriteAllText(weakFile,weak.ConnectionString);
+            var rejectedWeak=false;
+            try{await using var invalid=new ExecutionAuthorityHost(weakFile);}
+            catch(InvalidOperationException){rejectedWeak=true;}
+            Require(rejectedWeak,"Non-VerifyFull connection configuration accepted");
+            await RejectTls(new NpgsqlConnectionStringBuilder(dispatcherConnection){RootCertificate=wrongCa},"foreign-ca");
+            // Prove the alternate DNS name reaches the same server under CA-only validation,
+            // then require the real adapter to reject the mismatched SAN under VerifyFull.
+            var caOnly=new NpgsqlConnectionStringBuilder(dispatcherConnection){Host="localhost",SslMode=SslMode.VerifyCA};
+            await using(var reachable=NpgsqlDataSource.Create(caOnly.ConnectionString))
+            await using(var tls=reachable.CreateCommand("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()"))
+                Require(await tls.ExecuteScalarAsync() is true,"Alternate DNS TLS fixture unreachable");
+            await RejectTls(new NpgsqlConnectionStringBuilder(dispatcherConnection){Host="localhost"},"wrong-host");
+            Require(await store.RegisterBoundAsync(installation,probeId,probeDigest,default),"Rejected TLS request mutated authority");
+            Require(await store.CancelAsync(installation,probeId,default),"TLS probe cleanup failed");
             var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development"});
             builder.WebHost.ConfigureKestrel(k=>k.Listen(IPAddress.Loopback,0,listen=>listen.UseHttps(cert)));
             builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>
@@ -177,7 +196,7 @@ internal static class BoundExecutionEndToEndSmoke
                 var command=ExecutionRequestBinding.Freeze(new CommandExecutionRequest{
                     ExecutionId=Guid.NewGuid(),CommandId=CommandId.FromName("fixture.test"),RawArgs="one",
                     NamedArgs=new Dictionary<string,object?>{{"n",42},{"text","строка"}},CallerId=Guid.NewGuid(),TimeoutSeconds=15});
-                Require(await store.Register(installation,command.ExecutionId,ExecutionRequestBinding.Digest(command),default),"register");
+                Require(await store.RegisterBoundAsync(installation,command.ExecutionId,ExecutionRequestBinding.Digest(command),default),"register");
                 return command;
             }
             var original=await Register();
@@ -206,7 +225,7 @@ internal static class BoundExecutionEndToEndSmoke
             Require(!(await Send(offline)).Success&&effects==1,"Auth outage allowed execution");
             await connection.StopAsync();
             await app.StopAsync();
-            Console.WriteLine("Bound execution E2E passed: SignalR wire, HTTPS/JWT, independent PostgreSQL, SQLite ledger, real Auth RSA device validation, modification/replay/cancel/revocation/capability loss/outage.");
+            Console.WriteLine("Bound execution E2E passed: SignalR wire, HTTPS/JWT, independent PostgreSQL VerifyFull production adapter, wrong CA/hostname rejection, SQLite ledger, real Auth RSA device validation, modification/replay/cancel/revocation/capability loss/outage.");
         }
         finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();try{dir.Delete(true);}catch{}}
     }
