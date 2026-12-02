@@ -26,6 +26,8 @@ final class MobileRoutes {
         routes.put("audit-notifications", "/audit-portal/notifications");
         routes.put("audit-organizations", "/audit-portal/organizations");
         routes.put("audit-settings", "/audit-portal/settings");
+        routes.put("audit-security", "/audit-portal/account-security");
+        routes.put("orchestra-security", "/account-security");
         routes.put("audit-creator", "/audit-portal/creator-hub");
         routes.put("orchestra-funding", "/infrastructure/funding");
         ROUTES = Collections.unmodifiableMap(routes);

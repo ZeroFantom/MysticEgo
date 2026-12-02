@@ -51,8 +51,17 @@ public sealed class PhoneLinkController(AuthDbContext db,IPasswordHasher passwor
         if(!Origin())return StatusCode(403);
         if(!verification.Enabled)return NotFound();
         var actor=await Account(input.Password,true,ct);if(actor is null)return Unauthorized();
+        // The provider must consume the exact user/session-bound challenge first.
+        // Never accept the verified subject from the HTTP request.
         var subject=await verification.Confirm(actor.Value.User,actor.Value.Session,input.ChallengeId,input.Code,ct);
         if(subject is null)return BadRequest(new{error="Verification unsuccessful or expired"});
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await new GuardedVerifiedPhoneLink(sp.GetRequiredService<AuthDbContext>(),sp.GetRequiredService<IPasswordHasher>())
+                    .LinkAsync(actor.Value.User,actor.Value.Session,input.ChallengeId,subject,input.Password,guard,token);
+                return result==ExternalIdentityLinkResult.Unavailable?Conflict():NoContent();
+            },ct);
         await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         if(await Account(input.Password,true,ct)!=actor)return Unauthorized();
         var result=await new ExternalIdentityStore(db).RecordVerifiedLink(actor.Value.User,new("phone",PhoneVerification.Realm,subject),ct);
@@ -69,6 +78,13 @@ public sealed class PhoneLinkController(AuthDbContext db,IPasswordHasher passwor
         var actor=await Account(null,false,ct);if(actor is null)return Unauthorized();
         var subject=await Linked(actor.Value.User).AsNoTracking().Select(x=>x.Subject).SingleOrDefaultAsync(ct);
         if(subject is null)return NotFound();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await new ExternalIdentityRevocation(sp.GetRequiredService<AuthDbContext>(),sp.GetRequiredService<IPasswordHasher>(),TimeProvider.System)
+                    .UnlinkGuardedAsync(actor.Value.User,actor.Value.Session,new("phone",PhoneVerification.Realm,subject),input.Password,guard,operation,token);
+                return result is null?Conflict():Ok(new {reauthenticate=true,revokedSessions=result.RevokedSessions});
+            },ct);
         var result=await new ExternalIdentityRevocation(db,passwords,TimeProvider.System).Unlink(actor.Value.User,actor.Value.Session,new("phone",PhoneVerification.Realm,subject),input.Password,ct);
         return result is null?Conflict():Ok(new{reauthenticate=true,revokedSessions=result.RevokedSessions});
     }

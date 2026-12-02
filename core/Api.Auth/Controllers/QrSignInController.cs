@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Models.Autorization.Attributes;
 using Models.Autorization.Data;
 using Models.Autorization.Services;
+using Models.Autorization.Security;
 
 namespace Api.Auth.Controllers;
 
@@ -39,6 +40,7 @@ public sealed class QrSignInController(QrSignIn qr,DesktopPairing pairing,IAuthS
     {
         if(!Account)return Unauthorized();
         var uid=CurrentUserId!.Value;var sid=Sid!.Value;
+        if(await MfaSessionPolicy.HasFactorHistoryAsync(db,uid,ct))return Unauthorized();
         var source=await db.RefreshTokens.AsNoTracking()
             .Where(t=>t.UserId==uid&&t.SessionId==sid&&t.ExpiresAt>DateTime.UtcNow&&t.User!.IsActive)
             .Select(t=>t.Token).SingleOrDefaultAsync(ct);

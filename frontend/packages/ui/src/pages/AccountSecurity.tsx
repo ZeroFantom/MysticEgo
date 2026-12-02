@@ -11,12 +11,32 @@ import {ExternalAccountsPanel} from '../app/ExternalAccountsPanel';
 import {PhoneLinkPanel} from '../app/PhoneLinkPanel';
 import {ProfileDialog} from '../components/ProfileDialog';
 import {DarkIdentityPilot,type DarkIdentityStatus} from '../app/DarkIdentityPilot';
+import {PasskeyManagement} from '../app/PasskeyManagement';
+import {IdentityCenter} from '../app/IdentityCenter';
 import './account-security.css';
 
 type SessionRow={id?:string;current:boolean;createdUtc:string;lastSeenUtc:string;expiresUtc:string;userAgent?:string;device?:SessionDevice;ip?:string;legacy:boolean};
 type Doc={version:string;url:string};
 type Grant={deviceId:string;grantId:string;scope:string;policyVersion:string;grantedUtc:string};
 type Consents={terms:Doc;privacy:Doc;license:Doc;permissionPolicyVersion:string;scopes:string[];enabledScopes:string[];accepted:boolean;grants:Grant[]};
+function MfaStatusPanel(){
+ const {session}=useApp(),t=useLocale();
+ const status=useRemote(async()=>{
+  const res=await fetch(session.authUrl.replace(/\/$/,'')+'/api/auth/mfa/status',{
+   headers:{Authorization:'Bearer '+session.token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+  if(res.status===404)return null;
+  if(!res.ok)throw Error('HTTP '+res.status);
+  const data=await res.json();
+  if(!['not-enrolled','active','recovery-required'].includes(data.state)||data.enrollmentAvailable!==false)throw Error('MFA status unavailable');
+  return data.state as 'not-enrolled'|'active'|'recovery-required';
+ },[session.authUrl,session.token]);
+ const labels={'not-enrolled':'Не подключено','active':'Подключено','recovery-required':'Требуется восстановление'};
+ return <Panel title="MFA · TOTP" aside={<button type="button" className="btn secondary" onClick={status.reload} disabled={status.loading}>{t('Обновить')}</button>}>
+  <ErrorBanner text={status.error}/>
+  <p role="status">{status.loading?t('Подождите…'):status.error||!status.value?t('Статус недоступен'):t(labels[status.value])}</p>
+  <p className="footnote">{t('Подключение и восстановление MFA пока недоступны.')}</p>
+ </Panel>
+}
 export function AccountSecurity(){
  const {session,preferenceScope}=useApp(),t=useLocale(),{value}=usePresentation();
  const [problem,setProblem]=useState(''),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
@@ -50,6 +70,9 @@ export function AccountSecurity(){
    {identity.value&&!identity.error&&identity.value.managementOrigin===window.location.origin&&<DarkIdentityPilot key={preferenceScope} status={identity.value} request={request} reload={identity.reload}/>}
    <p className="footnote">{t('При потере телефона и DarkCard — только ручное подтверждение личности через почту разработчиков. Автоматического восстановления по почте нет.')}</p>
   </Panel>
+  <IdentityCenter key={preferenceScope}/>
+  <MfaStatusPanel key={preferenceScope}/>
+  <PasskeyManagement key={preferenceScope}/>
   <QrApprove session={session}/>
   <p>{t('Связь устройств MCP доступна в раскрываемой панели над содержимым рабочего пространства.')}</p>
   <MobileAgentPanel/>

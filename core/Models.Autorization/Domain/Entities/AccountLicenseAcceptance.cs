@@ -26,3 +26,9 @@ public sealed class AccountFeatureConsent
     public bool Enabled { get; set; }
     public DateTime UpdatedUtc { get; set; }
 }
+
+/// <summary>Append-only generation history for the guarded pilot; no grant authority.</summary>
+public sealed class AccountDeviceGrantHistory
+{
+    public Guid GrantId { get; set; }
+}

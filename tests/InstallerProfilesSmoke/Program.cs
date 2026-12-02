@@ -38,6 +38,20 @@ try
 
     var oldDir=Path.Combine(scratch,"old");Directory.CreateDirectory(oldDir);File.WriteAllText(Path.Combine(oldDir,"existing.env"),"legacy");
     ExpectThrow<InvalidOperationException>(()=>InstallerProfiles.ValidateTarget(oldDir,"production"),"legacy unmarked directory rejected");
+    AcceptanceLab.Validate(new Dictionary<string,string>{{"lab","true"},{"acceptance-lab","true"},{"port-offset","10000"}});
+    foreach(var flag in new[]{"output","join","listen-host","ssh","install-services","pack-lab","manifest","auth-url","lm-setup"})
+        ExpectThrow<ArgumentException>(()=>AcceptanceLab.Validate(new Dictionary<string,string>{{"lab","true"},{"acceptance-lab","true"},{flag,"fixture"}}),"acceptance rejects "+flag);
+    ExpectThrow<ArgumentException>(()=>AcceptanceLab.Validate(new Dictionary<string,string>{{"lab","true"},{"port-offset","0"}}),"acceptance rejects default service ports");
+    Check(AcceptanceLab.Roles.Length==6&&AcceptanceLab.Roles.Distinct().Count()==6,"six independent lab roles");
+    Check(AcceptanceLab.Inherit("PATH")&&!AcceptanceLab.Inherit("Authorization__ConnectionString")&&
+        !AcceptanceLab.Inherit("MYSTICEGO_CENTER_AUTH_URL")&&!AcceptanceLab.Inherit("ASPNETCORE_URLS")&&
+        !AcceptanceLab.Inherit("GITHUB_TOKEN"),"acceptance child environment allowlist");
+    using(var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
+    {
+        listener.Start();
+        ExpectThrow<IOException>(()=>AcceptanceLab.CheckPorts(new[]{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}),"acceptance refuses occupied port");
+    }
+    await LocalModelContractSmoke.Run();
     Console.WriteLine("All installer profile smoke tests passed.");
 }
 finally{Directory.Delete(scratch,recursive:true);}

@@ -27,7 +27,10 @@ public static class BrowserSessionGateway
         var origin=app.Configuration["BrowserSession:Origin"];
         if(!string.IsNullOrWhiteSpace(origin)&&(!Uri.TryCreate(origin,UriKind.Absolute,out var parsed)||!OriginAllowed(origin,parsed.GetLeftPart(UriPartial.Authority),parsed.Authority)))
             throw new InvalidOperationException("BrowserSession:Origin must be an HTTPS origin without path, query or credentials.");
-        app.MapGet("/api/auth/browser/status",()=>Results.Ok(new{enabled=!string.IsNullOrWhiteSpace(origin)})).AllowAnonymous();
+        var mfaPilot=BrowserMfaPilot.Map(app,node,origin);
+        var passkeyPilot=BrowserPasskeyPilot.Map(app,node,origin);
+        var kycStatusPilot=BrowserKycStatusPilot.Map(app,node,origin);
+        app.MapGet("/api/auth/browser/status",(HttpContext c)=>{c.Response.Headers.CacheControl="no-store";return Results.Ok(new{enabled=!string.IsNullOrWhiteSpace(origin),mfaPilot=BrowserMfaPilot.Available(c,origin,mfaPilot),passkeyPilot=BrowserMfaPilot.Available(c,origin,passkeyPilot),kycStatusPilot=BrowserMfaPilot.Available(c,origin,kycStatusPilot)});}).AllowAnonymous();
         app.MapGet("/api/auth/browser/external/telegram/status",(HttpContext c,IHttpClientFactory clients)=>
             External(c,clients,node.AuthUrl,origin,"telegram","status")).AllowAnonymous();
         app.MapPost("/api/auth/browser/external/telegram/start",(HttpContext c,IHttpClientFactory clients)=>

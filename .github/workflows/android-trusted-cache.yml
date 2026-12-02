@@ -1,0 +1,63 @@
+name: Android trusted dependency cache
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/android/**'
+      - '.github/workflows/android-trusted-cache.yml'
+permissions:
+  contents: read
+jobs:
+  seed:
+    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require reviewed committed checksum baseline
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          git ls-files --error-unmatch gradle/verification-metadata.xml
+          python3 -c 'from gradle_retry import verified_metadata; assert verified_metadata()'
+          python3 test_gradle_dependency_cache.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Populate and verify dependency cache from canonical repositories
+        working-directory: mobile/android
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-cache-seed
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --console=plain --dependency-verification strict --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          gradle --stop
+          python3 gradle_dependency_cache.py stage "$GRADLE_USER_HOME/caches/modules-2" "$RUNNER_TEMP/mysticego-android-deps"
+      - name: Test actual offline build with staged read-only dependency cache
+        working-directory: mobile/android
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-cache-offline-test
+          GRADLE_RO_DEP_CACHE: ${{ runner.temp }}/mysticego-android-deps
+        run: |
+          set -euo pipefail
+          chmod -R a-w "$GRADLE_RO_DEP_CACHE"
+          gradle --no-daemon --console=plain --offline --dependency-verification strict --rerun-tasks --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          python3 gradle_dependency_cache.py validate "$GRADLE_RO_DEP_CACHE"
+      - name: Save only after successful strict online and offline tests
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/mysticego-android-deps
+          key: mysticego-android-deps-v1-${{ runner.os }}-${{ runner.arch }}-gradle8.13-java17-${{ hashFiles('mobile/android/gradle/verification-metadata.xml', 'mobile/android/**/*.gradle.kts', 'mobile/android/gradle.properties') }}

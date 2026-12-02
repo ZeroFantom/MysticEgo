@@ -60,6 +60,17 @@ public sealed class DarkIdentityController(AuthDbContext db,DarkIdentityRegistry
         if(CurrentUserId is not Guid owner||!PilotAllowed(configuration,owner))return NotFound();
         if(!ManagementOrigin())return Forbid();
         var account=await Account(ct,input.Password,true);if(account is not {} a)return Unauthorized();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            if(guarded.Realm!=configuration["DarkIdentity:Realm"])return StatusCode(503);
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var key=await new DarkIdentityRegistry(sp.GetRequiredService<AuthDbContext>()).CompleteGuardedAsync(
+                    a.Owner,a.Session,input.Id,guarded.Realm,input.Signature,input.Password,
+                    sp.GetRequiredService<IPasswordHasher>(),DateTime.UtcNow,guard,token);
+                return key is null?Conflict():Ok(key);
+            },ct);
+        }
         var key=await registry.Complete(a.Owner,a.Session,input.Id,configuration["DarkIdentity:Realm"]!,input.Signature,DateTime.UtcNow,ct);
         return key is null?Conflict():Ok(key);
     }
@@ -98,6 +109,14 @@ public sealed class DarkIdentityController(AuthDbContext db,DarkIdentityRegistry
         // Revocation remains available if new enrollment is disabled, with trusted origin and password.
         if(!ManagementOrigin())return Forbid();
         var account=await Account(ct,input.Password,true);if(account is not {} a)return Unauthorized();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            if(guarded.Realm!=configuration["DarkIdentity:Realm"])return StatusCode(503);
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+                await new DarkIdentityRegistry(sp.GetRequiredService<AuthDbContext>()).RevokeGuardedAsync(
+                    a.Owner,a.Session,input.Id,guarded.Realm,input.Password,sp.GetRequiredService<IPasswordHasher>(),
+                    DateTime.UtcNow,guard,operation,token)?NoContent():NotFound(),ct);
+        }
         return await registry.Revoke(a.Owner,a.Session,input.Id,DateTime.UtcNow,ct)?NoContent():NotFound();
     }
 }

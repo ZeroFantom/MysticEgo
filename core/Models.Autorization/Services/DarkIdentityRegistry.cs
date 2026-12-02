@@ -31,17 +31,46 @@ public sealed class DarkIdentityRegistry(AuthDbContext db)
         db.DarkIdentityChallenges.Add(row);await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
         return new(row.Id,Convert.ToBase64String(Payload(row)),row.ExpiresUtc);
     }
-    public async Task<Candidate?> Complete(Guid owner,Guid session,Guid id,string realm,string signature,DateTime now,CancellationToken ct)
+    public Task<Candidate?> Complete(Guid owner,Guid session,Guid id,string realm,string signature,DateTime now,CancellationToken ct)
+        =>CompleteCore(owner,session,id,realm,signature,now,null,null,ct);
+    public Task<Candidate?> CompleteGuardedAsync(Guid owner,Guid session,Guid id,string realm,string signature,
+        string password,IPasswordHasher hasher,DateTime now,AuthRecoveryMutationGuard guard,CancellationToken ct)
+    {
+        guard.RequireRealm(realm);
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(id==Guid.Empty||db.ChangeTracker.Entries().Any())throw new InvalidOperationException("Fresh candidate context required.");
+        return CompleteCore(owner,session,id,realm,signature,now,guard,(password,hasher),ct);
+    }
+    private async Task<bool> GuardedAccount(Guid owner,Guid session,DateTime now,string password,IPasswordHasher hasher,CancellationToken ct)
+    {
+        if(string.IsNullOrEmpty(password)||password.Length>256||!await AccountLifecycleLock.AcquireAsync(db,owner,ct))return false;
+        var hash=await MfaSessionPolicy.Assured(db,db.RefreshTokens.AsNoTracking())
+            .Where(x=>x.UserId==owner&&x.SessionId==session&&x.ExpiresAt>now&&x.User!.IsActive)
+            .Select(x=>x.User!.PasswordHash).FirstOrDefaultAsync(ct);
+        return hash is not null&&hasher.Verify(password,hash);
+    }
+    private async Task<Candidate?> CompleteCore(Guid owner,Guid session,Guid id,string realm,string signature,DateTime now,
+        AuthRecoveryMutationGuard? guard,(string Password,IPasswordHasher Hasher)? proof,CancellationToken ct)
     {
         if(now.Kind!=DateTimeKind.Utc||!DarkIdentityProof.ValidRealm(realm)||!await Active(owner,session,now,ct))return null;
         await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable,ct);
+        if(guard is not null&&(proof is not {} p||!await GuardedAccount(owner,session,now,p.Password,p.Hasher,ct)))return null;
         var pending=db.DarkIdentityChallenges.Where(x=>x.Id==id&&x.Kind=="mobile"&&x.UserId==owner&&x.SessionId==session&&x.Realm==realm&&x.ExpiresUtc>now&&x.ConsumedUtc==null);
         var row=await pending.AsNoTracking().SingleOrDefaultAsync(ct);
         if(row is null||!DarkIdentityProof.Verify(row.PublicKey,Payload(row),signature))return null;
         if(await db.DarkIdentityKeys.CountAsync(x=>x.UserId==owner,ct)>=100||await db.DarkIdentityKeys.AnyAsync(x=>x.Fingerprint==row.Fingerprint,ct))return null;
-        if(await pending.Where(x=>db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>now&&t.User!.IsActive)).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ConsumedUtc,now),ct)!=1)return null;
+        if(guard is not null&&!await guard.BeginAsync(id,ct))throw new InvalidOperationException("Recovery admission denied.");
+        if(await pending.Where(x=>db.RefreshTokens.Any(t=>t.UserId==owner&&t.SessionId==session&&t.ExpiresAt>now&&t.User!.IsActive)).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ConsumedUtc,now),ct)!=1)
+        {
+            if(guard is not null)throw new InvalidOperationException("Candidate changed during admission.");
+            return null;
+        }
         var key=new DarkIdentityKey{Id=Guid.NewGuid(),UserId=owner,Kind=row.Kind,Realm=row.Realm,Fingerprint=row.Fingerprint,PublicKey=row.PublicKey,CreatedUtc=now};
-        db.DarkIdentityKeys.Add(key);await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        db.DarkIdentityKeys.Add(key);
+        guard?.RecordCommittedMutation(db,id,AuthRecoveryMutationGuard.CandidateEnrollment,0);
+        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        if(guard is not null&&!await guard.CompleteAsync(id,ct))
+            throw new InvalidOperationException("Candidate enrollment confirmation unresolved.");
         return new(key.Id,key.Kind,key.Fingerprint,key.CreatedUtc,null,key.Realm);
     }
     // Presence receipt is a test result only, not an authentication grant or reusable capability.
@@ -97,6 +126,27 @@ public sealed class DarkIdentityRegistry(AuthDbContext db)
         if(row.ExpiresUtc<=now)return "expired";
         return await Deliverable(owner,row.TargetMobileAgentId.Value,realm,now).AnyAsync(x=>x.Id==id,ct)?"pending":"unavailable";
     }
+    public async Task<bool> RevokeGuardedAsync(Guid owner,Guid session,Guid id,string realm,string password,
+        IPasswordHasher hasher,DateTime now,AuthRecoveryMutationGuard guard,Guid operation,CancellationToken ct)
+    {
+        guard.RequireRealm(realm);
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(id==Guid.Empty||operation==Guid.Empty||now.Kind!=DateTimeKind.Utc||!DarkIdentityProof.ValidRealm(realm)||
+            db.ChangeTracker.Entries().Any())return false;
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await GuardedAccount(owner,session,now,password,hasher,ct))return false;
+        // Candidate route may never retire a trusted root or a foreign realm.
+        var keys=db.DarkIdentityKeys.Where(x=>x.UserId==owner&&x.Id==id&&x.Kind=="mobile"&&x.Realm==realm&&x.RevokedUtc==null);
+        if(!await keys.AnyAsync(ct))return false;
+        if(!await guard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery admission denied.");
+        if(await keys.ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,now),ct)!=1)
+            throw new InvalidOperationException("Candidate changed during revocation.");
+        guard.RecordCommittedMutation(db,operation,AuthRecoveryMutationGuard.CandidateRevocation,0);
+        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        if(!await guard.CompleteAsync(operation,ct))throw new InvalidOperationException("Candidate revocation confirmation unresolved.");
+        return true;
+    }
+
     public async Task<bool> Revoke(Guid owner,Guid session,Guid id,DateTime now,CancellationToken ct)
     {
         if(now.Kind!=DateTimeKind.Utc||!await Active(owner,session,now,ct))return false;

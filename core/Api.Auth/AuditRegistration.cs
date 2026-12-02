@@ -6,6 +6,7 @@ using Models.Autorization.Data;
 using Models.Autorization.Configuration;
 using Models.Autorization.Domain.Entities;
 using Models.Autorization.Security;
+using Models.Autorization.Services;
 
 namespace Api.Auth;
 
@@ -48,8 +49,9 @@ public static class AuditRegistration
         }).AllowAnonymous();
 
         app.MapPost("/api/auth/audit/register", async (
-            Request input, AuthDbContext db, IPasswordHasher hasher, IConfiguration config, AuthorizationOptions options, CancellationToken ct) =>
+            HttpContext context, Request input, AuthDbContext db, IPasswordHasher hasher, IConfiguration config, AuthorizationOptions options, CancellationToken ct) =>
         {
+            context.Response.Headers.CacheControl="no-store";
             var documents = ReadDocuments(config);
             if (documents is null) return DocumentsUnavailable();
             if (input.TermsVersion != documents.Terms.Version || input.PrivacyVersion != documents.Privacy.Version ||
@@ -66,6 +68,18 @@ public static class AuditRegistration
             // Пользователь без административных ролей. Привилегии Auth/Global не выдаются автоматически.
             var user = new User{Id=Guid.NewGuid(),Login=login,Nickname=nickname,
                 PasswordHash=hasher.Hash(input.Password!),IsActive=true,CreatedAt=DateTime.UtcNow};
+            if(context.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            {
+                try
+                {
+                    var created=await new GuardedAccountRegistration(db).RegisterAsync(user,documents.Terms.Version,documents.Privacy.Version,
+                        documents.License.Version,AccountConsentPolicy.Version,input.EnabledScopes!,guarded.CreateGuard(),Guid.NewGuid(),ct);
+                    return created?Results.Created("/api/auth/login",new {registered=true,accountType="audit",login,gameAccount=GameAccount(user)}):
+                        Results.Conflict(new {error="Не удалось создать учётную запись."});
+                }
+                catch(Exception ex) when(ex is Npgsql.NpgsqlException or InvalidOperationException or DbUpdateException)
+                {return Results.Json(new {code="recovery_authority_unconfirmed"},statusCode:503);}
+            }
             db.Users.Add(user);
             if (documents is not null)
             {

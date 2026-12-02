@@ -88,7 +88,7 @@ public sealed class NodeController(INodeAccessPolicy access, INodeQueryService q
 }
 
 [ApiController]
-[Authorize]
+[Authorize, RequireCurrentAccount]
 [Route("api/v1/commands")]
 public sealed class NodeCommandsController(INodeAccessPolicy access, INodeCommandService commands) : ControllerBase
 {

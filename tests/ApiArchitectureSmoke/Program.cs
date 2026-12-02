@@ -38,6 +38,10 @@ var legacy = new System.Collections.Generic.Dictionary<string, string[]>
     ["services/MysticEgo.Distributed/Bootstrap.cs"] = ["GET /api/v1/public/runtime"],
     ["services/Api.Capacity/Program.cs"] = ["POST /api/v1/stations/capacity", "GET /api/v1/capacity", "GET /health"],
     ["services/MysticEgo.Distributed/BrowserSessionGateway.cs"] = ["GET /api/auth/browser/status", "GET /api/auth/browser/external/telegram/status", "POST /api/auth/browser/external/telegram/start", "GET /api/auth/browser/external/telegram/callback", "GET /api/auth/browser/external/vk/status", "POST /api/auth/browser/external/vk/start", "GET /api/auth/browser/external/vk/callback", "POST /api/auth/browser/ + action"],
+    // Explicit isolated local browser transport; no domain authority or wildcard routes.
+    ["services/MysticEgo.Distributed/BrowserPasskeyPilot.cs"] = ["POST /api/auth/browser/passkey/begin", "POST /api/auth/browser/passkey/complete", "POST /api/auth/browser/passkey/cancel", "GET /api/auth/browser/passkey/manage/list", "POST /api/auth/browser/passkey/manage/begin", "POST /api/auth/browser/passkey/manage/complete", "POST /api/auth/browser/passkey/manage/revoke"],
+    ["services/MysticEgo.Distributed/BrowserKycStatusPilot.cs"] = ["GET /api/auth/browser/kyc/status"],
+    ["services/MysticEgo.Distributed/BrowserMfaPilot.cs"] = ["POST /api/auth/browser/mfa/begin", "POST /api/auth/browser/mfa/complete", "POST /api/auth/browser/mfa/cancel"],
     ["services/MysticEgo.Distributed/AuthGateway.cs"] = [
         "POST /api/auth/ + action", "GET /api/auth/credential-policy", "GET /api/auth/presentation", "POST /api/auth/presentation",
         "GET /api/auth/ + action", "POST /api/auth/ + action", "POST /api/auth/sessions/{id:guid}/revoke",
@@ -60,6 +64,12 @@ foreach(var f in Directory.GetFiles(Path.Combine(root,"services"),"*.cs",SearchO
     Check(remaining.Count==0,"All expected bootstrap routes retained: "+relative);
     Check(true,"Attribute MVC routes: "+relative);
 }
+
+var kycRelay=Read("services/MysticEgo.Distributed/BrowserKycStatusPilot.cs");
+Check(kycRelay.Contains("BrowserSession:KycStatusPilot:Enabled")&&kycRelay.Contains("IsDevelopment()")&&
+    kycRelay.Contains("IsLocalOrigin(origin)")&&kycRelay.Contains("IsLocalAuth(node.AuthUrl)")&&
+    kycRelay.Contains(".RequireAuthorization()")&&!kycRelay.Contains(".AllowAnonymous()")&&
+    !kycRelay.Contains(".MapPost("),"KYC relay remains an explicit local read-only authorized transport");
 
 var queue = new MysticEgo.Distributed.AvatarHandoffQueue();
 Check(queue.Request("owner", new("shell", .5)) is null, "Reject unknown avatar motion");
@@ -127,3 +137,24 @@ Check(denied,"Tutorial session owner isolation");
 interfaceGuide.Close("tutorial-owner",tutorialSession.Id);
 denied=false;try{interfaceGuide.TutorialStep("tutorial-owner",tutorialSession.Id,"first-steps",0);}catch(Exception){denied=true;}
 Check(denied,"Closed tutorial cannot navigate");
+
+// Generic capability transport must remain disabled even if a future host registers MCP DI.
+var genericMcp=Read("core/Models.Commands.Mcp/McpEndpoints.cs");
+Check(genericMcp.Contains("throw new InvalidOperationException")&&!genericMcp.Contains(".MapPost(")&&!genericMcp.Contains(".MapGet(")&&!genericMcp.Contains("DispatchAsync("),"Generic MCP mapper fails closed");
+foreach(var folder in new[]{"core","services"})
+foreach(var file in Directory.GetFiles(Path.Combine(root,folder),"*.cs",SearchOption.AllDirectories))
+{
+    var relative=Path.GetRelativePath(root,file).Replace('\\','/');
+    if(relative.Split('/').Any(x=>x is "obj" or "bin")||relative=="core/Models.Commands.Mcp/McpEndpoints.cs")continue;
+    Check(!System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file),@"\.MapMcpEndpoints\s*\("),"No generic MCP transport registration: "+relative);
+}
+
+var agentInstaller=Read("tools/MysticEgo.Installer/NativeDeployment.cs");
+Check(agentInstaller.Contains("execution-ledger.enabled")&&agentInstaller.Contains("Previously",StringComparison.OrdinalIgnoreCase)&&agentInstaller.Contains("Refusing to recreate")&&agentInstaller.Contains("Node__RequireDurableExecutionLedger")&&agentInstaller.Contains("--validate-execution-ledger"),"Native execution ledger sticky activation and missing-store refusal");
+var agentUpdater=Read("services/Api.Agent/install-agent-update.ps1");
+Check(agentUpdater.Contains(".db-wal")&&agentUpdater.Contains(".db-shm")&&agentUpdater.Contains(".db-journal")&&agentUpdater.Contains("execution-ledger.enabled"),"Agent updater preserves replay ledger sidecars and marker");
+
+var dockerInstaller=Read("tools/MysticEgo.Installer/Program.cs");
+Check(dockerInstaller.Contains("create_host_path: false")&&dockerInstaller.Contains("agent-execution.enabled")&&dockerInstaller.Contains("--initialize-execution-ledger")&&dockerInstaller.Contains("--validate-execution-ledger"),"Docker execution ledger bind and explicit initialization");
+var stationLauncher=Read("tools/MysticEgo.Installer/LabHost.cs");
+Check(stationLauncher.Contains("VerifyLedgerBinary")&&stationLauncher.Contains("MYSTICEGO_EXECUTION_LEDGER_V1_OK")&&stationLauncher.Contains("Existing station execution ledger missing"),"Station ledger sticky activation and binary support gate");

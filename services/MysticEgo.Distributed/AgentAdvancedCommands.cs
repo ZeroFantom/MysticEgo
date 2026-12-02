@@ -67,7 +67,8 @@ public sealed class IntegrationsStatusCommand : ICommand
         try {using var client=new HttpClient{Timeout=TimeSpan.FromSeconds(2)};
             using var response=await client.GetAsync("http://127.0.0.1:1234/v1/models",ct);
             lm=response.IsSuccessStatusCode;
-        }catch(HttpRequestException){}catch(TaskCanceledException){}
+        }catch(HttpRequestException){}catch(TaskCanceledException) when(!ct.IsCancellationRequested){}
+        ct.ThrowIfCancellationRequested();
         return CommandResult.Ok(structured:new {
             openRgb=Running("OpenRGB"),logitechGHub=Running("lghub"),
             msiCenter=Running("MSI.CentralServer")||Running("MSI_Center"),
@@ -96,7 +97,9 @@ public sealed class LaunchAllowlistedAppCommand : ICommand
             if(!apps.TryGetValue(alias,out var path)||!Path.IsPathFullyQualified(path)||!File.Exists(path))
                 return Task.FromResult(CommandResult.Fail("not_allowed","Приложение отсутствует в локальном разрешённом списке."));
             ct.ThrowIfCancellationRequested();
-            Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
+            using var launched=Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
+            // Shell activation may target an existing process. Never kill it as rollback.
+            ct.ThrowIfCancellationRequested();
             return Task.FromResult(CommandResult.Ok($"Запуск приложения «{alias}» запрошен."));
         }
         catch(Exception ex) when(ex is JsonException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -125,6 +128,7 @@ public sealed class SystemPowerCommand : ICommand
             ct.ThrowIfCancellationRequested();
             var info=new ProcessStartInfo("shutdown.exe"){UseShellExecute=false,CreateNoWindow=true};
             foreach(var f in flags)info.ArgumentList.Add(f);
+            ct.ThrowIfCancellationRequested();
             using var p=Process.Start(info);
             return Task.FromResult(p is null?CommandResult.Fail("start_failed","Не удалось запустить shutdown.exe"):CommandResult.Ok("Запрос передан Windows. До выключения — 60 секунд; отмена: shutdown /a."));
         }catch(System.ComponentModel.Win32Exception e){return Task.FromResult(CommandResult.Fail("power_failed",e.Message));}

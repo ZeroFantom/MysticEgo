@@ -36,6 +36,8 @@ public static class ServiceCollectionExtensions
         if (string.IsNullOrWhiteSpace(opt.Jwt.PrivateKeyPath) && opt.Jwt.SecretKey.Length < 32)
             throw new InvalidOperationException("Настройте Authorization:Jwt:PrivateKeyPath или надёжный Jwt:SecretKey");
 
+        if(opt.Jwt.EnableKeyRing) _=JwtSigningKeys.SigningKey(opt.Jwt);
+
         services.AddSingleton(opt);
         services.AddSingleton(opt.Jwt);
 
@@ -73,25 +75,22 @@ public static class ServiceCollectionExtensions
                 o.Events = new JwtBearerEvents { OnTokenValidated = async context =>
                 {
                     var principal=context.Principal;
-                    if(principal?.FindFirst("mystic_session") is not { } claim) return; // Legacy and device tokens retain existing policy.
-                    if(!Guid.TryParse(claim.Value,out var sid)||principal.GetUserId() is not Guid uid)
-                    { context.Fail("Invalid account session"); return; }
+                    if(principal is null){context.Fail("Missing principal");return;}
+                    if(principal.HasClaim("token_use","device"))return; // Separate device policy.
                     var db=context.HttpContext.RequestServices.GetRequiredService<AuthDbContext>();
-                    if(!await db.RefreshTokens.AsNoTracking().AnyAsync(t=>t.SessionId==sid&&t.UserId==uid&&t.ExpiresAt>DateTime.UtcNow&&t.User!.IsActive,context.HttpContext.RequestAborted))
-                        context.Fail("Account session revoked or expired");
+                    var ct=context.HttpContext.RequestAborted;
+                    if(principal.FindFirst("mystic_session") is null)
+                    {
+                        if(context.HttpContext.RequestServices.GetService<AuthRecoveryMutationGuard>() is not null)
+                        {context.Fail("Guarded Auth requires an active account session");return;}
+                        if(principal.GetUserId() is Guid uid&&await MfaSessionPolicy.HasFactorHistoryAsync(db,uid,ct))
+                            context.Fail("MFA account session required");
+                        return;
+                    }
+                    if(!await AccountSessionState.IsActiveAsync(db,principal,DateTime.UtcNow,ct))
+                        context.Fail("Account session revoked, expired or missing MFA assurance");
                 }};
-                o.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer = true,
-                    ValidIssuer = opt.Jwt.Issuer,
-                    ValidateAudience = true,
-                    ValidAudience = opt.Jwt.Audience,
-                    ValidateLifetime = true,
-                    ValidateIssuerSigningKey = true,
-                    ValidAlgorithms = [string.IsNullOrWhiteSpace(opt.Jwt.PublicKeyPath) ? SecurityAlgorithms.HmacSha256 : SecurityAlgorithms.RsaSha256],
-                    IssuerSigningKey = JwtSigningKeys.VerificationKey(opt.Jwt),
-                    ClockSkew = TimeSpan.FromSeconds(opt.Jwt.ClockSkewSeconds),
-                };
+                o.TokenValidationParameters = JwtSigningKeys.ValidationParameters(opt.Jwt);
             });
 
         services.AddAuthorization();
