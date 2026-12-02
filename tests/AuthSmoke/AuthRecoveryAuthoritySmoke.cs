@@ -82,6 +82,7 @@ internal static class AuthRecoveryAuthoritySmoke
         await Denied(runtime,"ALTER TABLE auth.fixture_account ADD COLUMN bypass integer");
         await Denied(runtime,"DROP TABLE auth.fixture_account");
         await Denied(runtime,"TRUNCATE auth.fixture_account");
+        await AuthPostgresStorageFenceSmoke.Run(store,cs,secret);
         await Denied(attester,"UPDATE recovery_authority.realm_state SET generation=0");
         await Denied(attester,"SELECT recovery_authority.advance_generation('fixture',0,NULL)");
         await Denied(publisher,"SELECT * FROM recovery_authority.realm_state");
