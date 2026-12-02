@@ -11,13 +11,14 @@ using Npgsql;
 internal static class AuthMeasuredStartupIntentSmoke
 {
     internal static async Task Run(NpgsqlDataSource admin,string cs,string secret,
-        string dbPath,string ring,string root,byte[] key,bool startActual=false)
+        string dbPath,string ring,string root,byte[] key,bool startActual=false,bool failAfterStart=false)
     {
         void Require(bool ok,string detail){if(!ok)throw new Exception("Measured startup intent: "+detail);}
-        var realm=startActual?"measured-startup-real-fixture":"measured-startup-fixture";
-        var oldRole=startActual?"fixture_measured_real_old":"fixture_measured_old";
-        var newRole=startActual?"fixture_measured_real_new":"fixture_measured_new";
-        var targetRole=startActual?"fixture_measured_real_target":"fixture_measured_target";
+        if(failAfterStart&&!startActual)throw new ArgumentException("Failure injection requires actual startup.");
+        var realm=failAfterStart?"measured-startup-fault-fixture":startActual?"measured-startup-real-fixture":"measured-startup-fixture";
+        var oldRole=failAfterStart?"fixture_measured_fault_old":startActual?"fixture_measured_real_old":"fixture_measured_old";
+        var newRole=failAfterStart?"fixture_measured_fault_new":startActual?"fixture_measured_real_new":"fixture_measured_new";
+        var targetRole=failAfterStart?"fixture_measured_fault_target":startActual?"fixture_measured_real_target":"fixture_measured_target";
         async Task Exec(string sql)
         {await using var cmd=admin.CreateCommand(sql);await cmd.ExecuteNonQueryAsync();}
         await Exec("INSERT INTO recovery_authority.realm_state VALUES ('"+realm+"',0,NULL)");
@@ -144,6 +145,10 @@ internal static class AuthMeasuredStartupIntentSmoke
             var startup=new Api.Auth.Program.RestoredStartup(review,candidate,hold,handoff,intent,window,evidence);
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60));
             var reached=false;
+            var injected=new InvalidOperationException("Injected post-admission rehearsal failure.");
+            var observedFault=false;
+            try
+            {
             await Api.Auth.Program.RunRestoredRehearsalAsync(args,startup,async app=>
             {
                 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -158,7 +163,11 @@ internal static class AuthMeasuredStartupIntentSmoke
                 Require(protector.Unprotect(factor.ProtectedSeed)=="synthetic-value","restored encrypted data lost");
                 Require(!await new AuthRecoveryMutationGuard(newStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"second runtime window admitted");
                 reached=true;
+                if(failAfterStart)throw injected;
             },timeout.Token);
+            }
+            catch(InvalidOperationException e) when(ReferenceEquals(e,injected)){observedFault=true;}
+            Require(observedFault==failAfterStart,"unexpected injected failure outcome");
             Require(reached,"actual Auth not reached");
             var deniedAfter=false;
             try{await Api.Auth.Program.Main(args);}
@@ -169,6 +178,12 @@ internal static class AuthMeasuredStartupIntentSmoke
                 close.Parameters.AddWithValue("realm",realm);close.Parameters.AddWithValue("window",window);
                 Require(await close.ExecuteScalarAsync() is false,"uncertain admission closed generically");
             }
+            await using(var audit=admin.CreateCommand("SELECT count(*) FROM recovery_authority.restored_runtime_admission a JOIN recovery_authority.runtime_window w ON w.realm=a.realm AND w.window_id=a.window_id JOIN recovery_authority.realm_state s ON s.realm=a.realm WHERE a.realm=@realm AND a.window_id=@window AND a.intent_id=@intent AND w.closed_at IS NULL AND s.generation=a.admitted_generation AND s.envelope_sha256 IS NULL"))
+            {
+                audit.Parameters.AddWithValue("realm",realm);audit.Parameters.AddWithValue("window",window);audit.Parameters.AddWithValue("intent",intent);
+                Require(Convert.ToInt64(await audit.ExecuteScalarAsync())==1,"durable admission lost after startup outcome");
+            }
+            Require(!await new AuthRecoveryMutationGuard(newStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"runtime reopened after startup outcome");
             Console.WriteLine("Actual restored Auth startup rehearsal passed: same guarded authority login, local writer fence, real Program initialization and health, decrypted factor and disabled state, ordinary restart denied, durable admission retained.");
             return;
         }
