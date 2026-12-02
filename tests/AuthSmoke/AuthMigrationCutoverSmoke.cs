@@ -16,6 +16,7 @@ internal static class AuthMigrationCutoverSmoke
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var ct = timeout.Token;
+        using var protection = await AuthMigrationKeyRingFixture.CreateAsync(source, directory, active.PasswordHash, ct);
         var sourceHash = SHA256.HashData(await File.ReadAllBytesAsync(source, ct));
         var rollback = Path.Combine(directory, "rollback.sqlite");
         File.Copy(source, rollback);
@@ -41,8 +42,16 @@ internal static class AuthMigrationCutoverSmoke
             Pooling = false,
             IncludeErrorDetail = false
         }.ConnectionString;
-        await WithAuth(postgresConnection, directory, privateKey, publicKey, async http =>
+        string? postgresChallenge = null;
+        await WithAuth(postgresConnection, directory, privateKey, publicKey, protection.Settings(protection.WrongRing), async http =>
         {
+            postgresChallenge = await protection.BeginLoginAsync(http, password, ct);
+            await protection.CompleteLoginAsync(http, postgresChallenge, HttpStatusCode.Unauthorized, ct);
+        }, ct);
+        await WithAuth(postgresConnection, directory, privateKey, publicKey, protection.Settings(protection.PostgresRing), async http =>
+        {
+            await protection.CompleteLoginAsync(http, postgresChallenge ?? throw new InvalidOperationException("MFA challenge was not issued."),
+                HttpStatusCode.OK, ct);
             postgresSession = await CheckAccounts(http, active, disabled, password, ct);
             await RequireSessionStatus(http, postgresSession.AccessToken, HttpStatusCode.NoContent, ct);
         }, ct);
@@ -56,12 +65,14 @@ internal static class AuthMigrationCutoverSmoke
             DataSource = rollback, Mode = SqliteOpenMode.ReadWrite, Pooling = false
         }.ConnectionString;
         var priorSession = postgresSession ?? throw new InvalidOperationException("PostgreSQL session fixture was not created.");
-        await WithAuth(sqliteConnection, directory, privateKey, publicKey, async http =>
+        await WithAuth(sqliteConnection, directory, privateKey, publicKey, protection.Settings(protection.SqliteRing), async http =>
         {
             await RequireSessionStatus(http, priorSession.AccessToken, HttpStatusCode.Unauthorized, ct);
             using var refresh = await http.PostAsJsonAsync("/api/auth/refresh", new { priorSession.RefreshToken }, ct);
             if (refresh.StatusCode != HttpStatusCode.Unauthorized)
                 throw new InvalidOperationException("PostgreSQL-only session was accepted after fallback.");
+            var sqliteChallenge = await protection.BeginLoginAsync(http, password, ct);
+            await protection.CompleteLoginAsync(http, sqliteChallenge, HttpStatusCode.OK, ct);
             var session = await CheckAccounts(http, active, disabled, password, ct);
             await RequireSessionStatus(http, session.AccessToken, HttpStatusCode.NoContent, ct);
         }, ct);
@@ -95,7 +106,7 @@ internal static class AuthMigrationCutoverSmoke
     }
 
     private static async Task WithAuth(string connection, string directory, string privateKey, string publicKey,
-        Func<HttpClient, Task> check,
+        IReadOnlyDictionary<string, string> fixtureSettings, Func<HttpClient, Task> check,
         CancellationToken ct)
     {
         var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ??
@@ -119,6 +130,8 @@ internal static class AuthMigrationCutoverSmoke
         start.Environment["Authorization__Jwt__EnableKeyRing"] = "true";
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["Urls__Http"] = "http://127.0.0.1:0";
+        foreach (var (name, value) in fixtureSettings)
+            start.Environment[name.Replace(":", "__")] = value;
         foreach (var argument in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(smoke, ".runtimeconfig.json"),
                      "--depsfile", Path.ChangeExtension(smoke, ".deps.json"), typeof(Api.Auth.Program).Assembly.Location })
             start.ArgumentList.Add(argument);
