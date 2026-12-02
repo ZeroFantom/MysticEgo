@@ -23,11 +23,20 @@ $new = $null
 $held = $null
 $createdRoot = $false
 $child = @'
-import pathlib, sqlite3, sys
+import pathlib, sqlite3, sys, time, traceback, ctypes
 root = pathlib.Path(sys.argv[1])
 mode = sys.argv[2]
 db = root / "auth.db"
 key = root / "key-fixture.xml"
+channel = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
+if channel is not None:
+    ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
+    def report(message):
+        (channel / "status.txt").write_text(message, encoding="utf-8")
+    def exception_hook(kind, value, tb):
+        (channel / "error.txt").write_text("".join(traceback.format_exception(kind, value, tb)), encoding="utf-8")
+    sys.excepthook = exception_hook
+    report("started")
 if mode == "init":
     key.write_bytes(b"fixture-wrapped-key")
     with sqlite3.connect(db) as c:
@@ -54,14 +63,17 @@ elif mode == "hold":
         c.commit()
         c.execute("BEGIN IMMEDIATE")
         c.execute("UPDATE fixture SET payload=99 WHERE id=1")
-        print("held", flush=True)
-        if sys.stdin.readline().strip() != "probe":
-            raise RuntimeError("unexpected control message")
+        report("held")
+        deadline = time.monotonic() + 120
+        while not (channel / "probe").exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("probe timeout")
+            time.sleep(0.1)
         handle.seek(0)
         if handle.read() != b"fixture-wrapped-key":
             raise RuntimeError("existing handle unexpectedly invalid")
-        print("handle-still-readable", flush=True)
-        sys.stdin.readline()
+        report("handle-still-readable")
+        time.sleep(120)
         raise RuntimeError("old process was not terminated")
 elif mode == "replacement":
     if key.read_bytes() != b"fixture-wrapped-key":
@@ -76,6 +88,8 @@ elif mode == "verify":
             raise RuntimeError("replacement write not confirmed")
 else:
     raise RuntimeError("unknown fixture mode")
+if channel is not None:
+    report("success")
 '@
 function Set-FixtureAcl {
     param([string[]]$Arguments)
@@ -93,39 +107,63 @@ function New-FixtureCredential([string]$Name) {
     return [PSCustomObject]@{ Name = $Name; Password = $password; Sid = $user.SID.Value }
 }
 function Start-FixtureChild($Account, [string]$Mode) {
+    $channel = Join-Path $control ([Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $channel | Out-Null
+    Set-FixtureAcl @($channel,'/inheritance:r','/grant:r','*S-1-5-32-544:(OI)(CI)F','*S-1-5-18:(OI)(CI)F',"*$($Account.Sid):(OI)(CI)M")
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $python
-    $info.WorkingDirectory = $env:PUBLIC
+    $info.WorkingDirectory = $channel
     $info.UseShellExecute = $false
-    $info.RedirectStandardInput = $true
-    $info.RedirectStandardOutput = $true
-    $info.RedirectStandardError = $true
     $info.CreateNoWindow = $true
     $info.UserName = $Account.Name
     $info.Domain = $env:COMPUTERNAME
     $info.Password = $Account.Password
     $info.LoadUserProfile = $false
-    foreach ($arg in @('-I',$childPath,$root,$Mode)) { $info.ArgumentList.Add($arg) }
-    return [Diagnostics.Process]::Start($info)
+    foreach ($arg in @('-I','-B',$childPath,$root,$Mode,$channel)) { $info.ArgumentList.Add($arg) }
+    $proc = [Diagnostics.Process]::Start($info)
+    return [PSCustomObject]@{ Process = $proc; Channel = $channel }
 }
-function Read-FixtureLine($Process, [string]$Expected) {
-    $task = $Process.StandardOutput.ReadLineAsync()
-    if (-not $task.Wait(20000) -or $task.Result -ne $Expected) {
-        throw "Unexpected fixture process response ($Expected)"
+function Read-FixtureStatus($Child, [string]$Expected) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $status = Join-Path $Child.Channel 'status.txt'
+    $errorPath = Join-Path $Child.Channel 'error.txt'
+    do {
+        if (Test-Path -LiteralPath $errorPath) {
+            throw "Fixture child error: $(Get-Content -LiteralPath $errorPath -Raw)"
+        }
+        if (Test-Path -LiteralPath $status) {
+            $value = Get-Content -LiteralPath $status -Raw -ErrorAction SilentlyContinue
+            if ($value -eq $Expected) { return }
+        }
+        if ($Child.Process.HasExited) { throw "Fixture child exited $($Child.Process.ExitCode) before $Expected" }
+        Start-Sleep -Milliseconds 100
+    } while ($clock.Elapsed.TotalSeconds -lt 45)
+    throw "Fixture child timed out waiting for $Expected"
+}
+function Stop-FixtureChild($Child) {
+    if (-not $Child.Process.HasExited) {
+        $Child.Process.Kill()
+        if (-not $Child.Process.WaitForExit(20000)) { throw 'Fixture child did not exit' }
     }
 }
 function Invoke-FixtureChild($Account, [string]$Mode) {
-    $proc = Start-FixtureChild $Account $Mode
+    $run = Start-FixtureChild $Account $Mode
     try {
-        $stderr = $proc.StandardError.ReadToEndAsync()
-        $stdout = $proc.StandardOutput.ReadToEndAsync()
-        if (-not $proc.WaitForExit(20000)) { throw "Fixture child timed out: $Mode" }
-        if ($proc.ExitCode -ne 0) { throw "Fixture child failed ($Mode): $($stderr.Result)" }
+        if (-not $run.Process.WaitForExit(45000)) {
+            $observed = Get-Content -LiteralPath (Join-Path $run.Channel 'status.txt') -Raw -ErrorAction SilentlyContinue
+            throw "Fixture child timed out ($Mode), last status: $observed"
+        }
+        $failure = Get-Content -LiteralPath (Join-Path $run.Channel 'error.txt') -Raw -ErrorAction SilentlyContinue
+        $status = Get-Content -LiteralPath (Join-Path $run.Channel 'status.txt') -Raw -ErrorAction SilentlyContinue
+        if ($run.Process.ExitCode -ne 0 -or $status -ne 'success') {
+            throw "Fixture child failed ($Mode): exit=$($run.Process.ExitCode); status=$status; $failure"
+        }
     } finally {
-        if (-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
-        $proc.Dispose()
+        Stop-FixtureChild $run
+        $run.Process.Dispose()
     }
 }
+
 try {
     if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $control) -or (Get-LocalUser -Name $oldName -ErrorAction SilentlyContinue) -or
         (Get-LocalUser -Name $newName -ErrorAction SilentlyContinue)) { throw 'Fixture already exists' }
@@ -144,19 +182,18 @@ try {
     Set-FixtureAcl @($root,'/grant:r',"*$($old.Sid):(OI)(CI)M")
     Invoke-FixtureChild $new deny
     $held = Start-FixtureChild $old hold
-    Read-FixtureLine $held 'held'
+    Read-FixtureStatus $held 'held'
     # Remove the old SID from this disposable directory and its descendants.
     # An already granted handle need not be revoked by an NTFS DACL change.
     Set-FixtureAcl @($root,'/remove:g',"*$($old.Sid)",'/T')
     Invoke-FixtureChild $old deny
     Invoke-FixtureChild $new deny
-    $held.StandardInput.WriteLine('probe')
-    $held.StandardInput.Flush()
-    Read-FixtureLine $held 'handle-still-readable'
-    $held.Kill()
-    if (-not $held.WaitForExit(20000)) { throw 'Old fixture process did not exit' }
-    if ($held.ExitCode -eq 0) { throw 'Expected forced fixture termination' }
-    $held.Dispose()
+    Set-Content -LiteralPath (Join-Path $held.Channel 'probe') -Value 'probe'
+    Read-FixtureStatus $held 'handle-still-readable'
+    if ($held.Process.HasExited) { throw 'Old fixture process exited before termination' }
+    Stop-FixtureChild $held
+    if ($held.Process.ExitCode -eq 0) { throw 'Expected forced fixture termination' }
+    $held.Process.Dispose()
     $held = $null
     Set-FixtureAcl @($root,'/grant:r',"*$($new.Sid):(OI)(CI)M")
     Invoke-FixtureChild $old deny
@@ -167,8 +204,8 @@ try {
     Write-Output 'Windows storage fence smoke passed: distinct unprivileged SIDs, NTFS ACL denial, existing handle survives ACL change, exact process termination, SQLite rollback and replacement admission. Synthetic key fixture; no activation.'
 } finally {
     if ($null -ne $held) {
-        if (-not $held.HasExited) { $held.Kill(); $held.WaitForExit() }
-        $held.Dispose()
+        Stop-FixtureChild $held
+        $held.Process.Dispose()
     }
     if ($createdRoot -and (Test-Path -LiteralPath $root)) { Remove-Item -LiteralPath $root -Recurse -Force }
     if ($createdControl -and (Test-Path -LiteralPath $control)) { Remove-Item -LiteralPath $control -Recurse -Force }
