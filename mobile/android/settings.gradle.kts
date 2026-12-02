@@ -15,11 +15,19 @@ pluginManagement {
         google()
         val central = when (mode) {
             null -> mavenCentral()
-            "google" -> {
+            "google", "google-eu", "google-asia", "central-legacy" -> {
                 require(file("gradle/verification-metadata.xml").isFile) {
                     "Maven mirror requires reviewed Gradle verification metadata"
                 }
-                maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                maven {
+                    url = uri(when (providers.gradleProperty("mysticegoMavenMirror").get()) {
+                        "google" -> "https://maven-central.storage-download.googleapis.com/maven2/"
+                        "google-eu" -> "https://maven-central-eu.storage-download.googleapis.com/maven2/"
+                        "google-asia" -> "https://maven-central-asia.storage-download.googleapis.com/maven2/"
+                        "central-legacy" -> "https://repo1.maven.org/maven2/"
+                        else -> error("Unsupported Maven mirror")
+                    })
+                }
             }
             else -> error("Unsupported Maven mirror: " + mode)
         }
@@ -35,15 +43,21 @@ pluginManagement {
         // Maven/Central. The Portal redirects ordinary dependencies to Central;
         // it must not participate in the fixed mirror mode.
         if (mode == null) gradlePluginPortal()
-        if (mode == "google") {
+        if (providers.gradleProperty("mysticegoMavenMirror").isPresent) {
             val expected = setOf(
                 "https://dl.google.com/dl/android/maven2/",
-                "https://maven-central.storage-download.googleapis.com/maven2/"
+                when (providers.gradleProperty("mysticegoMavenMirror").get()) {
+                    "google" -> "https://maven-central.storage-download.googleapis.com/maven2/"
+                    "google-eu" -> "https://maven-central-eu.storage-download.googleapis.com/maven2/"
+                    "google-asia" -> "https://maven-central-asia.storage-download.googleapis.com/maven2/"
+                    "central-legacy" -> "https://repo1.maven.org/maven2/"
+                    else -> error("Unsupported Maven mirror")
+                }
             )
             check(map { (it as org.gradle.api.artifacts.repositories.MavenArtifactRepository).url.toString().trimEnd('/') + "/" }.toSet() == expected) {
                 "Unexpected plugin repository in fixed mirror mode"
             }
-            println("Fixed mirror plugin repositories: Google Maven and Google Cloud Central mirror only")
+            println("Fixed mirror plugin repositories: Google Maven and exact selected Central endpoint only")
         }
     }
 }
@@ -53,23 +67,37 @@ dependencyResolutionManagement {
         google()
         when (val mode = providers.gradleProperty("mysticegoMavenMirror").orNull) {
             null -> mavenCentral()
-            "google" -> {
+            "google", "google-eu", "google-asia", "central-legacy" -> {
                 require(file("gradle/verification-metadata.xml").isFile) {
                     "Maven mirror requires reviewed Gradle verification metadata"
                 }
-                maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                maven {
+                    url = uri(when (providers.gradleProperty("mysticegoMavenMirror").get()) {
+                        "google" -> "https://maven-central.storage-download.googleapis.com/maven2/"
+                        "google-eu" -> "https://maven-central-eu.storage-download.googleapis.com/maven2/"
+                        "google-asia" -> "https://maven-central-asia.storage-download.googleapis.com/maven2/"
+                        "central-legacy" -> "https://repo1.maven.org/maven2/"
+                        else -> error("Unsupported Maven mirror")
+                    })
+                }
             }
             else -> error("Unsupported Maven mirror: " + mode)
         }
-        if (providers.gradleProperty("mysticegoMavenMirror").orNull == "google") {
+        if (providers.gradleProperty("mysticegoMavenMirror").isPresent) {
             val expected = setOf(
                 "https://dl.google.com/dl/android/maven2/",
-                "https://maven-central.storage-download.googleapis.com/maven2/"
+                when (providers.gradleProperty("mysticegoMavenMirror").get()) {
+                    "google" -> "https://maven-central.storage-download.googleapis.com/maven2/"
+                    "google-eu" -> "https://maven-central-eu.storage-download.googleapis.com/maven2/"
+                    "google-asia" -> "https://maven-central-asia.storage-download.googleapis.com/maven2/"
+                    "central-legacy" -> "https://repo1.maven.org/maven2/"
+                    else -> error("Unsupported Maven mirror")
+                }
             )
             check(map { (it as org.gradle.api.artifacts.repositories.MavenArtifactRepository).url.toString().trimEnd('/') + "/" }.toSet() == expected) {
                 "Unexpected dependency repository in fixed mirror mode"
             }
-            println("Fixed mirror dependency repositories: Google Maven and Google Cloud Central mirror only")
+            println("Fixed mirror dependency repositories: Google Maven and exact selected Central endpoint only")
         }
     }
 }
