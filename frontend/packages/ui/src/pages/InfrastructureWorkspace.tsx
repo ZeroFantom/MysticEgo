@@ -10,6 +10,7 @@ import {labels,names,useMaintenance,workerMessage,type Maintenance} from './Main
 import './infrastructure-workspace.css';
 import {OperationProgress} from '../components/OperationProgress';
 import {MonitoringAccess,type ExternalMetricsAccess} from './MonitoringAccess';
+import {DatabaseHealthHistory} from './DatabaseHealthHistory';
 
 export type InfrastructureSection='services'|'ai'|'database'|'metrics';
 const sections={
@@ -61,6 +62,7 @@ export function InfrastructureWorkspace({section}:{section:InfrastructureSection
       </div><button className="btn secondary" onClick={state.reload} disabled={state.loading}><RefreshCw size={15}/> {t('Проверить')}</button>
     </div>}
     {!!page.components.length&&<div className="infra-status-grid">{page.components.filter(name=>name!=='worker'||!!worker).map(name=><StatusCard key={name} name={name} component={status.find(c=>c.name===name)}/>)}</div>}
+    {section==='database'&&<DatabaseHealthHistory report={state}/>}
     {section==='metrics'&&<><div className="infra-status-grid">{([{name:'prometheus',title:'Prometheus',port:9090,Icon:Radio},{name:'grafana',title:'Grafana',port:3000,Icon:Activity}]).map(item=>{
       const probe=monitoring.value?.components.find(c=>c.name===item.name);
       return <article className="infra-status-card" key={item.name} data-state={monitoring.error?'checking':probe?.state??'checking'}><item.Icon size={24}/><h3>{item.title}</h3>
