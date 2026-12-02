@@ -35,6 +35,39 @@ public sealed class AuthActivationReviewAuthority : IAsyncDisposable
     public async Task<bool> ClaimCandidateAsync(Review review,AuthBackupEnvelope.Restored candidate,CancellationToken ct=default)
         =>await MatchesCandidateAsync(review,candidate,ct)&&await ClaimAsync(review,ct);
 
+    /// <summary>Reserve an offline handoff after re-measuring a claimed candidate.
+    /// The independent reservation burns the review generation and blocks normal guarded
+    /// startup/mutations until explicit owner abandonment. Never removes quarantine.</summary>
+    public async Task<bool> ReserveHandoffAsync(Review review,AuthBackupEnvelope.Restored candidate,
+        Guid handoffId,CancellationToken ct=default)
+    {
+        if(handoffId==Guid.Empty||!await MatchesCandidateAsync(review,candidate,ct))return false;
+        await using var cmd=store.CreateCommand("SELECT recovery_authority.reserve_activation_handoff(@realm,@gen,@envelope,@challenge,@candidate,@target,@review,@handoff)");
+        cmd.CommandTimeout=5;
+        cmd.Parameters.AddWithValue("realm",review.Realm);
+        cmd.Parameters.AddWithValue("gen",review.Generation);
+        cmd.Parameters.AddWithValue("envelope",review.EnvelopeSha256);
+        cmd.Parameters.AddWithValue("challenge",review.RestoreChallenge);
+        cmd.Parameters.AddWithValue("candidate",review.CandidateSha256);
+        cmd.Parameters.AddWithValue("target",review.TargetId);
+        cmd.Parameters.AddWithValue("review",review.ReviewId);
+        cmd.Parameters.AddWithValue("handoff",handoffId);
+        return (await cmd.ExecuteScalarAsync(ct)) switch
+        {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed handoff reservation.")};
+    }
+
+    /// <summary>Owner-only abandonment after independent offline verification.
+    /// Does not authorize the candidate or recover its burned generation.</summary>
+    public async Task<bool> AbandonHandoffAsync(string realm,Guid handoffId,CancellationToken ct=default)
+    {
+        await using var cmd=store.CreateCommand("SELECT recovery_authority.abandon_activation_handoff(@realm,@handoff)");
+        cmd.CommandTimeout=5;
+        cmd.Parameters.AddWithValue("realm",realm);
+        cmd.Parameters.AddWithValue("handoff",handoffId);
+        return (await cmd.ExecuteScalarAsync(ct)) switch
+        {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed handoff abandonment.")};
+    }
+
     private static async Task<bool> MatchesCandidateAsync(Review r,AuthBackupEnvelope.Restored candidate,CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(r);
