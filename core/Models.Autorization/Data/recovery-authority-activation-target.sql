@@ -40,7 +40,7 @@ REVOKE ALL ON FUNCTION recovery_authority.register_activation_target(text,uuid,n
 CREATE OR REPLACE FUNCTION recovery_authority.reserve_activation_handoff(
     p_realm text,p_generation bigint,p_envelope text,p_challenge text,p_candidate text,
     p_target uuid,p_review uuid,p_handoff uuid)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE bound_role oid;
 BEGIN
     IF p_handoff IS NULL OR p_handoff='00000000-0000-0000-0000-000000000000'::uuid
