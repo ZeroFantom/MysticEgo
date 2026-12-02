@@ -1767,6 +1767,7 @@ internal static class AuthRecoveryAuthoritySmoke
         using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key));
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key,startActual:true));
+        await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key,startActual:true,failAfterStart:true));
         // A separate bound realm exercises ordinary guarded admission before,
         // during and after a runtime window, without relying on an active hold.
         const string gatedRealm="bound-window-mutation-fixture";
