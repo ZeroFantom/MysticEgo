@@ -1354,6 +1354,18 @@ internal static class AuthRecoveryAuthoritySmoke
         // even if an individual operation has no recovery receipt.
         const string windowRealm="runtime-window-fixture";
         await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('runtime-window-fixture',0,NULL)");
+        // A separate real LOGIN inherits the NOLOGIN owner role; never use the
+        // superuser connection to perform the ordinary offline close operation.
+        await Exec(store,"CREATE ROLE fixture_offline_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '"+secret+"'; GRANT mystic_recovery_owner TO fixture_offline_owner; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_offline_owner");
+        await using var offlineOwner=Login(supplied.Database,"fixture_offline_owner");
+        await using(var roleCheck=offlineOwner.CreateCommand("SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication FROM pg_roles WHERE rolname=current_user"))
+            Require(await roleCheck.ExecuteScalarAsync() is true,"offline owner is not a restricted login");
+        async Task<bool> CloseWindow(string realm,Guid window)
+        {
+            await using var cmd=offlineOwner.CreateCommand("SELECT recovery_authority.close_runtime_window(@realm,@window)");
+            cmd.Parameters.AddWithValue("realm",realm);cmd.Parameters.AddWithValue("window",window);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
         var windowWriter=new AuthRecoveryAuthority(publisher);
         var windowReader=new AuthRecoveryAuthority(attester);
         var windowGuard=new AuthRecoveryMutationGuard(mutator,windowRealm);
@@ -1373,16 +1385,29 @@ internal static class AuthRecoveryAuthoritySmoke
             bypass.Parameters.AddWithValue("realm",windowRealm);bypass.Parameters.AddWithValue("operation",windowA);
             Require(await bypass.ExecuteScalarAsync() is false,"ordinary mutation completion closed runtime window");
         }
-        await Exec(store,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        await Denied(attester,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        await Denied(consumerStore,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowA:D}')");
+        Require(!await CloseWindow("foreign",windowA),"foreign realm window closed");
+        Require(!await CloseWindow(windowRealm,Guid.NewGuid()),"unknown window closed");
+        Require(await CloseWindow(windowRealm,windowA),"offline owner close failed");
+        Require(!await CloseWindow(windowRealm,windowA),"repeated window close accepted");
         Require(!await windowWriter.AdvanceAsync(windowRealm,3,digest),"other runtime remained active");
         // New connection/process does not automatically clear an unresolved window.
         Require((await new AuthRecoveryAuthority(attester).ReadAsync(windowRealm))?.EnvelopeSha256 is null,"restart revived backup");
-        await Exec(store,$"SELECT recovery_authority.close_runtime_window('{windowRealm}','{windowB:D}')");
-        Require(await windowWriter.AdvanceAsync(windowRealm,3,digest),"offline publication after all windows closed");
+        // An ordinary unresolved mutation is not a window and must still block
+        // publication, even when the offline owner has closed every known window.
+        var unresolved=Guid.NewGuid();
+        Require(await windowGuard.BeginAsync(unresolved),"unresolved mutation setup");
+        Require(!await CloseWindow(windowRealm,unresolved),"ordinary mutation cleared by owner close");
+        Require(await CloseWindow(windowRealm,windowB),"second owner close failed");
+        Require(!await windowWriter.AdvanceAsync(windowRealm,4,digest),"publication cleared unresolved ordinary mutation");
+        // This synthetic mutation has no committed write. Leave it unresolved,
+        // rather than fabricating a production receipt. Use a fresh realm below.
+        Console.WriteLine("Recovery offline owner smoke passed: restricted LOGIN, exact window IDs, cross-realm/unknown/repeat rejection, ordinary unresolved mutation still blocks publication.");
         await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('fenced-envelope-fixture',0,NULL)");
         await AuthBackupEnvelopeSmoke.Run(new AuthBackupEnvelopeSmoke.Independent(writer,authority,consumer,
             new AuthRecoveryMutationGuard(mutator,"fenced-envelope-fixture"),
-            async window=>await Exec(store,$"SELECT recovery_authority.close_runtime_window('fenced-envelope-fixture','{window:D}')")));
+            async window=>{Require(await CloseWindow("fenced-envelope-fixture",window),"fenced fixture owner close failed");}));
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
