@@ -68,6 +68,7 @@ if(builder.Configuration.GetValue<bool>("IdentityOperations:Enabled"))
     builder.Services.AddSingleton<IdentityOperationsClient>();
 }
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.MerchantAssignmentStore(sp.GetRequiredService<NodeState>().Data));
+builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.PaymentVaultStorage(sp.GetRequiredService<NodeState>().Data));
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.PaymentOrderPersistence(sp.GetRequiredService<NodeState>().Data));
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.FundingPersistence(sp.GetRequiredService<NodeState>().Data));
 builder.Services.AddSingleton<WorkspaceGitHubClient>();
