@@ -11,13 +11,14 @@ using Npgsql;
 internal static class AuthMeasuredStartupIntentSmoke
 {
     internal static async Task Run(NpgsqlDataSource admin,string cs,string secret,
-        string dbPath,string ring,string root,byte[] key,bool startActual=false)
+        string dbPath,string ring,string root,byte[] key,bool startActual=false,bool failAfterStart=false)
     {
         void Require(bool ok,string detail){if(!ok)throw new Exception("Measured startup intent: "+detail);}
-        var realm=startActual?"measured-startup-real-fixture":"measured-startup-fixture";
-        var oldRole=startActual?"fixture_measured_real_old":"fixture_measured_old";
-        var newRole=startActual?"fixture_measured_real_new":"fixture_measured_new";
-        var targetRole=startActual?"fixture_measured_real_target":"fixture_measured_target";
+        if(failAfterStart&&!startActual)throw new ArgumentException("Failure injection requires actual startup.");
+        var realm=failAfterStart?"measured-startup-fault-fixture":startActual?"measured-startup-real-fixture":"measured-startup-fixture";
+        var oldRole=failAfterStart?"fixture_measured_fault_old":startActual?"fixture_measured_real_old":"fixture_measured_old";
+        var newRole=failAfterStart?"fixture_measured_fault_new":startActual?"fixture_measured_real_new":"fixture_measured_new";
+        var targetRole=failAfterStart?"fixture_measured_fault_target":startActual?"fixture_measured_real_target":"fixture_measured_target";
         async Task Exec(string sql)
         {await using var cmd=admin.CreateCommand(sql);await cmd.ExecuteNonQueryAsync();}
         await Exec("INSERT INTO recovery_authority.realm_state VALUES ('"+realm+"',0,NULL)");
@@ -144,6 +145,10 @@ internal static class AuthMeasuredStartupIntentSmoke
             var startup=new Api.Auth.Program.RestoredStartup(review,candidate,hold,handoff,intent,window,evidence);
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60));
             var reached=false;
+            var injected=new InvalidOperationException("Injected post-admission rehearsal failure.");
+            var observedFault=false;
+            try
+            {
             await Api.Auth.Program.RunRestoredRehearsalAsync(args,startup,async app=>
             {
                 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -158,7 +163,11 @@ internal static class AuthMeasuredStartupIntentSmoke
                 Require(protector.Unprotect(factor.ProtectedSeed)=="synthetic-value","restored encrypted data lost");
                 Require(!await new AuthRecoveryMutationGuard(newStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"second runtime window admitted");
                 reached=true;
+                if(failAfterStart)throw injected;
             },timeout.Token);
+            }
+            catch(InvalidOperationException e) when(ReferenceEquals(e,injected)){observedFault=true;}
+            Require(observedFault==failAfterStart,"unexpected injected failure outcome");
             Require(reached,"actual Auth not reached");
             var deniedAfter=false;
             try{await Api.Auth.Program.Main(args);}
@@ -168,6 +177,69 @@ internal static class AuthMeasuredStartupIntentSmoke
             {
                 close.Parameters.AddWithValue("realm",realm);close.Parameters.AddWithValue("window",window);
                 Require(await close.ExecuteScalarAsync() is false,"uncertain admission closed generically");
+            }
+            await using(var audit=admin.CreateCommand("SELECT count(*) FROM recovery_authority.restored_runtime_admission a JOIN recovery_authority.runtime_window w ON w.realm=a.realm AND w.window_id=a.window_id JOIN recovery_authority.realm_state s ON s.realm=a.realm WHERE a.realm=@realm AND a.window_id=@window AND a.intent_id=@intent AND w.closed_at IS NULL AND s.generation=a.admitted_generation AND s.envelope_sha256 IS NULL"))
+            {
+                audit.Parameters.AddWithValue("realm",realm);audit.Parameters.AddWithValue("window",window);audit.Parameters.AddWithValue("intent",intent);
+                Require(Convert.ToInt64(await audit.ExecuteScalarAsync())==1,"durable admission lost after startup outcome");
+            }
+            Require(!await new AuthRecoveryMutationGuard(newStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"runtime reopened after startup outcome");
+            if(failAfterStart)
+            {
+                const string retryRole="fixture_measured_fault_retry";
+                await Exec("CREATE ROLE "+retryRole+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO "+retryRole+"; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO "+retryRole);
+                var retryHold=Guid.NewGuid();
+                var recoveryEvidence=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                var generation=published.Generation+3;
+                async Task<bool> Reconcile(NpgsqlDataSource source,Guid requestedWindow,long gen,string expected,string next,Guid nextHold)
+                {
+                    await using var cmd=source.CreateCommand("SELECT recovery_authority.reconcile_restored_admission(@realm,@handoff,@window,@gen,@expected,@next,@hold,@evidence)");
+                    cmd.Parameters.AddWithValue("realm",realm);
+                    cmd.Parameters.AddWithValue("handoff",handoff);
+                    cmd.Parameters.AddWithValue("window",requestedWindow);
+                    cmd.Parameters.AddWithValue("gen",gen);
+                    cmd.Parameters.AddWithValue("expected",expected);
+                    cmd.Parameters.AddWithValue("next",next);
+                    cmd.Parameters.AddWithValue("hold",nextHold);
+                    cmd.Parameters.AddWithValue("evidence",recoveryEvidence);
+                    return await cmd.ExecuteScalarAsync() is true;
+                }
+                var denied=false;
+                try{await Reconcile(newStore,window,generation,newRole,retryRole,retryHold);}
+                catch(PostgresException e) when(e.SqlState=="42501"){denied=true;}
+                Require(denied,"runtime reconciled own admission");
+                Require(!await Reconcile(ownerStore,Guid.NewGuid(),generation,newRole,retryRole,retryHold),"foreign window reconciled");
+                Require(!await Reconcile(ownerStore,window,generation-1,newRole,retryRole,retryHold),"stale generation reconciled");
+                Require(!await Reconcile(ownerStore,window,generation,oldRole,retryRole,retryHold),"wrong runtime identity reconciled");
+                Require(!await Reconcile(ownerStore,window,generation,newRole,oldRole,retryHold),"retired identity reused");
+                Require(!await Reconcile(ownerStore,window,generation,newRole,retryRole,hold),"old hold reused");
+                using var offlineFence=AuthLocalWriterFence.Acquire(fencePath);
+                var attempts=await Task.WhenAll(
+                    Reconcile(ownerStore,window,generation,newRole,retryRole,retryHold),
+                    Reconcile(ownerStore,window,generation,newRole,retryRole,retryHold));
+                Require(attempts.Count(x=>x)==1,"post-admission reconciliation not single use");
+                Require(!await Reconcile(ownerStore,window,generation+1,newRole,retryRole,retryHold),"reconciliation replay");
+                await using var retryStore=NpgsqlDataSource.Create(Connection(retryRole));
+                foreach(var source in new[]{oldStore,newStore,retryStore})
+                {
+                    var guard=new AuthRecoveryMutationGuard(source,realm);
+                    Require(!await guard.OpenRuntimeWindowAsync(Guid.NewGuid()),"runtime admitted after reconciliation");
+                    Require(!await guard.BeginAsync(Guid.NewGuid()),"mutation admitted after reconciliation");
+                }
+                await using(var cancel=ownerStore.CreateCommand("SELECT recovery_authority.cancel_offline_hold(@realm,@hold)"))
+                {
+                    cancel.Parameters.AddWithValue("realm",realm);
+                    cancel.Parameters.AddWithValue("hold",retryHold);
+                    Require(await cancel.ExecuteScalarAsync() is false,"replacement hold cancelled");
+                }
+                await using(var audit=admin.CreateCommand("SELECT count(*) FROM recovery_authority.post_admission_reconciliation r JOIN recovery_authority.offline_hold f ON f.realm=r.realm AND f.hold_id=r.replacement_hold_id JOIN recovery_authority.realm_state s ON s.realm=r.realm JOIN recovery_authority.restored_runtime_admission a ON a.realm=r.realm AND a.handoff_id=r.handoff_id JOIN recovery_authority.runtime_window w ON w.realm=a.realm AND w.window_id=a.window_id JOIN recovery_authority.runtime_login_binding n ON n.realm=r.realm AND n.login_oid=r.replacement_login_oid JOIN recovery_authority.runtime_login_binding o ON o.realm=r.realm AND o.login_oid=r.failed_login_oid WHERE r.realm=@realm AND r.handoff_id=@handoff AND r.evidence_sha256=@evidence AND f.released_at IS NULL AND s.generation=r.reconciled_generation AND s.envelope_sha256 IS NULL AND w.closed_at IS NOT NULL AND n.retired_at IS NULL AND o.retired_at IS NOT NULL"))
+                {
+                    audit.Parameters.AddWithValue("realm",realm);
+                    audit.Parameters.AddWithValue("handoff",handoff);
+                    audit.Parameters.AddWithValue("evidence",recoveryEvidence);
+                    Require(Convert.ToInt64(await audit.ExecuteScalarAsync())==1,"reconciliation receipt missing");
+                }
+                Console.WriteLine("Post-admission reconciliation smoke passed: owner-only, exact generation/window/login, concurrent one-use, fresh protected hold and retired runtime denied.");
             }
             Console.WriteLine("Actual restored Auth startup rehearsal passed: same guarded authority login, local writer fence, real Program initialization and health, decrypted factor and disabled state, ordinary restart denied, durable admission retained.");
             return;
