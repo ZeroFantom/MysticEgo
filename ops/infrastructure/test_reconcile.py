@@ -208,26 +208,84 @@ class VoiceRecoveryTests(unittest.TestCase):
             action.assert_not_called()
             self.assertEqual(publish.call_args.args[3], "RuntimeError")
 
-    @patch.object(reconcile, "voice_ready", return_value=True)
-    @patch.object(reconcile, "voice_dependencies_ready", return_value=False)
-    @patch.object(reconcile.Path, "is_file", return_value=True)
-    @patch.object(reconcile.install, "run")
-    def test_existing_voice_with_broken_import_repairs_dependencies(self, run, unit, dependencies, ready):
-        reconcile.voice_repair()
-        self.assertEqual(run.call_count, 1)
-        self.assertEqual(run.call_args.args[0], "/bin/bash")
-        self.assertTrue(run.call_args.args[1].endswith("install-voice.sh"))
+    def test_existing_voice_never_reinstalls_on_unconfirmed_dependency_failure(self):
+        with patch.object(reconcile.Path, "is_symlink", return_value=False), \
+             patch.object(reconcile.Path, "is_file", return_value=True), \
+             patch.object(reconcile, "voice_unit_state", return_value=("inactive", "dead", "success", 0)), \
+             patch.object(reconcile, "voice_dependencies_ready", return_value=False), \
+             patch.object(reconcile.install, "run") as run:
+            with self.assertRaisesRegex(reconcile.VoiceRecoveryError, "VoiceProcessFailed"):
+                reconcile.voice_repair()
+            run.assert_not_called()
 
-    @patch.object(reconcile, "voice_ready", return_value=True)
-    @patch.object(reconcile, "voice_dependencies_ready", return_value=True)
-    @patch.object(reconcile.Path, "is_file", return_value=True)
-    @patch.object(reconcile.install, "run")
-    def test_existing_voice_with_valid_import_restarts(self, run, unit, dependencies, ready):
-        reconcile.voice_repair()
-        self.assertEqual([call.args for call in run.call_args_list], [
-            ("systemctl", "reset-failed", "mysticego-voice.service"),
-            ("systemctl", "restart", "mysticego-voice.service"),
-        ])
+    def test_existing_voice_restarts_without_resetting_start_limit(self):
+        with patch.object(reconcile.Path, "is_symlink", return_value=False), \
+             patch.object(reconcile.Path, "is_file", return_value=True), \
+             patch.object(reconcile, "voice_unit_state", return_value=("inactive", "dead", "success", 0)), \
+             patch.object(reconcile, "voice_dependencies_ready", return_value=True), \
+             patch.object(reconcile, "voice_ready", return_value=True), \
+             patch.object(reconcile.install, "run") as run:
+            reconcile.voice_repair()
+            run.assert_called_once_with("systemctl", "restart", reconcile.VOICE_UNIT, timeout=120)
+
+    def test_terminal_failure_and_startup_never_mutate(self):
+        for state, reason in [
+            (("failed", "failed", "start-limit-hit", 0), "VoiceStartLimit"),
+            (("failed", "failed", "oom-kill", 0), "VoiceOomKilled"),
+            (("failed", "failed", "exit-code", 0), "VoiceProcessFailed"),
+            (("activating", "auto-restart", "exit-code", 0), "VoiceStarting"),
+            (("active", "running", "success", 999_000_000), "VoiceStarting"),
+            (("unknown", "unknown", "success", 0), "VoiceStateUnknown"),
+        ]:
+            with self.subTest(state=state), \
+                 patch.object(reconcile.Path, "is_symlink", return_value=False), \
+                 patch.object(reconcile.Path, "is_file", return_value=True), \
+                 patch.object(reconcile, "voice_unit_state", return_value=state), \
+                 patch.object(reconcile.time, "monotonic", return_value=1000), \
+                 patch.object(reconcile.install, "run") as run:
+                with self.assertRaisesRegex(reconcile.VoiceRecoveryError, reason):
+                    reconcile.voice_repair()
+                run.assert_not_called()
+
+    def test_missing_unit_can_be_installed(self):
+        with patch.object(reconcile.Path, "is_symlink", return_value=False), \
+             patch.object(reconcile.Path, "is_file", return_value=False), \
+             patch.object(reconcile, "voice_ready", return_value=True), \
+             patch.object(reconcile.install, "run") as run:
+            reconcile.voice_repair()
+            self.assertEqual(run.call_args.args[0], "/bin/bash")
+            self.assertTrue(run.call_args.args[1].endswith("install-voice.sh"))
+
+    def test_health_timeout_is_not_reported_as_success(self):
+        with patch.object(reconcile.Path, "is_symlink", return_value=False), \
+             patch.object(reconcile.Path, "is_file", return_value=True), \
+             patch.object(reconcile, "voice_unit_state", return_value=("inactive", "dead", "success", 0)), \
+             patch.object(reconcile, "voice_dependencies_ready", return_value=True), \
+             patch.object(reconcile, "voice_ready", return_value=False), \
+             patch.object(reconcile.time, "sleep"), \
+             patch.object(reconcile.install, "run") as run:
+            with self.assertRaisesRegex(reconcile.VoiceRecoveryError, "VoiceHealthTimeout"):
+                reconcile.voice_repair()
+            run.assert_called_once()
+
+    def test_fixed_systemd_metadata_only(self):
+        output = "LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=oom-kill\nExecMainStartTimestampMonotonic=10\n"
+        with patch.object(reconcile.subprocess, "run", return_value=Mock(stdout=output)) as run:
+            self.assertEqual(reconcile.voice_unit_state(), ("failed", "failed", "oom-kill", 10))
+            self.assertNotIn("Environment", str(run.call_args))
+            self.assertNotIn("ExecStart", str(run.call_args))
+            run.return_value.stdout = output + "Environment=private-canary\n"
+            with self.assertRaisesRegex(reconcile.VoiceRecoveryError, "^VoiceStateUnknown$"):
+                reconcile.voice_unit_state()
+
+    def test_safe_reason_persisted_through_cooldown(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(reconcile, "STATUS", Path(folder)), \
+             patch.object(reconcile, "rows", {}), patch.object(reconcile, "attempts", {}), patch.object(reconcile, "history", []):
+            action = Mock(side_effect=reconcile.VoiceRecoveryError("VoiceOomKilled"))
+            reconcile.repair("voice", lambda: False, action, "ready")
+            reconcile.repair("voice", lambda: False, action, "ready")
+            action.assert_called_once()
+            self.assertEqual(reconcile.rows["voice"]["reason"], "VoiceOomKilled")
 
 
 
