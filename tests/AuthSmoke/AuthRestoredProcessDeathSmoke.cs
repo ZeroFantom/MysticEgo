@@ -111,6 +111,38 @@ internal static class AuthRestoredProcessDeathSmoke
             close.Parameters.AddWithValue("realm",Realm);close.Parameters.AddWithValue("window",before.Window);
             Require(await close.ExecuteScalarAsync(ct) is false,"generic close accepted after death");
         }
+        // The parent has observed exit and now holds the exact local writer fence.
+        // This is a disposable same-host evidence report, not production custody.
+        var nextHold=Guid.NewGuid();
+        var report=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"fixture-sigkill:{child.Id}:{before.Window:D}:{before.Generation}:137")));
+        await using(var role=admin.CreateCommand("CREATE ROLE fixture_measured_kill_retry LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO fixture_measured_kill_retry; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_measured_kill_retry"))
+            await role.ExecuteNonQueryAsync(ct);
+        await using(var reconcile=owner.CreateCommand("SELECT recovery_authority.reconcile_restored_admission(@realm,@handoff,@window,@generation,@failed,@next,@hold,@evidence)"))
+        {
+            reconcile.Parameters.AddWithValue("realm",Realm);reconcile.Parameters.AddWithValue("handoff",before.Handoff);
+            reconcile.Parameters.AddWithValue("window",before.Window);reconcile.Parameters.AddWithValue("generation",before.Generation);
+            reconcile.Parameters.AddWithValue("failed","fixture_measured_kill_new");reconcile.Parameters.AddWithValue("next","fixture_measured_kill_retry");
+            reconcile.Parameters.AddWithValue("hold",nextHold);reconcile.Parameters.AddWithValue("evidence",report);
+            Require(await reconcile.ExecuteScalarAsync(ct) is true,"owner reconciliation after SIGKILL failed");
+            Require(await reconcile.ExecuteScalarAsync(ct) is false,"post-death reconciliation replayed");
+        }
+        await using var retry=NpgsqlDataSource.Create(Login("fixture_measured_kill_retry"));
+        foreach(var source in new[]{failed,retry})
+        {
+            var nextGuard=new AuthRecoveryMutationGuard(source,Realm);
+            Require(!await nextGuard.OpenRuntimeWindowAsync(Guid.NewGuid(),ct),"runtime opened while replacement hold active");
+            Require(!await nextGuard.BeginAsync(Guid.NewGuid(),ct),"runtime mutation while replacement hold active");
+        }
+        await using(var cancel=owner.CreateCommand("SELECT recovery_authority.cancel_offline_hold(@realm,@hold)"))
+        {
+            cancel.Parameters.AddWithValue("realm",Realm);cancel.Parameters.AddWithValue("hold",nextHold);
+            Require(await cancel.ExecuteScalarAsync(ct) is false,"post-death hold cancelled");
+        }
+        denied=false;
+        try{await Api.Auth.Program.Main(["--Authorization:ConnectionString="+connection]);}
+        catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){denied=true;}
+        Require(denied,"ordinary Auth restarted after SIGKILL reconciliation");
         Console.WriteLine("Restored Auth SIGKILL smoke passed: real health-checked child killed, kernel fence released, exact durable admission survived, quarantine and ordinary window/close denial preserved.");
     }
 }
