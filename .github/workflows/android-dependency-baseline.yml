@@ -53,8 +53,13 @@ jobs:
           path: mobile/android/gradle/verification-metadata.xml
           if-no-files-found: error
           retention-days: 7
+  # Experiment only: pin the prior successful canonical proposal so a fresh
+  # canonical outage cannot skip the independent source and cache trials.
+  # This is not an approved baseline; the downloaded XML must match exactly.
   compare-mirror:
-    needs: propose-baseline
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -80,16 +85,19 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - name: Download canonical proposal from this run only
+      - name: Download exact prior unreviewed proposal from successful canonical job
         uses: actions/download-artifact@v4
         with:
           name: android-dependency-checksums-UNREVIEWED
+          run-id: 46825450813
+          repository: ZeroFantom/MysticEgo
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/canonical-proposal
       - name: Compare mirror using strict checksums (review only, no publication)
         working-directory: mobile/android
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-mirror-comparison
-          BASELINE_SHA256: ${{ needs.propose-baseline.outputs.metadata_sha256 }}
+          BASELINE_SHA256: '3f6dfaddf63c2e8e22955205376653e25f2ab56b425bbd9de17e23034ccfebdd'
           SOURCE: ${{ matrix.source }}
         run: |
           set -euo pipefail
@@ -128,7 +136,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   rehearse-read-only-cache:
-    needs: propose-baseline
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -151,12 +161,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: android-dependency-checksums-UNREVIEWED
+          run-id: 46825450813
+          repository: ZeroFantom/MysticEgo
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/canonical-proposal
       - name: Rehearse canonical cache staging (no cache publication)
         working-directory: mobile/android
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-rehearsal-seed
-          BASELINE_SHA256: ${{ needs.propose-baseline.outputs.metadata_sha256 }}
+          BASELINE_SHA256: '3f6dfaddf63c2e8e22955205376653e25f2ab56b425bbd9de17e23034ccfebdd'
         run: |
           set -euo pipefail
           test ! -e gradle/verification-metadata.xml
