@@ -17,6 +17,7 @@
     <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-activation-handoff.sql" LogicalName="MysticEgo.RecoveryAuthority.Handoff.Sql" />
     <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-activation-target.sql" LogicalName="MysticEgo.RecoveryAuthority.Target.Sql" />
     <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-exclusive-runtime.sql" LogicalName="MysticEgo.RecoveryAuthority.ExclusiveRuntime.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-runtime-login.sql" LogicalName="MysticEgo.RecoveryAuthority.RuntimeLogin.Sql" />
     <EmbeddedResource Include="../../ops/database/execution-authority.sql" LogicalName="MysticEgo.ExecutionAuthority.Sql" />
     <EmbeddedResource Include="../../ops/database/execution-authority-dispatch.sql" LogicalName="MysticEgo.ExecutionAuthority.Dispatch.Sql" />
     <EmbeddedResource Include="../../ops/database/execution-authority-bound.sql" LogicalName="MysticEgo.ExecutionAuthority.Bound.Sql" />
