@@ -1408,6 +1408,7 @@ internal static class AuthRecoveryAuthoritySmoke
         await AuthBackupEnvelopeSmoke.Run(new AuthBackupEnvelopeSmoke.Independent(writer,authority,consumer,
             new AuthRecoveryMutationGuard(mutator,"fenced-envelope-fixture"),
             async window=>{Require(await CloseWindow("fenced-envelope-fixture",window),"fenced fixture owner close failed");}));
+        await AuthActivationReviewSmoke.Run(store,cs,secret,writer,authority,consumer);
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
