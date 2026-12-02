@@ -12,6 +12,14 @@ pluginManagement {
         }
     }
     repositories {
+        if (providers.gradleProperty("mysticegoMavenMirror").orNull == "local-rehearsal") {
+            require(file("gradle/verification-metadata.xml").isFile)
+            val root = file(".mysticego-local-maven")
+            require(root.isDirectory) { "Verified local Maven rehearsal tree required" }
+            maven { url = root.toURI() }
+            check(size == 1) { "Local Maven rehearsal must not add network repositories" }
+            println("Local Maven rehearsal: file repository only")
+        } else {
         google()
         val central = when (mode) {
             null -> mavenCentral()
@@ -59,11 +67,20 @@ pluginManagement {
             }
             println("Fixed mirror plugin repositories: Google Maven and exact selected Central endpoint only")
         }
+        }
     }
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        if (providers.gradleProperty("mysticegoMavenMirror").orNull == "local-rehearsal") {
+            require(file("gradle/verification-metadata.xml").isFile)
+            val root = file(".mysticego-local-maven")
+            require(root.isDirectory) { "Verified local Maven rehearsal tree required" }
+            maven { url = root.toURI() }
+            check(size == 1) { "Local Maven rehearsal must not add network repositories" }
+            println("Local Maven rehearsal: file repository only")
+        } else {
         google()
         when (val mode = providers.gradleProperty("mysticegoMavenMirror").orNull) {
             null -> mavenCentral()
@@ -98,6 +115,7 @@ dependencyResolutionManagement {
                 "Unexpected dependency repository in fixed mirror mode"
             }
             println("Fixed mirror dependency repositories: Google Maven and exact selected Central endpoint only")
+        }
         }
     }
 }
