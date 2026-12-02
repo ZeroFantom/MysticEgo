@@ -141,9 +141,24 @@ jobs:
           done
           docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U mystic_test -d mysticego_recovery_authority_ci
           docker exec "$PG_CONTAINER" psql -At -U mystic_test -d mysticego_recovery_authority_ci -c 'SHOW ssl' | grep -Fx on
-          rm -f "$dir/ca.key" "$dir/wrong.key" "$dir/server.key" "$dir/server.csr"
+          # Separate leaf for the loopback HTTPS hosts. Install only the disposable
+          # root on this GitHub-hosted runner, so the real Agent uses default TLS.
+          openssl req -new -newkey rsa:2048 -nodes -subj '/CN=127.0.0.1' -keyout "$dir/https.key" -out "$dir/https.csr"
+          openssl x509 -req -in "$dir/https.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" -CAserial "$dir/ca.srl" -days 1 -extfile "$dir/server.ext" -out "$dir/https.crt"
+          sudo install -m 0644 "$dir/ca.crt" /usr/local/share/ca-certificates/mysticego-authority-fixture.crt
+          sudo update-ca-certificates
+          rm -f "$dir/ca.key" "$dir/wrong.key" "$dir/server.key" "$dir/server.csr" "$dir/https.csr"
       - name: Independent recovery authority CAS and freshness
         env:
           MYSTICEGO_RECOVERY_AUTHORITY_TEST_POSTGRES: Host=127.0.0.1;Port=55433;Database=mysticego_recovery_authority_ci;Username=mystic_test;Password=disposable-ci-only;SSL Mode=VerifyFull;Root Certificate=${{ runner.temp }}/authority-tls/ca.crt
           MYSTICEGO_RECOVERY_AUTHORITY_WRONG_CA: ${{ runner.temp }}/authority-tls/wrong.crt
+          MYSTICEGO_AUTHORITY_FIXTURE_HTTPS_CERT: ${{ runner.temp }}/authority-tls/https.crt
+          MYSTICEGO_AUTHORITY_FIXTURE_HTTPS_KEY: ${{ runner.temp }}/authority-tls/https.key
         run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release -- --authority-postgres
+      - name: Remove disposable HTTPS trust and key
+        if: always()
+        shell: bash
+        run: |
+          sudo rm -f /usr/local/share/ca-certificates/mysticego-authority-fixture.crt
+          sudo update-ca-certificates --fresh
+          rm -f "$RUNNER_TEMP/authority-tls/https.key"
