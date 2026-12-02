@@ -76,7 +76,16 @@ public sealed class AccessResolver : IAccessResolver
         if (_cache.TryGetValue(cacheKey, out UserAccessSnapshot? cached) && cached is not null)
             return cached;
 
-        var userRoles = await _db.UserRoles.AsNoTracking()
+        var snapshot = await ReadUserAccessAsync(_db, userId, ct);
+        _cache.Set(cacheKey, snapshot, TimeSpan.FromMinutes(_opt.UserPermissionCacheMinutes));
+        return snapshot;
+    }
+
+    /// <summary>Read current roles from the caller's Auth transaction without using the permission cache.</summary>
+    internal static async Task<UserAccessSnapshot> ReadUserAccessAsync(
+        AuthDbContext db, Guid userId, CancellationToken ct)
+    {
+        var userRoles = await db.UserRoles.AsNoTracking()
             .Where(ur => ur.UserId == userId)
             .Include(ur => ur.Role)
             .ThenInclude(r => r.RolePermissions)
@@ -111,13 +120,6 @@ public sealed class AccessResolver : IAccessResolver
 
         if (maxPriority == int.MinValue) maxPriority = 0;
 
-        var snapshot = new UserAccessSnapshot(
-            userId, hasBypass, maxPriority,
-            roles, permissionIds, toolIds);
-
-        _cache.Set(cacheKey, snapshot,
-            TimeSpan.FromMinutes(_opt.UserPermissionCacheMinutes));
-
-        return snapshot;
+        return new UserAccessSnapshot(userId, hasBypass, maxPriority, roles, permissionIds, toolIds);
     }
 }

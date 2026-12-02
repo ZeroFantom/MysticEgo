@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Models.Autorization.Data;
 using Models.Autorization.Domain.Entities;
+using Models.Autorization.Security;
 
 namespace Models.Autorization.Services;
 
@@ -24,7 +25,8 @@ public sealed class TelegramMiniSessions(AuthDbContext db,TimeProvider clock)
                         join u in db.Users.AsNoTracking() on i.UserId equals u.Id
                         where u.IsActive&&i.Provider=="telegram"&&i.Realm==realm&&i.Subject==verified.Subject
                         select i).SingleOrDefaultAsync(ct);
-        if(link is null||link.LinkedUtc>verified.Issued.UtcDateTime)return null;
+        if(link is null||link.LinkedUtc>verified.Issued.UtcDateTime||
+           await MfaSessionPolicy.HasFactorHistoryAsync(db,link.UserId,ct))return null;
         var utc=now.UtcDateTime;
         if(await db.TelegramMiniSessions.CountAsync(x=>x.UserId==link.UserId&&!x.Revoked&&x.ExpiresUtc>utc,ct)>=5)return null;
         var token=Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+','-').Replace('/','_');
@@ -43,6 +45,7 @@ public sealed class TelegramMiniSessions(AuthDbContext db,TimeProvider clock)
         var hash=Hash(token!);var now=clock.GetUtcNow().UtcDateTime;var ns="bot:"+realm.BotId;
         var account=await db.TelegramMiniSessions.AsNoTracking().Where(s=>s.BotId==realm.BotId&&s.TokenHash==hash&&
             !s.Revoked&&s.ExpiresUtc>now&&db.Users.Any(u=>u.Id==s.UserId&&u.IsActive)&&
+            !db.Set<AccountTotpFactor>().Any(f=>f.UserId==s.UserId)&&
             db.ExternalIdentities.Any(i=>i.Provider=="telegram"&&i.Realm==ns&&i.Subject==s.Subject&&
                 i.UserId==s.UserId&&i.LinkedUtc==s.LinkedUtc)).Select(s=>(Guid?)s.UserId).SingleOrDefaultAsync(ct);
         return account is Guid id?new(id):null;

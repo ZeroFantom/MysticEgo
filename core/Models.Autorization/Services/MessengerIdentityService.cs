@@ -66,6 +66,18 @@ public sealed class MessengerIdentityService(AuthDbContext db, TimeProvider cloc
         return await Intents.Confirm(account, session, code, displayed, ct);
     }
 
+    // Reuse the same provider/realm validation inside the model assembly.
+    // The guarded intent additionally reauthenticates under the account lock.
+    public Task<ExternalIdentityLinkResult> ConfirmGuardedAsync(Guid account,Guid session,MessengerRealm realm,
+        string code,ExternalIdentityKey displayed,string password,AuthRecoveryMutationGuard guard,Guid operation,
+        CancellationToken ct=default)
+    {
+        if(!realm.Valid||displayed.Provider!=realm.Provider||displayed.Realm!=realm.Realm||
+            !TelegramIdentityProof.PositiveId(displayed.Subject))
+            return Task.FromResult(ExternalIdentityLinkResult.Unavailable);
+        return Intents.ConfirmGuardedAsync(account,session,code,displayed,password,passwords,guard,operation,ct);
+    }
+
     /// <summary>Resolve on every inbound event and again before external delivery; do not cache grants.
     /// This is identity resolution, not authorization to use a character or contact an NPC.</summary>
     public Task<Guid?> Resolve(MessengerRealm realm, VerifiedMessengerSender sender, CancellationToken ct = default)

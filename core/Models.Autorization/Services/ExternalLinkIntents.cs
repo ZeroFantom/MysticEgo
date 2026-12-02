@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Models.Autorization.Data;
 using Models.Autorization.Domain.Entities;
+using Models.Autorization.Security;
 
 namespace Models.Autorization.Services;
 
@@ -74,18 +75,46 @@ public sealed class ExternalLinkIntents(AuthDbContext db, TimeProvider clock)
     /// Consume and persist in one serializable transaction. A failed/conflicting transaction
     /// must be reported as unavailable by the caller, never retried as another account.
     /// </summary>
-    public async Task<ExternalIdentityLinkResult> Confirm(Guid account, Guid session, string code,
+    public Task<ExternalIdentityLinkResult> Confirm(Guid account, Guid session, string code,
         ExternalIdentityKey displayed, CancellationToken ct = default)
+        =>ConfirmCore(account,session,code,displayed,null,null,Guid.Empty,ct);
+
+    public Task<ExternalIdentityLinkResult> ConfirmGuardedAsync(Guid account,Guid session,string code,
+        ExternalIdentityKey displayed,string password,IPasswordHasher hasher,AuthRecoveryMutationGuard guard,
+        Guid operation,CancellationToken ct=default)
+    {
+        AuthRecoveryMutationGuard.RequireClean(db);
+        if(operation==Guid.Empty||db.ChangeTracker.Entries().Any())throw new InvalidOperationException("Fresh link context required.");
+        return ConfirmCore(account,session,code,displayed,(password,hasher),guard,operation,ct);
+    }
+    private async Task<ExternalIdentityLinkResult> ConfirmCore(Guid account,Guid session,string code,
+        ExternalIdentityKey displayed,(string Password,IPasswordHasher Hasher)? proof,AuthRecoveryMutationGuard? guard,
+        Guid operation,CancellationToken ct)
     {
         var hash = Hash(code);
         if (hash is null || !displayed.Valid || account == Guid.Empty || session == Guid.Empty)
             return ExternalIdentityLinkResult.Unavailable;
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        var claimed = await Live(hash, Now)
-            .Where(i => i.UserId == account && i.SessionId == session && i.Provider == displayed.Provider &&
-                i.Realm == displayed.Realm && i.VerifiedSubject == displayed.Subject)
-            .ExecuteDeleteAsync(ct);
-        if (claimed != 1) return ExternalIdentityLinkResult.Unavailable;
+        var candidate=Live(hash,Now).Where(i=>i.UserId==account&&i.SessionId==session&&i.Provider==displayed.Provider&&
+            i.Realm==displayed.Realm&&i.VerifiedSubject==displayed.Subject);
+        if(guard is not null)
+        {
+            if(proof is not {} p||string.IsNullOrEmpty(p.Password)||p.Password.Length>512||
+                !await AccountLifecycleLock.AcquireAsync(db,account,ct))return ExternalIdentityLinkResult.Unavailable;
+            var now=Now;
+            var passwordHash=await MfaSessionPolicy.Assured(db,db.RefreshTokens.AsNoTracking())
+                .Where(x=>x.UserId==account&&x.SessionId==session&&x.ExpiresAt>now&&x.User!.IsActive)
+                .Select(x=>x.User!.PasswordHash).FirstOrDefaultAsync(ct);
+            if(passwordHash is null||!p.Hasher.Verify(p.Password,passwordHash)||!await candidate.AnyAsync(ct))
+                return ExternalIdentityLinkResult.Unavailable;
+            if(!await guard.BeginAsync(operation,ct))throw new InvalidOperationException("Recovery admission denied.");
+        }
+        var claimed=await candidate.ExecuteDeleteAsync(ct);
+        if(claimed!=1)
+        {
+            if(guard is not null)throw new InvalidOperationException("Link intent changed during admission.");
+            return ExternalIdentityLinkResult.Unavailable;
+        }
         var result = await new ExternalIdentityStore(db).RecordVerifiedLink(account, displayed, ct);
         if (result == ExternalIdentityLinkResult.Linked)
         {
@@ -98,7 +127,14 @@ public sealed class ExternalLinkIntents(AuthDbContext db, TimeProvider clock)
         }
         // An ordinary ownership conflict consumes the intent without linking. A database failure
         // rolls back the transaction, so neither consumption nor association is committed.
+        if(guard is not null)
+        {
+            guard.RecordCommittedMutation(db,operation,"external-link",0);
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
+        if(guard is not null&&!await guard.CompleteAsync(operation,ct))
+            throw new InvalidOperationException("External link confirmation unresolved.");
         return result;
     }
 

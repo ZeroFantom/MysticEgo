@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { UiAutomationService } from './service.mjs';
 import { ConsentLease } from './consent-lease.mjs';
+import { AccountBinding } from './account-binding.mjs';
 import { sessionPlatform } from './desktop-settings.mjs';
 
 if (sessionPlatform() === 'unsupported') throw new Error('MysticEgo Computer Use supports Windows and Linux X11 only. Sign in to an X11 desktop session.');
@@ -15,9 +16,10 @@ const config = JSON.parse(readFileSync(path, 'utf8'));
 if (!Array.isArray(config.origins) || !config.origins.every(x => {
   try { const u = new URL(x); return ['http:', 'https:'].includes(u.protocol) && u.origin === x; } catch { return false; }
 }) || !config.apps || typeof config.apps !== 'object' || Array.isArray(config.apps)) throw new Error('Invalid target configuration');
+if (process.argv.includes('--stdio') && config.authBinding) throw new Error('Auth binding requires interactive HTTP mode');
 if (process.argv.includes('--stdio')) { delete config.native; delete config.desktopSettings; } // Desktop settings require interactive HTTP consent.
 const service = new UiAutomationService(config);
-let http, mcp, localConsole;
+let http, mcp, localConsole, binding;
 if (process.argv.includes('--stdio')) {
   mcp = makeMcp(service);
   await mcp.connect(new StdioServerTransport());
@@ -46,6 +48,7 @@ if (process.argv.includes('--stdio')) {
     if (library !== 'LIBRARY') service.library = null;
   }
   service.lease = new ConsentLease(30 * 60 * 1000);
+  if(config.authBinding)binding=new AccountBinding(config.authBinding,service);
   console.log('UI control enabled for 30 minutes. Type status or stop, or press Ctrl+C. Supervise actions.');
   localConsole.on('line', line => {
     if (line.trim().toLowerCase() === 'stop') void stop();
@@ -56,13 +59,14 @@ if (process.argv.includes('--stdio')) {
   setTimeout(() => void stop(), 30 * 60 * 1000).unref();
   const app = express();
   app.use(express.json({ limit: '64kb' }));
-  mapController(app, service, token);
+  mapController(app, service, token,binding);
   http = app.listen(1247, '127.0.0.1');
 }
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
+  binding?.close();
   const cleanup = service.stop(); // revoke before waiting for transports
   http?.close();
   localConsole?.close();

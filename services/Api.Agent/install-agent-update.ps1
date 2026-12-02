@@ -21,7 +21,10 @@ function Is-Configuration([string]$relative) {
   return ($r.StartsWith('data/') -or $r.Contains('/data/') -or
           ($name.StartsWith('appsettings') -and $name.EndsWith('.json')) -or
           $name -eq 'credentials.json' -or $name.EndsWith('.pem') -or
-          $name.EndsWith('.db') -or $name.EndsWith('.sqlite'))
+          $name.EndsWith('.db') -or $name.EndsWith('.sqlite') -or
+          $name.EndsWith('.db-wal') -or $name.EndsWith('.db-shm') -or $name.EndsWith('.db-journal') -or
+          $name.EndsWith('.sqlite-wal') -or $name.EndsWith('.sqlite-shm') -or $name.EndsWith('.sqlite-journal') -or
+          $name -eq 'execution-ledger.enabled')
 }
 
 try {

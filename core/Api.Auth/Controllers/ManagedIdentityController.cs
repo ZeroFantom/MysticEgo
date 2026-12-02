@@ -35,6 +35,18 @@ public sealed class ManagedIdentityController : ControllerBase
     {
         if (!Admin && !(OrchestraPeer && req.Kind is "local" or "agent" or "audit")) return Forbid();
         if (req.Name is null || req.Name.Length is <1 or >160 || req.Kind is not ("agent" or "local" or "global" or "audit" or "orchestra")) return BadRequest(new {error="invalid_identity"});
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            if(!Admin||OrchestraPeer||!Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value,out var actor)||
+                !Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var session))return Forbid();
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var lifecycle=new Models.Autorization.Services.ManagedIdentityLifecycle(sp.GetRequiredService<AuthDbContext>(),guarded.Realm);
+                var result=await lifecycle.ProvisionGuardedAsync(actor,session,req.Name,req.Kind,DateTimeOffset.UtcNow,guard,operation,token);
+                Response.Headers.CacheControl="no-store";
+                return Ok(new {identityId=result.IdentityId,kind=result.Kind,secret=result.Secret,warning="Store this secret securely: it will never be returned again"});
+            },ct);
+        }
         var secret=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var device=new ManagedIdentity {Name=req.Name,Kind=req.Kind,SecretHash=BCrypt.Net.BCrypt.HashPassword(secret)};
         _db.ManagedIdentities.Add(device);
@@ -55,6 +67,17 @@ public sealed class ManagedIdentityController : ControllerBase
     public async Task<IActionResult> Revoke(Guid id,CancellationToken ct)
     {
         if(!Admin && !OrchestraPeer) return Forbid();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            if(!Admin||OrchestraPeer||!Guid.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value,out var actor)||
+                !Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var session))return Forbid();
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var lifecycle=new Models.Autorization.Services.ManagedIdentityLifecycle(sp.GetRequiredService<AuthDbContext>(),guarded.Realm);
+                return await lifecycle.RevokeGuardedAsync(actor,session,id,DateTimeOffset.UtcNow,guard,operation,token)?
+                    Ok(new {revoked=true}):NotFound();
+            },ct);
+        }
         var d=await _db.ManagedIdentities.FindAsync(new object[]{id},ct);
         if(d is null) return NotFound();
         if (!Admin && d.Kind is not ("local" or "agent" or "audit")) return Forbid();
@@ -66,15 +89,30 @@ public sealed class ManagedIdentityController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> Token(CredentialRequest req,CancellationToken ct)
     {
+        Response.Headers.CacheControl="no-store";
+        if(req.IdentityId==Guid.Empty||string.IsNullOrEmpty(req.Secret)||req.Secret.Length>512)
+            return Unauthorized(new {error="invalid_identity_credentials"});
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunCredentialAsync(async (sp,guard,operation,token)=>
+            {
+                var identity=await new Models.Autorization.Services.ManagedIdentityLifecycle(sp.GetRequiredService<AuthDbContext>(),guarded.Realm)
+                    .AuthenticateGuardedAsync(req.IdentityId,req.Secret,guard,operation,token);
+                return identity is null ? Unauthorized(new {error="invalid_identity_credentials"}) : Issue(identity.Id,identity.Kind);
+            },ct);
         var d=await _db.ManagedIdentities.FirstOrDefaultAsync(x=>x.Id==req.IdentityId,ct);
         // Даже при отсутствии идентичности проверяем хеш, чтобы уменьшить утечку информации по времени ответа.
         var known=d is not null && d.Enabled && !string.IsNullOrEmpty(req.Secret);
         var good=known && BCrypt.Net.BCrypt.Verify(req.Secret,d!.SecretHash);
         if(!good) return Unauthorized(new {error="invalid_identity_credentials"});
         d!.LastAuthenticatedUtc=DateTime.UtcNow;await _db.SaveChangesAsync(ct);
+        return Issue(d.Id,d.Kind);
+    }
+
+    private IActionResult Issue(Guid id,string kind)
+    {
         var expires=DateTime.UtcNow.AddMinutes(10);
-        var claims=new[]{new Claim(JwtRegisteredClaimNames.Sub,d.Id.ToString()),new Claim(ClaimTypes.NameIdentifier,d.Id.ToString()),new Claim(ClaimTypes.Role,d.Kind),new Claim("identity_kind",d.Kind),new Claim("token_use","device"),new Claim("identity_id",d.Id.ToString())};
+        var claims=new[]{new Claim(JwtRegisteredClaimNames.Sub,id.ToString()),new Claim(ClaimTypes.NameIdentifier,id.ToString()),new Claim(ClaimTypes.Role,kind),new Claim("identity_kind",kind),new Claim("token_use","device"),new Claim("identity_id",id.ToString())};
         var jwt=new JwtSecurityToken(_jwt.Issuer,_jwt.Audience,claims,DateTime.UtcNow,expires,Models.Autorization.Security.JwtSigningKeys.SigningKey(_jwt));
-        return Ok(new {accessToken=new JwtSecurityTokenHandler().WriteToken(jwt),expiresAt=expires,identityId=d.Id,kind=d.Kind});
+        return Ok(new {accessToken=new JwtSecurityTokenHandler().WriteToken(jwt),expiresAt=expires,identityId=id,kind});
     }
 }

@@ -8,6 +8,10 @@ import { DesktopSettingsService } from './desktop-settings.mjs';
 
 export class UiAutomationService {
   #active = null;
+  #lease = null;
+  #lifetime = new AbortController();
+  #openingOwner = null;
+  #leaseListener = () => { void this.stop().catch(() => {}); };
   #tail = Promise.resolve();
   #stopping = false;
   #stopPromise = null;
@@ -18,15 +22,26 @@ export class UiAutomationService {
   constructor(config, engines = { chromium, electron }) {
     this.config = config;
     this.engines = engines;
-    this.lease = null;
     this.native = new NativeWindowService(config.native);
     this.desktopSettings = new DesktopSettingsService(config.desktopSettings);
     this.library = config.scenarioDirectory ? new ScenarioLibrary(config.scenarioDirectory) : null;
   }
-  run(name, args) {
+  get lease() { return this.#lease; }
+  set lease(value) {
+    if (this.#lease || this.#stopping) throw new Error('Consent cannot be replaced in this executor');
+    if (!value) return;
+    this.#lease = value;
+    value.signal.addEventListener('abort', this.#leaseListener, {once:true});
+    if (value.signal.aborted) this.#leaseListener();
+  }
+  #assertLive(signal) {
+    this.lease?.assertActive();
+    if (this.#stopping || signal?.aborted) throw new Error('Executor stopped or operation cancelled');
+  }
+  run(name, args, requestSignal) {
     if (name === 'ui_session_status') return Promise.resolve({ active: Boolean(this.#active), recording: Boolean(this.#recording), replaying: Boolean(this.#replayAbort), libraryEnabled: Boolean(this.library), nativeEnabled: Boolean(this.config.native), stopping: this.#stopping, pending: this.#pending, consent: this.lease?.status() ?? null });
     if (this.#stopping) return Promise.reject(new Error('Executor stopped'));
-    try { this.lease?.assertActive(); } catch (err) { return Promise.reject(err); }
+    try { this.#assertLive(requestSignal); } catch (err) { return Promise.reject(err); }
     if (name === 'ui_replay_cancel') {
       if (!this.#active || this.#active.id !== args.sessionId) return Promise.reject(new Error('No matching active session'));
       const running = Boolean(this.#replayAbort);
@@ -35,10 +50,19 @@ export class UiAutomationService {
     }
     if (this.#pending >= 16) return Promise.reject(new Error('Executor queue full'));
     this.#pending++;
-    const job = this.#tail.then(() => {
-      if (this.#stopping) throw new Error('Executor stopped');
-      this.lease?.assertActive();
-      return this.#execute(name, args);
+    const signal = AbortSignal.any([this.#lifetime.signal, ...(requestSignal ? [requestSignal] : [])]);
+    const job = this.#tail.then(async () => {
+      this.#assertLive(signal);
+      // A disconnected transport must not keep an owned interactive browser alive.
+      // Abort the executor, not a future unrelated session; no remote re-authorization.
+      const cancelled = () => { void this.stop().catch(() => {}); };
+      signal.addEventListener('abort', cancelled, {once:true});
+      try {
+        this.#assertLive(signal);
+        const result = await this.#execute(name, args, signal);
+        this.#assertLive(signal);
+        return result;
+      } finally { signal.removeEventListener('abort', cancelled); }
     }).finally(() => { this.#pending--; });
     this.#tail = job.catch(() => {});
     return job;
@@ -46,19 +70,30 @@ export class UiAutomationService {
   stop() {
     if (this.#stopPromise) return this.#stopPromise;
     this.#stopping = true;
+    // Install the promise before firing any synchronous abort listeners.
+    let finish, fail;
+    this.#stopPromise = new Promise((resolve,reject) => { finish=resolve; fail=reject; });
+    this.#lifetime.abort();
     this.lease?.revoke();
     this.#replayAbort?.abort();
     this.native.close();
-    this.#stopPromise = (async () => {
-      await this.#tail;
+    const opening = this.#openingOwner;
+    this.#openingOwner = null;
+    const closeOpening = opening ? Promise.resolve().then(() => opening.close()) : Promise.resolve();
+    // Closing the owned browser now interrupts outstanding Playwright actions.
+    // Wait for cleanup afterwards; never assert that earlier side effects were undone.
+    const closeActive = this.#close();
+    void Promise.allSettled([closeOpening,closeActive,this.#tail]).then(results => {
       this.native.close();
-      await this.#close();
-    })();
+      const error = results.find((r,i) => i<2 && r.status==='rejected');
+      if (error) fail(new Error('Owned UI cleanup failed')); else finish();
+    });
     return this.#stopPromise;
   }
-  async #execute(name, a) {
+  async #execute(name, a, signal) {
+    this.#assertLive(signal);
     if (name.startsWith('desktop_')) return this.desktopSettings.call(name,a);
-    if (name.startsWith('native_')) return this.native.run(name, a);
+    if (name.startsWith('native_')) return this.native.run(name, a, signal);
     const session = this.#active;
     if (name === 'ui_library_list') {
       if (!this.library) throw new Error('Library disabled');
@@ -68,7 +103,7 @@ export class UiAutomationService {
     if (name === 'ui_library_load') {
       if (!this.library || !session || session.id !== a.sessionId) throw new Error('Library or session unavailable');
       const scenario = await this.library.load(a.libraryId);
-      return this.#execute('ui_scenario_import', { sessionId: a.sessionId, scenarioJson: JSON.stringify(scenario) });
+      return this.#execute('ui_scenario_import', { sessionId: a.sessionId, scenarioJson: JSON.stringify(scenario) }, signal);
     }
     if (['ui_record_start','ui_record_stop','ui_replay','ui_scenario_export','ui_scenario_import'].includes(name)) {
       if (!session || session.id !== a.sessionId) throw new Error('No matching active session');
@@ -105,13 +140,14 @@ export class UiAutomationService {
       if (!scenario || scenario.sessionId !== session.id) throw new Error('Unknown scenario for this session');
       const controller = new AbortController();
       this.#replayAbort = controller;
+      const replaySignal = AbortSignal.any([controller.signal,signal]);
       let completed = 0;
       try {
         for (const step of scenario.steps) {
-          await interruptibleDelay(step.delayMs, controller.signal);
+          await interruptibleDelay(step.delayMs, replaySignal);
           if (this.#stopping || controller.signal.aborted) throw new Error('Replay cancelled');
           this.lease?.assertActive();
-          await this.#dispatch(step.name, { ...step.args, sessionId: session.id });
+          await this.#dispatch(step.name, { ...step.args, sessionId: session.id }, signal);
           completed++;
           if (controller.signal.aborted) return { replayed: completed, cancelled: true };
         }
@@ -123,7 +159,8 @@ export class UiAutomationService {
         this.#replayAbort = null;
       }
     }
-    const result = await this.#dispatch(name, a);
+    const result = await this.#dispatch(name, a, signal);
+    this.#assertLive(signal);
     if (this.#recording && ['ui_click', 'ui_scroll', 'ui_assert_visible'].includes(name)) {
       const r = this.#recording;
       if (r.steps.length < 20) {
@@ -149,7 +186,8 @@ export class UiAutomationService {
       throw new Error('Navigation outside configured origins is denied');
     return url.href;
   }
-  async #dispatch(name, a) {
+  async #dispatch(name, a, signal) {
+    this.#assertLive(signal);
     if (name === 'ui_targets') return { panels: this.config.origins, desktop: Object.keys(this.config.apps) };
     if (name === 'ui_open') {
       if (this.#active) throw new Error('Close active session before opening a new one');
@@ -159,7 +197,10 @@ export class UiAutomationService {
         if (a.kind === 'web') {
           const url = this.#url(a.target);
           owner = await this.engines.chromium.launch({ headless: false, slowMo: 180, timeout: 15000 });
+          this.#openingOwner = owner;
+          this.#assertLive(signal);
           const context = await owner.newContext({ acceptDownloads: false });
+          this.#assertLive(signal);
           await context.route('**/*', route => {
             const request = route.request();
             if (request.isNavigationRequest()) {
@@ -167,20 +208,27 @@ export class UiAutomationService {
             }
             return route.continue();
           });
+          this.#assertLive(signal);
           page = await context.newPage();
+          this.#assertLive(signal);
           await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 });
         } else if (a.kind === 'desktop') {
           const app = Object.hasOwn(this.config.apps, a.target) ? this.config.apps[a.target] : null;
           if (!app || !isAbsolute(app.executablePath)) throw new Error('Unknown configured Electron application');
           owner = await this.engines.electron.launch({ executablePath: app.executablePath, args: app.args ?? [], timeout: 15000 });
+          this.#openingOwner = owner;
+          this.#assertLive(signal);
           page = await owner.firstWindow({ timeout: 15000 });
         } else throw new Error('Unknown target kind');
+        this.#assertLive(signal);
         page.setDefaultTimeout(8000);
         const id = randomUUID();
         this.#active = { id, owner, page, kind: a.kind, target: { kind: a.kind, id: a.kind === 'web' ? this.#url(a.target) : a.target } };
+        this.#openingOwner = null;
         return { sessionId: id, title: await page.title(), url: page.url() };
       } catch (err) {
         this.#active = null;
+        this.#openingOwner = null;
         if (owner) await owner.close().catch(() => {});
         throw err;
       }

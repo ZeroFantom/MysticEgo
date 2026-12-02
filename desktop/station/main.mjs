@@ -577,6 +577,11 @@ async function open(){
     if(documents.required)await shell.openExternal(documents[kind].url);
   });
   handle('portal',(value,lan)=>openPanel(address(value,lan===true)+'/audit-portal/'));
+  handle('account-security',async value=>{
+    const base=address(value,false);
+    if(new URL(base).protocol!=='https:')throw Error('Для безопасности аккаунта требуется HTTPS.');
+    await shell.openExternal(base+(isAgent?'/account-security':'/audit-portal/account-security'));
+  });
   handle('back',closePanel);
   handle('companion',async role=>{
     const node=(role||embeddedRole)==='audit'?(personalProfile?current(personalProfile):null):current();

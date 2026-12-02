@@ -52,7 +52,21 @@ builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Controllers.Stream
 builder.Services.AddSingleton(new MysticEgo.Api.Orchestra.Controllers.AuditCallRegistry(TimeProvider.System));
 builder.Services.AddSingleton<MysticEgo.Api.Orchestra.Controllers.StickerStore>();
 builder.Services.AddSingleton<ManagedNetwork>();
+builder.Services.AddHttpClient(MysticEgo.Distributed.LiveDeviceBoundary.ClientName,client=>client.Timeout=TimeSpan.FromSeconds(3))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+builder.Services.AddHttpClient("mysticego-live-workload",client=>client.Timeout=TimeSpan.FromSeconds(3))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
 builder.Services.AddSingleton<DevelopmentTeam>();
+if(builder.Configuration.GetValue<bool>("IdentityOperations:Enabled"))
+{
+    if(!builder.Environment.IsDevelopment()||!BrowserMfaPilot.IsLocalOrigin(builder.Configuration["BrowserSession:Origin"])||
+        !BrowserMfaPilot.IsLocalAuth(builder.Configuration["Node:AuthUrl"])||
+        !Guid.TryParse(builder.Configuration["DevelopmentTeam:OwnerId"],out var operationsOwner)||operationsOwner==Guid.Empty)
+        throw new InvalidOperationException("Identity operations requires explicit local Development owner");
+    builder.Services.AddHttpClient(IdentityOperationsClient.HttpClientName,c=>c.Timeout=TimeSpan.FromSeconds(5))
+        .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+    builder.Services.AddSingleton<IdentityOperationsClient>();
+}
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.MerchantAssignmentStore(sp.GetRequiredService<NodeState>().Data));
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.PaymentVaultStorage(sp.GetRequiredService<NodeState>().Data));
 builder.Services.AddSingleton(sp=>new MysticEgo.Api.Orchestra.Funding.PaymentOrderPersistence(sp.GetRequiredService<NodeState>().Data));
@@ -105,7 +119,10 @@ app.UsePanelSocialPreviews();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseNode(hub:false);
-app.MapHub<ClusterAgentHub>("/hub/agents").RequireAuthorization("orchestra-executor");
+// Direct Orchestra execution is legacy; strict parents must use the independently
+// admitted Global/Local chain. No alternate direct hub in scoped mode.
+if(!app.Configuration.GetValue<bool>("Managed:RequireScopedPeerAdmission"))
+    app.MapHub<ClusterAgentHub>("/hub/agents",o=>o.CloseOnAuthenticationExpiration=true).RequireAuthorization("orchestra-executor");
 // Высший уровень — строго для команды разработки. К обычным API другие роли не допускаются.
 app.Use(async (context,next)=>
 {

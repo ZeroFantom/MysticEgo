@@ -34,12 +34,188 @@ namespace Models.Autorization.Data
         public DbSet<Tool> Tools => Set<Tool>();
         public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
         public DbSet<UserRole> UserRoles => Set<UserRole>();
+        public DbSet<ConsumedRefreshToken> ConsumedRefreshTokens => Set<ConsumedRefreshToken>();
         public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
         public DbSet<ManagedIdentity> ManagedIdentities => Set<ManagedIdentity>();
 
         protected override void OnModelCreating(ModelBuilder mb)
         {
             base.OnModelCreating(mb);
+            mb.Entity<AuthRecoveryMutationReceipt>(e =>
+            {
+                e.ToTable("auth_recovery_mutation_receipts");
+                e.HasKey(x=>new{x.Realm,x.OperationId});
+                e.Property(x=>x.Realm).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.Kind).HasMaxLength(32).IsRequired();
+            });
+            mb.Entity<KycRecoveryDecision>(e =>
+            {
+                e.ToTable("kyc_recovery_decisions");
+                e.HasKey(x=>x.CaseId);
+                e.Property(x=>x.CaseId).ValueGeneratedNever();
+                e.HasIndex(x=>x.PreviousAttemptId).IsUnique();
+                e.HasIndex(x=>x.NewAttemptId).IsUnique();
+                e.HasIndex(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<PersonAgeEvidence>(e =>
+            {
+                e.ToTable("person_age_evidence");
+                e.HasKey(x=>new{x.PersonId,x.Threshold,x.PolicyRevision});
+                e.Property(x=>x.IssuerId).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.Version).IsConcurrencyToken();
+                e.HasOne<PersonAccountBinding>().WithMany().HasForeignKey(x=>x.PersonId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<KycIdentityDecision>(e =>
+            {
+                e.ToTable("kyc_identity_decisions");
+                e.HasKey(x=>x.AttemptId);
+                e.Property(x=>x.AttemptId).ValueGeneratedNever();
+                e.HasIndex(x=>x.ReviewCaseId).IsUnique();
+                e.HasIndex(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<KycWebhookReceipt>(e =>
+            {
+                e.ToTable("kyc_webhook_receipts");
+                e.HasKey(x=>new{x.ProviderId,x.EventId});
+                e.Property(x=>x.ProviderId).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.EventId).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.BodyDigest).HasMaxLength(64).IsRequired();
+                e.HasIndex(x=>x.AttemptId);
+            });
+            mb.Entity<IdentityWorkerHeartbeat>(e =>
+            {
+                e.ToTable("identity_worker_heartbeats");
+                e.HasKey(x=>x.InstanceId);
+                e.Property(x=>x.InstanceId).ValueGeneratedNever();
+                e.HasIndex(x=>x.SeenUtc);
+            });
+            mb.Entity<IdentityMetricHour>(e =>
+            {
+                e.ToTable("identity_metric_hours");
+                e.HasKey(x=>new{x.HourUtc,x.Outcome,x.ErrorCode,x.DurationBand});
+                e.Property(x=>x.Outcome).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.ErrorCode).HasMaxLength(32).IsRequired();
+                e.Property(x=>x.DurationBand).HasMaxLength(16).IsRequired();
+            });
+            mb.Entity<KycWebhookWork>(e =>
+            {
+                e.ToTable("kyc_webhook_work");
+                e.HasKey(x=>new{x.ProviderId,x.EventId});
+                e.Property(x=>x.ProviderId).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.EventId).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.State).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.LastErrorCode).HasMaxLength(32).IsRequired();
+                e.HasIndex(x=>new{x.ProviderId,x.State,x.NextAttemptUtc});
+                e.HasOne<KycWebhookReceipt>().WithMany().HasForeignKey(x=>new{x.ProviderId,x.EventId}).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<KycProviderEvidence>(e =>
+            {
+                e.ToTable("kyc_provider_evidence");
+                e.HasKey(x=>x.AttemptId);
+                e.Property(x=>x.AttemptId).ValueGeneratedNever();
+                e.Property(x=>x.ProviderId).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.ProviderReference).HasMaxLength(160).IsRequired();
+                e.Property(x=>x.Version).IsConcurrencyToken();
+                e.HasIndex(x=>new{x.ProviderId,x.ProviderReference}).IsUnique();
+                e.HasIndex(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<AccountKycState>(e =>
+            {
+                e.ToTable("account_kyc_states");
+                e.HasKey(x=>x.UserId);
+                e.Property(x=>x.UserId).ValueGeneratedNever();
+                e.Property(x=>x.State).HasMaxLength(24).IsRequired();
+                e.Property(x=>x.Revision).IsConcurrencyToken();
+                e.HasIndex(x=>x.AttemptId).IsUnique();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<PersonAccountBinding>(e =>
+            {
+                e.ToTable("person_account_bindings");
+                e.HasKey(x=>x.PersonId);
+                e.Property(x=>x.PersonId).ValueGeneratedNever();
+                e.HasIndex(x=>x.UserId).IsUnique();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Restrict);
+            });
+            mb.Entity<AccountPasskey>(e =>
+            {
+                e.ToTable("account_passkeys");e.HasKey(x=>x.CredentialHash);
+                e.Property(x=>x.CredentialHash).HasMaxLength(64);
+                e.Property(x=>x.Realm).HasMaxLength(128);
+                e.Property(x=>x.RpId).HasMaxLength(253);
+                e.Property(x=>x.CredentialId).HasMaxLength(2048);
+                e.Property(x=>x.PublicKey).HasMaxLength(4096);
+                e.HasIndex(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<PasskeyCeremony>(e =>
+            {
+                e.ToTable("passkey_ceremonies");e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.Id).IsUnique();
+                e.Property(x=>x.Realm).HasMaxLength(128);
+                e.Property(x=>x.Origin).HasMaxLength(512);
+                e.Property(x=>x.Purpose).HasMaxLength(16);
+                e.Property(x=>x.OptionsJson).HasMaxLength(65536);
+                e.Property(x=>x.CredentialFingerprint).HasMaxLength(64);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<MfaPasswordWindow>(e =>
+            {
+                e.ToTable("mfa_password_windows");
+                e.HasKey(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<MfaLifecycleWindow>(e =>
+            {
+                e.ToTable("mfa_lifecycle_windows");
+                e.HasKey(x=>x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<TotpEnrollment>(e =>
+            {
+                e.ToTable("totp_enrollments");
+                e.HasKey(x=>x.UserId);
+                e.Property(x=>x.Realm).HasMaxLength(256).IsRequired();
+                e.Property(x=>x.ProtectedSeed).HasMaxLength(2048).IsRequired();
+                e.Property(x=>x.CredentialFingerprint).HasMaxLength(64).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<MfaLoginChallenge>(e =>
+            {
+                e.ToTable("mfa_login_challenges");
+                e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.ChallengeHash).IsUnique();
+                e.Property(x=>x.ChallengeHash).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.CredentialFingerprint).HasMaxLength(64).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<AccountTotpFactor>(e =>
+            {
+                e.ToTable("account_totp_factors");
+                e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.FactorId).IsUnique();
+                e.Property(x=>x.ProtectedSeed).HasMaxLength(2048).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<WorkloadKeyState>(e =>
+            {
+                e.ToTable("workload_key_states");
+                e.HasKey(x=>x.IdentityId);
+                e.Property(x=>x.KeyId).HasMaxLength(43).IsRequired();
+                e.Property(x=>x.ClientCertificateSha256).HasMaxLength(43).HasDefaultValue("").IsRequired();
+                e.HasIndex(x=>x.KeyId).IsUnique();
+                e.HasOne<ManagedIdentity>().WithMany().HasForeignKey(x=>x.IdentityId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<WorkloadProofReceipt>(e =>
+            {
+                e.ToTable("workload_proof_receipts");
+                e.HasKey(x=>new{x.IdentityId,x.Nonce});
+                e.HasIndex(x=>x.ExpiresUtc);
+                e.HasOne<ManagedIdentity>().WithMany().HasForeignKey(x=>x.IdentityId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<ManagedIdentity>(e => { e.ToTable("managed_identities"); e.HasKey(x=>x.Id); e.Property(x=>x.Name).HasMaxLength(160).IsRequired(); e.Property(x=>x.Kind).HasMaxLength(16).IsRequired(); e.Property(x=>x.SecretHash).HasMaxLength(200).IsRequired(); e.HasIndex(x=>x.Kind); });
 
             mb.Entity<TelegramMiniSession>(e =>
@@ -237,6 +413,48 @@ namespace Models.Autorization.Data
                 e.HasIndex(x=>new{x.Target,x.ExpiresUtc});
                 e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
             });
+            mb.Entity<DarkIdentityMfaRecovery>(e =>
+            {
+                e.ToTable("dark_identity_mfa_recoveries");
+                e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.ChallengeId).IsUnique();
+                e.Property(x=>x.ProtectedSeed).HasMaxLength(2048).IsRequired();
+                e.Property(x=>x.CredentialFingerprint).HasMaxLength(64).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<DarkIdentityRootChallenge>(e =>
+            {
+                e.ToTable("dark_identity_root_challenges");
+                e.HasKey(x=>x.UserId);
+                e.HasIndex(x=>x.Id).IsUnique();
+                e.Property(x=>x.Realm).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.Kind).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.Fingerprint).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.OperationDigest).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.Nonce).HasMaxLength(64).IsRequired();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<DarkIdentityRootHistory>(e =>
+            {
+                e.ToTable("dark_identity_root_history");
+                e.HasKey(x=>x.Fingerprint);
+                e.Property(x=>x.Fingerprint).HasMaxLength(64);
+                e.Property(x=>x.Kind).HasMaxLength(16).IsRequired();
+                e.HasIndex(x=>new{x.ProvisioningId,x.Kind}).IsUnique();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<DarkIdentityRootKey>(e =>
+            {
+                e.ToTable("dark_identity_root_keys");
+                e.HasKey(x=>new{x.UserId,x.Kind});
+                e.Property(x=>x.Kind).HasMaxLength(16).IsRequired();
+                e.Property(x=>x.Realm).HasMaxLength(128).IsRequired();
+                e.Property(x=>x.Fingerprint).HasMaxLength(64).IsRequired();
+                e.Property(x=>x.PublicKey).HasMaxLength(256).IsRequired();
+                e.HasIndex(x=>x.Fingerprint).IsUnique();
+                e.HasIndex(x=>new{x.ProvisioningId,x.Kind}).IsUnique();
+                e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<DarkIdentityKey>(e =>
             {
                 e.ToTable("dark_identity_keys");e.HasKey(x=>x.Id);
@@ -282,6 +500,11 @@ namespace Models.Autorization.Data
                 e.Property(x=>x.Os).HasMaxLength(40).IsRequired();
                 e.HasIndex(x=>x.UserId);
                 e.HasOne<User>().WithMany().HasForeignKey(x=>x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            mb.Entity<AccountDeviceGrantHistory>(e =>
+            {
+                e.ToTable("account_device_grant_history"); e.HasKey(x=>x.GrantId);
+                e.Property(x=>x.GrantId).ValueGeneratedNever();
             });
             mb.Entity<AccountDeviceGrant>(e =>
             {
@@ -363,6 +586,15 @@ namespace Models.Autorization.Data
                 e.HasIndex(x => x.RoleId);
             });
 
+            mb.Entity<ConsumedRefreshToken>(e =>
+            {
+                e.ToTable("consumed_refresh_tokens");
+                e.HasKey(x => x.TokenHash);
+                e.Property(x => x.TokenHash).HasMaxLength(64);
+                e.HasIndex(x => x.ExpiresUtc);
+                e.HasIndex(x => x.UserId);
+                e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             mb.Entity<RefreshToken>(e =>
             {
                 e.ToTable("refresh_tokens");

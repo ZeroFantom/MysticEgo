@@ -12,11 +12,31 @@ using Microsoft.Extensions.DependencyInjection;
 namespace MysticEgo.Distributed;
 
 // Explicitly local bridge. No device tokens, cluster forwarding or caller-provided upstream.
-public sealed class UiAutomationBridge(IConfiguration configuration, IHttpClientFactory clients)
+public sealed class UiAutomationBridge(IConfiguration configuration, IHttpClientFactory clients, IHttpContextAccessor? contextAccessor=null)
 {
     public bool IsEnabled => configuration.GetValue<bool>("UiAutomation:Enabled");
     public string? Owner => configuration["UiAutomation:Owner"] ??
         Environment.GetEnvironmentVariable("MYSTICEGO_AGENT_OWNER_USER");
+
+    private bool Bound => configuration.GetValue<bool>("UiAutomation:RequireAuthBinding");
+    private bool Prepare(HttpRequestMessage request,HttpContext? context)
+    {
+        if(!Bound)return true;
+        if(!configuration.GetValue<bool>("Node:RequireLiveAccountSession")||context is null||
+            LiveAccountBoundary.Decide(context.User,true,false)!=LiveAccountBoundary.Decision.Validate||
+            context.Connection.RemoteIpAddress is not { } address||!IPAddress.IsLoopback(address)||
+            context.Request.Headers.Keys.Any(k=>k.Equals("Origin",StringComparison.OrdinalIgnoreCase)||
+                k.Equals("Forwarded",StringComparison.OrdinalIgnoreCase)||k.StartsWith("X-Forwarded-",StringComparison.OrdinalIgnoreCase)||
+                k.StartsWith("X-Original-",StringComparison.OrdinalIgnoreCase)))return false;
+        var authorization=context.Request.Headers.Authorization;
+        if(authorization.Count!=1||authorization[0] is not { Length: >0 and <=16384 } bearer||
+            !AuthenticationHeaderValue.TryParse(bearer,out var header)||!header.Scheme.Equals("Bearer",StringComparison.OrdinalIgnoreCase)||
+            string.IsNullOrEmpty(header.Parameter)||header.Parameter.Any(c=>!(char.IsAsciiLetterOrDigit(c)||c is '-' or '_' or '.')))return false;
+        // Never forward caller-supplied binding headers. Only the authenticated account bearer on loopback.
+        request.Headers.TryAddWithoutValidation("X-Mystic-Account-Bearer","Bearer "+header.Parameter);
+        return true;
+    }
+    private Uri Local(string path)=>new("http://127.0.0.1:1247/"+(Bound?"auth-bound/":"")+path);
 
     private string? Token => configuration["UiAutomation:LocalToken"] ??
         Environment.GetEnvironmentVariable("MYSTICEGO_UI_TOKEN");
@@ -57,12 +77,14 @@ public sealed class UiAutomationBridge(IConfiguration configuration, IHttpClient
     {
         var token = Token;
         if (!IsEnabled || string.IsNullOrWhiteSpace(token) || token.Length < 32) return null;
-        using var request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:1247/" + path);
+        using var request = new HttpRequestMessage(HttpMethod.Post, Local(path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");
+        if(!Prepare(request,contextAccessor?.HttpContext))return null;
         request.Content = JsonContent.Create(body);
-        return await clients.CreateClient("mysticego-local-ui").SendAsync(request, ct);
+        using var client=clients.CreateClient("mysticego-local-ui");
+        return await client.SendAsync(request, ct);
     }
 
     public async Task ForwardAsync(HttpContext context, string path, CancellationToken cancellation)
@@ -72,17 +94,19 @@ public sealed class UiAutomationBridge(IConfiguration configuration, IHttpClient
         if (string.IsNullOrWhiteSpace(token) || token.Length < 32)
         { context.Response.StatusCode = 503; return; }
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:1247/" + path);
+        using var request = new HttpRequestMessage(HttpMethod.Post, Local(path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");
         if (context.Request.Headers.TryGetValue("MCP-Protocol-Version", out var version))
             request.Headers.TryAddWithoutValidation("MCP-Protocol-Version", version.ToString());
+        if(!Prepare(request,context)){context.Response.StatusCode=403;return;}
         request.Content = new StreamContent(context.Request.Body);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         try
         {
-            using var response = await clients.CreateClient("mysticego-local-ui").SendAsync(
+            using var client=clients.CreateClient("mysticego-local-ui");
+            using var response = await client.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, cancellation);
             context.Response.StatusCode = (int)response.StatusCode;
             if (response.Content.Headers.ContentType is { } contentType)
@@ -97,7 +121,7 @@ public sealed class UiAutomationBridge(IConfiguration configuration, IHttpClient
     }
 }
 
-[ApiController, Authorize]
+[ApiController, Authorize, RequireCurrentAccount]
 [Route("api/v1/managed/ui-automation")]
 public sealed class UiAutomationController(NodeOptions node, UiAutomationBridge bridge, IAssistantAccessPolicy assistant) : ControllerBase
 {
@@ -148,6 +172,7 @@ public static class UiAutomationRegistration
 {
     public static IServiceCollection AddUiAutomationBridge(this IServiceCollection services)
     {
+        services.AddHttpContextAccessor();
         services.AddSingleton<UiAutomationBridge>();
         services.AddHttpClient("mysticego-local-ui", client => client.Timeout = TimeSpan.FromSeconds(120))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler

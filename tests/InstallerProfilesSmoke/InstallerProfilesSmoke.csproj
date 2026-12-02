@@ -7,6 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../tools/MysticEgo.Installer/InstallerProfiles.cs" Link="InstallerProfiles.cs"/>
+    <Compile Include="../../tools/MysticEgo.Installer/AcceptanceLab.cs" Link="AcceptanceLab.cs"/>
+    <Compile Include="../../tools/MysticEgo.Installer/LocalModelAcceptance.cs" Link="LocalModelAcceptance.cs"/>
+    <Compile Include="../../shared/LocalModels.cs" Link="LocalModels.cs"/>
+    <Compile Include="../../shared/LocalModelChat.cs" Link="LocalModelChat.cs"/>
     <EmbeddedResource Include="../../tools/MysticEgo.Installer/TestAssets/*.pem"/>
   </ItemGroup>
 </Project>

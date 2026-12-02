@@ -293,6 +293,14 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         if (actor is null) return Unauthorized();
         if (input.Provider != provider || input.Realm != Realm(config))
             return Conflict();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await new ExternalLinkIntents(sp.GetRequiredService<AuthDbContext>(),TimeProvider.System)
+                    .ConfirmGuardedAsync(actor.Value.User,actor.Value.Session,input.LinkCode,
+                        new(input.Provider,input.Realm,input.Subject),input.Password,sp.GetRequiredService<IPasswordHasher>(),guard,operation,token);
+                return result==ExternalIdentityLinkResult.Unavailable?Conflict():NoContent();
+            },ct);
         var result = await links.Confirm(actor.Value.User, actor.Value.Session, input.LinkCode,
             new(input.Provider, input.Realm, input.Subject), ct);
         return result == ExternalIdentityLinkResult.Unavailable ? Conflict() : NoContent();
@@ -336,6 +344,16 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         if(!ManagementOrigin())return StatusCode(403);
         var actor=await Account(ct);
         if(actor is null)return Unauthorized();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+        {
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await new MessengerIdentityService(sp.GetRequiredService<AuthDbContext>(),TimeProvider.System,sp.GetRequiredService<IPasswordHasher>())
+                    .ConfirmGuardedAsync(actor.Value.User,actor.Value.Session,config.Value.Realm,input.LinkCode,
+                        new(input.Provider,input.Realm,input.Subject),input.Password,guard,operation,token);
+                return result==ExternalIdentityLinkResult.Unavailable?Conflict():NoContent();
+            },ct);
+        }
         var result=await new MessengerIdentityService(db,TimeProvider.System,passwords)
             .Confirm(actor.Value.User,actor.Value.Session,config.Value.Realm,input.LinkCode,
                 new(input.Provider,input.Realm,input.Subject),input.Password,ct);
@@ -349,9 +367,24 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         if (!ManagementOrigin()) return StatusCode(403);
         var actor = await Account(ct);
         if (actor is null) return Unauthorized();
+        if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var result=await new ExternalIdentityRevocation(sp.GetRequiredService<AuthDbContext>(),sp.GetRequiredService<IPasswordHasher>(),TimeProvider.System)
+                    .UnlinkGuardedAsync(actor.Value.User,actor.Value.Session,new(input.Provider,input.Realm,input.Subject),input.Password,guard,operation,token);
+                if(result is null)return Conflict();
+                ClearLinkCookies();
+                return Ok(new {reauthenticate=true,revokedSessions=result.RevokedSessions});
+            },ct);
         var result = await new ExternalIdentityRevocation(db, passwords, TimeProvider.System).Unlink(
             actor.Value.User, actor.Value.Session, new(input.Provider, input.Realm, input.Subject), input.Password, ct);
         if (result is null) return Conflict();
+        ClearLinkCookies();
+        return Ok(new { reauthenticate = true, revokedSessions = result.RevokedSessions });
+    }
+
+    private void ClearLinkCookies()
+    {
         Response.Cookies.Delete(Cookie, CookieSettings());
         Response.Cookies.Delete(LinkCookie("vk"), CookieSettings());
         Response.Cookies.Delete(LinkCookie("google"), CookieSettings());
@@ -359,7 +392,6 @@ public sealed class ExternalAccountsController(AuthDbContext db, IPasswordHasher
         Response.Cookies.Delete(LinkCookie("twitch"), CookieSettings());
         Response.Cookies.Delete(LinkCookie("youtube"), CookieSettings());
         Response.Cookies.Delete(LinkCookie("discord"), CookieSettings());
-        return Ok(new { reauthenticate = true, revokedSessions = result.RevokedSessions });
     }
 
     [HttpGet("audit")]

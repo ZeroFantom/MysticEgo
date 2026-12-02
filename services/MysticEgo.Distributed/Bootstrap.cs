@@ -2,6 +2,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Models.Autorization.Security;
 using Models.Commands.Mcp;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Models.Commands.SignalR.Hub;
@@ -22,6 +26,9 @@ public static class Bootstrap
         builder.Services.AddSingleton<CommandCatalog>();
         builder.Services.AddSingleton<ApiMethodCatalog>();
         builder.Services.AddCommandMcpServer();
+        if(builder.Configuration.GetValue<bool>("UiAutomation:RequireAuthBinding")&&
+            !builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
+            throw new InvalidOperationException("Auth-bound UI requires live account validation.");
         builder.Services.AddUiAutomationBridge();
         builder.Services.AddSingleton<AvatarHandoffQueue>();
         builder.Services.AddLocalAssistant();
@@ -31,16 +38,73 @@ public static class Bootstrap
         builder.Services.AddSetup();
         builder.Services.AddControllers().AddApplicationPart(typeof(NodeController).Assembly);
         builder.Services.AddHttpClient();
+        builder.Services.AddHttpClient("mysticego-browser-mfa-pilot",c=>{c.Timeout=TimeSpan.FromSeconds(15);c.MaxResponseContentBufferSize=65536;})
+            .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+        if(builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
+        {
+            _=LiveAccountSession.Endpoint(opt.AuthUrl);
+            builder.Services.AddHttpClient("mysticego-live-session",client=>client.Timeout=TimeSpan.FromSeconds(3))
+                .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+        }
+        if(builder.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation"))
+        {
+            _=LiveAccountSession.Endpoint(opt.AuthUrl);
+            builder.Services.AddHttpClient(LiveDeviceBoundary.ClientName,client=>client.Timeout=TimeSpan.FromSeconds(3))
+                .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
+        }
         builder.Services.AddHttpClient("mysticego-logged-api", client => client.Timeout = TimeSpan.FromSeconds(140))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
         builder.Services.AddOptionalServices();
-        builder.Services.AddSingleton<IdentityTokenSource>();
+        IdentityTokenSource.Register(builder.Services);
+        if(opt.RequireExecutionAuthority||opt.RequireFreshPeerAdmission)_=IdentityTokenSource.Endpoint(opt);
+        if(builder.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation")&&
+            kind is NodeKind.Global or NodeKind.Local &&
+            (!opt.Managed||!builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission")))
+            throw new InvalidOperationException("Live device validation on managed peer hosts requires scoped connection admission.");
+        if(opt.RequireFreshPeerAdmission&&(!opt.Managed||!builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission")))
+            throw new InvalidOperationException("Fresh peer admission requires managed scoped peer mode.");
+        ScopedPeerAdmissionClient.Register(builder.Services,builder.Configuration);
+        if(builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission"))
+            builder.Services.AddSingleton<IExecutionAdmission,ScopedExecutionAdmission>();
         builder.Services.AddSingleton<PeerAdmission>();
-        builder.Services.AddSignalR().AddJsonProtocol(p=>p.PayloadSerializerOptions=Models.Commands.SignalR.ContractsJsonOptions.Create());
+        var signalr=builder.Services.AddSignalR().AddJsonProtocol(p=>p.PayloadSerializerOptions=Models.Commands.SignalR.ContractsJsonOptions.Create());
+        if(builder.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission"))
+        {
+            builder.Services.AddSingleton<ScopedPeerHubFilter>();
+            signalr.AddHubOptions<ClusterAgentHub>(o=>o.AddFilter<ScopedPeerHubFilter>());
+        }
         
+        if(opt.RequireExecutionAuthority)
+        {
+            _=LiveAccountSession.Endpoint(opt.AuthUrl);
+            if(!opt.Managed)throw new InvalidOperationException("Execution authority requires managed identity.");
+            if(kind==NodeKind.Agent)
+            {
+                if(!opt.RequireDurableExecutionLedger||!string.IsNullOrEmpty(opt.ExecutionAuthorityConnectionFile))
+                    throw new InvalidOperationException("Agent execution authority requires local ledger and no database credentials.");
+                // The Orchestra direct execution route is not yet a strict issuer.
+                // Strict agents use only explicitly configured Global/Local HTTPS hubs.
+                foreach(var url in new[]{opt.LocalUrl,opt.GlobalUrl}.Where(x=>!string.IsNullOrWhiteSpace(x)))
+                    _=LiveAccountSession.Endpoint(url!);
+                if(string.IsNullOrWhiteSpace(opt.LocalUrl)&&string.IsNullOrWhiteSpace(opt.GlobalUrl))
+                    throw new InvalidOperationException("Execution authority requires a managed HTTPS parent.");
+            }
+            else if(kind is NodeKind.Global or NodeKind.Local)
+            {
+                if(!opt.RequireFreshPeerAdmission||!builder.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation")||
+                    !builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession")||
+                    string.IsNullOrWhiteSpace(opt.ExecutionAuthorityConnectionFile))
+                    throw new InvalidOperationException("Execution authority host requires strict live account/device/peer admission and independent connection file.");
+                builder.Services.AddSingleton(sp=>new ExecutionAuthorityHost(opt.ExecutionAuthorityConnectionFile!));
+                builder.Services.AddSingleton<IExecutionDispatchGate>(sp=>sp.GetRequiredService<ExecutionAuthorityHost>());
+                builder.Services.AddSingleton<IExecutionConsumeStore>(sp=>sp.GetRequiredService<ExecutionAuthorityHost>());
+            }
+            else throw new InvalidOperationException("Execution authority is only supported on managed Agent/Global/Local hosts.");
+        }
         builder.Services.AddCommandServerCore().AddExecutionDispatcherFor<ClusterAgentHub>();
         builder.Services.AddTrafficProtection(builder.Configuration);
         NodeSecurity.AddSecurity(builder,opt);
+        NodeJwtTrust.Configure(builder.Services,builder.Configuration);
         builder.Services.AddCors(cors=>cors.AddPolicy("ui",p=>
         {
             var origins=builder.Configuration.GetSection("AllowedOrigins").Get<string[]>()??Array.Empty<string>();
@@ -65,8 +129,16 @@ public static class Bootstrap
                 new Microsoft.Extensions.FileProviders.PhysicalFileProvider(bundle), ContentTypeProvider = types });
         }
         app.UseRouting();
-        app.UseCors("ui");app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();
+        app.UseCors("ui");app.UseRateLimiter();app.UseAuthentication();
         var node = app.Services.GetRequiredService<NodeOptions>();
+        if(app.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
+        {
+            var endpoint=LiveAccountSession.Endpoint(node.AuthUrl);
+            app.UseLiveAccountBoundary(endpoint);
+        }
+        app.UseAuthorization();
+        if(app.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation"))
+            app.UseLiveDeviceBoundary(node.AuthUrl);
         // Validate the selected database before reporting service readiness.
         _ = app.Services.GetRequiredService<NodeState>();
         app.UseCentralConnection(node);
@@ -74,6 +146,11 @@ public static class Bootstrap
         app.MapBrowserSessions(node);
         app.MapGet("/api/v1/public/runtime", () => new { authUrl = node.BrowserAuthUrl ?? node.AuthUrl, nodeId = node.NodeId })
             .AllowAnonymous();
-        if(hub)app.MapHub<ClusterAgentHub>("/hub/agents").RequireAuthorization("device-agent");
+        if(hub)app.MapHub<ClusterAgentHub>("/hub/agents",options=>
+        {
+            // Existing device connections cannot survive token expiry in scoped mode.
+            options.CloseOnAuthenticationExpiration=app.Configuration.GetValue<bool>("Node:UseScopedPeerAdmission")||
+                app.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation");
+        }).RequireAuthorization("device-agent");
     }
 }

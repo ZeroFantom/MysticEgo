@@ -28,6 +28,7 @@ async function run(action){
   finally{busy=false;$('connect').querySelector('button').disabled=false;await refresh()}
 }
 $('connect').elements.global.oninput=()=>{dirty=true};
+$('account-security').onclick=()=>void run(()=>api['account-security']($('connect').elements.global.value));
 $('connect').onsubmit=event=>{
   event.preventDefault();
   void run(async()=>{

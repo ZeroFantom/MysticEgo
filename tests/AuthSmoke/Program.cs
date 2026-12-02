@@ -8,10 +8,32 @@ using Models.Autorization.Security;
 
 if(args.Length!=0)
 {
-    if(args.Length!=1||args[0]!="--recovery-postgres")throw new ArgumentException("Unknown AuthSmoke mode");
+    if(args.Length==2&&args[0] is ("--local-fence-probe" or "--local-fence-hold" or "--local-fence-startup"))
+    {await AuthLocalWriterFenceSmoke.Probe(args[0],args[1]);return;}
+    if(args.Length!=1)throw new ArgumentException("Unknown AuthSmoke mode");
+    if(args[0]=="--restored-process-death-child"){await AuthRestoredProcessDeathSmoke.Child();return;}
+    if(args[0]=="--local-fence"){await AuthLocalWriterFenceSmoke.Run();return;}
+    if(args[0]=="--migration-postgres"){await AuthMigrationRehearsalSmoke.Run();return;}
+    if(args[0]=="--authority-postgres"){await AuthRecoveryAuthoritySmoke.Run();return;}
+    if(args[0]!="--recovery-postgres")throw new ArgumentException("Unknown AuthSmoke mode");
     await RecoveryPostgresSmoke.Run();
     return;
 }
+
+await AuthLocalWriterFenceSmoke.Run();
+await AuthMigrationPreflightSmoke.Run();
+await AuthPrivateSnapshotSmoke.Run();
+await AuthBackupEnvelopeSmoke.Run();
+await RefreshReplaySmoke.Run();
+JwtKeyRingSmoke.Run();
+SignedPublicTrustSmoke.Run();
+await WorkloadTrustSmoke.Run();
+await TotpSmoke.Run();
+AuthKeyRingSmoke.Run();
+await MfaHttpSmoke.Run();
+await DarkIdentityRootSmoke.Run();
+await PasskeySmoke.Run();
+await PersonAccountBindingSmoke.Run();
 
 // Minimal runnable signing/verification regression smoke test; independent of Auth HTTP server.
 var dir=Path.Combine(Path.GetTempPath(),"mysticego-test-"+Guid.NewGuid().ToString("N"));
@@ -32,6 +54,13 @@ try
     if(verified?.Identity?.IsAuthenticated!=true || !verified.HasClaim("permission","node.command"))throw new Exception("JWT RSA access token validation failed");
     if(verified?.FindFirst("mystic_session")?.Value!=sid.ToString("D"))throw new Exception("Missing stable session claim");
     if(expires<=DateTime.UtcNow)throw new Exception("JWT has an invalid expiry");
+    var verifyOnly=new JwtTokenService(new JwtOptions{Issuer=options.Issuer,Audience=options.Audience,PublicKeyPath=options.PublicKeyPath});
+    if(verifyOnly.ValidateToken(jwt)?.FindFirst("mystic_session")?.Value!=sid.ToString("D"))
+        throw new Exception("Separate verifier requires private key");
+    var wrongAudience=new JwtTokenService(new JwtOptions{Issuer=options.Issuer,Audience="different-service",PublicKeyPath=options.PublicKeyPath});
+    var wrongIssuer=new JwtTokenService(new JwtOptions{Issuer="different-realm",Audience=options.Audience,PublicKeyPath=options.PublicKeyPath});
+    if(wrongAudience.ValidateToken(jwt)!=null||wrongIssuer.ValidateToken(jwt)!=null)
+        throw new Exception("JWT issuer/audience isolation failed");
     var deviceSecret=Convert.ToHexString(RandomNumberGenerator.GetBytes(40));
     var hash=BCrypt.Net.BCrypt.HashPassword(deviceSecret);
     if(!BCrypt.Net.BCrypt.Verify(deviceSecret,hash) || BCrypt.Net.BCrypt.Verify("invalid",hash))throw new Exception("Device secret hashing failed");

@@ -11,7 +11,7 @@ namespace Models.Commands.Mcp
         ///   • ICapabilityStore      — обычно из AddCommandServerCore
         ///   • IExecutionDispatcher  — обычно из AddExecutionDispatcherFor
         ///
-        /// После регистрации вызови app.MapMcpEndpoints() — откроет /mcp.
+        /// Регистрация не открывает HTTP-маршруты. Используй авторизованный типизированный контроллер с allowlist.
         /// </summary>
         public static IServiceCollection AddCommandMcpServer(this IServiceCollection services)
         {
