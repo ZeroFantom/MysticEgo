@@ -1,5 +1,7 @@
 import unittest
-from gradle_retry import build, retryable
+from gradle_retry import build, retryable, verified_metadata
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 CAUSE = ("Could not GET 'https://repo.maven.apache.org/maven2/a/b/1/b-1.pom'. "
          "Received status code 429 from server: Too Many Requests")
@@ -62,6 +64,57 @@ class RetryTests(unittest.TestCase):
 
     def test_retry_followed_by_actual_failure(self):
         self.assertEqual(self.simulate([(1, LOG), (2, "Compilation failed")]), (2, 2, [15]))
+
+
+class VerifiedMirrorTests(unittest.TestCase):
+    def test_metadata(self):
+        data = """<verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
+          <configuration><verify-metadata>true</verify-metadata><verify-signatures>false</verify-signatures></configuration>
+          <components><component group="fixture" name="library" version="1">
+          <artifact name="library-1.jar"><sha256 value="CHECKSUM"/></artifact>
+          </component></components></verification-metadata>""".replace("CHECKSUM", "a" * 64)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "verification-metadata.xml"
+            self.assertFalse(verified_metadata(path))
+            path.write_text(data)
+            self.assertTrue(verified_metadata(path))
+            for invalid in [data.replace("true", "false"),
+                            data.replace("</configuration>", "<trusted-artifacts/></configuration>"),
+                            data.replace("a" * 64, "bad"),
+                            data.replace("</artifact>", '<sha256 value="' + "b" * 64 + '"/></artifact>'),
+                            data.replace("<components>", "<components><component/>")]:
+                path.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    verified_metadata(path)
+
+    def test_strict_mirror_only_after_rate_limit(self):
+        tasks = [":app:testDebugUnitTest", ":app:assembleRelease"]
+        strict = ["--dependency-verification", "strict", *tasks]
+        calls = []
+        outcomes = iter([(1, LOG), (0, "")])
+        def run(args):
+            calls.append(args)
+            return next(outcomes)
+        self.assertEqual(build(tasks, run=run, verified=True), 0)
+        self.assertEqual(calls, [strict, ["-PmysticegoMavenMirror=google", *strict]])
+
+    def test_mirror_failure_is_terminal(self):
+        calls = []
+        def run(args):
+            calls.append(args)
+            return 1, LOG
+        self.assertEqual(build([":app:assembleRelease"], run=run, verified=True), 1)
+        self.assertEqual(len(calls), 2)
+        with self.assertRaises(ValueError):
+            build(["--dependency-verification=off"], run=run, verified=True)
+
+    def test_actual_failure_does_not_switch(self):
+        calls = []
+        def run(args):
+            calls.append(args)
+            return 2, "Dependency verification failed"
+        self.assertEqual(build([":app:assembleRelease"], run=run, verified=True), 2)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":
