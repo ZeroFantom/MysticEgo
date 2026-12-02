@@ -123,7 +123,7 @@ jobs:
           for file in kotlin-gradle-plugin-2.3.21.pom kotlin-gradle-plugin-2.3.21.module; do
             curl --proto '=https' --connect-timeout 10 --max-time 30 --silent --show-error --output /dev/null --write-out "$SOURCE $file HTTP %{http_code} redirect %{redirect_url}\n" "$endpoint/org/jetbrains/kotlin/kotlin-gradle-plugin/2.3.21/$file" || echo "Probe transport failure"
           done
-          gradle --no-daemon --console=plain --dependency-verification strict --no-build-cache "${args[@]}" :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          gradle --no-daemon --console=plain --info --stacktrace --dependency-verification strict --no-build-cache "${args[@]}" :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
           gradle --no-daemon --console=plain --offline --dependency-verification strict --rerun-tasks --no-build-cache "${args[@]}" :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
           printf '%s  %s\n' "$BASELINE_SHA256" gradle/verification-metadata.xml | sha256sum -c -
           echo "Source $SOURCE comparison passed; proposal remains UNREVIEWED. No release or cache write."
@@ -199,3 +199,48 @@ jobs:
           path: mobile/android/build/reports/dependency-verification/
           if-no-files-found: ignore
           retention-days: 7
+
+  local-maven-rehearsal:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-dependency-checksums-UNREVIEWED
+          run-id: 46825450813
+          repository: ZeroFantom/MysticEgo
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/canonical-proposal
+      - name: Materialize exact checksum proposal into isolated file repository
+        working-directory: mobile/android
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-local-maven
+        run: |
+          set -euo pipefail
+          test ! -e gradle/verification-metadata.xml
+          mkdir -p gradle "$GRADLE_USER_HOME"
+          install -m 0644 "$RUNNER_TEMP/canonical-proposal/verification-metadata.xml" gradle/verification-metadata.xml
+          echo '3f6dfaddf63c2e8e22955205376653e25f2ab56b425bbd9de17e23034ccfebdd  gradle/verification-metadata.xml' | sha256sum -c -
+          python3 gradle_maven_rehearsal.py .mysticego-local-maven
+          chmod -R a-w .mysticego-local-maven
+          gradle --no-daemon --console=plain --info --stacktrace --offline --dependency-verification strict --rerun-tasks --no-build-cache -PmysticegoMavenMirror=local-rehearsal :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          echo '3f6dfaddf63c2e8e22955205376653e25f2ab56b425bbd9de17e23034ccfebdd  gradle/verification-metadata.xml' | sha256sum -c -
+          echo 'File-only Maven rehearsal passed. No baseline approval or publication.'
