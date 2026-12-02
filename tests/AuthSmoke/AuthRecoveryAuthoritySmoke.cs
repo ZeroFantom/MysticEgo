@@ -1765,6 +1765,10 @@ internal static class AuthRecoveryAuthoritySmoke
         using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.RestoredAdmission.Sql")
             ??throw new Exception("Restored admission SQL missing."))
         using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.PostAdmission.Sql")
+            ??throw new Exception("Post-admission SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        await Exec(store,"GRANT EXECUTE ON FUNCTION recovery_authority.reconcile_restored_admission(text,uuid,uuid,bigint,text,text,uuid,text) TO fixture_offline_owner");
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key));
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key,startActual:true));
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key,startActual:true,failAfterStart:true));
