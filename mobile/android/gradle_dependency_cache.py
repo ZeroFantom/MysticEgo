@@ -47,7 +47,7 @@ def entries(root):
             raise ValueError("Special file in cache")
 
 
-def checked_artifacts(root, checksums):
+def checked_artifacts(root, checksums, *, omit_unused_metadata=False):
     count = 0
     for path in entries(root):
         parts = path.relative_to(root).parts
@@ -55,8 +55,18 @@ def checked_artifacts(root, checksums):
             raise ValueError("Unexpected Gradle artifact cache layout")
         key = parts[:3] + (parts[4],)
         digest = checksums.get(key)
-        if digest is None or sha256(path) != digest:
-            raise ValueError("Unreviewed or modified dependency: " + "/".join(key))
+        if digest is None:
+            # Gradle may fetch a POM as auxiliary metadata while actually using
+            # the verified .module file for this component. Never publish that
+            # unlisted POM. Only staging may omit these unused metadata files;
+            # validation of the staged/restored cache always refuses them.
+            if (omit_unused_metadata and path.suffix in (".pom", ".module")
+                    and any(item[:3] == key[:3] for item in checksums)):
+                print("Omitting unlisted auxiliary metadata: " + "/".join(key))
+                continue
+            raise ValueError("Unreviewed dependency: " + "/".join(key))
+        if sha256(path) != digest:
+            raise ValueError("Modified dependency: " + "/".join(key))
         count += 1
         yield path
     if not count:
@@ -84,7 +94,7 @@ def stage(source, root, baseline=BASELINE):
     if source.is_symlink() or root.exists() or root.is_symlink():
         raise ValueError("Invalid source or destination")
     target = root / "modules-2"
-    for store, files in ((FILE_STORE, checked_artifacts(source / FILE_STORE, checksums)),
+    for store, files in ((FILE_STORE, checked_artifacts(source / FILE_STORE, checksums, omit_unused_metadata=True)),
                          (METADATA_STORE, entries(source / METADATA_STORE))):
         for path in files:
             dest = target / store / path.relative_to(source / store)
