@@ -226,12 +226,17 @@ internal static class AuthBackupEnvelopeSmoke
         var restored=await Restore(fresh,key);
         Check(!restored.ActivationAllowed,"quarantine granted activation");
         await inspect(restored);
-        await authority.ReviewCandidate(restored);
         await Reject(fresh,key);
         var wrongKey=await Proof();
         await Reject(wrongKey,wrong,true);
         await Reject(wrongKey,key); // A failed decryption burns independently consumed proof.
+        // Capture the stale proof BEFORE handoff: reservation deliberately burns
+        // the current generation. Even owner abandonment must not resurrect it.
         var stale=await Proof();
+        await authority.ReviewCandidate(restored);
+        Check(await authority.Attester.AttestAsync(realm,AuthRecoveryAuthority.NewChallenge(),signer)==null,
+            "handoff abandonment revived old checkpoint");
+        await Reject(stale,key);
         var nextWindow=Guid.NewGuid();
         Check(await authority.Guard.OpenRuntimeWindowAsync(nextWindow),"next runtime startup");
         Check(await authority.Attester.AttestAsync(realm,AuthRecoveryAuthority.NewChallenge(),signer)==null,"stale artifact still attested");

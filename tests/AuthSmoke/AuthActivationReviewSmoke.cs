@@ -102,6 +102,17 @@ internal static class AuthActivationReviewSmoke
             Require(!await RuntimeCall("open",Guid.NewGuid()),"normal runtime admitted during handoff");
             Require(!await RuntimeCall("begin",Guid.NewGuid()),"ordinary mutation admitted during handoff");
             Require(!await RuntimeCall("complete",active),"ordinary mutation completion released handoff");
+            await using(var reader=NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(cs){
+                Username="fixture_attester",Password=secret,Pooling=false}.ConnectionString))
+            await using(var publisher=NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(cs){
+                Username="fixture_publisher",Password=secret,Pooling=false}.ConnectionString))
+            {
+                var state=await new AuthRecoveryAuthority(reader).ReadAsync(review.Realm);
+                Require(state is {EnvelopeSha256:null}&&state.Generation==review.Generation+1,
+                    "handoff did not burn reviewed generation");
+                Require(!await new AuthRecoveryAuthority(publisher).AdvanceAsync(review.Realm,state!.Generation,review.EnvelopeSha256),
+                    "checkpoint published during handoff");
+            }
             await using(var restarted=new AuthActivationReviewAuthority(FileFor("fixture_activation_coordinator")))
                 Require(!await restarted.ReserveHandoffAsync(review,candidate,Guid.NewGuid()),"handoff replay after restart");
             Require(!await owner.AbandonHandoffAsync("foreign",active),"foreign realm abandonment");
