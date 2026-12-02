@@ -33,6 +33,30 @@
 @media(max-width:600px){.infra-hero{min-height:140px}.infra-hero-icon{display:none}.infra-tabs a{flex:1 1 42%;justify-content:center;padding:9px}.infra-worker-banner{flex-wrap:wrap}.infra-worker-banner>div{flex:1 1 70%}.infra-worker-banner button{width:100%}}
 @media(prefers-reduced-motion:reduce){.infra-status-card{transition:none}.infra-status-card:hover{transform:none}}
 
+.infra-workspace>.infra-db-history{display:grid;gap:14px;min-width:0;margin:0}
+.infra-db-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
+.infra-db-heading h2,.infra-db-heading p,.infra-db-history>p{margin:0}
+.infra-db-heading h2{font-size:1.2rem}
+.infra-db-heading p{margin-block-start:5px;color:var(--subtle)}
+.infra-db-heading .btn,.infra-db-details summary{min-height:44px}
+.infra-db-connection:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.infra-db-connection:not(:empty){border-inline-start:3px solid var(--mystic-primary,var(--accent));padding:8px 12px;color:var(--ink)}
+.infra-db-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.infra-db-totals>div{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:12px;min-width:0}
+.infra-db-totals dt{color:var(--subtle);font-size:.84rem;overflow-wrap:anywhere}
+.infra-db-totals dd{margin:4px 0 0;font-weight:650;font-variant-numeric:tabular-nums}
+.infra-db-samples{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px}
+.infra-db-samples>span{min-height:11px;border-radius:4px;background:var(--mystic-primary,var(--accent))}
+.infra-db-samples>span[data-state=degraded]{background:#e58669}
+.infra-db-details summary{cursor:pointer;line-height:1.5;padding-block:10px;font-weight:600}
+.infra-db-details table{width:100%;table-layout:fixed;border-collapse:collapse}
+.infra-db-details th,.infra-db-details td{text-align:start;padding:9px 5px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.infra-db-details th{color:var(--subtle);font-size:.84rem}
+.infra-db-result{display:inline-flex;align-items:baseline;gap:6px}
+.infra-db-result::before{content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--mystic-primary,var(--accent))}
+.infra-db-result[data-state=degraded]::before{background:#e58669}
+@media(max-width:600px){.infra-db-heading .btn{width:100%}}
+
 /* Full-width maintenance center; controls never collapse into adjacent cards. */
 .infra-service-center{display:grid;gap:24px;min-width:0;width:100%;align-items:start}
 .infra-service-center>h2{margin:8px 0 0;font-size:1.2rem}

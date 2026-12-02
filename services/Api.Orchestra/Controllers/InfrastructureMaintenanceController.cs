@@ -18,7 +18,18 @@ public sealed class InfrastructureMaintenanceController(DevelopmentTeam team, Da
     {
         if (!team.IsOwner(User)) return Forbid();
         var snapshot = await ReadAsync(database, ct);
-        return Ok(new { snapshot.Installed, snapshot.Components, snapshot.WorkerState, snapshot.Source, snapshot.SocketAvailable });
+        var current = snapshot.Components.Single(component => component.Name == "database");
+        var history = current.State == "checking" ? [] : database.History()
+            .Where(sample => sample.CheckedAt < current.CheckedAt)
+            .TakeLast(19)
+            .Select(sample => new DatabaseCheck(sample.State, sample.CheckedAt))
+            .Append(new DatabaseCheck(current.State, current.CheckedAt))
+            .ToArray();
+        return Ok(new
+        {
+            snapshot.Installed, snapshot.Components, snapshot.WorkerState, snapshot.Source, snapshot.SocketAvailable,
+            Database = new { database.Provider, History = history }
+        });
     }
 
     internal static async Task<MaintenanceReport> ReadAsync(DatabaseMaintenance database, CancellationToken ct)
@@ -75,5 +86,6 @@ public sealed class InfrastructureMaintenanceController(DevelopmentTeam team, Da
     public sealed record Component(string Name, string State, string Message, DateTimeOffset CheckedAt, string? Reason = null, DateTimeOffset? LastAttemptAt = null, DateTimeOffset? NextRetryAt = null);
     public sealed record Snapshot(Component[] Components, Component[]? History = null);
     internal sealed record MaintenanceReport(bool Installed, Component[] Components, string WorkerState, string Source, bool SocketAvailable, Component[] History);
+    private sealed record DatabaseCheck(string State, DateTimeOffset CheckedAt);
     private sealed record SocketReport(bool Ok, Snapshot? Report);
 }

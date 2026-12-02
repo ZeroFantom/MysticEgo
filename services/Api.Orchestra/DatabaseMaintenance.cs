@@ -2,12 +2,13 @@ using MysticEgo.Distributed;
 
 namespace MysticEgo.Api.Orchestra;
 
-// Probe independently of any browser session; never overwrite or switch the live database.
+/// <summary>Проверяет подключение к хранилищу Orchestra в фоне и хранит последние результаты в памяти.</summary>
 public sealed class DatabaseMaintenance(NodeState state, ILogger<DatabaseMaintenance> logger) : BackgroundService
 {
     public sealed record Result(string Name, string State, string Message, DateTimeOffset CheckedAt);
     private Result current = new("database", "checking", "Ожидается первый замер базы.", DateTimeOffset.UtcNow);
     public Result Snapshot => Volatile.Read(ref current);
+    public string Provider => state.Data.Provider;
     private readonly System.Collections.Concurrent.ConcurrentQueue<Result> history = new();
     public Result[] History() => history.ToArray();
 

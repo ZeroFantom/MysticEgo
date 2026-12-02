@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
@@ -119,6 +120,7 @@ Check(AuditTurn.Create(relay,accepted,caller,turnNow) is null,"broken relay conf
 Check(!callRegistry.End(invitation.Id,stranger)&&callRegistry.End(invitation.Id,callee)&&callRegistry.Active(caller) is null,"call termination");
 var key=Encoding.UTF8.GetBytes("isolated-collective-test-secret-32-bytes");
 var builder=WebApplication.CreateBuilder();
+builder.Host.UseDefaultServiceProvider(options => options.ValidateScopes = true);
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Configuration["Soul:StoragePath"]=Path.Combine(tmp,"souls");
 builder.Services.AddSingleton(new NodeOptions{NodeId="test",DataPath=Path.Combine(tmp,"node.db")});

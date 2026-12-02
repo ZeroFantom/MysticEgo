@@ -21,11 +21,17 @@ public sealed class PlayerPrivacy
 }
 public sealed record ProfilePermission(Guid Requester,string State,DateTimeOffset ExpiresAt,DateTimeOffset UpdatedAt);
 public sealed record PlayerTag(Guid Author,string Text,bool Approved,DateTimeOffset UpdatedAt);
-public sealed class PlayerPrivacyService(NodeState state,SocialService social)
+/// <summary>Хранит правила видимости профиля и последовательно применяет их изменения.</summary>
+public sealed class PlayerPrivacyService(NodeState state, IServiceScopeFactory scopes)
 {
     private readonly SemaphoreSlim gate=new(1,1);
     public Task<PlayerPrivacy?> Read(Guid owner,CancellationToken ct)=>state.Data.GetAsync<PlayerPrivacy>(owner,ct);
     public async Task<bool> Friends(Guid a,Guid b,CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await Friends(scope.ServiceProvider.GetRequiredService<SocialService>(), a, b, ct);
+    }
+    private static async Task<bool> Friends(SocialService social, Guid a, Guid b, CancellationToken ct)
     {
         var x=a.ToString();var y=b.ToString();
         return ((FriendRequest[])await social.Friends(x,ct)).Any(f=>f.Status=="accepted"&&((f.Sender==x&&f.Recipient==y)||(f.Sender==y&&f.Recipient==x)));
@@ -50,9 +56,11 @@ public sealed class PlayerPrivacyService(NodeState state,SocialService social)
         p.ShowProgress=input.ShowProgress;p.ShowTags=input.ShowTags;return true;},ct);
     public async Task<bool> Request(Guid owner,Guid requester,CancellationToken ct)
     {
+        await using var scope = scopes.CreateAsyncScope();
+        var social = scope.ServiceProvider.GetRequiredService<SocialService>();
         if(owner==requester||owner==Guid.Empty||await social.FindProfile(owner.ToString(),ct) is not { } target||target.AccountId!=owner||
            await social.FindProfile(requester.ToString(),ct) is not { } source||source.AccountId!=requester)return false;
-        var friend=await Friends(owner,requester,ct);
+        var friend=await Friends(social,owner,requester,ct);
         if(!friend&&!target.Discoverable)return false;
         return await Change(owner,(p,n)=>{
             if(!p.AllowRequests||Granted(p,requester,friend,n))return false;
