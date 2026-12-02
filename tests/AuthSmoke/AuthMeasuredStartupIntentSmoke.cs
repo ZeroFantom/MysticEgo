@@ -11,14 +11,14 @@ using Npgsql;
 internal static class AuthMeasuredStartupIntentSmoke
 {
     internal static async Task Run(NpgsqlDataSource admin,string cs,string secret,
-        string dbPath,string ring,string root,byte[] key,bool startActual=false,bool failAfterStart=false)
+        string dbPath,string ring,string root,byte[] key,bool startActual=false,bool failAfterStart=false,bool holdForProcessDeath=false)
     {
         void Require(bool ok,string detail){if(!ok)throw new Exception("Measured startup intent: "+detail);}
-        if(failAfterStart&&!startActual)throw new ArgumentException("Failure injection requires actual startup.");
-        var realm=failAfterStart?"measured-startup-fault-fixture":startActual?"measured-startup-real-fixture":"measured-startup-fixture";
-        var oldRole=failAfterStart?"fixture_measured_fault_old":startActual?"fixture_measured_real_old":"fixture_measured_old";
-        var newRole=failAfterStart?"fixture_measured_fault_new":startActual?"fixture_measured_real_new":"fixture_measured_new";
-        var targetRole=failAfterStart?"fixture_measured_fault_target":startActual?"fixture_measured_real_target":"fixture_measured_target";
+        if((failAfterStart||holdForProcessDeath)&&!startActual||failAfterStart&&holdForProcessDeath)throw new ArgumentException("Failure injection requires actual startup.");
+        var realm=holdForProcessDeath?AuthRestoredProcessDeathSmoke.Realm:failAfterStart?"measured-startup-fault-fixture":startActual?"measured-startup-real-fixture":"measured-startup-fixture";
+        var oldRole=holdForProcessDeath?"fixture_measured_kill_old":failAfterStart?"fixture_measured_fault_old":startActual?"fixture_measured_real_old":"fixture_measured_old";
+        var newRole=holdForProcessDeath?"fixture_measured_kill_new":failAfterStart?"fixture_measured_fault_new":startActual?"fixture_measured_real_new":"fixture_measured_new";
+        var targetRole=holdForProcessDeath?"fixture_measured_kill_target":failAfterStart?"fixture_measured_fault_target":startActual?"fixture_measured_real_target":"fixture_measured_target";
         async Task Exec(string sql)
         {await using var cmd=admin.CreateCommand(sql);await cmd.ExecuteNonQueryAsync();}
         await Exec("INSERT INTO recovery_authority.realm_state VALUES ('"+realm+"',0,NULL)");
@@ -164,11 +164,18 @@ internal static class AuthMeasuredStartupIntentSmoke
                 Require(!await new AuthRecoveryMutationGuard(newStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"second runtime window admitted");
                 reached=true;
                 if(failAfterStart)throw injected;
+                if(holdForProcessDeath)
+                {
+                    Console.WriteLine(AuthRestoredProcessDeathSmoke.Ready);
+                    Console.Out.Flush();
+                    // Parent must kill this exact child after successful health and data checks.
+                    await Task.Delay(Timeout.InfiniteTimeSpan);
+                }
             },timeout.Token);
             }
             catch(InvalidOperationException e) when(ReferenceEquals(e,injected)){observedFault=true;}
             Require(observedFault==failAfterStart,"unexpected injected failure outcome");
-            Require(reached,"actual Auth not reached");
+            Require(reached&&!holdForProcessDeath,"actual Auth not reached or death fixture returned normally");
             var deniedAfter=false;
             try{await Api.Auth.Program.Main(args);}
             catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){deniedAfter=true;}
