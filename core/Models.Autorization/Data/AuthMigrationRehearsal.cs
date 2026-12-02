@@ -9,7 +9,7 @@ using NpgsqlTypes;
 
 namespace Models.Autorization.Data;
 
-/// <summary>Rollback-only transfer rehearsal. Synthetic, immutable fixtures and dedicated CI only.</summary>
+/// <summary>Transfer rehearsals on immutable fixtures and a disposable CI database.</summary>
 public static class AuthMigrationRehearsal
 {
     public sealed record TableResult(string Table,int Rows);
@@ -153,7 +153,14 @@ public static class AuthMigrationRehearsal
         if(highWater.Count!=0)throw new InvalidOperationException("Unmapped source sequence.");
         return count;
     }
-    public static async Task<Report> VerifyAsync(string sourcePath,string disposableConnection,CancellationToken ct=default)
+    public static Task<Report> VerifyAsync(string sourcePath,string disposableConnection,CancellationToken ct=default) =>
+        TransferAsync(sourcePath,disposableConnection,commitFixture:false,ct);
+
+    // Accessible to AuthSmoke only. The dedicated service database is discarded by CI.
+    internal static Task<Report> CommitFixtureAsync(string sourcePath,string disposableConnection,CancellationToken ct) =>
+        TransferAsync(sourcePath,disposableConnection,commitFixture:true,ct);
+
+    private static async Task<Report> TransferAsync(string sourcePath,string disposableConnection,bool commitFixture,CancellationToken ct)
     {
         var provided=new NpgsqlConnectionStringBuilder(disposableConnection);
         if(provided.Host!="127.0.0.1"||provided.Port!=55432||provided.Database!="mysticego_recovery_ci"||provided.Username!="mystic_test")
@@ -185,10 +192,15 @@ public static class AuthMigrationRehearsal
                 if(reports.Sum(x=>x.Rows)>1000000)throw new InvalidOperationException("Total fixture limit exceeded.");
             }
             var sequences=await VerifySequences(source,read,target,tx,plan,ct);
-            await tx.RollbackAsync(ct);await read.RollbackAsync(ct);
-            return new("disposable-rollback-rehearsal",reports.ToArray(),sequences,true,false);
+            await read.RollbackAsync(ct);
+            if(commitFixture)
+                await tx.CommitAsync(ct);
+            else
+                await tx.RollbackAsync(ct);
+            return new(commitFixture?"disposable-commit-rehearsal":"disposable-rollback-rehearsal",
+                reports.ToArray(),sequences,true,false);
         }
         finally{CryptographicOperations.ZeroMemory(key);}
-        // Deliberately no Commit path; disposal rolls back on failure.
+        // Disposal rolls back if validation fails before commit.
     }
 }
