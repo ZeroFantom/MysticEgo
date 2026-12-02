@@ -25,6 +25,26 @@ public sealed class AuthActivationReviewAuthority : IAsyncDisposable
         =>CallAsync(review,true,ct);
     public Task<bool> ClaimAsync(Review review,CancellationToken ct=default)
         =>CallAsync(review,false,ct);
+    /// <summary>Re-measure the actual successful single-use restore before owner review.
+    /// Trusted caller must still inspect account state, key custody and writer isolation.</summary>
+    public async Task<bool> ApproveCandidateAsync(Review review,AuthBackupEnvelope.Restored candidate,CancellationToken ct=default)
+        =>await MatchesCandidateAsync(review,candidate,ct)&&await ApproveAsync(review,ct);
+
+    /// <summary>Re-measure immediately before the independent one-use claim.
+    /// This is not a runtime activation lease; the caller must keep the candidate offline.</summary>
+    public async Task<bool> ClaimCandidateAsync(Review review,AuthBackupEnvelope.Restored candidate,CancellationToken ct=default)
+        =>await MatchesCandidateAsync(review,candidate,ct)&&await ClaimAsync(review,ct);
+
+    private static async Task<bool> MatchesCandidateAsync(Review r,AuthBackupEnvelope.Restored candidate,CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        ArgumentNullException.ThrowIfNull(candidate);
+        if(candidate.SingleUseEvidence is not {} proof||candidate.ActivationAllowed||
+            proof.Realm!=r.Realm||proof.Generation!=r.Generation||proof.EnvelopeSha256!=r.EnvelopeSha256||
+            proof.Challenge!=r.RestoreChallenge||candidate.CandidateSha256!=r.CandidateSha256)return false;
+        return string.Equals(await AuthBackupEnvelope.MeasureQuarantineAsync(candidate,ct),r.CandidateSha256,StringComparison.Ordinal);
+    }
+
     private async Task<bool> CallAsync(Review r,bool approve,CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(r);

@@ -18,7 +18,13 @@ public static class AuthBackupEnvelope
     private const UnixFileMode DirMode=UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute;
     private const UnixFileMode PrivateMode=UnixFileMode.UserRead|UnixFileMode.UserWrite;
     private static readonly JsonSerializerOptions Json=new(){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,MaxDepth=8};
-    public sealed record Restored(string Directory,string DatabasePath,string KeyRingPath,bool ActivationAllowed);
+    public sealed record Restored(string Directory,string DatabasePath,string KeyRingPath,bool ActivationAllowed)
+    {
+        public string? CandidateSha256 {get;internal init;}
+        // Only the successful single-use restore path attaches this provenance.
+        // Trusted in-process receipt, not a signed or portable attestation.
+        public AuthRecoveryAuthority.FreshEvidence? SingleUseEvidence {get;internal init;}
+    }
     private sealed record Entry(string Name,string Sha256,byte[] Bytes);
     private sealed record Manifest(int Version,string Realm,Guid BackupId,DateTime CreatedUtc,Entry[] Entries);
     private static void Private(string path,bool directory)
@@ -148,10 +154,71 @@ public static class AuthBackupEnvelope
         string realm,byte[] key,AuthRecoveryAuthority authority,AuthRecoveryAuthority.FreshEvidence evidence,
         string challenge,long minimumGeneration,RSA trustedVerifier,CancellationToken ct=default)=>
         RestoreCoreAsync(envelopePath,privateParent,realm,key,
-            bytes=>authority.VerifyAndConsumeAsync(evidence,realm,challenge,minimumGeneration,trustedVerifier,bytes,ct),ct);
+            bytes=>authority.VerifyAndConsumeAsync(evidence,realm,challenge,minimumGeneration,trustedVerifier,bytes,ct),ct,evidence);
+
+    /// <summary>Measure the exact private, offline SQLite quarantine and encrypted key ring.
+    /// No sidecars or extra entries. No authority to activate. Caller must independently
+    /// fence all filesystem writers, including key-ring writers, for the entire review.
+    /// Does not protect against privileged concurrent file replacement.</summary>
+    public static async Task<string> MeasureQuarantineAsync(Restored candidate,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        if(candidate.ActivationAllowed)throw new InvalidOperationException("Quarantine required.");
+        var root=Path.GetFullPath(candidate.Directory);
+        var db=Path.Combine(root,"auth.db");
+        var ring=Path.Combine(root,"ring");
+        if(Path.GetFullPath(candidate.DatabasePath)!=db||Path.GetFullPath(candidate.KeyRingPath)!=ring)
+            throw new InvalidOperationException("Unexpected quarantine paths.");
+        Private(root,true);Private(ring,true);Private(db,false);
+        void Layout()
+        {
+            if(!Directory.EnumerateFileSystemEntries(root).Select(Path.GetFileName)
+                .ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"auth.db","ring"}))
+                throw new InvalidOperationException("Unexpected quarantine objects or SQLite sidecars.");
+        }
+        Layout();
+        var quarantined=false;
+        try
+        {
+            await AuthRestoreQuarantine.RejectRuntimeAsync(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{
+                DataSource=db,Pooling=false}.ConnectionString,ct);
+        }
+        catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){quarantined=true;}
+        if(!quarantined)throw new InvalidOperationException("Quarantine marker missing.");
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.ASCII.GetBytes("mysticego.auth.quarantine-candidate.v1\n"));
+        async Task Add(string name,string path,int limit,bool isRing)
+        {
+            var bytes=await Read(path,limit,ct);
+            try
+            {
+                if(isRing)ValidateRing(name[5..],bytes);
+                // Restricted entry names, fixed-width hexadecimal digests and newline
+                // delimiters form a deterministic, unambiguous manifest.
+                hash.AppendData(Encoding.ASCII.GetBytes(name+"\n"+Digest(bytes)+"\n"));
+            }
+            finally{CryptographicOperations.ZeroMemory(bytes);}
+        }
+        await Add("auth.db",db,DbLimit,false);
+        var entries=Directory.EnumerateFileSystemEntries(ring).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+        if(entries.Length is <1 or >128||!entries.Any(x=>Path.GetFileName(x).StartsWith("key-",StringComparison.Ordinal)))
+            throw new InvalidOperationException("Invalid quarantine key ring.");
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var path in entries)
+        {
+            var name=Path.GetFileName(path);
+            if(!RingName(name)||!names.Add(name))throw new InvalidOperationException("Unexpected quarantine ring entry.");
+            await Add("ring/"+name,path,XmlLimit,true);
+        }
+        Layout();
+        if(!entries.SequenceEqual(Directory.EnumerateFileSystemEntries(ring).OrderBy(x=>x,StringComparer.Ordinal)))
+            throw new InvalidOperationException("Quarantine ring inventory changed.");
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
 
     private static async Task<Restored> RestoreCoreAsync(string envelopePath,string privateParent,
-        string realm,byte[] key,Func<byte[],Task<bool>>? checkpoint,CancellationToken ct)
+        string realm,byte[] key,Func<byte[],Task<bool>>? checkpoint,CancellationToken ct,
+        AuthRecoveryAuthority.FreshEvidence? singleUseEvidence=null)
     {
         ValidateContext(realm,key);Private(privateParent,true);
         var envelope=await Read(envelopePath,EnvelopeLimit,ct);
@@ -192,7 +259,9 @@ public static class AuthBackupEnvelope
                 throw new InvalidOperationException("Restored database schema rejected.");
             // Mark only the new quarantine copy, never the source or encrypted envelope.
             await AuthRestoreQuarantine.MarkAsync(db,ct);
-            return new(directory,db,ring,false);
+            var candidate=new Restored(directory,db,ring,false);
+            var measured=await MeasureQuarantineAsync(candidate,ct);
+            return candidate with{CandidateSha256=measured,SingleUseEvidence=singleUseEvidence};
         }
         catch{if(directory!=null)try{Directory.Delete(directory,true);}catch{}throw;}
         finally
