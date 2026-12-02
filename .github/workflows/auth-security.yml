@@ -44,6 +44,28 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Windows local writer exclusion and actual Auth startup denial
         run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release -- --local-fence
+  local-storage-fence-windows:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Disposable NTFS and SQLite storage isolation rehearsal
+        shell: pwsh
+        run: ./tests/AuthSmoke/windows-storage-fence-smoke.ps1 -DisposableCi
+  local-storage-fence-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Disposable SQLite and key-file isolation rehearsal
+        run: sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" python3 tests/AuthSmoke/linux-storage-fence-smoke.py --disposable-ci
   recovery-postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 12

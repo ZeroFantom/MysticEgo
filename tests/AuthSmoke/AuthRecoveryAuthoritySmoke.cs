@@ -82,6 +82,7 @@ internal static class AuthRecoveryAuthoritySmoke
         await Denied(runtime,"ALTER TABLE auth.fixture_account ADD COLUMN bypass integer");
         await Denied(runtime,"DROP TABLE auth.fixture_account");
         await Denied(runtime,"TRUNCATE auth.fixture_account");
+        await AuthPostgresStorageFenceSmoke.Run(store,cs,secret);
         await Denied(attester,"UPDATE recovery_authority.realm_state SET generation=0");
         await Denied(attester,"SELECT recovery_authority.advance_generation('fixture',0,NULL)");
         await Denied(publisher,"SELECT * FROM recovery_authority.realm_state");
@@ -1665,6 +1666,99 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(Convert.ToInt64(await proof.ExecuteScalarAsync())==1,"cutover durable receipt missing");
         }
         Console.WriteLine("Cutover preparation smoke passed: exact hold/handoff/acknowledged target, owner-only, atomic identity rotation, evidence digest, replay denial, old and new runtime blocked, generic cancellation denied. No activation.");
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.StartupIntent.Sql")
+            ??throw new Exception("Startup intent SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        var intentId=Guid.NewGuid();
+        async Task<bool> StartupIntentCall(NpgsqlDataSource source,bool issue,Guid id,string candidate,string evidence)
+        {
+            await using var cmd=source.CreateCommand(issue?
+                "SELECT recovery_authority.issue_startup_intent(@realm,@hold,@handoff,@intent,@candidate,@evidence)":
+                "SELECT recovery_authority.claim_startup_intent(@realm,@hold,@handoff,@intent,@candidate,@evidence)");
+            cmd.Parameters.AddWithValue("realm",cutoverRealm);cmd.Parameters.AddWithValue("hold",cutHold);
+            cmd.Parameters.AddWithValue("handoff",cutHandoff);cmd.Parameters.AddWithValue("intent",id);
+            cmd.Parameters.AddWithValue("candidate",candidate);cmd.Parameters.AddWithValue("evidence",evidence);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        Require(!await StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence),"unissued startup intent claimed");
+        var intentUnauthorized=false;
+        try{await StartupIntentCall(cutNew,true,intentId,cutCandidate,cutEvidence);}
+        catch(PostgresException e) when(e.SqlState=="42501"){intentUnauthorized=true;}
+        Require(intentUnauthorized,"runtime issued own startup intent");
+        Require(!await StartupIntentCall(offlineOwner,true,intentId,new string('A',64),cutEvidence),"wrong candidate intent issued");
+        Require(!await StartupIntentCall(offlineOwner,true,intentId,cutCandidate,new string('B',64)),"wrong evidence intent issued");
+        Require(await StartupIntentCall(offlineOwner,true,intentId,cutCandidate,cutEvidence),"owner startup intent issuance");
+        Require(!await StartupIntentCall(offlineOwner,true,Guid.NewGuid(),cutCandidate,cutEvidence),"second intent issued");
+        Require(!await StartupIntentCall(cutOld,false,intentId,cutCandidate,cutEvidence),"retired runtime claimed intent");
+        Require(!await StartupIntentCall(cutNew,false,Guid.NewGuid(),cutCandidate,cutEvidence),"wrong intent claimed");
+        Require(!await StartupIntentCall(cutNew,false,intentId,cutCandidate,new string('B',64)),"wrong evidence claimed");
+        // Test a live role drift without weakening the durable hold.
+        await Exec(store,"GRANT mystic_recovery_reader TO fixture_cutover_new");
+        try{Require(!await StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence),"mixed successor role claimed intent");}
+        finally{await Exec(store,"REVOKE mystic_recovery_reader FROM fixture_cutover_new");}
+        var intentClaims=await Task.WhenAll(
+            StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence),
+            StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence));
+        Require(intentClaims.Count(x=>x)==1,"startup intent claim not single-use");
+        await using(var freshCutRuntime=Login(supplied.Database,"fixture_cutover_new"))
+            Require(!await StartupIntentCall(freshCutRuntime,false,intentId,cutCandidate,cutEvidence),"startup intent replay after reconnect");
+        Require(!await new AuthRecoveryMutationGuard(cutNew,cutoverRealm).OpenRuntimeWindowAsync(Guid.NewGuid()),"claimed intent admitted ordinary startup");
+        Require(!await new AuthRecoveryMutationGuard(cutNew,cutoverRealm).BeginAsync(Guid.NewGuid()),"claimed intent admitted mutation");
+        Require(!await HoldCall(cutoverRealm,cutHold,true),"claimed intent released hold");
+        Require(!await windowWriter.AdvanceAsync(cutoverRealm,5,digest),"claimed intent allowed checkpoint publication");
+        Require((await windowReader.ReadAsync(cutoverRealm)) is {Generation:5,EnvelopeSha256:null},"claim changed generation");
+        Console.WriteLine("Startup intent smoke passed: exact owner-issued bounded intent, successor-only claim, role drift denial, concurrent single-use, replay refusal, held startup/mutations/publication. No activation.");
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.FailedCutover.Sql")
+            ??throw new Exception("Failed cutover reconciliation SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        // Disposable failure scenario after a claimed intent: old and failed
+        // identities may not be reused, even if the intent has expired.
+        await Exec(store,"CREATE ROLE fixture_cutover_retry LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO fixture_cutover_retry; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_cutover_retry");
+        var retryHold=Guid.NewGuid();
+        var retryEvidence=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        async Task<bool> ReconcileCutover(NpgsqlDataSource source,Guid oldHold,Guid nextHold,long gen,string expected,string next)
+        {
+            await using var cmd=source.CreateCommand("SELECT recovery_authority.reconcile_failed_cutover(@realm,@hold,@handoff,@gen,@expected,@next,@newhold,@evidence)");
+            cmd.Parameters.AddWithValue("realm",cutoverRealm);cmd.Parameters.AddWithValue("hold",oldHold);
+            cmd.Parameters.AddWithValue("handoff",cutHandoff);cmd.Parameters.AddWithValue("gen",gen);
+            cmd.Parameters.AddWithValue("expected",expected);cmd.Parameters.AddWithValue("next",next);
+            cmd.Parameters.AddWithValue("newhold",nextHold);cmd.Parameters.AddWithValue("evidence",retryEvidence);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        var reconcileUnauthorized=false;
+        try{await ReconcileCutover(cutNew,cutHold,retryHold,5,"fixture_cutover_new","fixture_cutover_retry");}
+        catch(PostgresException e) when(e.SqlState=="42501"){reconcileUnauthorized=true;}
+        Require(reconcileUnauthorized,"failed runtime reconciled its own cutover");
+        Require(!await ReconcileCutover(offlineOwner,Guid.NewGuid(),retryHold,5,"fixture_cutover_new","fixture_cutover_retry"),"wrong hold reconciled");
+        Require(!await ReconcileCutover(offlineOwner,cutHold,retryHold,4,"fixture_cutover_new","fixture_cutover_retry"),"stale generation reconciled");
+        Require(!await ReconcileCutover(offlineOwner,cutHold,retryHold,5,"fixture_cutover_old","fixture_cutover_retry"),"wrong failed identity reconciled");
+        Require(!await ReconcileCutover(offlineOwner,cutHold,retryHold,5,"fixture_cutover_new","fixture_cutover_old"),"retired old identity reused");
+        Require(!await ReconcileCutover(offlineOwner,cutHold,cutHold,5,"fixture_cutover_new","fixture_cutover_retry"),"old hold ID reused");
+        await Exec(store,"UPDATE recovery_authority.startup_intent SET expires_at=clock_timestamp()-interval '1 second' WHERE realm='cutover-preparation-fixture'");
+        var reconcileAttempts=await Task.WhenAll(
+            ReconcileCutover(offlineOwner,cutHold,retryHold,5,"fixture_cutover_new","fixture_cutover_retry"),
+            ReconcileCutover(offlineOwner,cutHold,retryHold,5,"fixture_cutover_new","fixture_cutover_retry"));
+        Require(reconcileAttempts.Count(x=>x)==1,"failed cutover reconciliation not single-use");
+        Require((await windowReader.ReadAsync(cutoverRealm)) is {Generation:6,EnvelopeSha256:null},"reconciliation did not burn generation");
+        await using var retryRuntime=Login(supplied.Database,"fixture_cutover_retry");
+        foreach(var source in new[]{cutOld,cutNew,retryRuntime})
+        {
+            var guardAfterFailure=new AuthRecoveryMutationGuard(source,cutoverRealm);
+            Require(!await guardAfterFailure.OpenRuntimeWindowAsync(Guid.NewGuid()),"runtime admitted after failed cutover");
+            Require(!await guardAfterFailure.BeginAsync(Guid.NewGuid()),"mutation admitted after failed cutover");
+        }
+        Require(!await StartupIntentCall(cutNew,false,intentId,cutCandidate,cutEvidence),"expired failed intent revived");
+        Require(!await HoldCall(cutoverRealm,retryHold,true),"replacement recovery hold released by generic cancellation");
+        Require(!await HoldCall(cutoverRealm,cutHold,true),"old hold released twice");
+        Require(await windowWriter.AdvanceAsync(cutoverRealm,6,digest),"fresh offline checkpoint prevented");
+        Require(!await new AuthRecoveryMutationGuard(retryRuntime,cutoverRealm).OpenRuntimeWindowAsync(Guid.NewGuid()),"checkpoint reopened runtime");
+        await using(var audit=store.CreateCommand("SELECT count(*) FROM recovery_authority.failed_cutover_reconciliation x JOIN recovery_authority.offline_hold f ON f.realm=x.realm AND f.hold_id=x.replacement_hold_id JOIN recovery_authority.runtime_login_binding n ON n.realm=x.realm AND n.login_oid=x.replacement_login_oid JOIN recovery_authority.runtime_login_binding o ON o.realm=x.realm AND o.login_oid=x.failed_login_oid WHERE x.realm=@realm AND x.evidence_sha256=@evidence AND f.released_at IS NULL AND n.retired_at IS NULL AND o.retired_at IS NOT NULL"))
+        {
+            audit.Parameters.AddWithValue("realm",cutoverRealm);audit.Parameters.AddWithValue("evidence",retryEvidence);
+            Require(Convert.ToInt64(await audit.ExecuteScalarAsync())==1,"failed cutover receipt missing");
+        }
+        Console.WriteLine("Failed cutover reconciliation smoke passed: exact owner-only recovery after expired claimed intent, atomic fresh hold and credential rotation, old/failed/retry runtime denied, replay and generic cancellation denied, fresh checkpoint permitted. No activation.");
+        await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key));
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));

@@ -14,7 +14,7 @@ internal static class AuthBackupEnvelopeSmoke
     internal sealed record Independent(AuthRecoveryAuthority Publisher,AuthRecoveryAuthority Attester,
         AuthRecoveryAuthority Consumer,AuthRecoveryMutationGuard Guard,Func<Guid,Task> CloseWindow,
         Func<AuthBackupEnvelope.Restored,Task> ReviewCandidate);
-    public static async Task Run(Independent? independent=null)
+    public static async Task Run(Independent? independent=null,Func<string,string,string,byte[],Task>? measuredCutover=null)
     {
         if(OperatingSystem.IsWindows())return;
         var root=Directory.CreateTempSubdirectory("auth-backup-fixture-").FullName;
@@ -58,6 +58,11 @@ internal static class AuthBackupEnvelopeSmoke
                 await db.SaveChangesAsync();
             }
             File.SetUnixFileMode(dbPath,fileMode);
+            if(measuredCutover is not null)
+            {
+                await measuredCutover(dbPath,ring,root,key);
+                return;
+            }
             string RuntimeConnection(string path)=>new SqliteConnectionStringBuilder{
                 DataSource=path,Pooling=false}.ConnectionString;
             await AuthRestoreQuarantine.RejectRuntimeAsync(RuntimeConnection(dbPath));
