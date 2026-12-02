@@ -14,3 +14,7 @@ Offline owner procedure:
 4. Starting a new guarded Auth instance invalidates the published checkpoint before it writes. Do not use the prior checkpoint as current after restart; it remains a historical encrypted artifact only. A durable, production-safe online checkpoint/restore policy still needs acceptance.
 
 The test fixture exercises real independent PostgreSQL roles, two open windows, restart persistence, denial of publication, ordinary completion bypass denial, owner-only close, and publication after both are closed. It does not prove that the operator actually stopped production writers.
+
+## Дополнительная репетиция (CI)
+
+Отдельный LOGIN владельца наследует NOLOGIN `mystic_recovery_owner` и не является superuser/CREATEDB/CREATEROLE/REPLICATION. Закрытие конкретного window проверяется через этот LOGIN, а не через bootstrap administrator. Runtime, publisher, attester и consumer не закрывают окна. Неизвестный, чужой и уже закрытый ID отклоняются; обычная незавершённая мутация продолжает блокировать публикацию. Проверяется реальная конкурирующая SQLite writer transaction: отказ до создания снимка, без изменения independent generation. После освобождения блокировки и закрытия известного окна отдельным owner возможна зашифрованная публикация и карантинный restore. Это тест fixture, не операционное разрешение активации. Наличие блокировки не заменяет проверку остановки всех процессов, внешних writers и key-ring writers. В production ничего не запускать без отдельной приёмки.
