@@ -4,9 +4,10 @@ using Models.Autorization.Data;
 
 internal static class AuthActivationReviewSmoke
 {
-    public static async Task ReviewActualAsync(string cs,string secret,AuthBackupEnvelope.Restored candidate)
+    public static async Task ReviewActualAsync(NpgsqlDataSource admin,string cs,string secret,AuthBackupEnvelope.Restored candidate)
     {
         void Require(bool ok,string detail){if(!ok)throw new Exception("Actual activation review: "+detail);}
+        async Task Exec(string sql){await using var cmd=admin.CreateCommand(sql);await cmd.ExecuteNonQueryAsync();}
         var proof=candidate.SingleUseEvidence??throw new Exception("Missing successful single-use restore provenance.");
         var digest=candidate.CandidateSha256??throw new Exception("Missing measured candidate.");
         Require(digest==await AuthBackupEnvelope.MeasureQuarantineAsync(candidate),"initial measurement changed");
@@ -99,7 +100,21 @@ internal static class AuthActivationReviewSmoke
             Require(!await coordinator.ReserveHandoffAsync(review,candidate,handoff),"unprovisioned target reserved");
             await Denied(()=>coordinator.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_activation_target"));
             Require(!await owner.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_mutator"),"mutation role bound as target");
+            // An acknowledgement grant does not make a mixed direct-grant role safe.
+            const string claim="EXECUTE ON FUNCTION recovery_authority.claim_activation_review(text,bigint,text,text,text,uuid,uuid)";
+            await Exec("GRANT "+claim+" TO fixture_activation_target");
+            try
+            {
+                Require(!await owner.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_activation_target"),"mixed direct-grant target registered");
+            }
+            finally{await Exec("REVOKE "+claim+" FROM fixture_activation_target");}
             Require(await owner.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_activation_target"),"target registration failed");
+            await Exec("GRANT "+claim+" TO fixture_activation_target");
+            try
+            {
+                Require(!await coordinator.ReserveHandoffAsync(review,candidate,handoff),"target with changed grants reserved");
+            }
+            finally{await Exec("REVOKE "+claim+" FROM fixture_activation_target");}
             Require(!await owner.RegisterTargetAsync(review.Realm,review.TargetId,"fixture_activation_foreign"),"target binding replaced");
             await using var target=new AuthActivationReviewAuthority(FileFor("fixture_activation_target"));
             await using var foreignTarget=new AuthActivationReviewAuthority(FileFor("fixture_activation_foreign"));
@@ -121,6 +136,13 @@ internal static class AuthActivationReviewSmoke
                 Require(!await target.AcknowledgeTargetAsync(review,candidate,active),"tampered target candidate acknowledged");
             }
             finally{File.WriteAllBytes(ring,targetBytes);CryptographicOperations.ZeroMemory(targetBytes);}
+            await Exec("GRANT SELECT(realm) ON recovery_authority.realm_state TO fixture_activation_target");
+            try
+            {
+                Require(!await target.AcknowledgeTargetAsync(review,candidate,active),"target with changed column grant acknowledged");
+            }
+            finally{await Exec("REVOKE SELECT(realm) ON recovery_authority.realm_state FROM fixture_activation_target");}
+            Console.WriteLine("Activation target role isolation smoke passed: mixed direct grants rejected at registration, reserve and acknowledgement.");
             var acknowledgements=await Task.WhenAll(target.AcknowledgeTargetAsync(review,candidate,active),
                 target.AcknowledgeTargetAsync(review,candidate,active));
             Require(acknowledgements.Count(x=>x)==1,"target acknowledgement not single-use");
