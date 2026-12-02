@@ -188,6 +188,7 @@ jobs:
           MYSTICEGO_RECOVERY_AUTHORITY_WRONG_CA: ${{ runner.temp }}/authority-tls/wrong.crt
           MYSTICEGO_AUTHORITY_FIXTURE_HTTPS_CERT: ${{ runner.temp }}/authority-tls/https.crt
           MYSTICEGO_AUTHORITY_FIXTURE_HTTPS_KEY: ${{ runner.temp }}/authority-tls/https.key
+          MYSTICEGO_AUTH_CUSTODY_SCRIPT: ${{ github.workspace }}/tests/AuthSmoke/linux-restored-custody-smoke.py
         run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release -- --authority-postgres
       - name: Remove disposable HTTPS trust and key
         if: always()
