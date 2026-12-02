@@ -103,7 +103,9 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Build preview and test routes
         working-directory: mobile/android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+        run: |
+          python3 test_gradle_retry.py
+          python3 gradle_retry.py :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
       - name: Report Android lint details
         if: always()
         run: |

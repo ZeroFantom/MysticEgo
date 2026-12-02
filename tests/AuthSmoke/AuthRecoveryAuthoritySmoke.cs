@@ -1759,6 +1759,44 @@ internal static class AuthRecoveryAuthoritySmoke
         }
         Console.WriteLine("Failed cutover reconciliation smoke passed: exact owner-only recovery after expired claimed intent, atomic fresh hold and credential rotation, old/failed/retry runtime denied, replay and generic cancellation denied, fresh checkpoint permitted. No activation.");
         await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key));
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.BoundWindowMutation.Sql")
+            ??throw new Exception("Bound window mutation SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        // A separate bound realm exercises ordinary guarded admission before,
+        // during and after a runtime window, without relying on an active hold.
+        const string gatedRealm="bound-window-mutation-fixture";
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('bound-window-mutation-fixture',0,NULL)");
+        await Exec(store,"CREATE ROLE fixture_window_gated LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO fixture_window_gated; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_window_gated");
+        Require(await EnableExclusive(gatedRealm),"gated realm enrollment");
+        await using(var bind=offlineOwner.CreateCommand("SELECT recovery_authority.bind_runtime_login('bound-window-mutation-fixture',NULL,'fixture_window_gated')"))
+            Require(await bind.ExecuteScalarAsync() is true,"gated runtime binding");
+        await using var gatedStore=Login(supplied.Database,"fixture_window_gated");
+        var gatedGuard=new AuthRecoveryMutationGuard(gatedStore,gatedRealm);
+        var gatedOp=Guid.NewGuid();
+        Require(!await gatedGuard.BeginAsync(gatedOp),"standalone mutation admitted before runtime");
+        await Denied(gatedStore,$"SELECT recovery_authority.record_runtime_mutation_locked('{gatedRealm}','{Guid.NewGuid():D}')");
+        Require((await windowReader.ReadAsync(gatedRealm)) is {Generation:1,EnvelopeSha256:null},"denied mutation changed generation");
+        var gatedWindow=Guid.NewGuid();
+        Require(await gatedGuard.OpenRuntimeWindowAsync(gatedWindow),"bound startup blocked by mutation gate");
+        Require(await gatedGuard.BeginAsync(gatedOp),"mutation denied inside bound runtime");
+        Require(!await gatedGuard.BeginAsync(gatedOp),"mutation replay admitted");
+        Require(!await gatedGuard.OpenRuntimeWindowAsync(Guid.NewGuid()),"second runtime admitted");
+        Require(await CloseWindow(gatedRealm,gatedWindow),"owner window close");
+        Require(!await gatedGuard.BeginAsync(Guid.NewGuid()),"mutation admitted after window closure");
+        Require(!await gatedGuard.OpenRuntimeWindowAsync(Guid.NewGuid()),"unresolved mutation admitted another startup");
+        // Preserve the existing receipt completion capability; the real
+        // trusted coordinator must verify an original committed Auth receipt.
+        await using(var finish=gatedStore.CreateCommand("SELECT recovery_authority.complete_mutation(@realm,@operation)"))
+        {
+            finish.Parameters.AddWithValue("realm",gatedRealm);finish.Parameters.AddWithValue("operation",gatedOp);
+            Require(await finish.ExecuteScalarAsync() is true,"post-closure reconciliation denied");
+        }
+        var gatedRestart=Guid.NewGuid();
+        Require(await gatedGuard.OpenRuntimeWindowAsync(gatedRestart),"reconciled restart denied");
+        Require(await CloseWindow(gatedRealm,gatedRestart),"gated restart owner closure");
+        Require(!await gatedGuard.BeginAsync(Guid.NewGuid()),"mutation admitted after restart closure");
+        Require((await windowReader.ReadAsync(gatedRealm)) is {Generation:4,EnvelopeSha256:null},"unexpected gated generation");
+        Console.WriteLine("Bound window mutation smoke passed: no standalone mutation outside an admitted window, private helper denied, exclusive startup and replay, post-closure receipt reconciliation, unchanged generation on denial. No activation.");
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
