@@ -1474,6 +1474,61 @@ internal static class AuthRecoveryAuthoritySmoke
             // This is a disposable synthetic marker; deliberately leave unresolved.
         }
         Console.WriteLine("Exclusive runtime admission smoke passed: owner-only opt-in, concurrent independent LOGIN connections, restart persistence, generation integrity, exact owner closure, realm isolation, unresolved mutation denial. No activation.");
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.RuntimeLogin.Sql")
+            ??throw new Exception("Runtime login SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        const string boundRealm="runtime-login-fixture";
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('runtime-login-fixture',0,NULL)");
+        await Exec(store,"CREATE ROLE fixture_runtime_replacement LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO fixture_runtime_replacement; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_runtime_replacement");
+        async Task<bool> BindRuntime(string? expected,string next)
+        {
+            await using var cmd=offlineOwner.CreateCommand("SELECT recovery_authority.bind_runtime_login(@realm,@expected,@next)");
+            cmd.Parameters.AddWithValue("realm",boundRealm);
+            cmd.Parameters.AddWithValue("expected",NpgsqlTypes.NpgsqlDbType.Text,(object?)expected??DBNull.Value);
+            cmd.Parameters.AddWithValue("next",next);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        await Denied(mutator,"SELECT recovery_authority.bind_runtime_login('runtime-login-fixture',NULL,'fixture_mutator')");
+        Require(!await BindRuntime(null,"fixture_mutator"),"nonexclusive realm bound");
+        Require(await EnableExclusive(boundRealm),"bound realm enrollment");
+        Require(!await BindRuntime(null,"fixture_attester"),"nonmutation login bound");
+        Require(await BindRuntime(null,"fixture_mutator"),"initial runtime login binding");
+        Require(!await BindRuntime(null,"fixture_runtime_replacement"),"binding changed without expected login");
+        var oldRuntime=new AuthRecoveryMutationGuard(mutator,boundRealm);
+        await using(var replacement=Login(supplied.Database,"fixture_runtime_replacement"))
+        {
+            var nextRuntime=new AuthRecoveryMutationGuard(replacement,boundRealm);
+            Require(!await nextRuntime.OpenRuntimeWindowAsync(Guid.NewGuid()),"unbound replacement started");
+            var oldWindow=Guid.NewGuid();
+            Require(await oldRuntime.OpenRuntimeWindowAsync(oldWindow),"bound runtime denied");
+            Require(!await BindRuntime("fixture_mutator","fixture_runtime_replacement"),"rotation while old window open");
+            Require(await CloseWindow(boundRealm,oldWindow),"old window close failed");
+            Require(await windowWriter.AdvanceAsync(boundRealm,2,digest),"checkpoint before login rotation");
+            Require(await BindRuntime("fixture_mutator","fixture_runtime_replacement"),"runtime login rotation");
+            Require((await windowReader.ReadAsync(boundRealm)) is {Generation:4,EnvelopeSha256:null},"login rotation did not invalidate checkpoint");
+            Require(!await BindRuntime("fixture_runtime_replacement","fixture_mutator"),"retired runtime credential reused");
+            Require(!await oldRuntime.OpenRuntimeWindowAsync(Guid.NewGuid()),"retired LOGIN restarted");
+            Require(!await oldRuntime.BeginAsync(Guid.NewGuid()),"retired LOGIN began mutation");
+            var newWindow=Guid.NewGuid();
+            Require(await nextRuntime.OpenRuntimeWindowAsync(newWindow),"replacement runtime denied");
+            var op=Guid.NewGuid();
+            Require(await nextRuntime.BeginAsync(op),"replacement mutation denied");
+            async Task<bool> Complete(NpgsqlDataSource db,Guid operation)
+            {
+                await using var cmd=db.CreateCommand("SELECT recovery_authority.complete_mutation(@realm,@operation)");
+                cmd.Parameters.AddWithValue("realm",boundRealm);cmd.Parameters.AddWithValue("operation",operation);
+                return await cmd.ExecuteScalarAsync() is true;
+            }
+            Require(!await Complete(mutator,op),"retired LOGIN completed replacement mutation");
+            Require(await Complete(replacement,op),"replacement completion denied");
+            Require(!await Complete(replacement,newWindow),"replacement closed runtime window");
+            Require(await CloseWindow(boundRealm,newWindow),"replacement owner closure");
+            Require(!await oldRuntime.OpenRuntimeWindowAsync(Guid.NewGuid()),"retired LOGIN restarted after replacement closed");
+            await Exec(store,"REVOKE mystic_recovery_mutator FROM fixture_runtime_replacement; GRANT mystic_recovery_reader TO fixture_runtime_replacement; GRANT USAGE ON SCHEMA recovery_authority TO fixture_runtime_replacement; GRANT EXECUTE ON FUNCTION recovery_authority.open_runtime_window(text,uuid),recovery_authority.begin_mutation(text,uuid) TO fixture_runtime_replacement");
+            Require(!await nextRuntime.OpenRuntimeWindowAsync(Guid.NewGuid()),"changed capability admitted");
+            Require(!await nextRuntime.BeginAsync(Guid.NewGuid()),"changed capability mutated");
+        }
+        Console.WriteLine("Runtime login retirement smoke passed: owner CAS, rotation denial with active window, generation invalidation, old LOGIN startup/mutation/completion refusal, retired identity tombstone, role drift denial. No storage fencing or activation.");
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
