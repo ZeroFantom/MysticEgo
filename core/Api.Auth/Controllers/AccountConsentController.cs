@@ -25,7 +25,7 @@ namespace Api.Auth.Controllers
         private Guid? Owner => User.HasClaim("token_use","device") || !Guid.TryParse(User.FindFirst("mystic_session")?.Value,out _) ? null : CurrentUserId;
         public sealed record Review(string TermsVersion,string PrivacyVersion,string LicenseVersion,string PermissionPolicyVersion,string[] EnabledScopes);
         public sealed record DeviceGrant(Guid DeviceId,Guid GrantId,string Scope,string PolicyVersion);
-        public sealed record RevokeGrant(Guid DeviceId,string Scope);
+        public sealed record RevokeGrant(Guid DeviceId,string Scope,Guid? GrantId=null);
 
         [HttpGet("consents")]
         public async Task<IActionResult> Get(CancellationToken ct)
@@ -52,6 +52,14 @@ namespace Api.Auth.Controllers
             if(docs is null)return StatusCode(503);
             if(input.TermsVersion!=docs.Terms.Version||input.PrivacyVersion!=docs.Privacy.Version||input.LicenseVersion!=docs.License.Version||
                 input.PermissionPolicyVersion!=AccountConsentPolicy.Version||!AccountConsentPolicy.Valid(input.EnabledScopes))return BadRequest(new{code="invalid_consent"});
+            if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            {
+                if(!Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var session))return Unauthorized();
+                return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+                    await new Models.Autorization.Services.GuardedConsentReview(sp.GetRequiredService<AuthDbContext>())
+                        .ApplyAsync(uid,session,docs.Terms.Version,docs.Privacy.Version,docs.License.Version,
+                            AccountConsentPolicy.Version,input.EnabledScopes,guard,operation,token)?NoContent():Unauthorized(),ct);
+            }
             var now=DateTime.UtcNow;
             var acceptance=await db.AuditRegistrationAcceptances.SingleOrDefaultAsync(x=>x.UserId==uid,ct);
             if(acceptance is null){acceptance=new(){UserId=uid,TermsVersion=docs.Terms.Version,PrivacyVersion=docs.Privacy.Version,AcceptedUtc=now};db.Add(acceptance);}
@@ -83,6 +91,10 @@ namespace Api.Auth.Controllers
                 !AccountConsentPolicy.Scopes.Contains(input.Scope,StringComparer.Ordinal))return BadRequest();
             var docs=AuditRegistration.ReadDocuments(config);
             if(docs is null)return StatusCode(503);
+            // The current public request has no independently verified local
+            // consent proof. Do not treat caller-supplied generation as proof.
+            if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is not null)
+                return StatusCode(503,new {code="guarded_device_approval_unavailable"});
             if(!await db.AuditRegistrationAcceptances.AnyAsync(x=>x.UserId==uid&&x.TermsVersion==docs.Terms.Version&&x.PrivacyVersion==docs.Privacy.Version,ct)||
                 !await db.AccountLicenseAcceptances.AnyAsync(x=>x.UserId==uid&&x.Version==docs.License.Version,ct)||
                 !await db.AccountFeatureConsents.AnyAsync(x=>x.UserId==uid&&x.Scope==input.Scope&&x.Enabled&&x.PolicyVersion==AccountConsentPolicy.Version,ct))return Forbid();
@@ -97,6 +109,18 @@ namespace Api.Auth.Controllers
         public async Task<IActionResult> Revoke(RevokeGrant input,CancellationToken ct)
         {
             if(Owner is not Guid uid)return Unauthorized();
+            if(HttpContext.RequestServices.GetService<GuardedAccountMutations>() is { } guarded)
+            {
+                if(input.DeviceId==Guid.Empty||input.GrantId is not Guid grant||grant==Guid.Empty||
+                    !AccountConsentPolicy.Scopes.Contains(input.Scope,StringComparer.Ordinal)||
+                    !Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var session))return BadRequest();
+                return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+                {
+                    var service=new Models.Autorization.Services.DeviceGrantRevocation(sp.GetRequiredService<AuthDbContext>(),guarded.Realm);
+                    return await service.RevokeDeviceGuardedAsync(uid,session,input.DeviceId,grant,input.Scope,DateTimeOffset.UtcNow,guard,operation,token)?
+                        NoContent():NotFound();
+                },ct);
+            }
             await db.AccountDeviceGrants.Where(x=>x.UserId==uid&&x.DeviceId==input.DeviceId&&x.Scope==input.Scope&&x.RevokedUtc==null)
                 .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,DateTime.UtcNow),ct);
             return NoContent();

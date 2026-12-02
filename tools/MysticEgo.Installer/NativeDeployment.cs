@@ -190,6 +190,39 @@ internal static class NativeDeployment
             }
             if(role=="agent")
             {
+                // Keep replay history outside every binary release. Activation is sticky:
+                // a missing ledger after enabling it is an error, never a new installation.
+                var ledgerFolder=Path.Combine(outDir,"data","agent-execution");
+                var ledgerPath=Path.Combine(ledgerFolder,"execution.db");
+                var marker=Path.Combine(serviceDir,"execution-ledger.enabled");
+                var priorEnv=File.Exists(envPath)?await File.ReadAllLinesAsync(envPath):Array.Empty<string>();
+                var previouslyEnabled=File.Exists(marker)||priorEnv.Any(line=>
+                    line.Equals("Node__RequireDurableExecutionLedger=true",StringComparison.OrdinalIgnoreCase));
+                if(previouslyEnabled||f.ContainsKey("enable-durable-execution-ledger"))
+                {
+                    if(previouslyEnabled&&!File.Exists(ledgerPath))
+                        return Error("Existing Agent execution ledger missing; restore verified current state. Refusing to recreate.");
+                    if(priorEnv.Any(line=>line.StartsWith("Node__ExecutionLedgerPath=",StringComparison.OrdinalIgnoreCase)&&
+                        !string.Equals(line.Split('=',2)[1],ledgerPath,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal)))
+                        return Error("Existing execution ledger path differs; explicit migration required.");
+                    Directory.CreateDirectory(ledgerFolder);
+                    if(!File.Exists(marker))
+                    {
+                        using(var mark=new FileStream(marker,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                        {mark.Write(System.Text.Encoding.UTF8.GetBytes("v1\n"));mark.Flush(true);}
+                        Restrict(marker);
+                    }
+                    if(!File.Exists(ledgerPath))
+                    {
+                        if(await Command(exe,["--initialize-execution-ledger",ledgerPath],releaseDir)!=0)
+                            return Error("Execution ledger initialization failed. Activation marker retained; manual recovery required.");
+                    }
+                    if(await Command(exe,["--validate-execution-ledger",ledgerPath],releaseDir)!=0)
+                        return Error("Execution ledger validation failed; existing Agent service not replaced.");
+                    Restrict(ledgerPath);
+                    environment["Node__RequireDurableExecutionLedger"]="true";
+                    environment["Node__ExecutionLedgerPath"]=ledgerPath;
+                }
                 var upstream=f.GetValueOrDefault("local-url")??(roles.Contains("local")?"http://127.0.0.1:5200":
                     f.GetValueOrDefault("audit-url")??(roles.Contains("audit")?"http://127.0.0.1:5350":null));
                 if(!string.IsNullOrWhiteSpace(upstream))

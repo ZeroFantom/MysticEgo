@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "epic": 213,
+  "stableReleaseRequired": true,
+  "notes": "Source candidates are not runtime operations. Reviews must be linked to tests and reviewed evidence; empty evidence and incomplete runtime verification block stable release.",
+  "reviews": {},
+  "surfaceEvidence": {},
+  "domainEvidence": {}
+}

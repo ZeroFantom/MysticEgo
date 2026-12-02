@@ -92,16 +92,30 @@ public sealed class AutomationPlaybackCommand : ICommand
                 var hit = Native.WindowFromPoint(point);
                 if (hit == IntPtr.Zero || Native.GetAncestor(hit, 2) != window)
                     return CommandResult.Fail("outside_window", "Клик перекрыт другим окном или вышел за границы приложения.");
-                if (!Native.SetCursorPos(point.X, point.Y))
+                if (!AgentEffectBoundary.Invoke(local.Token,()=>Native.SetCursorPos(point.X, point.Y)))
                     return CommandResult.Fail("cursor_blocked", "Windows отклонила перемещение указателя.");
                 var presses = click.Button == "right"
                     ? new[] { new Native.Input(0x0008), new Native.Input(0x0010) }
                     : new[] { new Native.Input(0x0002), new Native.Input(0x0004) };
-                if (Native.SendInput((uint)presses.Length, presses, Marshal.SizeOf<Native.Input>()) != 2)
-                    return CommandResult.Fail("input_blocked", "Windows отклонила ввод в целевое окно.");
+                local.Token.ThrowIfCancellationRequested();
+                if (Esc()) return Stopped();
+                if (Native.GetForegroundWindow()!=window||!Owns(window,scenario.TargetProcess)||
+                    Native.GetAncestor(Native.WindowFromPoint(point),2)!=window)
+                    return CommandResult.Fail("focus_lost","Окно изменилось перед вводом.");
+                var sent=AgentEffectBoundary.Invoke(local.Token,
+                    ()=>Native.SendInput((uint)presses.Length,presses,Marshal.SizeOf<Native.Input>()));
+                if(sent!=2)
+                {
+                    // If only mouse-down was accepted, release that button even when cancelled.
+                    // This is cleanup of our own partial input, not another scenario click.
+                    if(sent==1&&Native.SendInput(1,new[]{presses[1]},Marshal.SizeOf<Native.Input>())!=1)
+                        return CommandResult.Fail("input_cleanup_unconfirmed","Не удалось подтвердить отпускание кнопки.");
+                    return CommandResult.Fail("input_blocked","Ввод выполнен не полностью; возможны частичные эффекты.");
+                }
                 count++;
                 ctx.Report("click", count * 100.0 / scenario.Clicks.Length);
             }
+            local.Token.ThrowIfCancellationRequested();
             return CommandResult.Ok("Сценарий завершён.", new { clicks = count, process = scenario.TargetProcess });
         }
         catch (OperationCanceledException) when (local.IsCancellationRequested) { return Stopped(); }

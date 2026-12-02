@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 import {ResourceChart} from './Diagnostics';
+import {IdentityOperationsPanel} from '../app/IdentityOperationsPanel';
 type Assessment={nodeId:string;role:string;state:string;cpuPercent?:number;memoryPercent?:number;networkPercent?:number;availableSlots?:number;activeSlots?:number;pendingJobs?:number;reasons:string[]};
 type Sample={nodeId:string;at:string;role:string;rxBytesPerSecond?:number;txBytesPerSecond?:number;monthlyCost?:number;pools:{id:string;model:string;location:string;slots:number;active:number;available:boolean}[]};
 type Point={at:string;cpuPercent?:number;memoryPercent?:number;rxBytesPerSecond?:number;txBytesPerSecond?:number;activeSlots?:number;availableSlots?:number;pendingJobs?:number};
@@ -20,6 +21,7 @@ export function Capacity(){
  return <>
   <Header title="Capacity & resilience" description="Measured resources, model availability, backlog and advisory capacity budget."/>
   <ErrorBanner text={remote.error}/>
+  <IdentityOperationsPanel/>
   <Panel title="Студия и экземпляр Orchestra" aside={<button className="btn secondary" onClick={topology.reload}>Обновить</button>}>
    <ErrorBanner text={topology.error}/>
    {topology.value?.configured?<><p>Студия: <code>{topology.value.studioId}</code></p><p>Экземпляр: <code>{topology.value.instanceId}</code></p><p>Основной экземпляр: <code>{topology.value.primaryInstanceId}</code></p><p>Роль: {topology.value.role==='primary'?'Основная Orchestra':'Резервная Orchestra'}</p></>:<p>{topology.loading?'Проверяем топологию…':'Студия не классифицирована. Требуется явная серверная конфигурация.'}</p>}

@@ -46,12 +46,12 @@ export const operations = {
   ui_replay_cancel: ['Cancel a running UI scenario before the next action', session],
   ui_close: ['Close controlled window and session', session]
 };
-export function makeMcp(service) {
+export function makeMcp(service, requestSignal) {
   const server = new McpServer({ name: 'mysticego-ui-automation', version: '0.1.0' });
   for (const [name, [description, inputSchema]] of Object.entries(operations)) {
     server.registerTool(name, { description, inputSchema }, async args => {
       try {
-        const result = await service.run(name, args);
+        const result = await service.run(name, args, requestSignal);
         return { content: result.image
           ? [{ type: 'image', data: result.image, mimeType: 'image/png' }]
           : [{ type: 'text', text: JSON.stringify(result) }] };
@@ -60,29 +60,45 @@ export function makeMcp(service) {
   }
   return server;
 }
-export function mapController(app, service, token) {
+export function mapController(app, service, token, binding=null) {
   app.use((req,res,next) => {
-    if (!['127.0.0.1:1247','localhost:1247'].includes(req.headers.host) || req.headers.origin)
+    res.setHeader('Cache-Control','no-store');
+    if (!['127.0.0.1:1247','localhost:1247'].includes(req.headers.host) || req.headers.origin ||
+        Object.keys(req.headers).some(key=>key==='forwarded'||key.startsWith('x-forwarded-')||key.startsWith('x-original-')))
       return res.sendStatus(403);
     const actual = Buffer.from(req.headers.authorization ?? '');
     const expected = Buffer.from('Bearer ' + token);
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return res.sendStatus(401);
     next();
   });
-  app.post('/api/v1/ui/:operation', async (req,res) => {
+  // In bound mode the legacy routes do not exist; a legacy bridge cannot bypass binding.
+  const prefix=binding?'/auth-bound':'';
+  async function admitted(req,res,signal){
+    if(!binding)return true;
+    const ok=await binding.admit(req.headers['x-mystic-account-bearer'],signal);
+    if(!ok&&!res.destroyed&&!res.headersSent)res.sendStatus(403);
+    return ok;
+  }
+  app.post(prefix+'/api/v1/ui/:operation', async (req,res) => {
     const op = req.params.operation;
     if (!Object.hasOwn(operations, op)) return res.sendStatus(404);
     const parsed = z.object(operations[op][1]).strict().safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: 'Invalid arguments' });
-    try { res.json(await service.run(op, parsed.data)); }
-    catch { res.status(409).json({ error: 'UI operation failed' }); }
+    const abort = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) abort.abort(); });
+    if(!await admitted(req,res,abort.signal))return;
+    try { res.json(await service.run(op, parsed.data, abort.signal)); }
+    catch { if (!res.destroyed&&!res.headersSent) res.status(409).json({ error: 'UI operation failed' }); }
   });
-  app.post('/mcp', async (req,res) => {
-    const server = makeMcp(service);
+  app.post(prefix+'/mcp', async (req,res) => {
+    const abort = new AbortController();
+    res.on('close',()=>{if(!res.writableFinished)abort.abort();});
+    if(!await admitted(req,res,abort.signal))return;
+    const server = makeMcp(service, abort.signal);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    res.on('close', () => { void server.close().catch(() => {}); });
+    res.on('close', () => { if (!res.writableFinished) abort.abort(); void server.close().catch(() => {}); });
     try { await server.connect(transport); await transport.handleRequest(req,res,req.body); }
     catch { if (!res.headersSent) res.sendStatus(500); }
   });
-  app.all('/mcp', (_req,res) => res.sendStatus(405));
+  app.all(prefix+'/mcp', (_req,res) => res.sendStatus(405));
 }

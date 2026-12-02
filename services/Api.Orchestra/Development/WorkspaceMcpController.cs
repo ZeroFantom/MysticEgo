@@ -3,6 +3,8 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Models.Commands.Mcp;
+using MysticEgo.Distributed;
+using Microsoft.Extensions.Configuration;
 
 namespace MysticEgo.Api.Orchestra.Development;
 
@@ -31,9 +33,9 @@ public sealed class WorkspaceMcpService(IMcpDispatcher dispatcher,DevelopmentWor
     }
 }
 
-[ApiController,Authorize(Policy="operator"),Route("api/v1/managed/development-workspace/mcp")]
+[ApiController,Authorize(Policy="operator"),RequireCurrentAccount,Route("api/v1/managed/development-workspace/mcp")]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
-public sealed class WorkspaceMcpController(WorkspaceMcpService service,DevelopmentTeam team):ControllerBase
+public sealed class WorkspaceMcpController(WorkspaceMcpService service,DevelopmentTeam team,IConfiguration? config=null):ControllerBase
 {
     [HttpPost,RequestSizeLimit(16384)]
     public async Task<IActionResult> Post(JsonRpcRequest request,CancellationToken ct)
@@ -41,8 +43,13 @@ public sealed class WorkspaceMcpController(WorkspaceMcpService service,Developme
         if(User.HasClaim("token_use","device")||!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out _)||
            (!team.IsOwner(User)&&!await team.IsMember(User,ct)))return Forbid();
         if(request.JsonRpc!="2.0"||string.IsNullOrEmpty(request.Method))return BadRequest();
-        if(request.Method=="notifications/initialized"&&request.Id is null)return Accepted();
-        if(request.Method is not ("initialize" or "ping" or "tools/list" or "tools/call"))return BadRequest();
-        return Ok(await service.Dispatch(request,ct));
+        return await McpAccountRequest.RunAsync(HttpContext,config,
+            async token=>team.IsOwner(User)||await team.IsMember(User,token),
+            async token=>
+            {
+                if(request.Method=="notifications/initialized"&&request.Id is null)return Accepted();
+                if(request.Method is not ("initialize" or "ping" or "tools/list" or "tools/call"))return BadRequest();
+                return Ok(await service.Dispatch(request,token));
+            },ct);
     }
 }

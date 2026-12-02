@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: mysticego-release-r3246-publication
+  # PR builds must not replace pending runs of unrelated PRs or publication.
+  group: ${{ github.event_name == 'pull_request' && format('mysticego-release-r3246-pr-{0}', github.event.pull_request.number) || 'mysticego-release-r3246-publication' }}
   cancel-in-progress: false
 
 jobs:
@@ -81,6 +82,9 @@ jobs:
           python3 tests/InfrastructureLocalSocketSmoke.py
           bash -n tools/MysticEgo.CloudDesk/profiles/orchestra-r3.sh
   android:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -95,14 +99,44 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-read-only: true
+          cache-disabled: ${{ hashFiles('mobile/android/gradle/verification-metadata.xml') != '' }}
+      - name: Restore exact reviewed dependency cache (read only)
+        id: android-deps
+        if: hashFiles('mobile/android/gradle/verification-metadata.xml') != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/mysticego-android-deps
+          key: mysticego-android-deps-v1-${{ runner.os }}-${{ runner.arch }}-gradle8.13-java17-${{ hashFiles('mobile/android/gradle/verification-metadata.xml', 'mobile/android/**/*.gradle.kts', 'mobile/android/gradle.properties') }}
+      - name: Validate restored cache before Gradle reads it
+        if: steps.android-deps.outputs.cache-hit == 'true'
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          python3 gradle_dependency_cache.py validate "$RUNNER_TEMP/mysticego-android-deps"
+          chmod -R a-w "$RUNNER_TEMP/mysticego-android-deps"
+          echo "GRADLE_RO_DEP_CACHE=$RUNNER_TEMP/mysticego-android-deps" >> "$GITHUB_ENV"
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Reuse pinned successful offline cache for PR validation only
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('mobile/android/gradle/verification-metadata.xml') == ''
+        working-directory: mobile/android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Fixed same-repository artifacts; never use arbitrary run IDs from PR input.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15590827932/zip" > "$RUNNER_TEMP/pinned-baseline.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15591531346/zip" > "$RUNNER_TEMP/pinned-cache.zip"
+          python3 prepare_pinned_pr_cache.py "$RUNNER_TEMP/pinned-baseline.zip" "$RUNNER_TEMP/pinned-cache.zip" "$RUNNER_TEMP/pinned-pr-deps"
       - name: Build preview and test routes
         working-directory: mobile/android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+        run: |
+          python3 test_gradle_retry.py
+          python3 test_gradle_dependency_cache.py
+          python3 gradle_retry.py :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
       - name: Report Android lint details
         if: always()
         run: |

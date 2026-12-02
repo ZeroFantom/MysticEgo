@@ -17,3 +17,6 @@ test('Web and desktop shared labels agree',()=>{
 });
 
 test('Shared shell and dialogs have complete translation keys',()=>{for(const key of ['Настройки приватности','Только необходимые','Сохранить настройки','Что нового','Ознакомился','Закрыть','Бизнес-граф','Development','Tasks & discussions','AI и речь','Мониторинг','Макро контроль','Микро контроль','Автотесты','Capacity & resilience'])assert.ok(catalog[key]?.slice(0,3).every(Boolean),key)})
+
+import {identityLabels} from '../packages/ui/src/app/identityStatus.ts';
+test('Identity Center status and warning labels have translations',()=>{for(const key of [...Object.values(identityLabels),"Identity Center · Личность","Локальный тестовый режим. Статус не подтверждает текущий допуск к игре или финансовым операциям.","Начать проверку личности пока нельзя.","Статус недоступен"])assert.ok(catalog[key]?.slice(0,3).every(Boolean),key)});

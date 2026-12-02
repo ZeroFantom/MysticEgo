@@ -49,6 +49,7 @@ public sealed class AgentHubClientOptions
 
     /// <summary>Стабильный идентификатор клиента (MachineGuid).</summary>
     public Guid ClientId { get; set; } = Guid.Empty;
+    public IExecutionReplayLedger? ExecutionReplayLedger { get; set; }
 
     /// <summary>Имя машины для отображения.</summary>
     public string MachineName { get; set; } = Environment.MachineName;

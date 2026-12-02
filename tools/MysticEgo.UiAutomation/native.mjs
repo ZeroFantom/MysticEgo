@@ -3,18 +3,22 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { existsSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 const exec = promisify(execFile);
 
 export class NativeWindowService {
   #active = null;
   constructor(config) { this.config = config; }
   close() { this.#active = null; }
-  async run(name, a) {
+  async run(name, a, signal) {
+    signal?.throwIfAborted();
     const config = this.config;
     if (!config || process.platform !== 'win32' || !isAbsolute(config.executablePath ?? ''))
       throw new Error('Native Windows control is disabled');
     const invoke = async args => {
-      const { stdout } = await exec(config.executablePath, args.map(String), { timeout: 10000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+      signal?.throwIfAborted();
+      const { stdout } = await exec(config.executablePath, args.map(String), { signal, timeout: 10000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+      signal?.throwIfAborted();
       return JSON.parse(stdout);
     };
     if (name === 'native_targets') return { processes: config.processes ?? [], pointerSpeed: config.allowPointerSpeed === true, vendorApps: Object.keys(config.vendorApps ?? {}) };
@@ -26,6 +30,7 @@ export class NativeWindowService {
       const path = Object.hasOwn(config.vendorApps ?? {}, a.vendor) ? config.vendorApps[a.vendor] : '';
       if (!['nvidia','logitech','msicenter'].includes(a.vendor) || !isAbsolute(path) || !existsSync(path))
         throw new Error('Vendor app not configured locally');
+      signal?.throwIfAborted();
       const child = spawn(path, [], { detached: true, stdio: 'ignore' });
       await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
       child.unref();
@@ -36,6 +41,7 @@ export class NativeWindowService {
       if (!config.processes?.includes(a.process)) throw new Error('Process not approved');
       const { hwnd, pid, ...info } = await invoke(['attach',a.process]);
       const sessionId = randomUUID();
+      signal?.throwIfAborted();
       this.#active = { sessionId, hwnd, pid, process:a.process };
       return { sessionId, ...info };
     }
@@ -59,7 +65,8 @@ export class NativeWindowService {
       }
       const start = Date.now();
       for (const click of scenario.clicks) {
-        await new Promise(resolve => setTimeout(resolve, Math.max(0, click.atMs - (Date.now() - start))));
+        await delay(Math.max(0, click.atMs - (Date.now() - start)), undefined, {signal});
+        signal?.throwIfAborted();
         if (this.#active !== s) throw new Error('Native session stopped');
         await invoke(['click',...base,click.x,click.y,click.button]);
       }

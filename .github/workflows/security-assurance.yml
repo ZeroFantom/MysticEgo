@@ -1,0 +1,30 @@
+name: Security assurance ledger
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_gate:
+        description: Require completed ASVS assessment (not a publish operation)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/security/validate-asvs.py
+      - if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_gate }}
+        run: python3 scripts/security/validate-asvs.py --release
+  nuget-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Audit direct and transitive Auth and distributed dependencies
+        run: |
+          dotnet restore core/Models.Autorization/Models.Autorization.csproj -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=high '-p:WarningsAsErrors=NU1900%3BNU1903%3BNU1904'
+          dotnet restore services/MysticEgo.Distributed/MysticEgo.Distributed.csproj -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=high '-p:WarningsAsErrors=NU1900%3BNU1903%3BNU1904'

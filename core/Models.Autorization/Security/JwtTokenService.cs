@@ -63,20 +63,8 @@ public sealed class JwtTokenService : IJwtTokenService
     {
         try
         {
-            var key = JwtSigningKeys.VerificationKey(_opt);
-
             return new JwtSecurityTokenHandler().ValidateToken(token,
-                new TokenValidationParameters
-                {
-                    ValidateIssuer = true,
-                    ValidIssuer = _opt.Issuer,
-                    ValidateAudience = true,
-                    ValidAudience = _opt.Audience,
-                    ValidateIssuerSigningKey = true,
-                    IssuerSigningKey = key,
-                    ValidateLifetime = validateLifetime,
-                    ClockSkew = TimeSpan.FromSeconds(_opt.ClockSkewSeconds),
-                }, out _);
+                JwtSigningKeys.ValidationParameters(_opt,validateLifetime), out _);
         }
         catch { return null; }
     }

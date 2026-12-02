@@ -1,5 +1,6 @@
 const {app,BrowserWindow,ipcMain,shell,dialog,clipboard}=require('electron');
 const {createLocalCenter}=require('./local-center.cjs');
+const {identityOperationsUrl}=require('./identity-operations.cjs');
 const {installInterfaceMcp}=require('./interface-mcp.cjs');
 const {spawn}=require('node:child_process'); const fs=require('node:fs'); const path=require('node:path');const readline=require('node:readline');const crypto=require('node:crypto');
 const windows=process.platform==='win32';
@@ -102,6 +103,10 @@ app.whenReady().then(()=>{
  });
  ipcMain.handle('login',e=>{check(e);const env=processEnvironment();delete env.GH_PROMPT_DISABLED;return openTerminal(windowsTool('gh'),['auth','login','--hostname','github.com','--git-protocol','https','--web'],env);});
  ipcMain.handle('orchestraPanel',e=>{check(e);return shell.openExternal('https://orchestra.isdarkline.ru/');});
+  ipcMain.handle('accountSecurity',e=>{check(e);return shell.openExternal('https://orchestra.isdarkline.ru/account-security');});
+  ipcMain.handle('identityOperationsAvailable',e=>{check(e);return !!identityOperationsUrl(app.isPackaged,process.env.MYSTICEGO_IDENTITY_OPERATIONS_ORIGIN);});
+  ipcMain.handle('identityOperations',e=>{check(e);const url=identityOperationsUrl(app.isPackaged,process.env.MYSTICEGO_IDENTITY_OPERATIONS_ORIGIN);
+    if(!url)throw new Error('Локальный пилот Identity Operations не настроен');return shell.openExternal(url);});
  ipcMain.handle('cloudConsole',e=>{check(e);return shell.openExternal('https://timeweb.cloud/my/');});
  ipcMain.handle('portal',e=>{check(e);return shell.openExternal('https://timeweb.cloud/my/api-keys');});
  ipcMain.handle('script',async e=>{check(e);const r=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Bash',extensions:['sh']}]});return r.canceled?'':r.filePaths[0];});

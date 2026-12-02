@@ -8,5 +8,25 @@
   <ItemGroup>
     <ProjectReference Include="../../core/Models.Autorization/Models.Autorization.csproj"/>
     <ProjectReference Include="../../core/Api.Auth/Api.Auth.csproj"/>
+    <ProjectReference Include="../../services/MysticEgo.Distributed/MysticEgo.Distributed.csproj"/>
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-provisioning.sql" LogicalName="MysticEgo.RecoveryAuthority.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-runtime-window.sql" LogicalName="MysticEgo.RecoveryAuthority.Runtime.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-activation-review.sql" LogicalName="MysticEgo.RecoveryAuthority.Activation.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-activation-handoff.sql" LogicalName="MysticEgo.RecoveryAuthority.Handoff.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-activation-target.sql" LogicalName="MysticEgo.RecoveryAuthority.Target.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-exclusive-runtime.sql" LogicalName="MysticEgo.RecoveryAuthority.ExclusiveRuntime.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-runtime-login.sql" LogicalName="MysticEgo.RecoveryAuthority.RuntimeLogin.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-offline-hold.sql" LogicalName="MysticEgo.RecoveryAuthority.OfflineHold.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-cutover-preparation.sql" LogicalName="MysticEgo.RecoveryAuthority.CutoverPreparation.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-startup-intent.sql" LogicalName="MysticEgo.RecoveryAuthority.StartupIntent.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-failed-cutover.sql" LogicalName="MysticEgo.RecoveryAuthority.FailedCutover.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-bound-window-mutation.sql" LogicalName="MysticEgo.RecoveryAuthority.BoundWindowMutation.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-restored-admission.sql" LogicalName="MysticEgo.RecoveryAuthority.RestoredAdmission.Sql" />
+    <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-post-admission.sql" LogicalName="MysticEgo.RecoveryAuthority.PostAdmission.Sql" />
+    <EmbeddedResource Include="../../ops/database/execution-authority.sql" LogicalName="MysticEgo.ExecutionAuthority.Sql" />
+    <EmbeddedResource Include="../../ops/database/execution-authority-dispatch.sql" LogicalName="MysticEgo.ExecutionAuthority.Dispatch.Sql" />
+    <EmbeddedResource Include="../../ops/database/execution-authority-bound.sql" LogicalName="MysticEgo.ExecutionAuthority.Bound.Sql" />
   </ItemGroup>
 </Project>
