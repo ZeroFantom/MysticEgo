@@ -8,6 +8,8 @@ using Models.Autorization.Extensions;
 using Models.Autorization.Security;
 using Models.Autorization.Services;
 using Microsoft.AspNetCore.DataProtection;
+using Models.Autorization.Data;
+using Models.Autorization.Configuration;
 
 namespace Api.Auth;
 
@@ -21,6 +23,10 @@ public static class Program
         var url = builder.Configuration["Urls:Http"]
                   ?? "http://127.0.0.1:5400";
         builder.WebHost.UseUrls(url);
+
+        // Reject restored SQLite before independent runtime admission or any Auth initialization.
+        var storage=builder.Configuration.GetSection("Authorization").Get<AuthorizationOptions>()??new AuthorizationOptions();
+        await AuthRestoreQuarantine.RejectRuntimeAsync(storage.ConnectionString);
 
         // ── Ядро авторизации
         builder.Services.AddAuthorizationFramework(
