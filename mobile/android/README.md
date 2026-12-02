@@ -12,6 +12,12 @@ gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app
 
 CI публикует временный артефакт **debug APK** с пакетом `ru.isdarkline.mysticego.debug`. Его можно установить вручную. Ссылки рабочего приложения адресованы пакету `ru.isdarkline.mysticego`. Release APK требует отдельной подписи. Для тестов используйте выделенную учётную запись. Отладочный или неподписанный APK нельзя выдавать за официальный установщик.
 
+## Кеш проверенных зависимостей CI
+
+Релизные workflow R3.2.46 и R3.2.48, а также Android Preview используют общий `gradle_retry.py`. При точном совпадении ключа read-only кеша с утверждённым в репозитории `gradle/verification-metadata.xml` кеш проверяется по SHA-256 до и после сборки. Gradle запускается с `--offline --dependency-verification strict --rerun-tasks --no-build-cache`. Ошибка кеша или проверки зависимости завершает сборку без сетевого fallback.
+
+При отсутствии утверждённого XML экспериментальный кеш не используется; сохраняется обычная сборка из канонических репозиториев и ограниченный retry только для подтверждённого HTTP 429 classpath. Успешные артефакты workflow review-only не являются утверждением baseline. Для постоянной устойчивости необходимо отдельно проверить происхождение, версии и уязвимости зависимостей, утвердить XML и подготовить доверенный кеш; не ослаблять проверку и не публиковать кеш из PR.
+
 ## Переход из браузера в приложение
 
 На https://orchestra.isdarkline.ru браузерная панель показывает закрываемую подсказку для Android по локальным данным User-Agent и платформы, без дополнительной аналитики. Приложение не запускается автоматически, наличие установки не проверяется.
@@ -217,3 +223,10 @@ Mobile Agent для сопряжения самого телефона — от�
 ### Однозначный источник Kotlin plugin marker
 
 При совместной приёмке #286 [job 143244764231](https://github.com/ZeroFantom/MysticEgo/actions/runs/46817484878/job/143244764231) отклонил `org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:2.3.21` из Gradle Plugin Portal при strict online build. Канонический baseline и зеркало успешно прошли отдельные проверки, XML SHA-256 не изменился. Точный тип расхождения (другие байты либо отсутствующая запись) требует отчёта verification; альтернативный хеш не утверждается. Plugin Portal может генерировать собственный marker POM: https://discuss.gradle.org/t/missing-properties-in-pom-files-of-plugins-gradle-org-m2/52072. Используем exclusiveContent только для точного модуля Kotlin marker: Maven Central в обычном режиме, фиксированный Google mirror в резервном. Google Maven и Plugin Portal остаются для других координат. Никаких изменений версий, отключения проверки или доверия всем хешам; повторная полная приёмка обязательна. Справка: https://docs.gradle.org/current/userguide/filtering_repository_content.html.
+
+
+### Временный мост приёмки ядра (#278)
+
+PR внутри исходного репозитория без утверждённого XML использует точные архивы успешного run 46854639099: checksum artifact 15590827932, portable cache 15591531346. SHA-256 обоих ZIP и XML закреплены в prepare_pinned_pr_cache.py. Сборка автономная и строгая; тесты, lint и проверки подписи сохранены. Никакой записи shared cache, публикации или approval. Артефакты временные (portable до 04.12.2026), после истечения требуется утверждённый baseline/доверенный seed, не обход проверки.
+
+Три canonical proposals (15576623528, 15585639835, 15590827932) имеют побайтно одинаковый XML SHA-256 3f6dfaddf63c2e8e22955205376653e25f2ab56b425bbd9de17e23034ccfebdd, 406 components. OSV artifact 15579004741 проверяет этот же SHA-256, 23 coordinates with advisories. Повторять генерацию не нужно; перед постоянным approval требуется классификация runtime/build/test, review применимости advisories и происхождения компонентов, remediation/explicit reviewed exceptions. Integrity consistency не является security approval.

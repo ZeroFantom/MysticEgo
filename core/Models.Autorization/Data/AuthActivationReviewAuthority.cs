@@ -155,6 +155,32 @@ public sealed class AuthActivationReviewAuthority : IAsyncDisposable
         {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed startup intent.")};
     }
 
+    /// <summary>Acceptance-only atomic transfer into a durable runtime window.
+    /// Requires an explicit dedicated EXECUTE grant; no general mutator grant.
+    /// The caller must retain the local writer fence and independent custody.
+    /// Does not remove the quarantine or start the application.</summary>
+    public Task<bool> AdmitMeasuredRuntimeAsync(Review review,AuthBackupEnvelope.Restored candidate,
+        Guid holdId,Guid handoffId,Guid intentId,Guid windowId,string evidenceSha256,CancellationToken ct=default)
+        =>AdmitMeasuredRuntimeAsync(store,review,candidate,holdId,handoffId,intentId,windowId,evidenceSha256,ct);
+
+    internal static async Task<bool> AdmitMeasuredRuntimeAsync(NpgsqlDataSource store,Review review,AuthBackupEnvelope.Restored candidate,
+        Guid holdId,Guid handoffId,Guid intentId,Guid windowId,string evidenceSha256,CancellationToken ct)
+    {
+        if(holdId==Guid.Empty||handoffId==Guid.Empty||intentId==Guid.Empty||windowId==Guid.Empty||
+            windowId==handoffId||!ValidDigest(evidenceSha256)||!await MatchesCandidateAsync(review,candidate,ct))return false;
+        await using var cmd=store.CreateCommand("SELECT recovery_authority.admit_restored_runtime(@realm,@hold,@handoff,@intent,@window,@candidate,@evidence)");
+        cmd.CommandTimeout=5;
+        cmd.Parameters.AddWithValue("realm",review.Realm);
+        cmd.Parameters.AddWithValue("hold",holdId);
+        cmd.Parameters.AddWithValue("handoff",handoffId);
+        cmd.Parameters.AddWithValue("intent",intentId);
+        cmd.Parameters.AddWithValue("window",windowId);
+        cmd.Parameters.AddWithValue("candidate",review.CandidateSha256);
+        cmd.Parameters.AddWithValue("evidence",evidenceSha256);
+        return (await cmd.ExecuteScalarAsync(ct)) switch
+        {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed restored runtime admission.")};
+    }
+
     private static bool ValidDigest(string? digest)=>digest is {Length:64}&&digest.All(c=>c is >= '0' and <= '9' or >= 'A' and <= 'F');
 
     private static async Task<bool> MatchesCandidateAsync(Review r,AuthBackupEnvelope.Restored candidate,CancellationToken ct)

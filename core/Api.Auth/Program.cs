@@ -15,7 +15,19 @@ namespace Api.Auth;
 
 public static class Program
 {
-    public static async Task Main(string[] args)
+    public static Task Main(string[] args)=>RunCoreAsync(args,null,null,default);
+
+    // Not a CLI/configuration/API switch. The trusted in-process recovery
+    // coordinator must supply the actual successful single-use restore receipt.
+    // Limited to loopback acceptance; no general production activation entry.
+    internal sealed record RestoredStartup(AuthActivationReviewAuthority.Review Review,
+        AuthBackupEnvelope.Restored Candidate,Guid Hold,Guid Handoff,Guid Intent,Guid Window,string Evidence);
+    internal static Task RunRestoredRehearsalAsync(string[] args,RestoredStartup startup,
+        Func<WebApplication,Task> inspect,CancellationToken ct=default)
+        =>RunCoreAsync(args,startup,inspect,ct);
+
+    private static async Task RunCoreAsync(string[] args,RestoredStartup? restored,
+        Func<WebApplication,Task>? inspect,CancellationToken ct)
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.Host.UseWindowsService(o=>o.ServiceName="MysticEgo.Auth");
@@ -35,7 +47,28 @@ public static class Program
 
         // Reject restored SQLite before independent runtime admission or any Auth initialization.
         var storage=builder.Configuration.GetSection("Authorization").Get<AuthorizationOptions>()??new AuthorizationOptions();
-        await AuthRestoreQuarantine.RejectRuntimeAsync(storage.ConnectionString);
+        if(restored is null)
+            await AuthRestoreQuarantine.RejectRuntimeAsync(storage.ConnectionString,ct);
+        else
+        {
+            var expected=new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{
+                DataSource=restored.Candidate.DatabasePath,Mode=Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite,
+                Pooling=false,Cache=Microsoft.Data.Sqlite.SqliteCacheMode.Private};
+            if(!OperatingSystem.IsLinux()||!localFenceRequired||inspect is null||
+                !Path.IsPathFullyQualified(restored.Candidate.DatabasePath)||
+                !Path.IsPathFullyQualified(restored.Candidate.KeyRingPath)||
+                storage.ConnectionString!=expected.ConnectionString||
+                builder.Configuration["Authorization:Recovery:Realm"]!=restored.Review.Realm||
+                !builder.Configuration.GetValue<bool>("Authorization:DataProtection:Enabled")||
+                builder.Configuration["Authorization:DataProtection:KeyRingPath"]!=restored.Candidate.KeyRingPath||
+                !string.IsNullOrEmpty(storage.Bootstrap.Password)||
+                builder.Configuration.GetValue<bool>("Authorization:IdentityWorker:Enabled")||
+                builder.Configuration.GetValue<bool>("Authorization:WorkloadTrust:Enabled")||
+                url!="http://127.0.0.1:0"||
+                builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
+                throw new InvalidOperationException("Restored Auth rehearsal configuration denied.");
+            builder.WebHost.ConfigureKestrel(k=>k.Listen(System.Net.IPAddress.Loopback,0));
+        }
 
         // ── Ядро авторизации
         builder.Services.AddAuthorizationFramework(
@@ -142,19 +175,23 @@ public static class Program
             if(!builder.Environment.IsDevelopment())throw new InvalidOperationException("Identity worker requires Development");
             builder.Services.AddHostedService<IdentityBackgroundWorker>();
         }
-        var app = builder.Build();
+        await using var app = builder.Build();
 
         // Open a durable independent write window BEFORE schema/seed/discovery and
         // before any hosted worker or request starts. No auto-close on shutdown:
         // only the offline independent owner may clear it after verifying all writers stopped.
         if(app.Services.GetService<GuardedAccountMutations>() is { } guarded)
         {
-            var window=Guid.NewGuid();
-            if(!await guarded.CreateGuard().OpenRuntimeWindowAsync(window))
-                throw new InvalidOperationException("Independent Auth runtime write window denied.");
+            var window=restored?.Window??Guid.NewGuid();
+            var guard=guarded.CreateGuard();
+            var admitted=restored is null?await guard.OpenRuntimeWindowAsync(window,ct):
+                await guard.AdmitRestoredRuntimeAsync(restored.Review,restored.Candidate,restored.Hold,
+                    restored.Handoff,restored.Intent,window,restored.Evidence,ct);
+            if(!admitted)throw new InvalidOperationException("Independent Auth runtime write window denied.");
             app.Logger.LogInformation("auth.recovery.runtime-window.opened {Window}",window);
         }
-        await app.UseAuthorizationAsync();
+        else if(restored is not null)throw new InvalidOperationException("Restored Auth requires guarded runtime.");
+        await app.UseAuthorizationAsync(ct);
         if(identityWorker)
         {
             await using var scope=app.Services.CreateAsyncScope();
@@ -248,6 +285,14 @@ public static class Program
             });
         }
 
-        await app.RunAsync();
+        await app.StartAsync(ct);
+        if(restored is null)
+            await app.WaitForShutdownAsync(ct);
+        else
+        {
+            // No marker removal or automatic window release on shutdown/failure.
+            try{await inspect!(app);}
+            finally{await app.StopAsync(CancellationToken.None);}
+        }
     }
 }

@@ -5,12 +5,62 @@ on:
       - 'mobile/android/settings.gradle.kts'
       - 'mobile/android/build.gradle.kts'
       - 'mobile/android/app/build.gradle.kts'
+      - 'mobile/android/gradle_retry.py'
+      - 'mobile/android/test_gradle_retry.py'
+      - 'mobile/android/gradle_dependency_cache.py'
       - '.github/workflows/android-dependency-baseline.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  select-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      regenerate: ${{ steps.select.outputs.regenerate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout exact successful rehearsal inputs
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@v4
+        with:
+          ref: 8dcacbf78ae2a752840eaab2744c00a34534e84b
+          path: pinned-baseline-source
+          persist-credentials: false
+      - name: Select canonical generation only when inputs changed or requested
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          regenerate=true
+          if [[ "$SAME_REPO_PR" == true ]] && [[ ! -e mobile/android/gradle/verification-metadata.xml ]]; then
+            # Compare the actual checked-out merge tree, not the cumulative PR path filter.
+            # Only documentation and the new PR-only consumer are excluded.
+            git ls-tree -r HEAD -- mobile/android | sed '/mobile\/android\/README\.md$/d; /mobile\/android\/prepare_pinned_pr_cache\.py$/d' > "$RUNNER_TEMP/current-android-inputs"
+            git -C pinned-baseline-source ls-tree -r HEAD -- mobile/android | sed '/mobile\/android\/README\.md$/d; /mobile\/android\/prepare_pinned_pr_cache\.py$/d' > "$RUNNER_TEMP/pinned-android-inputs"
+            if [[ -s "$RUNNER_TEMP/current-android-inputs" ]] && cmp -s "$RUNNER_TEMP/current-android-inputs" "$RUNNER_TEMP/pinned-android-inputs"; then
+              run_ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46854639099" --jq '.conclusion == "success" and .head_sha == "8dcacbf78ae2a752840eaab2744c00a34534e84b"')
+              baseline_ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15590827932" --jq '.expired == false and .digest == "sha256:2a9d66c74ab46c9b7b1b6e542180d4624118daca9256ce4786a8853bb998f23d"')
+              cache_ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15591531346" --jq '.expired == false and .digest == "sha256:0e72f6320f2abfb01f8ddb4988ffbc3f7f306c7bb455e26ff04f1d3b6fedbb27"')
+              if [[ "$run_ok" == true && "$baseline_ok" == true && "$cache_ok" == true ]]; then
+                regenerate=false
+                echo "Identical Android inputs; reusing evidence from successful canonical rehearsal 46854639099."
+                echo "PR release/preview jobs still independently verify and build the pinned offline cache."
+                echo "No new canonical generation and no production baseline approval."
+              fi
+            fi
+          fi
+          echo "regenerate=$regenerate" >> "$GITHUB_OUTPUT"
   propose-baseline:
+    needs: select-baseline
+    if: needs.select-baseline.outputs.regenerate == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -53,59 +103,11 @@ jobs:
           path: mobile/android/gradle/verification-metadata.xml
           if-no-files-found: error
           retention-days: 7
-  compare-mirror:
-    needs: propose-baseline
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-          cache-disabled: true
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
-      - name: Install Android SDK
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - name: Download canonical proposal from this run only
-        uses: actions/download-artifact@v4
-        with:
-          name: android-dependency-checksums-UNREVIEWED
-          path: ${{ runner.temp }}/canonical-proposal
-      - name: Compare mirror using strict checksums (review only, no publication)
-        working-directory: mobile/android
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-mirror-comparison
-          BASELINE_SHA256: ${{ needs.propose-baseline.outputs.metadata_sha256 }}
-        run: |
-          set -euo pipefail
-          test ! -e gradle/verification-metadata.xml
-          test "$BASELINE_SHA256" != ""
-          mkdir -p gradle "$GRADLE_USER_HOME"
-          install -m 0644 "$RUNNER_TEMP/canonical-proposal/verification-metadata.xml" gradle/verification-metadata.xml
-          printf '%s  %s\n' "$BASELINE_SHA256" gradle/verification-metadata.xml | sha256sum -c -
-          python3 -c 'from gradle_retry import verified_metadata; assert verified_metadata()'
-          gradle --no-daemon --console=plain --dependency-verification strict -PmysticegoMavenMirror=google :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
-          gradle --no-daemon --console=plain --offline --dependency-verification strict -PmysticegoMavenMirror=google :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
-          printf '%s  %s\n' "$BASELINE_SHA256" gradle/verification-metadata.xml | sha256sum -c -
-          echo "Mirror comparison passed; proposal remains UNREVIEWED. No release or cache write."
-      - name: Preserve verification report on failure (review only)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-mirror-verification-report
-          path: mobile/android/build/reports/dependency-verification/
-          if-no-files-found: ignore
-          retention-days: 7
   rehearse-read-only-cache:
     needs: propose-baseline
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -155,6 +157,21 @@ jobs:
           gradle --no-daemon --console=plain --offline --dependency-verification strict --rerun-tasks --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
           python3 gradle_dependency_cache.py validate "$GRADLE_RO_DEP_CACHE"
           echo "Read-only dependency cache rehearsal passed; no cache write or baseline approval."
+      - name: Package verified rehearsal cache for same-run isolated consumer
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          python3 gradle_dependency_cache.py validate "$RUNNER_TEMP/mysticego-android-deps"
+          tar -C "$RUNNER_TEMP/mysticego-android-deps" -cf "$RUNNER_TEMP/mysticego-rehearsal-cache.tar" modules-2
+          sha256sum "$RUNNER_TEMP/mysticego-rehearsal-cache.tar" | cut -d' ' -f1 > "$RUNNER_TEMP/mysticego-rehearsal-cache.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-portable-integration-UNREVIEWED
+          path: |
+            ${{ runner.temp }}/mysticego-rehearsal-cache.tar
+            ${{ runner.temp }}/mysticego-rehearsal-cache.sha256
+          retention-days: 2
+          if-no-files-found: error
       - name: Preserve verification report on failure (review only)
         if: failure()
         uses: actions/upload-artifact@v4
@@ -163,3 +180,80 @@ jobs:
           path: mobile/android/build/reports/dependency-verification/
           if-no-files-found: ignore
           retention-days: 7
+
+  consume-portable-cache:
+    needs: [propose-baseline, rehearse-read-only-cache]
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-portable-integration-UNREVIEWED
+          path: ${{ runner.temp }}/portable-cache-package
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-dependency-checksums-UNREVIEWED
+          path: ${{ runner.temp }}/canonical-proposal
+      - name: Verify and extract same-run rehearsal archive
+        working-directory: mobile/android
+        env:
+          BASELINE_SHA256: ${{ needs.propose-baseline.outputs.metadata_sha256 }}
+        run: |
+          set -euo pipefail
+          test ! -e gradle/verification-metadata.xml
+          mkdir -p gradle "$RUNNER_TEMP/portable-cache"
+          install -m 0644 "$RUNNER_TEMP/canonical-proposal/verification-metadata.xml" gradle/verification-metadata.xml
+          printf '%s  %s\n' "$BASELINE_SHA256" gradle/verification-metadata.xml | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, os, re, tarfile
+          from pathlib import Path
+          package = Path(os.environ["RUNNER_TEMP"]) / "portable-cache-package"
+          archive = package / "mysticego-rehearsal-cache.tar"
+          digest = (package / "mysticego-rehearsal-cache.sha256").read_text().strip()
+          assert re.fullmatch(r"[a-f0-9]{64}", digest)
+          with archive.open("rb") as stream:
+              assert hashlib.file_digest(stream, "sha256").hexdigest() == digest
+          root = Path(os.environ["RUNNER_TEMP"]) / "portable-cache"
+          with tarfile.open(archive, "r:") as tar:
+              members = tar.getmembers()
+              names = set()
+              for m in members:
+                  parts = Path(m.name).parts
+                  assert parts and parts[0] == "modules-2" and ".." not in parts
+                  assert m.name not in names and (m.isfile() or m.isdir())
+                  names.add(m.name)
+              tar.extractall(root, members=members, filter="data")
+          PY
+          python3 gradle_dependency_cache.py validate "$RUNNER_TEMP/portable-cache"
+          chmod -R a-w "$RUNNER_TEMP/portable-cache"
+      - name: Strict offline full build on independent runner
+        working-directory: mobile/android
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/portable-consumer-gradle
+          GRADLE_RO_DEP_CACHE: ${{ runner.temp }}/portable-cache
+        run: |
+          set -euo pipefail
+          test ! -e "$GRADLE_USER_HOME"
+          mkdir -p "$GRADLE_USER_HOME"
+          python3 test_gradle_retry.py
+          python3 gradle_retry.py :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          python3 gradle_dependency_cache.py validate "$GRADLE_RO_DEP_CACHE"
+          echo "Independent runner portable dependency cache rehearsal passed via release wrapper; no production cache publication."

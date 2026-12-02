@@ -66,7 +66,7 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(self.simulate([(1, LOG), (2, "Compilation failed")]), (2, 2, [15]))
 
 
-class VerifiedMirrorTests(unittest.TestCase):
+class VerifiedRetryTests(unittest.TestCase):
     def test_metadata(self):
         data = """<verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
           <configuration><verify-metadata>true</verify-metadata><verify-signatures>false</verify-signatures></configuration>
@@ -87,7 +87,7 @@ class VerifiedMirrorTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verified_metadata(path)
 
-    def test_strict_mirror_only_after_rate_limit(self):
+    def test_strict_canonical_retry_after_rate_limit(self):
         tasks = [":app:testDebugUnitTest", ":app:assembleRelease"]
         strict = ["--dependency-verification", "strict", *tasks]
         calls = []
@@ -95,18 +95,36 @@ class VerifiedMirrorTests(unittest.TestCase):
         def run(args):
             calls.append(args)
             return next(outcomes)
-        self.assertEqual(build(tasks, run=run, verified=True), 0)
-        self.assertEqual(calls, [strict, ["-PmysticegoMavenMirror=google", *strict]])
+        self.assertEqual(build(tasks, run=run, verified=True, sleep=lambda _: None, jitter=lambda: 0), 0)
+        self.assertEqual(calls, [strict, strict])
 
-    def test_mirror_failure_is_terminal(self):
+    def test_strict_retry_exhausted(self):
         calls = []
         def run(args):
             calls.append(args)
             return 1, LOG
-        self.assertEqual(build([":app:assembleRelease"], run=run, verified=True), 1)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(build([":app:assembleRelease"], run=run, verified=True, sleep=lambda _: None, jitter=lambda: 0), 1)
+        self.assertEqual(len(calls), 3)
         with self.assertRaises(ValueError):
             build(["--dependency-verification=off"], run=run, verified=True)
+
+    def test_offline_cache_requires_baseline(self):
+        with self.assertRaises(ValueError):
+            build([":app:assembleRelease"], run=lambda _: self.fail("unexpected Gradle call"),
+                  offline_cache=True)
+
+    def test_offline_cache_is_strict_and_terminal(self):
+        tasks = [":app:testDebugUnitTest", ":app:lintRelease", ":app:assembleRelease"]
+        for code in (0, 1, 2):
+            with self.subTest(code=code):
+                calls = []
+                def run(args):
+                    calls.append(args)
+                    return code, LOG
+                self.assertEqual(build(tasks, run=run, verified=True, offline_cache=True,
+                                       sleep=lambda _: self.fail("offline retry")), code)
+                self.assertEqual(calls, [["--offline", "--rerun-tasks", "--no-build-cache",
+                                          "--dependency-verification", "strict", *tasks]])
 
     def test_actual_failure_does_not_switch(self):
         calls = []

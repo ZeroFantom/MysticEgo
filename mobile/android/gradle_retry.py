@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Retry only the known Maven Central classpath HTTP 429 configuration failure."""
+import os
 import random
 import re
 import subprocess
@@ -105,23 +106,25 @@ def run_once(tasks):
 
 
 def build(tasks, run=run_once, sleep=time.sleep, jitter=lambda: random.uniform(0, 5),
-          verified=False):
+          verified=False, offline_cache=False):
     # No checksum generation, lenient mode, arbitrary source or task override.
     if not tasks or any(not re.fullmatch(r":app:[A-Za-z][A-Za-z0-9]*", task) for task in tasks):
         raise ValueError("Only explicit Android app tasks are supported")
+    if offline_cache and not verified:
+        raise ValueError("Offline dependency cache requires reviewed verification metadata")
     strict_tasks = ["--dependency-verification", "strict", *tasks] if verified else tasks
-    mirror = False
+    if offline_cache:
+        # The cache is already checked against the exact committed baseline.
+        # No network or retry after a strict offline failure; do not mask missing,
+        # altered or unreviewed dependencies by fetching a replacement.
+        status, _ = run(["--offline", "--rerun-tasks", "--no-build-cache", *strict_tasks])
+        return 0 if status == 0 else status if status > 0 else 1
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        arguments = ["-PmysticegoMavenMirror=google", *strict_tasks] if mirror else strict_tasks
-        status, log = run(arguments)
+        status, log = run(strict_tasks)
         if status == 0:
             return 0
-        if attempt == MAX_ATTEMPTS or mirror or not retryable(log):
+        if attempt == MAX_ATTEMPTS or not retryable(log):
             return status if status > 0 else 1
-        if verified:
-            print("Confirmed Maven Central classpath HTTP 429; using fixed Google Cloud mirror with strict verification.", flush=True)
-            mirror = True
-            continue
         delay = 15 * (2 ** (attempt - 1)) + jitter()
         print(f"Maven Central classpath HTTP 429; retry {attempt + 1}/{MAX_ATTEMPTS} after {delay:.1f}s.",
               flush=True)
@@ -132,4 +135,14 @@ def build(tasks, run=run_once, sleep=time.sleep, jitter=lambda: random.uniform(0
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit("Gradle tasks required")
-    raise SystemExit(build(sys.argv[1:], verified=verified_metadata()))
+    verified = verified_metadata()
+    cache = os.environ.get("GRADLE_RO_DEP_CACHE")
+    if cache:
+        if not verified or not Path(cache).is_absolute():
+            raise ValueError("An absolute read-only cache and reviewed baseline are required")
+        from gradle_dependency_cache import validate
+        validate(Path(cache))
+    result = build(sys.argv[1:], verified=verified, offline_cache=bool(cache))
+    if cache:
+        validate(Path(cache))
+    raise SystemExit(result)
