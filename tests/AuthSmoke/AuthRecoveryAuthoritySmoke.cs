@@ -1529,6 +1529,142 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(!await nextRuntime.BeginAsync(Guid.NewGuid()),"changed capability mutated");
         }
         Console.WriteLine("Runtime login retirement smoke passed: owner CAS, rotation denial with active window, generation invalidation, old LOGIN startup/mutation/completion refusal, retired identity tombstone, role drift denial. No storage fencing or activation.");
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.OfflineHold.Sql")
+            ??throw new Exception("Offline hold SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        const string holdRealm="offline-hold-fixture";
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('offline-hold-fixture',0,NULL)");
+        await Exec(store,"CREATE ROLE fixture_hold_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO fixture_hold_runtime; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_hold_runtime");
+        async Task<bool> HoldCall(string realm,Guid id,bool cancel=false)
+        {
+            await using var cmd=offlineOwner.CreateCommand(cancel?
+                "SELECT recovery_authority.cancel_offline_hold(@realm,@id)":"SELECT recovery_authority.enter_offline_hold(@realm,@id)");
+            cmd.Parameters.AddWithValue("realm",realm);cmd.Parameters.AddWithValue("id",id);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        var holdA=Guid.NewGuid();var holdB=Guid.NewGuid();
+        await Denied(mutator,$"SELECT recovery_authority.enter_offline_hold('{holdRealm}','{holdA:D}')");
+        await Denied(publisher,$"SELECT recovery_authority.cancel_offline_hold('{holdRealm}','{holdA:D}')");
+        Require(!await HoldCall(holdRealm,holdA),"nonexclusive realm held");
+        Require(await EnableExclusive(holdRealm),"hold realm enrollment");
+        Require(!await HoldCall(holdRealm,holdA),"unbound realm held");
+        await using(var bind=offlineOwner.CreateCommand("SELECT recovery_authority.bind_runtime_login('offline-hold-fixture',NULL,'fixture_hold_runtime')"))
+            Require(await bind.ExecuteScalarAsync() is true,"hold runtime binding");
+        await using var holdRuntime=Login(supplied.Database,"fixture_hold_runtime");
+        var holdGuard=new AuthRecoveryMutationGuard(holdRuntime,holdRealm);
+        var priorWindow=Guid.NewGuid();
+        Require(await holdGuard.OpenRuntimeWindowAsync(priorWindow),"initial hold runtime admission");
+        Require(!await HoldCall(holdRealm,holdA),"hold admitted with active runtime");
+        Require(await CloseWindow(holdRealm,priorWindow),"hold fixture close");
+        Require(await windowWriter.AdvanceAsync(holdRealm,2,digest),"hold initial checkpoint");
+        var holds=await Task.WhenAll(HoldCall(holdRealm,holdA),HoldCall(holdRealm,holdB));
+        Require(holds.Count(x=>x)==1,"concurrent hold not exclusive");
+        var activeHold=holds[0]?holdA:holdB;
+        Require((await windowReader.ReadAsync(holdRealm)) is {Generation:4,EnvelopeSha256:null},"hold did not invalidate checkpoint");
+        Require(!await holdGuard.OpenRuntimeWindowAsync(Guid.NewGuid()),"held runtime started");
+        Require(!await holdGuard.BeginAsync(Guid.NewGuid()),"held runtime mutated");
+        Require(await windowWriter.AdvanceAsync(holdRealm,4,digest),"hold prevented offline checkpoint");
+        await using(var freshHoldRuntime=Login(supplied.Database,"fixture_hold_runtime"))
+            Require(!await new AuthRecoveryMutationGuard(freshHoldRuntime,holdRealm).OpenRuntimeWindowAsync(Guid.NewGuid()),"hold lost on reconnect");
+        Require(!await HoldCall("foreign",activeHold,true),"foreign hold cancelled");
+        Require(!await HoldCall(holdRealm,Guid.NewGuid(),true),"unknown hold cancelled");
+        Require(await HoldCall(holdRealm,activeHold,true),"exact owner cancellation failed");
+        Require((await windowReader.ReadAsync(holdRealm)) is {Generation:6,EnvelopeSha256:null},"cancel did not invalidate checkpoint");
+        Require(!await HoldCall(holdRealm,activeHold,true),"cancellation replay");
+        Require(!await HoldCall(holdRealm,activeHold),"hold ID reused");
+        var resumed=Guid.NewGuid();
+        Require(await holdGuard.OpenRuntimeWindowAsync(resumed),"ordinary runtime denied after explicit cancellation");
+        Require(await CloseWindow(holdRealm,resumed),"hold fixture cleanup");
+        Console.WriteLine("Offline hold smoke passed: owner-only, bound exclusive realm, active-runtime denial, concurrent one-use hold, checkpoint publication without startup, restart persistence, exact cancellation and generation invalidation. No activation.");
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.CutoverPreparation.Sql")
+            ??throw new Exception("Cutover preparation SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        // Disposable synthetic authority data. Actual candidate remeasurement,
+        // external fencing/custody and runtime activation are still separate gates.
+        const string cutoverRealm="cutover-preparation-fixture";
+        await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('cutover-preparation-fixture',0,NULL)");
+        foreach(var role in new[]{"fixture_cutover_old","fixture_cutover_new"})
+            await Exec(store,"CREATE ROLE "+role+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO "+role+"; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO "+role);
+        await Exec(store,"CREATE ROLE fixture_cutover_target LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_cutover_target; GRANT USAGE ON SCHEMA recovery_authority TO fixture_cutover_target; GRANT EXECUTE ON FUNCTION recovery_authority.acknowledge_activation_target(text,bigint,uuid,uuid,uuid,text) TO fixture_cutover_target");
+        Require(await EnableExclusive(cutoverRealm),"cutover exclusive enrollment");
+        await using(var bind=offlineOwner.CreateCommand("SELECT recovery_authority.bind_runtime_login('cutover-preparation-fixture',NULL,'fixture_cutover_old')"))
+            Require(await bind.ExecuteScalarAsync() is true,"cutover old login binding");
+        var cutHold=Guid.NewGuid();var cutHandoff=Guid.NewGuid();var cutReview=Guid.NewGuid();var cutTarget=Guid.NewGuid();
+        Require(await HoldCall(cutoverRealm,cutHold),"cutover offline hold");
+        Require(await windowWriter.AdvanceAsync(cutoverRealm,2,digest),"cutover checkpoint");
+        var cutChallenge=AuthRecoveryAuthority.NewChallenge();
+        var cutCandidate=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var cutEvidence=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        await using(var consume=consumerStore.CreateCommand("SELECT recovery_authority.consume_challenge(@realm,3,@digest,@challenge)"))
+        {
+            consume.Parameters.AddWithValue("realm",cutoverRealm);consume.Parameters.AddWithValue("digest",digest);consume.Parameters.AddWithValue("challenge",cutChallenge);
+            Require(await consume.ExecuteScalarAsync() is true,"cutover consume");
+        }
+        await using(var reg=offlineOwner.CreateCommand("SELECT recovery_authority.register_activation_target(@realm,@target,'fixture_cutover_target'::name)"))
+        {
+            reg.Parameters.AddWithValue("realm",cutoverRealm);reg.Parameters.AddWithValue("target",cutTarget);
+            Require(await reg.ExecuteScalarAsync() is true,"cutover target registration");
+        }
+        async Task<bool> ReviewCall(NpgsqlDataSource source,string function)
+        {
+            await using var cmd=source.CreateCommand(function switch {
+                "approve"=>"SELECT recovery_authority.approve_activation_review(@realm,3,@digest,@challenge,@candidate,@target,@review)",
+                "claim"=>"SELECT recovery_authority.claim_activation_review(@realm,3,@digest,@challenge,@candidate,@target,@review)",
+                "reserve"=>"SELECT recovery_authority.reserve_activation_handoff(@realm,3,@digest,@challenge,@candidate,@target,@review,@handoff)",
+                "ack"=>"SELECT recovery_authority.acknowledge_activation_target(@realm,3,@target,@review,@handoff,@candidate)",
+                _=>throw new ArgumentException()});
+            cmd.Parameters.AddWithValue("realm",cutoverRealm);cmd.Parameters.AddWithValue("digest",digest);
+            cmd.Parameters.AddWithValue("challenge",cutChallenge);cmd.Parameters.AddWithValue("candidate",cutCandidate);
+            cmd.Parameters.AddWithValue("target",cutTarget);cmd.Parameters.AddWithValue("review",cutReview);cmd.Parameters.AddWithValue("handoff",cutHandoff);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        async Task<bool> PrepareCutover(NpgsqlDataSource source,Guid hold,string candidate,string expected,string next)
+        {
+            await using var cmd=source.CreateCommand("SELECT recovery_authority.prepare_runtime_cutover(@realm,@hold,@handoff,3,@review,@target,@candidate,@expected,@next,@evidence)");
+            cmd.Parameters.AddWithValue("realm",cutoverRealm);cmd.Parameters.AddWithValue("hold",hold);
+            cmd.Parameters.AddWithValue("handoff",cutHandoff);cmd.Parameters.AddWithValue("review",cutReview);
+            cmd.Parameters.AddWithValue("target",cutTarget);cmd.Parameters.AddWithValue("candidate",candidate);
+            cmd.Parameters.AddWithValue("expected",expected);cmd.Parameters.AddWithValue("next",next);
+            cmd.Parameters.AddWithValue("evidence",cutEvidence);
+            return await cmd.ExecuteScalarAsync() is true;
+        }
+        await using var cutCoordinator=Login(supplied.Database,"fixture_activation_coordinator");
+        await using var cutTargetStore=Login(supplied.Database,"fixture_cutover_target");
+        await using var cutOld=Login(supplied.Database,"fixture_cutover_old");
+        await using var cutNew=Login(supplied.Database,"fixture_cutover_new");
+        Require(await ReviewCall(offlineOwner,"approve"),"cutover approval");
+        Require(await ReviewCall(cutCoordinator,"claim"),"cutover claim");
+        Require(await ReviewCall(cutCoordinator,"reserve"),"cutover reservation");
+        Require(!await PrepareCutover(offlineOwner,cutHold,cutCandidate,"fixture_cutover_old","fixture_cutover_new"),"unacknowledged target prepared");
+        Require(await ReviewCall(cutTargetStore,"ack"),"cutover acknowledgement");
+        var unauthorized=false;
+        try{await PrepareCutover(cutCoordinator,cutHold,cutCandidate,"fixture_cutover_old","fixture_cutover_new");}
+        catch(PostgresException e) when(e.SqlState=="42501"){unauthorized=true;}
+        Require(unauthorized,"coordinator prepared cutover");
+        Require(!await PrepareCutover(offlineOwner,Guid.NewGuid(),cutCandidate,"fixture_cutover_old","fixture_cutover_new"),"foreign hold prepared");
+        Require(!await PrepareCutover(offlineOwner,cutHold,new string('A',64),"fixture_cutover_old","fixture_cutover_new"),"wrong candidate prepared");
+        Require(!await PrepareCutover(offlineOwner,cutHold,cutCandidate,"fixture_mutator","fixture_cutover_new"),"wrong old LOGIN prepared");
+        Require(!await PrepareCutover(offlineOwner,cutHold,cutCandidate,"fixture_cutover_old","fixture_cutover_target"),"target mixed with runtime");
+        var preparations=await Task.WhenAll(
+            PrepareCutover(offlineOwner,cutHold,cutCandidate,"fixture_cutover_old","fixture_cutover_new"),
+            PrepareCutover(offlineOwner,cutHold,cutCandidate,"fixture_cutover_old","fixture_cutover_new"));
+        Require(preparations.Count(x=>x)==1,"cutover preparation not single-use");
+        Require((await windowReader.ReadAsync(cutoverRealm)) is {Generation:5,EnvelopeSha256:null},"cutover generation not burned");
+        Require(!await new AuthRecoveryMutationGuard(cutOld,cutoverRealm).OpenRuntimeWindowAsync(Guid.NewGuid()),"old runtime admitted");
+        Require(!await new AuthRecoveryMutationGuard(cutNew,cutoverRealm).OpenRuntimeWindowAsync(Guid.NewGuid()),"prepared successor prematurely admitted");
+        Require(!await new AuthRecoveryMutationGuard(cutNew,cutoverRealm).BeginAsync(Guid.NewGuid()),"prepared successor prematurely mutated");
+        Require(!await HoldCall(cutoverRealm,cutHold,true),"prepared hold cancelled");
+        await using(var abandon=offlineOwner.CreateCommand("SELECT recovery_authority.abandon_activation_handoff(@realm,@handoff)"))
+        {
+            abandon.Parameters.AddWithValue("realm",cutoverRealm);abandon.Parameters.AddWithValue("handoff",cutHandoff);
+            Require(await abandon.ExecuteScalarAsync() is false,"prepared handoff abandoned through generic path");
+        }
+        await using(var proof=store.CreateCommand("SELECT count(*) FROM recovery_authority.cutover_preparation c JOIN recovery_authority.runtime_login_binding o ON o.realm=c.realm AND o.login_oid=c.old_login_oid JOIN recovery_authority.runtime_login_binding n ON n.realm=c.realm AND n.login_oid=c.new_login_oid WHERE c.realm=@realm AND c.evidence_sha256=@evidence AND o.retired_at IS NOT NULL AND n.retired_at IS NULL"))
+        {
+            proof.Parameters.AddWithValue("realm",cutoverRealm);proof.Parameters.AddWithValue("evidence",cutEvidence);
+            Require(Convert.ToInt64(await proof.ExecuteScalarAsync())==1,"cutover durable receipt missing");
+        }
+        Console.WriteLine("Cutover preparation smoke passed: exact hold/handoff/acknowledged target, owner-only, atomic identity rotation, evidence digest, replay denial, old and new runtime blocked, generic cancellation denied. No activation.");
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
