@@ -101,6 +101,62 @@ public sealed class AuthActivationReviewAuthority : IAsyncDisposable
         {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed target acknowledgement.")};
     }
 
+    /// <summary>Owner-only preparation against the actual quarantined candidate.
+    /// The evidence digest is a trusted external report reference, not a fencing proof.
+    /// The caller must keep all candidate writers excluded throughout the operation.</summary>
+    public async Task<bool> PrepareCutoverAsync(Review review,AuthBackupEnvelope.Restored candidate,
+        Guid holdId,Guid handoffId,string expectedLogin,string newLogin,string evidenceSha256,CancellationToken ct=default)
+    {
+        if(holdId==Guid.Empty||handoffId==Guid.Empty||!ValidDigest(evidenceSha256)||
+            string.IsNullOrWhiteSpace(expectedLogin)||string.IsNullOrWhiteSpace(newLogin)||expectedLogin==newLogin||
+            !await MatchesCandidateAsync(review,candidate,ct))return false;
+        await using var cmd=store.CreateCommand("SELECT recovery_authority.prepare_runtime_cutover(@realm,@hold,@handoff,@gen,@review,@target,@candidate,@expected,@next,@evidence)");
+        cmd.CommandTimeout=5;
+        cmd.Parameters.AddWithValue("realm",review.Realm);
+        cmd.Parameters.AddWithValue("hold",holdId);
+        cmd.Parameters.AddWithValue("handoff",handoffId);
+        cmd.Parameters.AddWithValue("gen",review.Generation);
+        cmd.Parameters.AddWithValue("review",review.ReviewId);
+        cmd.Parameters.AddWithValue("target",review.TargetId);
+        cmd.Parameters.AddWithValue("candidate",review.CandidateSha256);
+        cmd.Parameters.AddWithValue("expected",expectedLogin);
+        cmd.Parameters.AddWithValue("next",newLogin);
+        cmd.Parameters.AddWithValue("evidence",evidenceSha256);
+        return (await cmd.ExecuteScalarAsync(ct)) switch
+        {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed cutover preparation.")};
+    }
+
+    /// <summary>Owner-only issuance; remeasure the actual candidate, never release quarantine.</summary>
+    public Task<bool> IssueStartupIntentAsync(Review review,AuthBackupEnvelope.Restored candidate,
+        Guid holdId,Guid handoffId,Guid intentId,string evidenceSha256,CancellationToken ct=default)
+        =>StartupIntentAsync(review,candidate,holdId,handoffId,intentId,evidenceSha256,true,ct);
+
+    /// <summary>Successor-only claim; not runtime admission or an activation lease.</summary>
+    public Task<bool> ClaimStartupIntentAsync(Review review,AuthBackupEnvelope.Restored candidate,
+        Guid holdId,Guid handoffId,Guid intentId,string evidenceSha256,CancellationToken ct=default)
+        =>StartupIntentAsync(review,candidate,holdId,handoffId,intentId,evidenceSha256,false,ct);
+
+    private async Task<bool> StartupIntentAsync(Review review,AuthBackupEnvelope.Restored candidate,
+        Guid holdId,Guid handoffId,Guid intentId,string evidenceSha256,bool issue,CancellationToken ct)
+    {
+        if(holdId==Guid.Empty||handoffId==Guid.Empty||intentId==Guid.Empty||!ValidDigest(evidenceSha256)||
+            !await MatchesCandidateAsync(review,candidate,ct))return false;
+        await using var cmd=store.CreateCommand(issue?
+            "SELECT recovery_authority.issue_startup_intent(@realm,@hold,@handoff,@intent,@candidate,@evidence)":
+            "SELECT recovery_authority.claim_startup_intent(@realm,@hold,@handoff,@intent,@candidate,@evidence)");
+        cmd.CommandTimeout=5;
+        cmd.Parameters.AddWithValue("realm",review.Realm);
+        cmd.Parameters.AddWithValue("hold",holdId);
+        cmd.Parameters.AddWithValue("handoff",handoffId);
+        cmd.Parameters.AddWithValue("intent",intentId);
+        cmd.Parameters.AddWithValue("candidate",review.CandidateSha256);
+        cmd.Parameters.AddWithValue("evidence",evidenceSha256);
+        return (await cmd.ExecuteScalarAsync(ct)) switch
+        {true=>true,false=>false,_=>throw new InvalidOperationException("Unconfirmed startup intent.")};
+    }
+
+    private static bool ValidDigest(string? digest)=>digest is {Length:64}&&digest.All(c=>c is >= '0' and <= '9' or >= 'A' and <= 'F');
+
     private static async Task<bool> MatchesCandidateAsync(Review r,AuthBackupEnvelope.Restored candidate,CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(r);
