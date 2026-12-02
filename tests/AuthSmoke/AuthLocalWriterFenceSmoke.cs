@@ -77,6 +77,29 @@ internal static class AuthLocalWriterFenceSmoke
                 var link=Path.Combine(root.FullName,"link.lock");
                 File.CreateSymbolicLink(link,path);
                 await ExpectExit("--local-fence-probe",link,17);
+                // A FIFO without a peer must be rejected, never opened for I/O.
+                var fifo=Path.Combine(root.FullName,"writer.fifo");
+                var mkfifo=new ProcessStartInfo("mkfifo"){UseShellExecute=false};
+                mkfifo.ArgumentList.Add(fifo);
+                using(var create=Process.Start(mkfifo)??throw new Exception("mkfifo failed to start"))
+                {
+                    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    try{await create.WaitForExitAsync(timeout.Token);}
+                    finally{if(!create.HasExited){create.Kill();await create.WaitForExitAsync();}}
+                    if(create.ExitCode!=0)throw new Exception("mkfifo failed");
+                }
+                await ExpectExit("--local-fence-probe",fifo,17);
+                await ExpectExit("--local-fence-startup",fifo,17);
+                // A socket path is not a regular lock file either.
+                var socketPath=Path.Combine(root.FullName,"writer.sock");
+                using(var socket=new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.Unix,
+                    System.Net.Sockets.SocketType.Stream,System.Net.Sockets.ProtocolType.Unspecified))
+                {
+                    socket.Bind(new System.Net.Sockets.UnixDomainSocketEndPoint(socketPath));
+                    await ExpectExit("--local-fence-probe",socketPath,17);
+                }
+                await ExpectExit("--local-fence-probe","/dev/null",17);
+                Console.WriteLine("Linux fence special-file refusal passed: FIFO without peer, actual Auth startup, socket and character device.");
             }
             if(OperatingSystem.IsWindows())
                 await ExpectExit("--local-fence-probe",path+":other",17);
