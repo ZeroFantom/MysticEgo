@@ -61,6 +61,57 @@ internal static class AuthActivationReviewSmoke
             finally{File.WriteAllBytes(candidate.DatabasePath,dbBytes);CryptographicOperations.ZeroMemory(dbBytes);}
             Require(await coordinator.ClaimCandidateAsync(review,candidate),"unchanged candidate claim failed");
             Require(!await coordinator.ClaimCandidateAsync(review,candidate),"actual candidate replay");
+            var handoff=Guid.NewGuid();
+            var ringBytes=File.ReadAllBytes(ring);
+            try
+            {
+                File.AppendAllText(ring,"\n");
+                Require(!await coordinator.ReserveHandoffAsync(review,candidate,handoff),"tampered candidate reserved");
+            }
+            finally{File.WriteAllBytes(ring,ringBytes);CryptographicOperations.ZeroMemory(ringBytes);}
+            async Task<bool> RuntimeCall(string function,Guid operation)
+            {
+                await using var db=NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(cs){
+                    Username="fixture_mutator",Password=secret,Pooling=false}.ConnectionString);
+                await using var cmd=db.CreateCommand(function switch{
+                    "open"=>"SELECT recovery_authority.open_runtime_window(@realm,@operation)",
+                    "begin"=>"SELECT recovery_authority.begin_mutation(@realm,@operation)",
+                    "complete"=>"SELECT recovery_authority.complete_mutation(@realm,@operation)",
+                    _=>throw new ArgumentException()});
+                cmd.Parameters.AddWithValue("realm",review.Realm);
+                cmd.Parameters.AddWithValue("operation",operation);
+                return await cmd.ExecuteScalarAsync() is true;
+            }
+            async Task Denied(Func<Task<bool>> action)
+            {
+                try{await action();}
+                catch(PostgresException e) when(e.SqlState=="42501"){return;}
+                throw new Exception("Expected handoff role denial.");
+            }
+            await using(var runtime=new AuthActivationReviewAuthority(FileFor("fixture_mutator")))
+            {
+                await Denied(()=>runtime.ReserveHandoffAsync(review,candidate,handoff));
+                await Denied(()=>runtime.AbandonHandoffAsync(review.Realm,handoff));
+            }
+            await Denied(()=>coordinator.AbandonHandoffAsync(review.Realm,handoff));
+            var otherHandoff=Guid.NewGuid();
+            var reserved=await Task.WhenAll(coordinator.ReserveHandoffAsync(review,candidate,handoff),
+                coordinator.ReserveHandoffAsync(review,candidate,otherHandoff));
+            Require(reserved.Count(x=>x)==1,"exclusive handoff reservation");
+            var active=reserved[0]?handoff:otherHandoff;
+            Require(!await RuntimeCall("open",Guid.NewGuid()),"normal runtime admitted during handoff");
+            Require(!await RuntimeCall("begin",Guid.NewGuid()),"ordinary mutation admitted during handoff");
+            Require(!await RuntimeCall("complete",active),"ordinary mutation completion released handoff");
+            await using(var restarted=new AuthActivationReviewAuthority(FileFor("fixture_activation_coordinator")))
+                Require(!await restarted.ReserveHandoffAsync(review,candidate,Guid.NewGuid()),"handoff replay after restart");
+            Require(!await owner.AbandonHandoffAsync("foreign",active),"foreign realm abandonment");
+            Require(!await owner.AbandonHandoffAsync(review.Realm,Guid.NewGuid()),"unknown handoff abandonment");
+            Require(await owner.AbandonHandoffAsync(review.Realm,active),"exact owner abandonment");
+            Require(!await owner.AbandonHandoffAsync(review.Realm,active),"repeat abandonment");
+            Require(!await coordinator.ReserveHandoffAsync(review,candidate,Guid.NewGuid()),"burned generation reused");
+            // Do not open a new runtime in this realm: the enclosing fenced restore
+            // regression will check the next guarded startup after abandonment.
+            Console.WriteLine("Activation handoff reservation smoke passed: measured candidate, exclusive durable reservation, guarded startup/mutation denial, restricted exact abandonment, burned generation. No runtime activation.");
             var blocked=false;
             try{await AuthRestoreQuarantine.RejectRuntimeAsync(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{
                 DataSource=candidate.DatabasePath}.ConnectionString);}
@@ -80,6 +131,10 @@ internal static class AuthActivationReviewSmoke
             ??throw new Exception("Activation review SQL missing."))
         using(var reader=new StreamReader(stream))await Exec(await reader.ReadToEndAsync());
         await Exec("CREATE ROLE fixture_activation_coordinator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '"+secret+"'; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_activation_coordinator; GRANT USAGE ON SCHEMA recovery_authority TO fixture_activation_coordinator; GRANT EXECUTE ON FUNCTION recovery_authority.claim_activation_review(text,bigint,text,text,text,uuid,uuid) TO fixture_activation_coordinator");
+        using(var stream=typeof(AuthActivationReviewSmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.Handoff.Sql")
+            ??throw new Exception("Activation handoff SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(await reader.ReadToEndAsync());
+        await Exec("GRANT EXECUTE ON FUNCTION recovery_authority.reserve_activation_handoff(text,bigint,text,text,text,uuid,uuid,uuid) TO fixture_activation_coordinator");
         var root=Directory.CreateTempSubdirectory("activation-review-fixture-");
         try
         {
