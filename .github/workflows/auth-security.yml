@@ -57,6 +57,15 @@ jobs:
       - name: Disposable NTFS and SQLite storage isolation rehearsal
         shell: pwsh
         run: ./tests/AuthSmoke/windows-storage-fence-smoke.ps1 -DisposableCi
+  local-storage-fence-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Disposable SQLite and key-file isolation rehearsal
+        run: sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" python3 tests/AuthSmoke/linux-storage-fence-smoke.py --disposable-ci
   recovery-postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
