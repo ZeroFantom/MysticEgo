@@ -94,6 +94,39 @@ internal static class AuthMeasuredStartupIntentSmoke
         catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){blocked=true;}
         Require(blocked,"actual Auth startup bypassed quarantine");
         Require(digest==await AuthBackupEnvelope.MeasureQuarantineAsync(candidate),"candidate modified by denied startup");
+        // Explicit grant only to the disposable successor, never to the shared mutator group.
+        await Exec("GRANT EXECUTE ON FUNCTION recovery_authority.admit_restored_runtime(text,uuid,uuid,uuid,uuid,text,text) TO fixture_measured_new");
+        var window=Guid.NewGuid();
+        Task<bool> Admit(Guid id,Guid requestedWindow)=>successor.AdmitMeasuredRuntimeAsync(review,candidate,hold,handoff,id,requestedWindow,evidence);
+        Require(!await Admit(Guid.NewGuid(),window),"foreign startup intent admitted");
+        await RejectTampered(()=>Admit(intent,window),"tampered candidate admitted");
+        var unauthorized=false;
+        try{await using var deny=oldStore.CreateCommand("SELECT recovery_authority.admit_restored_runtime(NULL,NULL,NULL,NULL,NULL,NULL,NULL)");await deny.ExecuteScalarAsync();}
+        catch(PostgresException e) when(e.SqlState=="42501"){unauthorized=true;}
+        Require(unauthorized,"retired login has admission grant");
+        var fencePath=Path.Combine(root,"measured-admission.lock");
+        File.WriteAllText(fencePath,"");
+        File.SetUnixFileMode(fencePath,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+        using var fence=AuthLocalWriterFence.Acquire(fencePath);
+        var otherWindow=Guid.NewGuid();
+        var admissions=await Task.WhenAll(Admit(intent,window),Admit(intent,otherWindow));
+        Require(admissions.Count(x=>x)==1,"atomic admission not single use");
+        var admitted=admissions[0]?window:otherWindow;
+        Require(!await Admit(intent,Guid.NewGuid()),"admission replay");
+        Require(!await new AuthRecoveryMutationGuard(oldStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"old runtime reopened");
+        Require(!await new AuthRecoveryMutationGuard(newStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"second runtime window admitted");
+        await using(var audit=admin.CreateCommand("SELECT count(*) FROM recovery_authority.restored_runtime_admission a JOIN recovery_authority.activation_handoff h ON h.realm=a.realm AND h.handoff_id=a.handoff_id JOIN recovery_authority.runtime_window w ON w.realm=a.realm AND w.window_id=a.window_id JOIN recovery_authority.realm_state s ON s.realm=a.realm WHERE a.realm=@realm AND a.window_id=@window AND a.intent_id=@intent AND h.admitted_at IS NOT NULL AND h.abandoned_at IS NULL AND w.closed_at IS NULL AND s.generation=a.admitted_generation AND s.envelope_sha256 IS NULL AND NOT EXISTS(SELECT 1 FROM recovery_authority.offline_hold f WHERE f.realm=a.realm AND f.released_at IS NULL)"))
+        {
+            audit.Parameters.AddWithValue("realm",realm);audit.Parameters.AddWithValue("window",admitted);audit.Parameters.AddWithValue("intent",intent);
+            Require(Convert.ToInt64(await audit.ExecuteScalarAsync())==1,"admission receipt or window missing");
+        }
+        await using(var close=ownerStore.CreateCommand("SELECT recovery_authority.close_runtime_window(@realm,@window)"))
+        {
+            close.Parameters.AddWithValue("realm",realm);close.Parameters.AddWithValue("window",admitted);
+            Require(await close.ExecuteScalarAsync() is false,"uncertain admission closed generically");
+        }
+        Require(digest==await AuthBackupEnvelope.MeasureQuarantineAsync(candidate),"admission modified candidate");
+        Console.WriteLine("Measured atomic restored admission smoke passed: exact successor grant, tamper denial, concurrent one-use admission, durable receipt, duplicate startup and generic close denied; quarantine retained.");
         Console.WriteLine("Measured startup intent smoke passed: real encrypted SQLite/key-ring restore, candidate remeasurement at prepare/issue/claim, tamper denial, one-use intent, actual Auth startup denial, quarantine unchanged. No activation.");
     }
 }
