@@ -57,6 +57,19 @@ internal static class AuthBackupEnvelopeSmoke
                 await db.SaveChangesAsync();
             }
             File.SetUnixFileMode(dbPath,fileMode);
+            string RuntimeConnection(string path)=>new SqliteConnectionStringBuilder{
+                DataSource=path,Pooling=false}.ConnectionString;
+            await AuthRestoreQuarantine.RejectRuntimeAsync(RuntimeConnection(dbPath));
+            var missing=Path.Combine(root,"not-created.db");
+            await AuthRestoreQuarantine.RejectRuntimeAsync(RuntimeConnection(missing));
+            if(File.Exists(missing))throw new Exception("Runtime quarantine preflight created a database.");
+            async Task RejectActivation(string connection)
+            {
+                var denied=false;
+                try{await AuthRestoreQuarantine.RejectRuntimeAsync(connection);}
+                catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){denied=true;}
+                if(!denied)throw new Exception("Quarantine admitted to Auth runtime.");
+            }
             var snapshot=await AuthPrivateSnapshot.CreateAsync(dbPath,root);
             var envelope=await AuthBackupEnvelope.SealAsync(snapshot,ring,root,"fixture",key);
             if(!File.Exists(envelope)||File.GetUnixFileMode(envelope)!=fileMode)
@@ -64,6 +77,25 @@ internal static class AuthBackupEnvelopeSmoke
             var restored=await AuthBackupEnvelope.RestoreQuarantineAsync(envelope,root,"fixture",key);
             if(restored.ActivationAllowed||Directory.GetFiles(restored.Directory).Length!=1)
                 throw new Exception("Quarantine leaked custody material or allowed activation.");
+            await RejectActivation(RuntimeConnection(restored.DatabasePath));
+            var renamed=Path.Combine(root,"renamed-restored.db");
+            File.Copy(restored.DatabasePath,renamed);
+            File.SetUnixFileMode(renamed,fileMode);
+            await RejectActivation(RuntimeConnection(renamed));
+            await RejectActivation(RuntimeConnection(new Uri(renamed).AbsoluteUri));
+            var preflight=await AuthMigrationPreflight.InspectAsync(renamed);
+            if(preflight.SchemaCompatible||preflight.TransferReady||
+                !preflight.Findings.Any(x=>x.Code=="unmapped-source-table"))
+                throw new Exception("Ordinary migration admitted quarantine.");
+            // Invoke the actual Auth entry point. The marker must reject before any
+            // runtime write window or schema initialization, even with no JWT config.
+            var before=SHA256.HashData(File.ReadAllBytes(renamed));
+            var startupDenied=false;
+            try{await Api.Auth.Program.Main(new[]{"--Authorization:ConnectionString="+RuntimeConnection(renamed)});}
+            catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){startupDenied=true;}
+            if(!startupDenied||!CryptographicOperations.FixedTimeEquals(before,SHA256.HashData(File.ReadAllBytes(renamed))))
+                throw new Exception("Auth startup did not reject unchanged quarantine.");
+            Console.WriteLine("Auth quarantine startup guard passed: restored and renamed SQLite, file URI, ordinary migration denial, real Auth entry point.");
             using(var provider=Build(restored.KeyRingPath))
             await using(var db=new AuthDbContext(Options(restored.DatabasePath)))
             {
@@ -110,12 +142,14 @@ internal static class AuthBackupEnvelopeSmoke
             using(var unrelated=RSA.Create(2048))await RejectCheckpoint(newer,current,2,unrelated);
             var checkpointed=await AuthBackupEnvelope.RestoreCheckpointedQuarantineAsync(newer,root,"fixture",key,current,2,verifier);
             if(checkpointed.ActivationAllowed)throw new Exception("Checkpoint authorized activation.");
+            await RejectActivation(RuntimeConnection(checkpointed.DatabasePath));
             await Reject("fixture",wrong);await Reject("other-realm",key);
             var bytes=File.ReadAllBytes(envelope);bytes[^1]^=1;File.WriteAllBytes(envelope,bytes);
             await Reject("fixture",key);
             if(independent is not null)
                 await FencedRoundTrip(independent,root,dbPath,ring,key,wrong,async quarantine=>
                 {
+                    await RejectActivation(RuntimeConnection(quarantine.DatabasePath));
                     using var provider=Build(quarantine.KeyRingPath);
                     await using var db=new AuthDbContext(Options(quarantine.DatabasePath));
                     var factor=await db.Set<AccountTotpFactor>().SingleAsync();

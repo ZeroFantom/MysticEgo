@@ -190,6 +190,8 @@ public static class AuthBackupEnvelope
             var db=Path.Combine(directory,"auth.db");
             if(!(await AuthMigrationPreflight.InspectAsync(db,ct)).SchemaCompatible)
                 throw new InvalidOperationException("Restored database schema rejected.");
+            // Mark only the new quarantine copy, never the source or encrypted envelope.
+            await AuthRestoreQuarantine.MarkAsync(db,ct);
             return new(directory,db,ring,false);
         }
         catch{if(directory!=null)try{Directory.Delete(directory,true);}catch{}throw;}
