@@ -1,0 +1,51 @@
+name: Android canonical dependency baseline (review only)
+on:
+  pull_request:
+    paths:
+      - 'mobile/android/settings.gradle.kts'
+      - 'mobile/android/build.gradle.kts'
+      - 'mobile/android/app/build.gradle.kts'
+      - '.github/workflows/android-dependency-baseline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  propose-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Propose checksums from canonical repositories only
+        working-directory: mobile/android
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/mysticego-canonical-baseline
+        run: |
+          set -euo pipefail
+          test ! -e gradle/verification-metadata.xml
+          mkdir -p "$GRADLE_USER_HOME"
+          gradle --no-daemon --console=plain --write-verification-metadata sha256 :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          python3 -c 'from gradle_retry import verified_metadata; assert verified_metadata()'
+          gradle --no-daemon --console=plain --offline --dependency-verification strict :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          sha256sum gradle/verification-metadata.xml
+      - name: Upload unreviewed checksum proposal (not an approved baseline)
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-dependency-checksums-UNREVIEWED
+          path: mobile/android/gradle/verification-metadata.xml
+          if-no-files-found: error
+          retention-days: 7
