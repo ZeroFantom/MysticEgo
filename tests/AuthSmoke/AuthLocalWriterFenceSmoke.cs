@@ -30,7 +30,8 @@ internal static class AuthLocalWriterFenceSmoke
 
     public static async Task Run()
     {
-        if(!OperatingSystem.IsLinux())return;
+        if(!OperatingSystem.IsLinux()&&!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Local fence smoke requires Linux or Windows.");
         var root=Directory.CreateTempSubdirectory("auth-local-fence-");
         try
         {
@@ -40,6 +41,17 @@ internal static class AuthLocalWriterFenceSmoke
             {
                 await ExpectExit("--local-fence-probe",path,17);
                 await ExpectExit("--local-fence-startup",path,17);
+                if(OperatingSystem.IsWindows())
+                {
+                    var denied=false;
+                    try{using var other=File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite);}
+                    catch(IOException){denied=true;}
+                    if(!denied)throw new Exception("Windows lock file was opened for writing");
+                    denied=false;
+                    try{File.Move(path,path+".moved");}
+                    catch(IOException){denied=true;}
+                    if(!denied)throw new Exception("Windows lock file was renamed");
+                }
             }
             await ExpectExit("--local-fence-probe",path,0);
             using(var child=Start("--local-fence-hold",path))
@@ -59,10 +71,16 @@ internal static class AuthLocalWriterFenceSmoke
             await ExpectExit("--local-fence-probe",path+".missing",17);
             if(File.Exists(path+".missing")||File.ReadAllText(path)!="fixture-inode")
                 throw new Exception("Local writer fence modified a lock file");
-            var link=Path.Combine(root.FullName,"link.lock");
-            File.CreateSymbolicLink(link,path);
-            await ExpectExit("--local-fence-probe",link,17);
-            Console.WriteLine("Local Auth writer fence smoke passed: real process exclusion, actual Program startup denial, process death, missing/symlink refusal. No activation.");
+            await ExpectExit("--local-fence-probe",root.FullName,17);
+            if(OperatingSystem.IsLinux())
+            {
+                var link=Path.Combine(root.FullName,"link.lock");
+                File.CreateSymbolicLink(link,path);
+                await ExpectExit("--local-fence-probe",link,17);
+            }
+            if(OperatingSystem.IsWindows())
+                await ExpectExit("--local-fence-probe",path+":other",17);
+            Console.WriteLine("Local Auth writer fence smoke passed on "+(OperatingSystem.IsWindows()?"Windows":"Linux")+": real process exclusion, actual Program startup denial, process death, invalid path refusal. No activation.");
         }
         finally{root.Delete(true);}
     }

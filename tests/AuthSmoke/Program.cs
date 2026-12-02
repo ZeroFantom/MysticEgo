@@ -11,6 +11,7 @@ if(args.Length!=0)
     if(args.Length==2&&args[0] is ("--local-fence-probe" or "--local-fence-hold" or "--local-fence-startup"))
     {await AuthLocalWriterFenceSmoke.Probe(args[0],args[1]);return;}
     if(args.Length!=1)throw new ArgumentException("Unknown AuthSmoke mode");
+    if(args[0]=="--local-fence"){await AuthLocalWriterFenceSmoke.Run();return;}
     if(args[0]=="--migration-postgres"){await AuthMigrationRehearsalSmoke.Run();return;}
     if(args[0]=="--authority-postgres"){await AuthRecoveryAuthoritySmoke.Run();return;}
     if(args[0]!="--recovery-postgres")throw new ArgumentException("Unknown AuthSmoke mode");
