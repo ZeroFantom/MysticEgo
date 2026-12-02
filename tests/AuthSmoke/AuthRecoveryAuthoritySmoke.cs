@@ -1758,10 +1758,14 @@ internal static class AuthRecoveryAuthoritySmoke
             Require(Convert.ToInt64(await audit.ExecuteScalarAsync())==1,"failed cutover receipt missing");
         }
         Console.WriteLine("Failed cutover reconciliation smoke passed: exact owner-only recovery after expired claimed intent, atomic fresh hold and credential rotation, old/failed/retry runtime denied, replay and generic cancellation denied, fresh checkpoint permitted. No activation.");
-        await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key));
+        // Install the final independent admission migration only after its prerequisites.
         using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.BoundWindowMutation.Sql")
             ??throw new Exception("Bound window mutation SQL missing."))
         using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        using(var stream=typeof(AuthRecoveryAuthoritySmoke).Assembly.GetManifestResourceStream("MysticEgo.RecoveryAuthority.RestoredAdmission.Sql")
+            ??throw new Exception("Restored admission SQL missing."))
+        using(var reader=new StreamReader(stream))await Exec(store,await reader.ReadToEndAsync());
+        await AuthBackupEnvelopeSmoke.Run(measuredCutover:(db,ring,root,key)=>AuthMeasuredStartupIntentSmoke.Run(store,cs,secret,db,ring,root,key));
         // A separate bound realm exercises ordinary guarded admission before,
         // during and after a runtime window, without relying on an active hold.
         const string gatedRealm="bound-window-mutation-fixture";
