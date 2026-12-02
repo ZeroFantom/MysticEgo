@@ -99,6 +99,8 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
     internal const string DeviceGrantApprove = "approve-device-grant";
     internal const string DeviceGrantRevoke = "revoke-device-grant";
     internal const string DeviceScopeWithdraw = "withdraw-device-scope";
+    internal const string MobileAgentEnrollment = "enroll-mobile-agent";
+    internal const string MobileAgentRevocation = "revoke-mobile-agent";
     internal const string ManagedIdentityProvision = "provision-managed-identity";
     internal const string ManagedIdentityRevoke = "revoke-managed-identity";
     internal const string WorkloadRevision = "workload-key-revision";
@@ -148,7 +150,7 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
             .SingleOrDefaultAsync(x=>x.Realm==realm&&x.OperationId==operation,ct);
         if(receipt is null||receipt.SessionsRemoved<0||
             receipt.Kind is not ("revoke-session" or "revoke-all-sessions" or "revoke-other-sessions" or "logout-refresh" or "refresh-rotation" or "refresh-replay" or "create-account" or "password-session" or "mfa-session" or "passkey-session" or "desktop-session" or "external-session" or "external-link" or "external-unlink" or "consent-review" or "public-registration" or "verified-phone-link" or PasswordChange or AdministratorPasswordReset
-                or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation or TotpActivation or TotpRetirement or TotpRecovery or PasskeyRegistration or PasskeyRetirement or CandidateEnrollment or CandidateRevocation or RootProvisioning or RootReplacement or RootRevocation or WorkloadRevision or ManagedIdentityProvision or ManagedIdentityRevoke or DeviceGrantRevoke or DeviceScopeWithdraw or DeviceGrantApprove))return false;
+                or AccountDeactivation or AccountReactivation or RoleUnassignment or RoleAssignment or RolePermissionsReplacement or RoleDefinitionUpdate or RoleDeletion or RoleCreation or TotpActivation or TotpRetirement or TotpRecovery or PasskeyRegistration or PasskeyRetirement or CandidateEnrollment or CandidateRevocation or RootProvisioning or RootReplacement or RootRevocation or WorkloadRevision or ManagedIdentityProvision or ManagedIdentityRevoke or MobileAgentEnrollment or MobileAgentRevocation or DeviceGrantRevoke or DeviceScopeWithdraw or DeviceGrantApprove))return false;
         return await CompleteAsync(operation,ct);
     }
 }

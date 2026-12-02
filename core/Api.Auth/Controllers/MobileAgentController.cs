@@ -18,7 +18,10 @@ public sealed class MobileAgentController(AuthDbContext db,MobileAgentRequests q
     private Guid? Sid=>Guid.TryParse(User.FindFirst("mystic_session")?.Value,out var id)?id:null;
     private bool Account=>CurrentUserId.HasValue&&Sid.HasValue&&!User.HasClaim("token_use","device");
     private Task<bool> Active(Guid owner,Guid session,CancellationToken ct)=>db.RefreshTokens.AsNoTracking().AnyAsync(x=>x.UserId==owner&&x.SessionId==session&&x.ExpiresAt>DateTime.UtcNow&&x.User!.IsActive,ct);
-    private async Task<bool> AccountActive(CancellationToken ct)=>Account&&await Active(CurrentUserId!.Value,Sid!.Value,ct);
+    private async Task<bool> AccountActive(CancellationToken ct)=>Account&&
+        (configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations")
+            ? await AccountSessionState.IsActiveAsync(db,User,DateTime.UtcNow,ct)
+            : await Active(CurrentUserId!.Value,Sid!.Value,ct));
 
     public sealed record TicketInput(bool Consent);
     [Authorize,HttpPost("ticket"),RequestSizeLimit(1024)]
@@ -35,7 +38,20 @@ public sealed class MobileAgentController(AuthDbContext db,MobileAgentRequests q
     {
         if(!input.Consent||string.IsNullOrWhiteSpace(input.Name)||input.Name.Length>100||input.Name.Any(char.IsControl)||string.IsNullOrWhiteSpace(input.Os)||input.Os.Length>40||input.Os.Any(char.IsControl))return BadRequest();
         var ticket=queue.Consume(input.Code,DateTimeOffset.UtcNow);
-        if(ticket is null||!await Active(ticket.Owner,ticket.Session,ct))return Unauthorized();
+        if(ticket is null)return Unauthorized();
+        if(configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations"))
+        {
+            var guarded=HttpContext.RequestServices.GetRequiredService<GuardedAccountMutations>();
+            return await guarded.RunCredentialAsync(async (sp,guard,operation,token)=>
+            {
+                var result=await new GuardedMobileAgentLifecycle(sp.GetRequiredService<AuthDbContext>(),guarded.Realm)
+                    .EnrollAsync(ticket,input.Name,input.Os,guard,operation,token);
+                if(result.LimitReached)return Conflict(new{error="Device registration limit"});
+                if(result.Credential is not { } credential)return Unauthorized();
+                return Ok(new{id=credential.Id,secret=credential.Secret});
+            },ct);
+        }
+        if(!await Active(ticket.Owner,ticket.Session,ct))return Unauthorized();
         if(await db.AccountMobileAgents.CountAsync(x=>x.UserId==ticket.Owner,ct)>=40)return Conflict(new{error="Device registration limit"});
         var secret=MobileAgentRequests.Secret();
         var agent=new AccountMobileAgent{Id=Guid.NewGuid(),UserId=ticket.Owner,SecretHash=MobileAgentRequests.Hash(secret),Name=input.Name.Trim(),Os=input.Os.Trim(),CreatedUtc=DateTime.UtcNow};
@@ -102,6 +118,16 @@ public sealed class MobileAgentController(AuthDbContext db,MobileAgentRequests q
     {
         if(!await AccountActive(ct))return Unauthorized();
         var owner=CurrentUserId!.Value;
+        if(configuration.GetValue<bool>("Authorization:Recovery:GuardUserAndRoleMutations"))
+        {
+            var guarded=HttpContext.RequestServices.GetRequiredService<GuardedAccountMutations>();
+            return await guarded.RunAsync(User,async (sp,guard,operation,token)=>
+            {
+                var revoked=await new GuardedMobileAgentLifecycle(sp.GetRequiredService<AuthDbContext>(),guarded.Realm)
+                    .RevokeAsync(owner,Sid!.Value,input.Id,guard,operation,token);
+                return revoked ? (IActionResult)NoContent() : NotFound();
+            },ct);
+        }
         var now=DateTime.UtcNow;
         await using var transaction=await db.Database.BeginTransactionAsync(ct);
         var count=await db.AccountMobileAgents.Where(x=>x.UserId==owner&&x.Id==input.Id&&x.RevokedUtc==null).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.RevokedUtc,now),ct);
