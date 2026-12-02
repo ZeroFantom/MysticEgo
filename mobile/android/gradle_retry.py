@@ -5,6 +5,8 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
+import xml.etree.ElementTree as ET
 
 MAX_ATTEMPTS = 3
 MAX_CAPTURE = 2_000_000
@@ -50,6 +52,43 @@ def retryable(log):
     return bool(leaves) and all(RATE_LIMIT.fullmatch(message) for message in leaves)
 
 
+def verified_metadata(path=Path("gradle/verification-metadata.xml")):
+    """Missing baseline means canonical-only. Invalid baseline stops the build."""
+    if not path.exists():
+        return False
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 16_000_000:
+        raise ValueError("Unsafe verification metadata path")
+    data = path.read_bytes()
+    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+        raise ValueError("Unsupported verification metadata declaration")
+    root = ET.fromstring(data)
+    ns = "{https://schema.gradle.org/dependency-verification}"
+    if root.tag != ns + "verification-metadata":
+        raise ValueError("Invalid Gradle verification metadata")
+    config = root.find(ns + "configuration")
+    components = root.find(ns + "components")
+    if config is None or components is None or not len(components):
+        raise ValueError("Missing verification configuration or components")
+    if config.findtext(ns + "verify-metadata") != "true":
+        raise ValueError("Metadata verification is required")
+    if any(item.tag not in (ns + "verify-metadata", ns + "verify-signatures")
+           for item in config):
+        raise ValueError("Broad trust or unsupported verification configuration")
+    if any(item.tag not in (ns + "configuration", ns + "components") for item in root):
+        raise ValueError("Unexpected verification metadata section")
+    for component in components:
+        if component.tag != ns + "component" or not len(component):
+            raise ValueError("Empty or invalid component")
+        for artifact in component:
+            if artifact.tag != ns + "artifact" or not artifact.get("name"):
+                raise ValueError("Invalid artifact")
+            if len(artifact) != 1 or artifact[0].tag != ns + "sha256":
+                raise ValueError("Exactly one reviewed SHA-256 per artifact required")
+            if not re.fullmatch(r"[a-fA-F0-9]{64}", artifact[0].get("value", "")) or len(artifact[0]):
+                raise ValueError("Invalid or alternative artifact checksum")
+    return True
+
+
 def run_once(tasks):
     command = ["gradle", "--no-daemon", "--console=plain", *tasks]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -65,13 +104,24 @@ def run_once(tasks):
         return status, "".join(captured) if size <= MAX_CAPTURE else ""
 
 
-def build(tasks, run=run_once, sleep=time.sleep, jitter=lambda: random.uniform(0, 5)):
+def build(tasks, run=run_once, sleep=time.sleep, jitter=lambda: random.uniform(0, 5),
+          verified=False):
+    # No checksum generation, lenient mode, arbitrary source or task override.
+    if not tasks or any(not re.fullmatch(r":app:[A-Za-z][A-Za-z0-9]*", task) for task in tasks):
+        raise ValueError("Only explicit Android app tasks are supported")
+    strict_tasks = ["--dependency-verification", "strict", *tasks] if verified else tasks
+    mirror = False
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        status, log = run(tasks)
+        arguments = ["-PmysticegoMavenMirror=google", *strict_tasks] if mirror else strict_tasks
+        status, log = run(arguments)
         if status == 0:
             return 0
-        if attempt == MAX_ATTEMPTS or not retryable(log):
+        if attempt == MAX_ATTEMPTS or mirror or not retryable(log):
             return status if status > 0 else 1
+        if verified:
+            print("Confirmed Maven Central classpath HTTP 429; using fixed Google Cloud mirror with strict verification.", flush=True)
+            mirror = True
+            continue
         delay = 15 * (2 ** (attempt - 1)) + jitter()
         print(f"Maven Central classpath HTTP 429; retry {attempt + 1}/{MAX_ATTEMPTS} after {delay:.1f}s.",
               flush=True)
@@ -82,4 +132,4 @@ def build(tasks, run=run_once, sleep=time.sleep, jitter=lambda: random.uniform(0
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit("Gradle tasks required")
-    raise SystemExit(build(sys.argv[1:]))
+    raise SystemExit(build(sys.argv[1:], verified=verified_metadata()))
