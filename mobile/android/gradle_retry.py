@@ -110,18 +110,12 @@ def build(tasks, run=run_once, sleep=time.sleep, jitter=lambda: random.uniform(0
     if not tasks or any(not re.fullmatch(r":app:[A-Za-z][A-Za-z0-9]*", task) for task in tasks):
         raise ValueError("Only explicit Android app tasks are supported")
     strict_tasks = ["--dependency-verification", "strict", *tasks] if verified else tasks
-    mirror = False
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        arguments = ["-PmysticegoMavenMirror=google", *strict_tasks] if mirror else strict_tasks
-        status, log = run(arguments)
+        status, log = run(strict_tasks)
         if status == 0:
             return 0
-        if attempt == MAX_ATTEMPTS or mirror or not retryable(log):
+        if attempt == MAX_ATTEMPTS or not retryable(log):
             return status if status > 0 else 1
-        if verified:
-            print("Confirmed Maven Central classpath HTTP 429; using fixed Google Cloud mirror with strict verification.", flush=True)
-            mirror = True
-            continue
         delay = 15 * (2 ** (attempt - 1)) + jitter()
         print(f"Maven Central classpath HTTP 429; retry {attempt + 1}/{MAX_ATTEMPTS} after {delay:.1f}s.",
               flush=True)
