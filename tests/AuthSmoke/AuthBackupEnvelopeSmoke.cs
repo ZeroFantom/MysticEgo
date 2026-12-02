@@ -12,7 +12,8 @@ using Microsoft.Extensions.Configuration;
 internal static class AuthBackupEnvelopeSmoke
 {
     internal sealed record Independent(AuthRecoveryAuthority Publisher,AuthRecoveryAuthority Attester,
-        AuthRecoveryAuthority Consumer,AuthRecoveryMutationGuard Guard,Func<Guid,Task> CloseWindow);
+        AuthRecoveryAuthority Consumer,AuthRecoveryMutationGuard Guard,Func<Guid,Task> CloseWindow,
+        Func<AuthBackupEnvelope.Restored,Task> ReviewCandidate);
     public static async Task Run(Independent? independent=null)
     {
         if(OperatingSystem.IsWindows())return;
@@ -225,6 +226,7 @@ internal static class AuthBackupEnvelopeSmoke
         var restored=await Restore(fresh,key);
         Check(!restored.ActivationAllowed,"quarantine granted activation");
         await inspect(restored);
+        await authority.ReviewCandidate(restored);
         await Reject(fresh,key);
         var wrongKey=await Proof();
         await Reject(wrongKey,wrong,true);

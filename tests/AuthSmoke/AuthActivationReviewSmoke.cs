@@ -4,6 +4,73 @@ using Models.Autorization.Data;
 
 internal static class AuthActivationReviewSmoke
 {
+    public static async Task ReviewActualAsync(string cs,string secret,AuthBackupEnvelope.Restored candidate)
+    {
+        void Require(bool ok,string detail){if(!ok)throw new Exception("Actual activation review: "+detail);}
+        var proof=candidate.SingleUseEvidence??throw new Exception("Missing successful single-use restore provenance.");
+        var digest=candidate.CandidateSha256??throw new Exception("Missing measured candidate.");
+        Require(digest==await AuthBackupEnvelope.MeasureQuarantineAsync(candidate),"initial measurement changed");
+        var review=new AuthActivationReviewAuthority.Review(proof.Realm,proof.Generation,proof.EnvelopeSha256,
+            proof.Challenge,digest,Guid.NewGuid(),Guid.NewGuid());
+        var root=Directory.CreateTempSubdirectory("actual-activation-review-");
+        try
+        {
+            string FileFor(string role)
+            {
+                var path=Path.Combine(root.FullName,role+".connection");
+                File.WriteAllText(path,new NpgsqlConnectionStringBuilder(cs){Username=role,Password=secret,Pooling=false}.ConnectionString);
+                return path;
+            }
+            await using var owner=new AuthActivationReviewAuthority(FileFor("fixture_offline_owner"));
+            await using var coordinator=new AuthActivationReviewAuthority(FileFor("fixture_activation_coordinator"));
+            Require(!await owner.ApproveCandidateAsync(review with{RestoreChallenge=AuthRecoveryAuthority.NewChallenge()},candidate),"foreign restore challenge approved");
+            Require(!await coordinator.ClaimCandidateAsync(review,candidate),"claim without review");
+            Require(await owner.ApproveCandidateAsync(review,candidate),"actual candidate review failed");
+            var ring=Directory.GetFiles(candidate.KeyRingPath,"key-*.xml").Single();
+            var original=File.ReadAllBytes(ring);
+            try
+            {
+                // XML whitespace is still valid but changes the exact measured bytes.
+                File.AppendAllText(ring,"\n");
+                Require(!await coordinator.ClaimCandidateAsync(review,candidate),"modified key ring claimed");
+            }
+            finally{File.WriteAllBytes(ring,original);CryptographicOperations.ZeroMemory(original);}
+            var extra=Path.Combine(candidate.Directory,"auth.db-wal");
+            File.WriteAllText(extra,"fixture-sidecar");
+            try
+            {
+                var denied=false;
+                try{await coordinator.ClaimCandidateAsync(review,candidate);}
+                catch(InvalidOperationException){denied=true;}
+                Require(denied,"unexpected sidecar admitted");
+            }
+            finally{File.Delete(extra);}
+            var dbBytes=File.ReadAllBytes(candidate.DatabasePath);
+            try
+            {
+                await using(var db=new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{
+                    DataSource=candidate.DatabasePath,Pooling=false}.ConnectionString))
+                {
+                    await db.OpenAsync();
+                    await using var cmd=db.CreateCommand();
+                    cmd.CommandText="UPDATE users SET \"IsActive\"=1";
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                Require(!await coordinator.ClaimCandidateAsync(review,candidate),"modified account database claimed");
+            }
+            finally{File.WriteAllBytes(candidate.DatabasePath,dbBytes);CryptographicOperations.ZeroMemory(dbBytes);}
+            Require(await coordinator.ClaimCandidateAsync(review,candidate),"unchanged candidate claim failed");
+            Require(!await coordinator.ClaimCandidateAsync(review,candidate),"actual candidate replay");
+            var blocked=false;
+            try{await AuthRestoreQuarantine.RejectRuntimeAsync(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{
+                DataSource=candidate.DatabasePath}.ConnectionString);}
+            catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){blocked=true;}
+            Require(blocked,"review bypassed quarantine");
+            Console.WriteLine("Actual activation candidate smoke passed: encrypted restore provenance, measured SQLite/key ring, tamper/sidecar denial, unchanged single-use claim, quarantine retained.");
+        }
+        finally{root.Delete(true);}
+    }
+
     public static async Task Run(NpgsqlDataSource admin,string cs,string secret,
         AuthRecoveryAuthority publisher,AuthRecoveryAuthority attester,AuthRecoveryAuthority consumer)
     {

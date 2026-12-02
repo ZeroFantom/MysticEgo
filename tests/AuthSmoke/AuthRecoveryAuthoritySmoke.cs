@@ -1404,11 +1404,14 @@ internal static class AuthRecoveryAuthoritySmoke
         // This synthetic mutation has no committed write. Leave it unresolved,
         // rather than fabricating a production receipt. Use a fresh realm below.
         Console.WriteLine("Recovery offline owner smoke passed: restricted LOGIN, exact window IDs, cross-realm/unknown/repeat rejection, ordinary unresolved mutation still blocks publication.");
+        // Provision and exercise the independent review capability before the
+        // actual encrypted restore so that the latter can use the same authority.
+        await AuthActivationReviewSmoke.Run(store,cs,secret,writer,authority,consumer);
         await Exec(store,"INSERT INTO recovery_authority.realm_state VALUES ('fenced-envelope-fixture',0,NULL)");
         await AuthBackupEnvelopeSmoke.Run(new AuthBackupEnvelopeSmoke.Independent(writer,authority,consumer,
             new AuthRecoveryMutationGuard(mutator,"fenced-envelope-fixture"),
-            async window=>{Require(await CloseWindow("fenced-envelope-fixture",window),"fenced fixture owner close failed");}));
-        await AuthActivationReviewSmoke.Run(store,cs,secret,writer,authority,consumer);
+            async window=>{Require(await CloseWindow("fenced-envelope-fixture",window),"fenced fixture owner close failed");},
+            candidate=>AuthActivationReviewSmoke.ReviewActualAsync(cs,secret,candidate)));
         await GuardedRefreshSmoke.Run(store,mutator);
         await ExecutionAuthorityPostgresSmoke.Run(store,cs);
         await GuardedAuthHttpSmoke.Run(store,Login(supplied.Database,"fixture_mutator"));
