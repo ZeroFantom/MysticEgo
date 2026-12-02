@@ -145,7 +145,25 @@ internal static class AuthBackupEnvelopeSmoke
         Check(blocked,"published while writer window open");
         Check(Directory.GetDirectories(root,"auth-snapshot-*").Length==snapshotCount,"plaintext temporary snapshot left after denial");
         Check((await authority.Attester.ReadAsync(realm)) is {Generation:1,EnvelopeSha256:null},"denial changed authority");
-        // Fixture has no live writers. In production the owner must establish this independently.
+        // Exercise an actual competing SQLite writer. A database reservation alone
+        // is not proof of process quiescence. Do not close the window while held.
+        var encryptedCount=Directory.GetDirectories(root,"auth-sealed-*").Length;
+        await using(var competing=new SqliteConnection(new SqliteConnectionStringBuilder{
+            DataSource=dbPath,Mode=SqliteOpenMode.ReadWrite,Pooling=false,DefaultTimeout=1}.ConnectionString))
+        {
+            await competing.OpenAsync();
+            await using var transaction=competing.BeginTransaction(deferred:false);
+            var busy=false;
+            try{await AuthFencedCheckpointPublisher.PublishAsync(dbPath,ring,root,realm,key,1,authority.Publisher);}
+            catch(SqliteException ex) when(ex.SqliteErrorCode is 5 or 6){busy=true;}
+            Check(busy,"publication did not reject a competing SQLite writer");
+            Check(Directory.GetDirectories(root,"auth-sealed-*").Length==encryptedCount&&
+                Directory.GetDirectories(root,"auth-snapshot-*").Length==snapshotCount,"writer conflict left backup output");
+            Check((await authority.Attester.ReadAsync(realm)) is {Generation:1,EnvelopeSha256:null},"writer conflict changed authority");
+            await transaction.RollbackAsync();
+        }
+        // Only the disposable connection and writers known to this fixture exist.
+        // Production still requires independent process and key-ring fencing.
         await authority.CloseWindow(window);
         var published=await AuthFencedCheckpointPublisher.PublishAsync(dbPath,ring,root,realm,key,1,authority.Publisher);
         Check(published.Generation==2&&File.Exists(published.EnvelopePath),"fenced publication");
@@ -183,6 +201,6 @@ internal static class AuthBackupEnvelopeSmoke
         Check(await authority.Attester.AttestAsync(realm,AuthRecoveryAuthority.NewChallenge(),signer)==null,"stale artifact still attested");
         await Reject(stale,key);
         await authority.CloseWindow(nextWindow);
-        Console.WriteLine("Fenced recovery round trip passed: real encrypted SQLite/key ring, independent publication CAS, one-use quarantine, failed decryption and startup invalidation.");
+        Console.WriteLine("Fenced recovery round trip passed: real competing SQLite writer denial, restricted offline owner close, encrypted SQLite/key ring, independent publication CAS, one-use quarantine, failed decryption and startup invalidation.");
     }
 }
