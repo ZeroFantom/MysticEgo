@@ -27,6 +27,15 @@ public sealed class AuthRecoveryMutationGuard(NpgsqlDataSource mutationStore,str
     public Task<bool> OpenRuntimeWindowAsync(Guid window,CancellationToken ct=default)=>
         Execute("SELECT recovery_authority.open_runtime_window(@realm,@operation)",window,ct);
 
+    /// <summary>Trusted offline startup path only. Uses the same restricted runtime
+    /// identity as subsequent guarded mutations. Never removes quarantine.</summary>
+    public Task<bool> AdmitRestoredRuntimeAsync(AuthActivationReviewAuthority.Review review,
+        AuthBackupEnvelope.Restored candidate,Guid hold,Guid handoff,Guid intent,Guid window,string evidence,CancellationToken ct=default)
+    {
+        RequireRealm(review.Realm);
+        return AuthActivationReviewAuthority.AdmitMeasuredRuntimeAsync(mutationStore,review,candidate,hold,handoff,intent,window,evidence,ct);
+    }
+
     internal Task<bool> CompleteAsync(Guid operation,CancellationToken ct)=>
         Execute("SELECT recovery_authority.complete_mutation(@realm,@operation)",operation,ct);
 

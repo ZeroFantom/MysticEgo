@@ -159,8 +159,12 @@ public sealed class AuthActivationReviewAuthority : IAsyncDisposable
     /// Requires an explicit dedicated EXECUTE grant; no general mutator grant.
     /// The caller must retain the local writer fence and independent custody.
     /// Does not remove the quarantine or start the application.</summary>
-    public async Task<bool> AdmitMeasuredRuntimeAsync(Review review,AuthBackupEnvelope.Restored candidate,
+    public Task<bool> AdmitMeasuredRuntimeAsync(Review review,AuthBackupEnvelope.Restored candidate,
         Guid holdId,Guid handoffId,Guid intentId,Guid windowId,string evidenceSha256,CancellationToken ct=default)
+        =>AdmitMeasuredRuntimeAsync(store,review,candidate,holdId,handoffId,intentId,windowId,evidenceSha256,ct);
+
+    internal static async Task<bool> AdmitMeasuredRuntimeAsync(NpgsqlDataSource store,Review review,AuthBackupEnvelope.Restored candidate,
+        Guid holdId,Guid handoffId,Guid intentId,Guid windowId,string evidenceSha256,CancellationToken ct)
     {
         if(holdId==Guid.Empty||handoffId==Guid.Empty||intentId==Guid.Empty||windowId==Guid.Empty||
             windowId==handoffId||!ValidDigest(evidenceSha256)||!await MatchesCandidateAsync(review,candidate,ct))return false;

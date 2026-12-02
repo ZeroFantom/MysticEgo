@@ -1,27 +1,36 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Models.Autorization.Domain.Entities;
 using Models.Autorization.Data;
 using Npgsql;
 
 internal static class AuthMeasuredStartupIntentSmoke
 {
     internal static async Task Run(NpgsqlDataSource admin,string cs,string secret,
-        string dbPath,string ring,string root,byte[] key)
+        string dbPath,string ring,string root,byte[] key,bool startActual=false)
     {
         void Require(bool ok,string detail){if(!ok)throw new Exception("Measured startup intent: "+detail);}
-        const string realm="measured-startup-fixture";
+        var realm=startActual?"measured-startup-real-fixture":"measured-startup-fixture";
+        var oldRole=startActual?"fixture_measured_real_old":"fixture_measured_old";
+        var newRole=startActual?"fixture_measured_real_new":"fixture_measured_new";
+        var targetRole=startActual?"fixture_measured_real_target":"fixture_measured_target";
         async Task Exec(string sql)
         {await using var cmd=admin.CreateCommand(sql);await cmd.ExecuteNonQueryAsync();}
-        await Exec("INSERT INTO recovery_authority.realm_state VALUES ('measured-startup-fixture',0,NULL)");
-        foreach(var role in new[]{"fixture_measured_old","fixture_measured_new"})
+        await Exec("INSERT INTO recovery_authority.realm_state VALUES ('"+realm+"',0,NULL)");
+        foreach(var role in new[]{oldRole,newRole})
             await Exec("CREATE ROLE "+role+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT mystic_recovery_mutator TO "+role+"; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO "+role);
-        await Exec("CREATE ROLE fixture_measured_target LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO fixture_measured_target; GRANT USAGE ON SCHEMA recovery_authority TO fixture_measured_target; GRANT EXECUTE ON FUNCTION recovery_authority.acknowledge_activation_target(text,bigint,uuid,uuid,uuid,text) TO fixture_measured_target");
+        await Exec("CREATE ROLE "+targetRole+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+secret+"'; GRANT CONNECT ON DATABASE mysticego_recovery_authority_ci TO "+targetRole+"; GRANT USAGE ON SCHEMA recovery_authority TO "+targetRole+"; GRANT EXECUTE ON FUNCTION recovery_authority.acknowledge_activation_target(text,bigint,uuid,uuid,uuid,text) TO "+targetRole);
         string Connection(string role)=>new NpgsqlConnectionStringBuilder(cs){Username=role,Password=secret,Pooling=false}.ConnectionString;
         await using var ownerStore=NpgsqlDataSource.Create(Connection("fixture_offline_owner"));
         await using var publisherStore=NpgsqlDataSource.Create(Connection("fixture_publisher"));
         await using var attesterStore=NpgsqlDataSource.Create(Connection("fixture_attester"));
         await using var consumerStore=NpgsqlDataSource.Create(Connection("fixture_recovery_consumer"));
-        await using var oldStore=NpgsqlDataSource.Create(Connection("fixture_measured_old"));
-        await using var newStore=NpgsqlDataSource.Create(Connection("fixture_measured_new"));
+        await using var oldStore=NpgsqlDataSource.Create(Connection(oldRole));
+        await using var newStore=NpgsqlDataSource.Create(Connection(newRole));
         string FileFor(string role)
         {
             var path=Path.Combine(root,role+".connection");
@@ -31,11 +40,11 @@ internal static class AuthMeasuredStartupIntentSmoke
         }
         await using var owner=new AuthActivationReviewAuthority(FileFor("fixture_offline_owner"));
         await using var coordinator=new AuthActivationReviewAuthority(FileFor("fixture_activation_coordinator"));
-        await using var target=new AuthActivationReviewAuthority(FileFor("fixture_measured_target"));
-        await using var successor=new AuthActivationReviewAuthority(FileFor("fixture_measured_new"));
-        await using(var enable=ownerStore.CreateCommand("SELECT recovery_authority.enable_exclusive_runtime('measured-startup-fixture')"))
+        await using var target=new AuthActivationReviewAuthority(FileFor(targetRole));
+        await using var successor=new AuthActivationReviewAuthority(FileFor(newRole));
+        await using(var enable=ownerStore.CreateCommand("SELECT recovery_authority.enable_exclusive_runtime('"+realm+"')"))
             Require(await enable.ExecuteScalarAsync() is true,"exclusive enrollment");
-        await using(var bind=ownerStore.CreateCommand("SELECT recovery_authority.bind_runtime_login('measured-startup-fixture',NULL,'fixture_measured_old')"))
+        await using(var bind=ownerStore.CreateCommand("SELECT recovery_authority.bind_runtime_login('"+realm+"',NULL,'"+oldRole+"')"))
             Require(await bind.ExecuteScalarAsync() is true,"initial runtime binding");
         var hold=Guid.NewGuid();
         await using(var enter=ownerStore.CreateCommand("SELECT recovery_authority.enter_offline_hold(@realm,@hold)"))
@@ -57,7 +66,7 @@ internal static class AuthMeasuredStartupIntentSmoke
         var handoff=Guid.NewGuid();var intent=Guid.NewGuid();
         // This digest represents a fixture report, not real host fencing evidence.
         var evidence=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("disposable-measured-fixture")));
-        Require(await owner.RegisterTargetAsync(realm,review.TargetId,"fixture_measured_target"),"target registration");
+        Require(await owner.RegisterTargetAsync(realm,review.TargetId,targetRole),"target registration");
         Require(await owner.ApproveCandidateAsync(review,candidate),"owner review");
         Require(await coordinator.ClaimCandidateAsync(review,candidate),"coordinator claim");
         Require(await coordinator.ReserveHandoffAsync(review,candidate,handoff),"handoff reserve");
@@ -73,7 +82,7 @@ internal static class AuthMeasuredStartupIntentSmoke
             }
             finally{File.WriteAllBytes(keyFile,bytes);CryptographicOperations.ZeroMemory(bytes);}
         }
-        Task<bool> Prepare()=>owner.PrepareCutoverAsync(review,candidate,hold,handoff,"fixture_measured_old","fixture_measured_new",evidence);
+        Task<bool> Prepare()=>owner.PrepareCutoverAsync(review,candidate,hold,handoff,oldRole,newRole,evidence);
         Task<bool> Issue()=>owner.IssueStartupIntentAsync(review,candidate,hold,handoff,intent,evidence);
         Task<bool> Claim()=>successor.ClaimStartupIntentAsync(review,candidate,hold,handoff,intent,evidence);
         await RejectTampered(Prepare,"tampered candidate prepared");
@@ -95,7 +104,7 @@ internal static class AuthMeasuredStartupIntentSmoke
         Require(blocked,"actual Auth startup bypassed quarantine");
         Require(digest==await AuthBackupEnvelope.MeasureQuarantineAsync(candidate),"candidate modified by denied startup");
         // Explicit grant only to the disposable successor, never to the shared mutator group.
-        await Exec("GRANT EXECUTE ON FUNCTION recovery_authority.admit_restored_runtime(text,uuid,uuid,uuid,uuid,text,text) TO fixture_measured_new");
+        await Exec("GRANT EXECUTE ON FUNCTION recovery_authority.admit_restored_runtime(text,uuid,uuid,uuid,uuid,text,text) TO "+newRole);
         var window=Guid.NewGuid();
         Task<bool> Admit(Guid id,Guid requestedWindow)=>successor.AdmitMeasuredRuntimeAsync(review,candidate,hold,handoff,id,requestedWindow,evidence);
         Require(!await Admit(Guid.NewGuid(),window),"foreign startup intent admitted");
@@ -107,6 +116,62 @@ internal static class AuthMeasuredStartupIntentSmoke
         var fencePath=Path.Combine(root,"measured-admission.lock");
         File.WriteAllText(fencePath,"");
         File.SetUnixFileMode(fencePath,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+        if(startActual)
+        {
+            var runtimeConnection=new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{
+                DataSource=candidate.DatabasePath,Mode=Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite,
+                Pooling=false,Cache=Microsoft.Data.Sqlite.SqliteCacheMode.Private}.ConnectionString;
+            var args=new[]{
+                "--Urls:Http=http://127.0.0.1:0",
+                "--Authorization:ConnectionString="+runtimeConnection,
+                "--Authorization:Jwt:SecretKey="+Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
+                "--Authorization:Jwt:EnableKeyRing=false",
+                "--Authorization:Bootstrap:Password=",
+                "--Authorization:Session:DetectRefreshReplay=true",
+                "--Authorization:Recovery:GuardUserAndRoleMutations=true",
+                "--Authorization:Recovery:RequireLocalWriterFence=true",
+                "--Authorization:Recovery:LocalWriterFencePath="+fencePath,
+                "--Authorization:Recovery:Realm="+realm,
+                "--Authorization:Recovery:MutationConnectionFile="+Path.Combine(root,newRole+".connection"),
+                "--Authorization:DataProtection:Enabled=true",
+                "--Authorization:DataProtection:KeyRingPath="+candidate.KeyRingPath,
+                "--Authorization:DataProtection:CertificatePath="+Path.Combine(root,"wrap.pfx"),
+                "--Authorization:DataProtection:CertificatePasswordPath="+Path.Combine(root,"wrap.password"),
+                "--Authorization:IdentityWorker:Enabled=false",
+                "--Authorization:WorkloadTrust:Enabled=false",
+                "--Authorization:IdentityOperationsPilot:Enabled=false"
+            };
+            var startup=new Api.Auth.Program.RestoredStartup(review,candidate,hold,handoff,intent,window,evidence);
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var reached=false;
+            await Api.Auth.Program.RunRestoredRehearsalAsync(args,startup,async app=>
+            {
+                var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+                using var http=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){BaseAddress=new Uri(address),Timeout=TimeSpan.FromSeconds(10)};
+                using var response=await http.GetAsync("/health",timeout.Token);
+                Require(response.IsSuccessStatusCode,"actual Auth health failed");
+                await using var scope=app.Services.CreateAsyncScope();
+                var db=scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+                var factor=await db.Set<AccountTotpFactor>().SingleAsync(timeout.Token);
+                Require(!factor.Enabled&&factor.LastCounter==99&&!await db.Users.AnyAsync(x=>x.IsActive,timeout.Token),"restored disabled state changed");
+                var protector=scope.ServiceProvider.GetRequiredService<IDataProtectionProvider>().CreateProtector("backup-fixture");
+                Require(protector.Unprotect(factor.ProtectedSeed)=="synthetic-value","restored encrypted data lost");
+                Require(!await new AuthRecoveryMutationGuard(newStore,realm).OpenRuntimeWindowAsync(Guid.NewGuid()),"second runtime window admitted");
+                reached=true;
+            },timeout.Token);
+            Require(reached,"actual Auth not reached");
+            var deniedAfter=false;
+            try{await Api.Auth.Program.Main(args);}
+            catch(InvalidOperationException e) when(e.Message==AuthRestoreQuarantine.StartupDenied){deniedAfter=true;}
+            Require(deniedAfter,"ordinary restart bypassed quarantine");
+            await using(var close=ownerStore.CreateCommand("SELECT recovery_authority.close_runtime_window(@realm,@window)"))
+            {
+                close.Parameters.AddWithValue("realm",realm);close.Parameters.AddWithValue("window",window);
+                Require(await close.ExecuteScalarAsync() is false,"uncertain admission closed generically");
+            }
+            Console.WriteLine("Actual restored Auth startup rehearsal passed: same guarded authority login, local writer fence, real Program initialization and health, decrypted factor and disabled state, ordinary restart denied, durable admission retained.");
+            return;
+        }
         using var fence=AuthLocalWriterFence.Acquire(fencePath);
         var otherWindow=Guid.NewGuid();
         var admissions=await Task.WhenAll(Admit(intent,window),Admit(intent,otherWindow));
