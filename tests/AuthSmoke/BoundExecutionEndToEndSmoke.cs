@@ -26,12 +26,49 @@ using Microsoft.IdentityModel.Tokens;
 using Models.Commands;
 using Models.Commands.SignalR;
 using Models.Commands.SignalR.Clients;
+using Models.Commands.Scanner;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Threading.Channels;
+using System.Text.Json;
 using MysticEgo.Distributed;
 using Npgsql;
 
 internal static class BoundExecutionEndToEndSmoke
 {
     public sealed class FixtureHub:Hub<IAgentClient> { }
+    public sealed class WireObservation
+    {
+        public Channel<string> Connections { get; }=Channel.CreateUnbounded<string>();
+    }
+    // Synthetic hub only: the production Agent client must register its real capability
+    // and send an execution result. No production dispatch policy is bypassed or changed.
+    public sealed class NativeFixtureHub(WireObservation observation):Hub<IAgentClient>
+    {
+        public Task<CapabilitySyncResponse> SyncCapabilities(CapabilitySyncRequest request)
+        {
+            if(!Guid.TryParse(request.MachineGuid,out var id)||
+                !request.Capabilities.Any(c=>c.Id==CommandId.FromName("system.info")))
+                throw new HubException("Fixture capability sync failed.");
+            observation.Connections.Writer.TryWrite(Context.ConnectionId);
+            return Task.FromResult(CapabilitySyncResponse.Ack(request.Capabilities.Count,id));
+        }
+        public Task ReportExecution(CommandExecutionResult result)=>Task.CompletedTask;
+        public Task ReportProgress(CommandProgress progress)=>Task.CompletedTask;
+    }
+    // Count calls at the boundary, but execute the actual registered production command.
+    // The disposable test host permits only the read-only system.info command.
+    private sealed class ObservedInvoker(DefaultCommandInvoker actual):ICommandInvoker
+    {
+        private int calls;
+        public int Calls=>Volatile.Read(ref calls);
+        public Task<CommandResult> InvokeAsync(CommandContext context,CancellationToken ct=default)
+        {
+            Interlocked.Increment(ref calls);
+            if(context.CommandId!=CommandId.FromName("system.info"))
+                throw new InvalidOperationException("Only read-only fixture command permitted.");
+            return actual.InvokeAsync(context,ct);
+        }
+    }
 
     public static async Task Run(NpgsqlDataSource admin,string dispatcherConnection,Guid installation)
     {
@@ -58,9 +95,12 @@ internal static class BoundExecutionEndToEndSmoke
                     signingCredentials:JwtSigningKeys.SigningKey(signing)));
             }
             var token=Token(installation);
-            using var rsa=RSA.Create(2048);
-            var certRequest=new CertificateRequest("CN=localhost",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
-            using var cert=certRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1));
+            var httpsCert=Environment.GetEnvironmentVariable("MYSTICEGO_AUTHORITY_FIXTURE_HTTPS_CERT");
+            var httpsKey=Environment.GetEnvironmentVariable("MYSTICEGO_AUTHORITY_FIXTURE_HTTPS_KEY");
+            if(string.IsNullOrWhiteSpace(httpsCert)||string.IsNullOrWhiteSpace(httpsKey)||
+                !Path.IsPathFullyQualified(httpsCert)||!Path.IsPathFullyQualified(httpsKey))
+                throw new Exception("Disposable HTTPS leaf required.");
+            using var cert=X509Certificate2.CreateFromPemFile(httpsCert,httpsKey);
             bool Trusted(X509Certificate2? presented)=>presented is not null&&
                 CryptographicOperations.FixedTimeEquals(presented.GetCertHash(HashAlgorithmName.SHA256),cert.GetCertHash(HashAlgorithmName.SHA256));
             HttpClientHandler Transport()=>new(){AllowAutoRedirect=false,UseProxy=false,UseCookies=false,
@@ -149,10 +189,13 @@ internal static class BoundExecutionEndToEndSmoke
             builder.Services.AddSingleton<IExecutionConsumeStore>(store);
             builder.Services.AddHttpClient(LiveDeviceBoundary.ClientName).ConfigurePrimaryHttpMessageHandler(()=>Transport());
             builder.Services.AddControllers().AddApplicationPart(typeof(ExecutionAuthorityController).Assembly);
+            var observation=new WireObservation();
+            builder.Services.AddSingleton(observation);
             builder.Services.AddSignalR().AddJsonProtocol(p=>p.PayloadSerializerOptions=ContractsJsonOptions.Create());
             await using var app=builder.Build();
             app.UseRouting();app.UseAuthentication();app.UseAuthorization();app.MapControllers();
             app.MapHub<FixtureHub>("/fixture-execution").RequireAuthorization();
+            app.MapHub<NativeFixtureHub>("/fixture-native-agent").RequireAuthorization();
             await app.StartAsync();
             var url=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var http=new HttpClient(Transport()){Timeout=TimeSpan.FromSeconds(10)};
@@ -220,9 +263,78 @@ internal static class BoundExecutionEndToEndSmoke
             await Exec("REVOKE EXECUTE ON FUNCTION execution_authority.consume_bound_dispatch(uuid,uuid,text) FROM fixture_dispatch_a");
             try{Require(!(await Send(unavailable)).Success&&effects==1,"authority capability loss executed");}
             finally{await Exec("GRANT EXECUTE ON FUNCTION execution_authority.consume_bound_dispatch(uuid,uuid,text) TO fixture_dispatch_a");}
-            var offline=await Register();
-            await auth.StopAsync();
-            Require(!(await Send(offline)).Success&&effects==1,"Auth outage allowed execution");
+            // Keep the old rollback/counter regression above. Independently exercise
+            // the actual ClusterAgentClient, default TLS, capability scanner, registry,
+            // DefaultCommandInvoker and read-only SystemInfoCommand.
+            using var nativeAuthority=new HttpsExecutionReservationAuthority(url,installation,_=>Task.FromResult(token));
+            using var nativeServices=new ServiceCollection().BuildServiceProvider();
+            var assemblies=new[]{typeof(SystemInfoCommand).Assembly};
+            var registry=new ClientCommandRegistry(assemblies);
+            Require(registry.FindType(CommandId.FromName("system.info"))==typeof(SystemInfoCommand),"native command registration");
+            var invoker=new ObservedInvoker(new DefaultCommandInvoker(registry,nativeServices,NullLogger<DefaultCommandInvoker>.Instance));
+            var nativeHub=app.Services.GetRequiredService<IHubContext<NativeFixtureHub,IAgentClient>>();
+            ClusterAgentClient NewAgent()
+            {
+                var path=Path.Combine(dir.FullName,Guid.NewGuid().ToString("N")+".db");
+                SqliteExecutionReplayLedger.InitializeNew(path);
+                return new ClusterAgentClient(new AgentHubClientOptions{
+                    HubUrl=url+"/fixture-native-agent",ClientId=installation,
+                    AccessTokenProvider=_=>Task.FromResult(token),CommandAssemblies=assemblies,
+                    AutoHeartbeat=false,AutoSyncCapabilities=true,
+                    ExecutionReplayLedger=new AuthorityFencedExecutionLedger(new SqliteExecutionReplayLedger(path),nativeAuthority)},
+                    new CapabilityScanner(),invoker,NullLogger<ClusterAgentClient>.Instance);
+            }
+            async Task<CommandExecutionRequest> RegisterNative()
+            {
+                var command=ExecutionRequestBinding.Freeze(new CommandExecutionRequest{
+                    ExecutionId=Guid.NewGuid(),CommandId=CommandId.FromName("system.info"),
+                    CallerId=Guid.NewGuid(),TimeoutSeconds=15});
+                Require(await store.RegisterBoundAsync(installation,command.ExecutionId,ExecutionRequestBinding.Digest(command),default),"native registration");
+                return command;
+            }
+            var native=await RegisterNative();
+            var changed=await RegisterNative();
+            var blocked=await RegisterNative();
+            async Task<string> Connect(ClusterAgentClient agent)
+            {
+                await agent.StartAsync();
+                var id=await observation.Connections.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
+                Require(agent.IsConnected,"native client disconnected");
+                return id;
+            }
+            Task<CommandExecutionResult> SendNative(string id,CommandExecutionRequest request)
+                =>nativeHub.Clients.Client(id).ExecuteCommand(request).WaitAsync(TimeSpan.FromSeconds(15));
+            await using(var firstAgent=NewAgent())
+            {
+                var id=await Connect(firstAgent);
+                var result=await SendNative(id,native);
+                Require(result.Success&&invoker.Calls==1&&result.ExecutionId==native.ExecutionId,"real system.info execution failed");
+                var output=JsonSerializer.SerializeToElement(result.StructuredOutput);
+                Require(output.ValueKind==JsonValueKind.Object&&output.GetProperty("processors").GetInt32()>0&&
+                    output.GetProperty("version").GetString()==Environment.Version.ToString(),"real system.info output mismatch");
+                Require(!(await SendNative(id,changed with {RawArgs="tampered"})).Success&&invoker.Calls==1,"tampered request reached real invoker");
+                var receipt=await nativeHub.Clients.Client(id).CancelExecutionConfirmed(blocked.ExecutionId).WaitAsync(TimeSpan.FromSeconds(15));
+                Require(receipt.ExecutionId==blocked.ExecutionId&&receipt.State==ExecutionCancellationState.StartBlocked,"native pre-start cancellation unconfirmed");
+                Require(!(await SendNative(id,blocked)).Success&&invoker.Calls==1,"pre-cancelled request reached real invoker");
+            }
+            await using(var secondAgent=NewAgent())
+            {
+                var id=await Connect(secondAgent);
+                Require(!(await SendNative(id,native)).Success&&invoker.Calls==1,"native replay after ledger replacement reached invoker");
+                Require(!(await SendNative(id,blocked)).Success&&invoker.Calls==1,"native cancelled ID revived after ledger replacement");
+                var revoked=await RegisterNative();
+                await using(var db=new AuthDbContext(authDb))
+                    await db.ManagedIdentities.Where(x=>x.Id==installation).ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,false));
+                Require(!(await SendNative(id,revoked)).Success&&invoker.Calls==1,"revoked native client reached invoker");
+                await using(var db=new AuthDbContext(authDb))
+                    await db.ManagedIdentities.Where(x=>x.Id==installation).ExecuteUpdateAsync(q=>q.SetProperty(x=>x.Enabled,true));
+                var offline=await Register();
+                var offlineNative=await RegisterNative();
+                await auth.StopAsync();
+                Require(!(await Send(offline)).Success&&effects==1,"Auth outage allowed execution");
+                Require(!(await SendNative(id,offlineNative)).Success&&invoker.Calls==1,"Auth outage reached native invoker");
+            }
+            Console.WriteLine("Native Agent E2E passed: default TLS, ClusterAgentClient, capability sync, real registry/DefaultCommandInvoker/system.info, tamper, pre-start cancellation, ledger replacement, revocation and Auth outage.");
             await connection.StopAsync();
             await app.StopAsync();
             Console.WriteLine("Bound execution E2E passed: SignalR wire, HTTPS/JWT, independent PostgreSQL VerifyFull production adapter, wrong CA/hostname rejection, SQLite ledger, real Auth RSA device validation, modification/replay/cancel/revocation/capability loss/outage.");
