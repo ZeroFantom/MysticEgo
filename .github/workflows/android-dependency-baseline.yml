@@ -13,7 +13,54 @@ on:
 permissions:
   contents: read
 jobs:
+  select-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      regenerate: ${{ steps.select.outputs.regenerate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout exact successful rehearsal inputs
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@v4
+        with:
+          ref: 8dcacbf78ae2a752840eaab2744c00a34534e84b
+          path: pinned-baseline-source
+          persist-credentials: false
+      - name: Select canonical generation only when inputs changed or requested
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          regenerate=true
+          if [[ "$SAME_REPO_PR" == true ]] && [[ ! -e mobile/android/gradle/verification-metadata.xml ]]; then
+            # Compare the actual checked-out merge tree, not the cumulative PR path filter.
+            # Only documentation and the new PR-only consumer are excluded.
+            git ls-tree -r HEAD -- mobile/android | sed '/mobile\/android\/README\.md$/d; /mobile\/android\/prepare_pinned_pr_cache\.py$/d' > "$RUNNER_TEMP/current-android-inputs"
+            git -C pinned-baseline-source ls-tree -r HEAD -- mobile/android | sed '/mobile\/android\/README\.md$/d; /mobile\/android\/prepare_pinned_pr_cache\.py$/d' > "$RUNNER_TEMP/pinned-android-inputs"
+            if [[ -s "$RUNNER_TEMP/current-android-inputs" ]] && cmp -s "$RUNNER_TEMP/current-android-inputs" "$RUNNER_TEMP/pinned-android-inputs"; then
+              run_ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46854639099" --jq '.conclusion == "success" and .head_sha == "8dcacbf78ae2a752840eaab2744c00a34534e84b"')
+              baseline_ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15590827932" --jq '.expired == false and .digest == "sha256:2a9d66c74ab46c9b7b1b6e542180d4624118daca9256ce4786a8853bb998f23d"')
+              cache_ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15591531346" --jq '.expired == false and .digest == "sha256:0e72f6320f2abfb01f8ddb4988ffbc3f7f306c7bb455e26ff04f1d3b6fedbb27"')
+              if [[ "$run_ok" == true && "$baseline_ok" == true && "$cache_ok" == true ]]; then
+                regenerate=false
+                echo "Identical Android inputs; reusing evidence from successful canonical rehearsal 46854639099."
+                echo "PR release/preview jobs still independently verify and build the pinned offline cache."
+                echo "No new canonical generation and no production baseline approval."
+              fi
+            fi
+          fi
+          echo "regenerate=$regenerate" >> "$GITHUB_OUTPUT"
   propose-baseline:
+    needs: select-baseline
+    if: needs.select-baseline.outputs.regenerate == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
