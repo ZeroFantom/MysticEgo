@@ -47,6 +47,32 @@ class CacheTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage(self.source, self.dest, self.baseline)
 
+    def test_omit_unlisted_metadata_only_while_staging(self):
+        pom = self.artifact.with_name("library-1.pom")
+        pom.write_bytes(b"unused metadata")
+        self.assertEqual(stage(self.source, self.dest, self.baseline), 1)
+        copied = self.dest / "modules-2/files-2.1" / pom.relative_to(self.source / "files-2.1")
+        self.assertFalse(copied.exists())
+        copied.write_bytes(pom.read_bytes())
+        with self.assertRaises(ValueError):
+            validate(self.dest, self.baseline)
+
+    def test_modified_reviewed_metadata_is_not_omitted(self):
+        pom = self.artifact.with_name("library-1.pom")
+        pom.write_bytes(b"tampered")
+        self.baseline.write_text(self.baseline.read_text().replace(
+            "</component>", '<artifact name="library-1.pom"><sha256 value="' + "a" * 64
+            + '"/></artifact></component>'))
+        with self.assertRaises(ValueError):
+            stage(self.source, self.dest, self.baseline)
+
+    def test_unknown_component_metadata_is_not_omitted(self):
+        pom = self.source / "files-2.1/fixture/unknown/1/sha1/unknown-1.pom"
+        pom.parent.mkdir(parents=True)
+        pom.write_bytes(b"unknown component")
+        with self.assertRaises(ValueError):
+            stage(self.source, self.dest, self.baseline)
+
     def test_symlink(self):
         self.artifact.with_name("link.jar").symlink_to(self.artifact)
         with self.assertRaises(ValueError):
