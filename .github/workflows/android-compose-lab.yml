@@ -1,0 +1,45 @@
+name: Android Compose Lab (review only)
+on:
+  pull_request:
+    paths:
+      - 'mobile/android-compose-lab/**'
+      - '.github/workflows/android-compose-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compose-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Propose lab checksums and compile tests (unapproved, no release)
+        working-directory: mobile/android-compose-lab
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/compose-lab-gradle
+        run: |
+          set -euo pipefail
+          test ! -e gradle/verification-metadata.xml
+          gradle --no-daemon --console=plain --write-verification-metadata sha256 :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+          gradle --no-daemon --console=plain --offline --dependency-verification strict --rerun-tasks --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+          sha256sum gradle/verification-metadata.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compose-lab-checksums-UNREVIEWED
+          path: mobile/android-compose-lab/gradle/verification-metadata.xml
+          retention-days: 7
+          if-no-files-found: error
