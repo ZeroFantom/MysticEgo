@@ -35,6 +35,18 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
   const [stored,setStored]=useState<Message[]|null>(null);
   const [text,setText]=useState(''),[pending,setPending]=useState(''),[clearing,setClearing]=useState(false);
   const [error,setError]=useState(''),[proposals,setProposals]=useState<Proposal[]>([]),[result,setResult]=useState('');
+  useEffect(()=>{
+    if(compact||location.origin!==ANDROID_ORIGIN||!location.pathname.endsWith('/assistant'))return;
+    function receiveDraft(){
+      const term=new URLSearchParams(location.hash.slice(1)).get('search-draft');
+      if(!term||term.length>2048)return;
+      setText(term);
+      window.history.replaceState(window.history.state,'',location.pathname+location.search);
+    }
+    receiveDraft();
+    window.addEventListener('hashchange',receiveDraft);
+    return()=>window.removeEventListener('hashchange',receiveDraft);
+  },[compact]);
   const [manualMotion,setManualMotion]=useState<AvatarMotion>(),[expression,setExpression]=useState('');
   const [importedAvatar,setImportedAvatar]=useState<(IncomingSnapshot&{scope:string})|null>(null);
   const reportedFrame=useRef<string|undefined>(undefined);

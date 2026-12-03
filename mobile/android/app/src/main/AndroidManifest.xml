@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <uses-permission android:name="android.permission.CALL_PHONE"/>
+    <uses-permission android:name="android.permission.READ_SMS"/>
+    <uses-permission android:name="android.permission.SEND_SMS"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
@@ -20,6 +23,9 @@
         android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" android:supportsRtl="true">
         <activity android:name=".DarkIdentityCandidateActivity" android:exported="false"/>
         <activity android:name=".DarkIdentityActivity" android:exported="false"/>
+        <activity android:name=".SavedActivity" android:exported="false"/>
+        <activity android:name=".BrowserActivity" android:exported="false" android:process=":browser"/>
+        <activity android:name=".SmsActivity" android:exported="false"/>
         <activity android:name=".PhoneActivity" android:exported="false"/>
         <activity android:name=".MobileAgentActivity" android:exported="false"/>
         <activity android:name=".EmbeddedModelActivity" android:exported="false" android:process=":localai"/>
