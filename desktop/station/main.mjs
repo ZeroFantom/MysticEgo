@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {launch,json} from '../control/center.mjs';
 import {developmentTeam} from './development-team.mjs';
+import {createDuplicateSearch} from './duplicate-scan.mjs';
 import {getDotnet} from '../launch-runtime.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -163,6 +164,7 @@ async function userSession(input){
   }
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
+  duplicateSearch.cancel();
   accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
   if(!isAgent)await topology().catch(()=>{});
@@ -355,6 +357,23 @@ async function grantStatus(auth,scope){
   const allowed=!!saved&&consent.grants?.some(g=>g.deviceId===identity.deviceId&&g.scope===scope&&g.grantId===saved.grantId&&g.policyVersion===consent.permissionPolicyVersion&&saved.policyVersion===g.policyVersion);
   return {identity,consent,allowed,enabled:true};
 }
+const duplicateSearch = createDuplicateSearch({
+  async authorize() {
+    if (isAgent || closing || process.platform !== 'linux') throw Error('Поиск доступен в AuditDesktop на Linux.');
+    const generation = accountGeneration;
+    const auth = await authorized();
+    const session = await accountSecurityRequest(auth, 'sessions/current');
+    if (!session.ok || !(await grantStatus(auth, 'desktop-control')).enabled ||
+        generation !== accountGeneration || closing) {
+      throw Error('Для поиска нужна действующая сессия и разрешение «Управление приложениями» в настройках безопасности.');
+    }
+    return generation;
+  },
+  async choose() {
+    const choice = await dialog.showOpenDialog(window, {title:'Выберите каталог для поиска дубликатов', properties:['openDirectory']});
+    return choice.canceled ? undefined : choice.filePaths[0];
+  }
+});
 async function approveAvatarGrant(auth,generation){
   const state=await grantStatus(auth,'avatar-desktop');
   if(!state.enabled)throw Error('Enable desktop avatar in Account Security and accept current documents first.');
@@ -375,6 +394,7 @@ async function approveAvatarGrant(auth,generation){
 }
 async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
+  duplicateSearch.cancel();
   accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
   closePanel();if(recording)recording.child.stdin.end('\n');
   if(companion)companion.child.kill();companionGrant=null;
@@ -390,8 +410,15 @@ async function checkAccountSecurity(){
     const response=await accountSecurityRequest(auth,'sessions/current');
     if(generation!==accountGeneration)return;
     if(response.status===401||response.status===403){await clearRevokedAccount(generation);return;}
+    if(duplicateSearch.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&
+        generation===accountGeneration)duplicateSearch.cancel();
     if(companionGrant&&companion&&(!response.ok||!(await grantStatus(auth,companionGrant)).allowed)){companion.child.kill();companionGrant=null;}
-  }catch{if(generation===accountGeneration&&companionGrant&&companion){companion.child.kill();companionGrant=null;}}
+  }catch{
+    if(generation===accountGeneration){
+      duplicateSearch.cancel();
+      if(companionGrant&&companion){companion.child.kill();companionGrant=null;}
+    }
+  }
   finally{checkingAccount=false;}
 }
 
@@ -492,6 +519,7 @@ async function open(){
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
     event.preventDefault();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);closePanel();
+    duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
     await Promise.all([stop(),stopRunner(personalRunner)]);tray?.destroy();tray=null;window.close();
@@ -521,6 +549,7 @@ async function open(){
   });
   handle('auth',userSession);
   handle('logout',async()=>{
+    duplicateSearch.cancel();
     accountGeneration++;
     const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;closePanel();
     if(recording)recording.child.stdin.end('\n');
@@ -624,6 +653,8 @@ async function open(){
     return 'Запись включена. Перейдите в выбранное приложение.';
   });
   handle('finish-record',async()=>{await authorized();if(recording){recording.child.stdin.end('\n');await recording.done;return 'Запись завершена.'}});
+  handle('duplicate-scan',()=>duplicateSearch.start());
+  handle('duplicate-cancel',()=>duplicateSearch.cancel());
   handle('folder',async()=>{await authorized();const result=await shell.openPath(current()?path.join(home,current().id):home);if(result)throw Error(result)});
   await window.loadFile(layout);
   interfaceMcp.installInterfaceMcp(window,product,0,{updates:()=>updatesController});

@@ -1,4 +1,5 @@
 [hidden]{display:none!important}
+#duplicate-results{overflow-wrap:anywhere}
 body{background:#10141d;color:#eef2f7}
 .desktop-header{background:#141b26;border-bottom:1px solid #283649}
 .product-icon{width:52px;height:52px;border-radius:14px}

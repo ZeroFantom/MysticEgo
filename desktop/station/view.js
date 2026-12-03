@@ -11,6 +11,7 @@ let documents=null;
 let documentRequest=0;
 const effects=initEffects($('design'),{onChange:patch=>void savePref(patch)});
 let prefs={language:'en',font:'modern'},owner=null,serverGeneration=0,preferenceGeneration=0,saveChain=Promise.resolve();
+let duplicateBusy=false;
 try{prefs={...prefs,...JSON.parse(localStorage.getItem('mysticego.desktop.guest.presentation')||'{}')}}catch{}
 const host=$('presentation-controls');
 const languageSelect=document.createElement('select'),fontSelect=document.createElement('select');
@@ -33,6 +34,7 @@ fontSelect.onchange=()=>void savePref({font:fontSelect.value});
 async function bindOwner(next,expected){
  if(next===owner&&expected===serverGeneration)return;
  owner=next;serverGeneration=expected;const generation=++preferenceGeneration;
+ $('duplicate-results').replaceChildren();$('duplicate-status').textContent='';
  prefs={language:'en',font:'modern'};applyPrefs();$('presentation-status').textContent='';
  if(!next){languageSelect.disabled=fontSelect.disabled=false;$('design').inert=false;try{prefs={...prefs,...JSON.parse(localStorage.getItem('mysticego.desktop.guest.presentation')||'{}')}}catch{}applyPrefs();return}
  languageSelect.disabled=fontSelect.disabled=true;$('design').inert=true;
@@ -93,6 +95,7 @@ async function refresh(){
   $('app-add').disabled=$('app-remove').disabled=state.running||state.personalRunning;
   $('app-list').textContent=Object.keys(state.features.apps||{}).join(' · ');
   $('automation').hidden=!authorized||state.platform!=='win32'||Boolean(node&&!['audit','agent'].includes(node.kind));
+  $('duplicate-search').hidden=!authorized||state.isAgent||state.platform!=='linux';
   const logs=state.logs.join('\n');if($('logs').textContent!==logs){$('logs').textContent=logs;$('logs').scrollTop=$('logs').scrollHeight}
 }
 async function run(action){
@@ -176,6 +179,43 @@ $('app-remove').onclick=()=>run(()=>api.app($('app-alias').value,true));
 $('record').onclick=()=>run(()=>api.record($('record-process').value));
 $('finish').onclick=()=>run(api['finish-record']);
 $('folder').onclick=()=>run(api.folder);
+$('duplicate-cancel').onclick=()=>{
+  $('duplicate-cancel').disabled=true;
+  void api['duplicate-cancel']().catch(()=>{});
+};
+$('duplicate-start').onclick=async()=>{
+  if(duplicateBusy)return;
+  const generation=serverGeneration;
+  const status=$('duplicate-status'),results=$('duplicate-results');
+  duplicateBusy=$('duplicate-start').disabled=true;
+  $('duplicate-cancel').disabled=false;
+  results.replaceChildren();
+  status.textContent='Выберите папку в системном окне. Проверка начнётся после выбора.';
+  try{
+    const result=await api['duplicate-scan']();
+    if(generation!==serverGeneration)return;
+    if(result.status==='cancelled'){status.textContent='Поиск отменён.';return;}
+    if(result.status==='limited'){status.textContent='Достигнут лимит проверки. Выберите папку меньшего размера.';return;}
+    status.textContent=result.groups.length?'Групп совпадений: '+result.groups.length+'.':'Совпадений среди проверенных файлов нет.';
+    if(result.skipped)status.textContent+=' Пропущено объектов: '+result.skipped+'.';
+    if(result.omitted)status.textContent+=' Показана часть совпадений.';
+    for(const group of result.groups){
+      const heading=document.createElement('h3'),list=document.createElement('ul');
+      heading.textContent=group.files.length+' файла · '+group.size.toLocaleString(prefs.language)+' Б каждый';
+      for(const file of group.files){
+        const item=document.createElement('li');
+        item.textContent=file;
+        list.append(item);
+      }
+      results.append(heading,list);
+    }
+  }catch(error){
+    if(generation===serverGeneration)status.textContent=error.message;
+  }finally{
+    duplicateBusy=$('duplicate-start').disabled=false;
+    $('duplicate-cancel').disabled=true;
+  }
+};
 refresh();window.setInterval(()=>refresh().catch(()=>{}),1600);
 
 

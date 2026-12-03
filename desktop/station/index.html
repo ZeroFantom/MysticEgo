@@ -62,6 +62,13 @@
 <label>Процесс для записи<input id="record-process" placeholder="notepad"></label>
 <div class="actions"><button id="record" class="secondary">Начать запись</button><button id="finish" class="secondary" disabled>Сохранить сценарий</button></div>
 </section>
+<section class="desktop-card" id="duplicate-search" hidden aria-labelledby="duplicate-title">
+ <h2 id="duplicate-title">Поиск дубликатов</h2>
+ <p>Выберите одну папку. Совпадения проверяются по содержимому, а результаты остаются в AuditDesktop.</p>
+ <div class="actions"><button id="duplicate-start" class="secondary">Выбрать папку и проверить</button><button id="duplicate-cancel" class="plain" disabled>Отменить поиск</button></div>
+ <p id="duplicate-status" class="message" role="status"></p>
+ <div id="duplicate-results"></div>
+</section>
 <section class="desktop-card"><div class="row"><h2>Журнал запуска</h2><button id="folder" class="plain">Открыть папку</button></div><pre id="logs"></pre></section>
 <details class="desktop-card"><summary data-interface-id="appearance">Оформление</summary><div id="presentation-controls"></div><p id="presentation-status" role="status"></p><div id="design"></div></details>
 <p id="message" class="message" role="status"></p>
