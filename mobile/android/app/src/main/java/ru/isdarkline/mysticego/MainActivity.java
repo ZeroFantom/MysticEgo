@@ -45,6 +45,10 @@ public final class MainActivity extends ComponentActivity {
     private static final String INIT_VERSION = "mobile-init-2";
     private static final int START_PERMISSIONS = 310;
     private LinearLayout offlinePanel;
+    private static final int PICK_DOCUMENT=314;
+    private android.webkit.ValueCallback<Uri[]> documentResult;
+    private String documentPage;
+    private boolean pickerActive;
     private PermissionRequest mediaRequest;
     private android.app.AlertDialog localActionDialog;
     private long lastLocalAction;
@@ -96,12 +100,10 @@ public final class MainActivity extends ComponentActivity {
         MysticUi.title(title,"Добро пожаловать в MysticEgo",32);
         layout.addView(title);
         TextView description = new TextView(this);
-        MysticUi.body(description,"Камера нужна для QR, микрофон — для голосовых сообщений, телефон — для звонков. Контакты и их vCard сохраняются на этом устройстве. При входе сервер получает модель телефона и версию Android.");
+        MysticUi.body(description,"Камера нужна для QR, микрофон — для голосовых сообщений, телефон — для звонков. Можно включить уведомления и выбирать фото и файлы для загрузки. Контакты и их vCard сохраняются на этом устройстве. При входе сервер получает модель телефона и версию Android.");
         description.setPadding(0,dp(16),0,dp(32));
         layout.addView(description);
-        Button allow = button("Разрешить доступ","Разрешить доступ",() -> requestPermissions(
-            new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS,
-                Manifest.permission.CALL_PHONE}, START_PERMISSIONS));
+        Button allow = button("Разрешить доступ","Разрешить доступ",this::requestStartPermissions);
         MysticUi.button(allow,true);
         layout.addView(allow);
         Button skip = button("Продолжить без доступа","Продолжить без доступа",this::finishInitialization);
@@ -111,6 +113,16 @@ public final class MainActivity extends ComponentActivity {
         scroll.addView(layout);
         MysticUi.safeInsets(scroll,0);
         setContentView(scroll);
+    }
+
+    private void requestStartPermissions(){
+        java.util.ArrayList<String> permissions=new java.util.ArrayList<>(java.util.Arrays.asList(
+            Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS,
+            Manifest.permission.CALL_PHONE));
+        if(Build.VERSION.SDK_INT>=33)permissions.add(Manifest.permission.POST_NOTIFICATIONS);
+        permissions.removeIf(permission->checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED);
+        if(permissions.isEmpty())finishInitialization();
+        else requestPermissions(permissions.toArray(new String[0]),START_PERMISSIONS);
     }
 
     private void finishInitialization(){
@@ -140,6 +152,8 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showWorkspace() {
+        getSystemService(android.app.NotificationManager.class).createNotificationChannel(
+            new android.app.NotificationChannel("messages","Сообщения MysticEgo",android.app.NotificationManager.IMPORTANCE_DEFAULT));
         PhoneBook.refresh(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -227,6 +241,7 @@ public final class MainActivity extends ComponentActivity {
                 return true;
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                cancelDocument();
                 // Defense in depth for navigation paths not seen by shouldOverrideUrlLoading.
                 if (!MobileRoutes.trustedPage(url)) {
                     view.stopLoading();
@@ -251,6 +266,30 @@ public final class MainActivity extends ComponentActivity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onProgressChanged(WebView view,int value){progress.setProgress(value);progress.setVisibility(value<100?android.view.View.VISIBLE:android.view.View.INVISIBLE);}
+            @Override public boolean onShowFileChooser(WebView view,android.webkit.ValueCallback<Uri[]> callback,
+                    WebChromeClient.FileChooserParams params){
+                if(pickerActive || view!=web || !hasWindowFocus() || !MobileRoutes.trustedPage(view.getUrl())
+                    || params.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN){
+                    callback.onReceiveValue(null);
+                    return true;
+                }
+                Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+                java.util.ArrayList<String> types=new java.util.ArrayList<>();
+                for(String group:params.getAcceptTypes()){
+                    for(String type:group.split(",")){
+                        type=type.trim();
+                        if(type.matches("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.*+-]+"))types.add(type);
+                    }
+                }
+                pick.setType(types.size()==1?types.get(0):"*/*");
+                if(types.size()>1)pick.putExtra(Intent.EXTRA_MIME_TYPES,types.toArray(new String[0]));
+                documentResult=callback;
+                documentPage=view.getUrl();
+                pickerActive=true;
+                try{startActivityForResult(pick,PICK_DOCUMENT);}
+                catch(android.content.ActivityNotFoundException ex){pickerActive=false;cancelDocument();}
+                return true;
+            }
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(()->askMediaPermission(request));
             }
@@ -261,7 +300,7 @@ public final class MainActivity extends ComponentActivity {
                 callback.invoke(origin, false, false);
             }
         });
-        // No JavaScript bridge, no file picker, no downloads or privileged device actions.
+        // Downloads stay disabled. Uploads use a single document grant.
         web.setDownloadListener((url, agent, disposition, mime, length) ->
             Toast.makeText(this, "Downloads are not supported in this preview", Toast.LENGTH_SHORT).show());
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -405,7 +444,27 @@ public final class MainActivity extends ComponentActivity {
             .setBarcodeImageEnabled(false).setOrientationLocked(false).initiateScan();
     }
 
+    private void cancelDocument(){
+        android.webkit.ValueCallback<Uri[]> callback=documentResult;
+        documentResult=null;
+        documentPage=null;
+        if(callback!=null)callback.onReceiveValue(null);
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if(requestCode==PICK_DOCUMENT){
+            super.onActivityResult(requestCode,resultCode,data);
+            pickerActive=false;
+            Uri uri=resultCode==RESULT_OK && data!=null?data.getData():null;
+            android.webkit.ValueCallback<Uri[]> callback=documentResult;
+            boolean usable=callback!=null && web!=null && documentPage!=null && documentPage.equals(web.getUrl())
+                && uri!=null && "content".equals(uri.getScheme()) && android.provider.DocumentsContract.isDocumentUri(this,uri)
+                && checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)==PackageManager.PERMISSION_GRANTED;
+            documentPage=null;
+            documentResult=null;
+            if(callback!=null)callback.onReceiveValue(usable?new Uri[]{uri}:null);
+            return;
+        }
         IntentResult result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
         if (result == null) { super.onActivityResult(requestCode, resultCode, data); return; }
         String value = result.getContents();
@@ -434,9 +493,11 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showTools(){
-        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra","Безопасность аккаунта","Сменить пространство","Главная пространства"};
+        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra","Безопасность аккаунта","Сменить пространство","Главная пространства","Уведомления","Привязать номер по SMS"};
         MysticUi.sheet(new android.app.AlertDialog.Builder(this).setTitle("Меню").setItems(tools,(d,i)->{
             switch(i){
+                case 13:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"notifications":"audit-notifications")));break;
+                case 14:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"orchestra-security":"audit-security")));break;
                 case 11:chooseWorkspace();break;
                 case 12:web.loadUrl(MobileWorkspace.home(workspace));break;
                 case 0:if(web.canGoBack())web.goBack();break;
@@ -529,6 +590,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        cancelDocument();
         if(rift!=null)rift.stop();
         denyMediaPermission();
         if (web != null) {

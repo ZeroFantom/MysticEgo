@@ -63,8 +63,13 @@ public final class PhoneActivity extends ComponentActivity {
         MysticUi.button(options,false);
         options.setText("Параметры телефона");
         options.setOnClickListener(v->MysticUi.sheet(new AlertDialog.Builder(this).setItems(
-            new String[]{"Добавить введённый номер в контакты","Приложения по умолчанию"},(dialog,index)->{
+            new String[]{"Добавить введённый номер в контакты","Приложения по умолчанию","Написать SMS"},(dialog,index)->{
                 Intent action=new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+                if(index==2){
+                    String target=android.telephony.PhoneNumberUtils.stripSeparators(number.getText().toString());
+                    if(!validNumber(target)){number.setError("Введите номер");return;}
+                    action=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",target,null));
+                }
                 if(index==0){
                     String target=android.telephony.PhoneNumberUtils.stripSeparators(number.getText().toString());
                     if(!validNumber(target)){number.setError("Введите номер");return;}
