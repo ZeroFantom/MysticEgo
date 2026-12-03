@@ -57,7 +57,7 @@ public final class PhoneActivity extends ComponentActivity {
                 if(index==2){
                     String target=android.telephony.PhoneNumberUtils.stripSeparators(number.getText().toString());
                     if(!validNumber(target)){number.setError("Введите номер");return;}
-                    action=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",target,null));
+                    action=new Intent(this,SmsActivity.class).putExtra("number",target);
                 }
                 if(index==0){
                     String target=android.telephony.PhoneNumberUtils.stripSeparators(number.getText().toString());

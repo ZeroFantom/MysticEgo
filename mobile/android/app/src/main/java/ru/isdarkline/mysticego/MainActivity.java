@@ -452,6 +452,15 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if(requestCode==315){
+            super.onActivityResult(requestCode,resultCode,data);
+            String term=resultCode==RESULT_OK && data!=null?data.getStringExtra("term"):null;
+            if(web!=null && term!=null && !term.isEmpty() && term.length()<=2048){
+                String route=MobileWorkspace.ORCHESTRA.equals(workspace)?"assistant":"audit-assistant";
+                web.loadUrl(MobileRoutes.resolve("mysticego://open/"+route)+"#search-draft="+Uri.encode(term));
+            }
+            return;
+        }
         if(requestCode==PICK_DOCUMENT){
             super.onActivityResult(requestCode,resultCode,data);
             pickerActive=false;
@@ -493,9 +502,11 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showTools(){
-        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra","Безопасность аккаунта","Сменить пространство","Главная пространства","Уведомления","Привязать номер по SMS"};
-        MysticActions.show(this,"Меню",tools,new String[]{"←","↻","▦","✦","⌁","◉","▥","◇","✎","◈","♢","⇄","⌂","◌","✉"},i->{
+        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra","Безопасность аккаунта","Сменить пространство","Главная пространства","Уведомления","Привязать номер по SMS","SMS","Браузер"};
+        MysticActions.show(this,"Меню",tools,new String[]{"←","↻","▦","✦","⌁","◉","▥","◇","✎","◈","♢","⇄","⌂","◌","✉","✉","◎"},i->{
             switch(i){
+                case 15:startActivity(new Intent(this,SmsActivity.class));break;
+                case 16:startActivityForResult(new Intent(this,BrowserActivity.class),315);break;
                 case 13:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"notifications":"audit-notifications")));break;
                 case 14:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"orchestra-security":"audit-security")));break;
                 case 11:chooseWorkspace();break;

@@ -22,7 +22,9 @@ public final class SavedActivity extends ComponentActivity {
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(MysticUi.BACK);
-        MysticUi.safeInsets(root,MysticUi.dp(this,16));
+        int pad=MysticUi.dp(this,16);
+        root.setPadding(pad,pad,pad,pad);
+        MysticUi.safeInsets(root,pad);
         TextView title=new TextView(this);
         MysticUi.title(title,"Избранное",28);
         root.addView(title);
@@ -38,18 +40,10 @@ public final class SavedActivity extends ComponentActivity {
         try(Cursor cursor=db.rawQuery("SELECT body FROM notes ORDER BY id",null)){
             while(cursor.moveToNext())append(cursor.getString(0));
         }
-        LinearLayout composer=new LinearLayout(this);
-        draft=new EditText(this);
-        draft.setHint("Сообщение себе");
-        draft.setMaxLines(5);
+        MessageComposer composer=new MessageComposer(this,"Сообщение себе","Сохранить сообщение");
+        draft=composer.input;
         draft.setText(getPreferences(MODE_PRIVATE).getString("draft",""));
-        composer.addView(draft,new LinearLayout.LayoutParams(0,-2,1));
-        Button send=new Button(this);
-        MysticUi.button(send,true);
-        send.setText("↑");
-        send.setTextSize(22);
-        send.setContentDescription("Сохранить сообщение");
-        send.setOnClickListener(v->{
+        composer.send.setOnClickListener(v->{
             String body=draft.getText().toString().trim();
             if(body.isEmpty())return;
             ContentValues row=new ContentValues();
@@ -60,7 +54,7 @@ public final class SavedActivity extends ComponentActivity {
             getPreferences(MODE_PRIVATE).edit().remove("draft").apply();
             scroll.post(()->scroll.fullScroll(android.view.View.FOCUS_DOWN));
         });
-        composer.addView(send);
+
         root.addView(composer);
         setContentView(root);
         scroll.post(()->scroll.fullScroll(android.view.View.FOCUS_DOWN));
