@@ -165,7 +165,10 @@ try{
       if(role==='orchestra'){
         const guest=await browser.newContext({viewport:{width:390,height:800},locale:'ru-RU',reducedMotion:'reduce'});
         try{
-          await guest.addInitScript(()=>localStorage.setItem('mysticego.guest.presentation',JSON.stringify({language:'ru',font:'modern'})));
+          await guest.addInitScript(()=>{
+            const key='mysticego.guest.presentation';
+            if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({language:'ru',font:'modern'}));
+          });
           const page=await guest.newPage();
           page.setDefaultTimeout(8000);
           await isolate(page,origin);
@@ -192,6 +195,49 @@ try{
             }
             await page.goto(origin+'/game//',{waitUntil:'domcontentloaded'});
             await visible(page.getByRole('heading',{name:'Ether and Chaos',level:1,exact:true}));
+          });
+          await check(page,'orchestra-public-locales-at-320px',async()=>{
+            await page.setViewportSize({width:320,height:780});
+            const locales=[
+              ['en','MysticEgo Studio','Server and desktop applications','MysticEgo License','MysticEgo Apps','Installation guide','Installation'],
+              ['zh-CN','MysticEgo 工作室','服务端和桌面应用','MysticEgo 许可证','MysticEgo 应用','安装指南','安装'],
+              ['ko','MysticEgo 스튜디오','서버 및 데스크톱 애플리케이션','MysticEgo 라이선스','MysticEgo 앱','설치 안내','설치'],
+              ['ru','Студия MysticEgo','Серверные и настольные приложения','Лицензия MysticEgo','Приложения MysticEgo','Как установить','Установка'],
+            ];
+            for(const [language,studioTitle,developerText,licenseTitle,downloadsTitle,guide,installation] of locales){
+              await page.goto(origin+'/studio',{waitUntil:'domcontentloaded'});
+              const selector=page.locator('.public-preferences .mystic-language-menu');
+              await selector.locator('summary').click();
+              const options=await selector.locator('.mystic-language-options').boundingBox();
+              assert(options.x>=0&&options.x+options.width<=320);
+              await selector.locator(`button[lang="${language}"]`).click();
+              await page.waitForFunction(([locale,title])=>document.documentElement.lang===locale&&document.title===title,[language,studioTitle]);
+              for(const [route,title] of [['studio',studioTitle],['developer',null],['license',licenseTitle],['desktop-downloads',downloadsTitle]]){
+                if(route!=='studio')await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
+                const main=page.locator('#root main');
+                await visible(main.getByRole('heading',{level:1}));
+                await page.waitForFunction(locale=>document.documentElement.lang===locale,language);
+                if(title)await page.waitForFunction(expected=>document.title===expected,title);
+                if(route==='developer')await visible(main.getByText(developerText,{exact:false}));
+                if(route==='license'){
+                  assert.equal(await main.locator('.license-document').getAttribute('lang'),'en');
+                  await visible(main.locator('.license-toc a[href="#copyright-license"][lang="en"]'));
+                }
+                if(language!=='ru')assert.doesNotMatch(await main.innerText(),/\p{Script=Cyrillic}/u,language+' '+route);
+                await noHorizontalOverflow(page);
+              }
+              const button=page.locator('[data-product="audit"]').getByRole('button',{name:guide,exact:true});
+              await button.click();
+              const dialog=page.getByRole('dialog',{name:installation+' · AuditDesktop'});
+              await visible(dialog);
+              assert(await dialog.getByText('bash ./MysticEgo-AuditDesktop-linux-x64.run',{exact:true}).isVisible());
+              if(language!=='ru')assert.doesNotMatch(await dialog.innerText(),/\p{Script=Cyrillic}/u);
+              const bounds=await dialog.boundingBox();
+              assert(bounds.x>=0&&bounds.x+bounds.width<=320);
+              await page.keyboard.press('Escape');
+              await dialog.waitFor({state:'hidden'});
+              assert(await button.evaluate(node=>document.activeElement===node));
+            }
           });
         }finally{await guest.close()}
       }

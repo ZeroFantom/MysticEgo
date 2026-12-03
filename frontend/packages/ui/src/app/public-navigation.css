@@ -1,4 +1,6 @@
 .mystic-public-navigation {
+  position:relative;
+  z-index:2;
   display:grid;
   grid-template-columns:auto minmax(0,1fr) auto;
   align-items:center;
@@ -44,6 +46,7 @@
     justify-self: start;
   }
   .mystic-public-navigation nav { grid-row: 3; }
+  .mystic-public-navigation .mystic-language-options {inset-inline-start:0;inset-inline-end:auto}
 }
 
 @media (prefers-reduced-motion: no-preference) {

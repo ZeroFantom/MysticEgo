@@ -43,8 +43,8 @@ export function AndroidDownloadCard({asset,loading=false,unavailable=false}:{ass
   {canOpen&&<a className="btn secondary" href={androidLaunch('/audit-portal/')}>{t('Открыть приложение')}</a>}
   <a className="btn secondary" href="https://github.com/ZeroFantom/MysticEgo/releases" rel="noreferrer">{t('Официальные релизы')}</a>
   <DownloadDialog name="MysticEgo Mobile">
-    <p>Откройте подписанный APK из раздела официальных релизов. Для обновления используется та же подпись, что и у установленной версии.</p>
-    <p>Страница скачивания показывает ссылку после публикации проверенного установщика.</p>
+    <p>{t("Откройте подписанный APK из раздела официальных релизов. Для обновления используется та же подпись, что и у установленной версии.")}</p>
+    <p>{t("Страница скачивания показывает ссылку после публикации проверенного установщика.")}</p>
   </DownloadDialog>
  </article>;
 }

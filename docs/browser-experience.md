@@ -10,6 +10,8 @@ Desktop pairing requires HTTPS, an active user session in a running AuditDesktop
 
 Проверки в CI открывают публичные маршруты без сессии, переходят из Студии и со страницы Разработчика, обновляют вкладку и проверяют канонические адреса, Open Graph и sitemap. Для приёмки выпуска повторите проверку на настроенном HTTPS-домене Orchestra. Убедитесь, что изображения по адресам `og:image` возвращают HTTP 200 и нужный тип содержимого. Отдельно проверяется отображение карточки внутри Telegram или VK.
 
+Студия, страница Разработчика, Лицензия и Скачивание используют общий переключатель RU, EN, ZH и KO. В браузерном сценарии на ширине 320 CSS-пикселей проверяются сохранение выбранного языка при переходах, отсутствие горизонтальной прокрутки, локализованная инструкция установки и возврат клавиатурного фокуса после её закрытия. Оригинальный файл `LICENSE` и ссылки на его английские разделы доступны на языке оригинала. Отдельная приёмка Safari, физических Android-устройств и Windows/Linux Desktop ведётся в [#130](https://github.com/ZeroFantom/MysticEgo/issues/130).
+
 Update UI: the same tracker is used by the unified maintenance button. It distinguishes accepted, unavailable, confirmed and failed states; after a network failure it polls but does not resend the update. The tracking interval is bounded at 20 minutes, and stopping tracking does not cancel server work.
 
 Release gate: run AuthSmoke, browser compatibility checks, loopback tests and visual smoke. Real native confirmation, browser local-network restrictions and cross-platform pairing require staging acceptance. New Auth, Distributed, UI and desktop packages must be released together. No server deployment is performed by this change.
