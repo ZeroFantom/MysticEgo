@@ -78,15 +78,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Fixed same-repository artifacts; never use arbitrary run IDs from PR input.
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15590827932/zip" > "$RUNNER_TEMP/pinned-baseline.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15591531346/zip" > "$RUNNER_TEMP/pinned-cache.zip"
-          python3 prepare_pinned_pr_cache.py "$RUNNER_TEMP/pinned-baseline.zip" "$RUNNER_TEMP/pinned-cache.zip" "$RUNNER_TEMP/pinned-pr-deps"
+          python3 prepare_pinned_pr_cache.py --from-github "$GITHUB_REPOSITORY" "$RUNNER_TEMP"
       - name: Build preview and test routes
         working-directory: mobile/android
         run: |
           python3 test_gradle_retry.py
           python3 test_gradle_dependency_cache.py
+          python3 test_prepare_pinned_pr_cache.py
           python3 gradle_retry.py :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
       - name: Check release APK signing with a disposable CI key
         run: |
