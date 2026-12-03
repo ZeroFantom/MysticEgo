@@ -17,7 +17,12 @@ import java.util.concurrent.Executors;
 /** A private local snapshot, refreshed from the Android phonebook. */
 final class PhoneBook {
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
-    interface Listener { void loaded(ArrayList<String> contacts, boolean available); }
+    static final class Contact {
+        final String name;
+        final ArrayList<String> numbers=new ArrayList<>();
+        Contact(String name){this.name=name;}
+    }
+    interface Listener { void loaded(ArrayList<Contact> contacts, boolean available); }
 
     static void refresh(Context context){refresh(context,null);}
 
@@ -25,11 +30,11 @@ final class PhoneBook {
         Context app=context.getApplicationContext();
         worker.execute(()->{
             AtomicFile snapshot=new AtomicFile(new File(app.getNoBackupFilesDir(),"contacts.vcf"));
-            ArrayList<String> contacts=new ArrayList<>();
+            java.util.LinkedHashMap<Long,Contact> contacts=new java.util.LinkedHashMap<>();
             boolean available=false;
             if(app.checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED){
                 try(Cursor cursor=app.getContentResolver().query(Phone.CONTENT_URI,
-                    new String[]{Phone.DISPLAY_NAME,Phone.NUMBER},null,null,Phone.DISPLAY_NAME+" ASC")){
+                    new String[]{Phone.DISPLAY_NAME,Phone.NUMBER,Phone.CONTACT_ID},null,null,Phone.DISPLAY_NAME+" ASC")){
                     if(cursor!=null){
                         FileOutputStream out=snapshot.startWrite();
                         try{
@@ -43,7 +48,10 @@ final class PhoneBook {
                                 name=name.replaceAll("\\p{Cntrl}"," ").trim();
                                 if(name.length()>100)name=name.substring(0,100);
                                 out.write(PhoneContactCard.encode(name,number).getBytes(StandardCharsets.UTF_8));
-                                contacts.add(name+"\n"+number);
+                                long id=cursor.getLong(2);
+                                Contact contact=contacts.get(id);
+                                if(contact==null){contact=new Contact(name);contacts.put(id,contact);}
+                                if(!contact.numbers.contains(number))contact.numbers.add(number);
                             }
                             snapshot.finishWrite(out);
                             available=true;
@@ -53,7 +61,7 @@ final class PhoneBook {
             }else snapshot.delete();
             if(listener!=null){
                 boolean ready=available;
-                new android.os.Handler(app.getMainLooper()).post(()->listener.loaded(contacts,ready));
+                new android.os.Handler(app.getMainLooper()).post(()->listener.loaded(new ArrayList<>(contacts.values()),ready));
             }
         });
     }

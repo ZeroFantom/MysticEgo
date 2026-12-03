@@ -419,14 +419,14 @@ public final class MainActivity extends ComponentActivity {
         int thermal=android.os.Build.VERSION.SDK_INT>=29?((android.os.PowerManager)getSystemService(POWER_SERVICE)).getCurrentThermalStatus():-1;
         String warning=LocalInferencePolicy.block(1,memory.availMem,memory.lowMemory,level,thermal);
         String[] choices={"Встроенная модель"+(warning==null?"":" · рекомендуется сервер"),"Локальный API (PocketPal / llama.cpp)","Сервер MysticEgo","Облачная модель и речь"};
-        new android.app.AlertDialog.Builder(this).setTitle("MysticEgo · Вычисления ИИ").setItems(choices,(dialog,index)->{
+        MysticActions.show(this,"Вычисления ИИ",choices,new String[]{"✦","⌁","☁","◎"},index->{
             switch(index){
                 case 0:startActivity(new Intent(this,EmbeddedModelActivity.class));break;
                 case 1:startActivity(new Intent(this,LocalModelActivity.class));break;
                 case 2:web.loadUrl(MobileRoutes.ORIGIN+"/audit-portal/assistant");break;
                 case 3:web.loadUrl(MobileRoutes.ORIGIN+"/audit-portal/assistant?tab=compute");break;
             }
-        }).setNegativeButton("Отмена",null).show();
+        });
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -494,7 +494,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void showTools(){
         String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra","Безопасность аккаунта","Сменить пространство","Главная пространства","Уведомления","Привязать номер по SMS"};
-        MysticUi.sheet(new android.app.AlertDialog.Builder(this).setTitle("Меню").setItems(tools,(d,i)->{
+        MysticActions.show(this,"Меню",tools,new String[]{"←","↻","▦","✦","⌁","◉","▥","◇","✎","◈","♢","⇄","⌂","◌","✉"},i->{
             switch(i){
                 case 13:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"notifications":"audit-notifications")));break;
                 case 14:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"orchestra-security":"audit-security")));break;
@@ -512,7 +512,7 @@ public final class MainActivity extends ComponentActivity {
                 case 9:web.loadUrl(MobileRoutes.resolve("mysticego://open/orchestra-funding"));break;
                 case 10:web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"orchestra-security":"audit-security")));break;
             }
-        }).create());
+        });
     }
 
     private void chooseWorkspace(){
