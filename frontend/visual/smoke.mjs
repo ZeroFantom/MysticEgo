@@ -503,9 +503,10 @@ async function assertModalCentered(locator,viewport){
             });
             await page.route(messagePath,async request=>{
               if(request.request().method()==='POST'){
+                const {text='',stickerId}=request.request().postDataJSON();
                 const entry={id:'stock-sticker-'+sent.length,sender:'visual-user',recipient:'visual-peer',
-                  text:'',at:now,stickerId:request.request().postDataJSON().stickerId};
-                sent.push(entry);
+                  text,at:now,stickerId};
+                if(stickerId)sent.push(entry);
                 await request.fulfill({json:entry});
               }else await request.fulfill({json:[...messages,...sent]});
             });
@@ -528,6 +529,21 @@ async function assertModalCentered(locator,viewport){
 
               await page.goto(origin+'/collective',{waitUntil:'domcontentloaded'});
               await page.locator('.chat-thread').first().click();
+              const composer=page.getByRole('textbox',{name:'Сообщение',exact:true});
+              await composer.fill('Текст сохранённого черновика');
+              await page.reload({waitUntil:'domcontentloaded'});
+              await visible(page.locator('.chat-thread').getByText('Черновик',{exact:true}));
+              await page.locator('.chat-thread').first().click();
+              assert.equal(await composer.inputValue(),'Текст сохранённого черновика');
+              await page.getByRole('button',{name:'Отправить',exact:true}).click();
+              await composer.evaluate(async element=>{
+                const deadline=Date.now()+5000;
+                while(element.value && Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
+              });
+              assert.equal(await composer.inputValue(),'');
+              await page.reload({waitUntil:'domcontentloaded'});
+              await page.locator('.chat-thread').first().click();
+              assert.equal(await composer.inputValue(),'');
               const stickerButton=page.getByRole('button',{name:'Стикеры',exact:true});
               await stickerButton.click();
               const picker=page.locator('.sticker-picker');

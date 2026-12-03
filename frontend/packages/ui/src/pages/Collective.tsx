@@ -6,6 +6,7 @@ import {ANDROID_ORIGIN} from '../app/androidLaunch';
 import {useLocale} from '../app/presentation';
 import {ArrowLeft,Check,Copy,Link2,MessageCircle,MoreHorizontal,Search,Send,Smile,Sticker as StickerIcon,Sparkles,UserPlus,X} from 'lucide-react';
 import {useApp,useRemote} from '../app/context';
+import {preferenceKey} from '../app/panelPreferences';
 import {useNoticeFeed} from '../app/notifications';
 import {ErrorBanner,Header} from '../components/primitives';
 import {ProfileAvatar} from './Profile';
@@ -28,19 +29,48 @@ function decodeSearch(value:string):string{
   catch{return value.trim()}
 }
 
+type Drafts = Partial<Record<string,string>>;
+
+function readDrafts(key:string):Drafts|null{
+  if(!key)return null;
+  try{
+    const raw:unknown=JSON.parse(sessionStorage.getItem(key)??'{}');
+    if(!raw||typeof raw!=='object'||Array.isArray(raw))return {};
+    return Object.fromEntries(Object.entries(raw).filter(([id,text])=>
+      /^[a-z0-9-]{1,80}$/i.test(id)&&typeof text==='string'&&text.length<=2000));
+  }catch{return null}
+}
+
 export function Collective(){
-  const {api,personal,session}=useApp();
+  const {api,personal,session,preferenceScope}=useApp();
   const t=useLocale();const [friendQr,setFriendQr]=useState(false);const qrDialog=useRef<HTMLDialogElement>(null);const [qrCopied,setQrCopied]=useState(false);
   const [params]=useSearchParams();
   const [input,setInput]=useState(params.get('add')??'');
   const [query,setQuery]=useState(params.get('add')??'');
   const [searching,setSearching]=useState(Boolean(params.get('add')));
   const [selected,setSelected]=useState<Person|null>(null);
-  const [drafts,setDrafts]=useState<Record<string,string>>({});
+  const draftKey=preferenceScope?preferenceKey(preferenceScope,'collective-drafts'):'';
+  const [drafts,setDrafts]=useState<Drafts>(()=>readDrafts(draftKey)??{});
+  const currentDrafts=useRef(drafts);
+  const storageFailed=useRef(false);
   const text=selected?drafts[selected.id]??'':'';
+  function changeDraft(peer:string,change:(current:string)=>string){
+    const items=(storageFailed.current?null:readDrafts(draftKey))??currentDrafts.current;
+    const value=change(items[peer]??'');
+    const next={...items};
+    delete next[peer];
+    if(value)next[peer]=value.slice(0,2000);
+    const limited=Object.fromEntries(Object.entries(next).slice(-100));
+    currentDrafts.current=limited;
+    if(draftKey)try{
+      if(Object.keys(limited).length)sessionStorage.setItem(draftKey,JSON.stringify(limited));
+      else sessionStorage.removeItem(draftKey);
+      storageFailed.current=false;
+    }catch{storageFailed.current=true;}
+    setDrafts(limited);
+  }
   const setText=(next:string|((current:string)=>string))=>{
-    if(!selected)return;
-    setDrafts(items=>({...items,[selected.id]:typeof next==='string'?next:next(items[selected.id]??'')}));
+    if(selected)changeDraft(selected.id,current=>typeof next==='string'?next:next(current));
   };
   const activePeer=useRef<string|null>(null);
   const nearBottom=useRef(true);
@@ -150,7 +180,7 @@ export function Collective(){
         if(activePeer.current===peer){update(item);setEditing(null);composer.current?.focus()}
       }else{
         await api.request('/collective/messages/'+peer,{method:'POST',body:JSON.stringify({text:text.trim(),replyToId:reply?.id})});
-        setDrafts(items=>items[peer]===text?{...items,[peer]:''}:items);
+        changeDraft(peer,current=>current===text?'':current);
         sent(peer);
       }
     }catch(error){setError(String(error))}
@@ -286,7 +316,7 @@ export function Collective(){
               <ProfileAvatar name={row.person.nickname} url={row.person.avatarUrl}/>
               <span className="chat-thread-info">
                 <strong>{row.person.nickname}</strong>
-                <small>{row.last?(row.last.mine?'Вы: ':'')+(row.last.text||(row.last.voice?'Голосовое сообщение':'Стикер')):'Начать переписку'}</small>
+                <small>{drafts[row.person.id]?.trim()?<><span className="chat-draft-tag">Черновик</span> {drafts[row.person.id]}</>:row.last?(row.last.mine?'Вы: ':'')+(row.last.text||(row.last.voice?'Голосовое сообщение':'Стикер')):'Начать переписку'}</small>
               </span>
               {row.last&&<time dateTime={row.last.at}>{dayKey(row.last.at)===dayKey(new Date().toISOString())?timeLabel(row.last.at):dateLabel(row.last.at)}</time>}
             </button>)}

@@ -288,7 +288,7 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="/account-security" element={<AccountSecurity/>}/>
         <Route path="/player-privacy" element={<PlayerPrivacyPage key={preferenceScope}/>}/>
         {mode==='orchestra'&&<Route path="/orchestra-update" element={<ProjectBranches/>}/>}
-        <Route path="/collective" element={<Collective/>}/>
+        <Route path="/collective" element={<Collective key={preferenceScope}/>}/>
         {mode==='audit'&&<Route path="/dimensions" element={<ParallelDimensions key={preferenceScope}/>}/>} 
         {mode==='audit'&&<Route path="/nearby" element={<Nearby key={preferenceScope}/>}/>}
         <Route path="/players/:id" element={<PlayerCard key={preferenceScope}/>}/>
