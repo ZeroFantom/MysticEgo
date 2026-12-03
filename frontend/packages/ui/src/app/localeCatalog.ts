@@ -1,4 +1,4 @@
-import {publicSiteCatalog} from './publicSiteCatalog';
+import {publicSiteCatalog} from './publicSiteCatalog.ts';
 
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
