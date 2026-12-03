@@ -23,7 +23,7 @@ PATTERNS = {
         ("http-attribute", r'\[\s*Http(?:Get|Post|Put|Patch|Delete|Head|Options)(?:\s*\([^]\r\n]*\))?'),
         ("http-route", r'\[\s*Route\s*\([^]\r\n]*\)'),
         ("http-map", r'\.Map(?:Get|Post|Put|Patch|Delete|Methods|Group|Hub|Fallback(?:ToFile)?)(?:\s*<[^<>\r\n]+>)?\s*\('),
-        ("mcp-declaration", r'\b(?:Tool|BuiltIn|McpToolDescriptor|MapMcpEndpoints)\s*\('),
+        ("mcp-declaration", r'\b(?:(?:Tool|BuiltIn|McpToolDescriptor|MapMcpEndpoints)\s*\(|new\s+McpToolDescriptor\s*\{)'),
         ("mcp-attribute", r'\[\s*(?:McpServerTool|McpTool|Command|CommandHandler)\b'),
         ("mcp-dispatch", r'\bcase\s+"[^"\r\n]+"\s*:'),
         ("signalr-contract", r'\b(?:Hub|HubConnection|HubMethodName|IExecutionDispatcher|ICommandInvoker)\b'),
