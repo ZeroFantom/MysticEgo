@@ -162,6 +162,39 @@ try{
           assert.equal(await page.locator('meta[property="og:image"]').count(),1);
         });
       }finally{await cold.close()}
+      if(role==='orchestra'){
+        const guest=await browser.newContext({viewport:{width:390,height:800},locale:'ru-RU',reducedMotion:'reduce'});
+        try{
+          await guest.addInitScript(()=>localStorage.setItem('mysticego.guest.presentation',JSON.stringify({language:'ru',font:'modern'})));
+          const page=await guest.newPage();
+          page.setDefaultTimeout(8000);
+          await isolate(page,origin);
+          await check(page,'orchestra-public-links-and-reload-signed-out',async()=>{
+            const destinations=[['game','Ether and Chaos'],['finance','На что нужны средства'],['investors','Инвесторам и партнёрам']];
+            for(const source of ['studio','developer']){
+              for(const [route,title] of destinations){
+                await page.goto(origin+'/'+source,{waitUntil:'domcontentloaded'});
+                const menu=page.locator('.mystic-public-navigation');
+                if(source==='studio'&&route==='game')
+                  await page.getByRole('dialog',{name:'Настройки приватности'}).getByRole('button',{name:'Только необходимые'}).click();
+                await menu.locator('.public-nav-toggle').click();
+                await menu.locator(`nav a[href="/${route}"]`).click();
+                assert.equal(new URL(page.url()).pathname,'/'+route);
+                const heading=page.getByRole('heading',{name:title,level:1,exact:true});
+                await visible(heading);
+                if(source==='studio'){
+                  const response=await page.reload({waitUntil:'domcontentloaded'});
+                  assert.equal(response.status(),200);
+                  await visible(heading);
+                  assert.equal(await page.locator('.auth-form-card').count(),0);
+                }
+              }
+            }
+            await page.goto(origin+'/game//',{waitUntil:'domcontentloaded'});
+            await visible(page.getByRole('heading',{name:'Ether and Chaos',level:1,exact:true}));
+          });
+        }finally{await guest.close()}
+      }
 async function assertModalCentered(locator,viewport){
   await visible(locator);
   const bounds=await locator.boundingBox();

@@ -11,6 +11,9 @@ public static class PanelSocialPreviews
 {
     private const string Start = "<!-- mysticego-social-start -->";
     private const string End = "<!-- mysticego-social-end -->";
+    private static readonly string[] PublicPages =
+        ["/studio", "/developer", "/game", "/finance", "/investors", "/desktop-downloads", "/license"];
+    private static string PublicPageFile(string route) => "social" + route + ".html";
     // Only known UI routes receive the role-level preview; never reflect private IDs,
     // query parameters, cookies, forwarded headers, or arbitrary request paths.
     private static readonly HashSet<string> PanelRoutes = new(StringComparer.OrdinalIgnoreCase)
@@ -65,13 +68,14 @@ public static class PanelSocialPreviews
             { await next(context); return; }
 
             var path = context.Request.Path.Value?.TrimEnd('/') ?? "";
+            var web = app.Environment.WebRootPath;
             if(path is "/robots.txt" or "/sitemap.xml")
             {
                 var valid=Uri.TryCreate(node.PublicUrl,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&
                     string.IsNullOrEmpty(uri.UserInfo)&&string.IsNullOrEmpty(uri.Query)&&string.IsNullOrEmpty(uri.Fragment);
                 var origin=valid?uri!.GetLeftPart(UriPartial.Authority):"";
                 var indexable=node.Kind==NodeKind.Orchestra&&valid;
-                var pages=new[]{"/studio","/developer","/game","/finance","/investors","/desktop-downloads"};
+                var pages=PublicPages.Where(page => web is not null && File.Exists(Path.Combine(web, PublicPageFile(page))));
                 if(path=="/sitemap.xml"&&!indexable){context.Response.StatusCode=404;return;}
                 var content=path=="/robots.txt"?
                     "User-agent: *\nDisallow: /api/\nDisallow: /hub/\nDisallow: /mcp/\n"+(indexable?"Sitemap: "+origin+"/sitemap.xml\n":""):
@@ -92,7 +96,6 @@ public static class PanelSocialPreviews
             { await next(context); return; }
 
             var role = node.Kind == NodeKind.AuditOrchestra ? "audit" : node.Kind.ToString().ToLowerInvariant();
-            var web = app.Environment.WebRootPath;
             var embeddedCover = node.Kind == NodeKind.Orchestra && path == "/audit-portal/og/audit.png";
             var normalCover = path == "/og/" + role + ".png";
             // Cover assets are public, fixed paths. Return a real PNG or 404, never SPA HTML.
@@ -117,29 +120,35 @@ public static class PanelSocialPreviews
                  (path.StartsWith("/audit-portal/", StringComparison.Ordinal) &&
                   KnownRoute(path["/audit-portal".Length..])));
             if (audit) web = app.Configuration["Managed:AuditWebRoot"];
+            var publicPage = node.Kind == NodeKind.Orchestra && PublicPages.Contains(path, StringComparer.Ordinal);
             var relative = path switch
             {
                 "" or "/index.html" or "/audit-portal" or "/audit-portal/index.html" => "index.html",
                 "/share" or "/audit-portal/share" => "social/share.html",
-                "/license" when node.Kind == NodeKind.Orchestra => "social/license.html",
-                "/studio" when node.Kind == NodeKind.Orchestra => "social/studio.html",
-                "/game" or "/finance" or "/investors" when node.Kind == NodeKind.Orchestra => "social" + path + ".html",
-                "/developer" when node.Kind == NodeKind.Orchestra => "social/developer.html",
-                "/desktop-downloads" when node.Kind == NodeKind.Orchestra => "social/desktop-downloads.html",
+                _ when publicPage => PublicPageFile(path),
                 _ when KnownRoute(path) || (audit && KnownRoute(path["/audit-portal".Length..])) => "index.html",
                 _ => null
             };
-            if (relative is null || web is null || (path.StartsWith("/audit-portal", StringComparison.Ordinal) && !audit))
+            if (relative is null || (web is null && !publicPage) || (path.StartsWith("/audit-portal", StringComparison.Ordinal) && !audit))
             {
                 if(!path.StartsWith("/api/",StringComparison.OrdinalIgnoreCase)&&!path.StartsWith("/assets/",StringComparison.OrdinalIgnoreCase)&&!Path.HasExtension(path))
                     context.Response.Headers["X-Robots-Tag"]="noindex, follow";
                 await next(context); return;
             }
 
-            var file = Path.Combine(web, relative);
-            if (!File.Exists(file)) { await next(context); return; }
-            var html = await File.ReadAllTextAsync(file, context.RequestAborted);
-            if (!html.Contains(Start, StringComparison.Ordinal)) { await next(context); return; }
+            var file = web is null ? null : Path.Combine(web, relative);
+            var html = file is not null && File.Exists(file) ? await File.ReadAllTextAsync(file, context.RequestAborted) : null;
+            if (html is null || !html.Contains(Start, StringComparison.Ordinal) || (publicPage && !html.Contains(End, StringComparison.Ordinal)))
+            {
+                if (publicPage)
+                {
+                    context.Response.Headers["X-Robots-Tag"] = "noindex, follow";
+                    context.Response.Headers.CacheControl = "no-store";
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                }
+                else await next(context);
+                return;
+            }
 
             var rendered = Render(html, node.PublicUrl, audit);
             context.Response.ContentType = "text/html; charset=utf-8";

@@ -331,11 +331,11 @@ function Workspace({logout}:{logout:()=>void}){
 }
 
 export function MysticApp(props:{mode:NodeMode;title:string;defaultApi:string}){
- const path=location.pathname.replace(/\/$/,'');
+ const path=location.pathname.replace(/\/+$/,'');
  const publicPage=path==='/share'||path==='/audit-portal/share'||props.mode==='orchestra'&&['/studio','/developer','/game','/finance','/investors','/desktop-downloads','/license'].includes(path);
- return <BrowserPreferences publicPage={publicPage}><MysticAppContent {...props}/>{!publicPage&&<ReleaseHighlights mode={props.mode} portal={path==='/audit-portal'||path.startsWith('/audit-portal/')}/>}</BrowserPreferences>;
+ return <BrowserPreferences publicPage={publicPage}><MysticAppContent {...props} publicPath={path}/>{!publicPage&&<ReleaseHighlights mode={props.mode} portal={path==='/audit-portal'||path.startsWith('/audit-portal/')}/>}</BrowserPreferences>;
 }
-function MysticAppContent({mode,defaultApi}:{mode:NodeMode;title:string;defaultApi:string}){
+function MysticAppContent({mode,defaultApi,publicPath}:{mode:NodeMode;title:string;defaultApi:string;publicPath:string}){
   const t=useLocale();
   const runtime=window.__MYSTIC_CONFIG__??{};
   const portal=location.pathname==='/audit-portal'||location.pathname.startsWith('/audit-portal/');
@@ -354,7 +354,6 @@ function MysticAppContent({mode,defaultApi}:{mode:NodeMode;title:string;defaultA
   useLayoutEffect(()=>initPalette(scope),[scope]);
   useAccountPresentation(session.authUrl,session.token,scope,value=>applyAccountAppearance(scope,value));
   // Public pages work with or without a session, including during service recovery.
-  const publicPath = location.pathname.replace(/\/$/, '');
   if (publicPath === '/share' || (portal && publicPath === '/audit-portal/share')) return <SharePage mode={portal?'audit':mode} portal={portal} scope={scope}/>;
   if (mode === 'orchestra') {
     if (publicPath === '/license') return <LicensePage scope={scope}/>;

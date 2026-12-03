@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Models.Commands.Resilience;
+using System.Xml.Linq;
 
 var store=new OptionalDependencyState();
 if(store.Snapshot().Length!=0)throw new Exception("Initial state must be empty");
@@ -61,6 +62,16 @@ SocialCheck(!PanelSocialPreviews.Render(socialHtml,"http://localhost:5500").Cont
 
 // Exercise real HTTP GET and HEAD without cookies, JS, or a trusted request Host.
 var fixture = Path.Combine(Path.GetTempPath(), "mystic-social-" + Guid.NewGuid().ToString("N"));
+var publicPages = new Dictionary<string, string>(StringComparer.Ordinal)
+{
+    ["/studio"] = "Студия MysticEgo",
+    ["/developer"] = "Разработчик MysticEgo",
+    ["/game"] = "Ether and Chaos",
+    ["/finance"] = "Финансирование MysticEgo",
+    ["/investors"] = "Инвесторам и партнёрам MysticEgo",
+    ["/desktop-downloads"] = "Приложения MysticEgo",
+    ["/license"] = "Лицензия MysticEgo"
+};
 Directory.CreateDirectory(fixture);
 try
 {
@@ -81,6 +92,12 @@ try
                 File.Copy(Path.Combine(source,"index.html"),Path.Combine(folder,"index.html"));
                 File.Copy(Path.Combine(source,"social","share.html"),Path.Combine(folder,"social","share.html"));
                 File.Copy(Path.Combine(source,"og",panel+".png"),Path.Combine(folder,"og",panel+".png"));
+                if (panel == "orchestra")
+                {
+                    File.Copy(Path.Combine(source, "og", "agent.png"), Path.Combine(folder, "og", "agent.png"));
+                    foreach (var route in publicPages.Keys)
+                        File.Copy(Path.Combine(source, "social", route[1..] + ".html"), Path.Combine(folder, "social", route[1..] + ".html"));
+                }
             }
             else
             {
@@ -90,6 +107,18 @@ try
                 File.WriteAllText(Path.Combine(folder,"index.html"),html);
                 File.WriteAllText(Path.Combine(folder,"social","share.html"),html);
                 File.WriteAllBytes(Path.Combine(folder,"og",panel+".png"),png);
+                if (panel == "orchestra")
+                {
+                    File.WriteAllBytes(Path.Combine(folder, "og", "agent.png"), png);
+                    foreach (var (route, title) in publicPages)
+                        File.WriteAllText(Path.Combine(folder, "social", route[1..] + ".html"),
+                            socialHtml.Replace("<head>", $"<head><title>{title}</title>")
+                                .Replace("href=\"/\"", $"href=\"{route}\"")
+                                .Replace("content=\"/\"", $"content=\"{route}\"")
+                                .Replace("/og/audit.png", route == "/desktop-downloads" ? "/og/agent.png" : "/og/orchestra.png")
+                                .Replace("<meta property=\"og:url\"", $"<meta property=\"og:title\" content=\"{title}\"/><meta property=\"og:url\"")
+                                .Replace("<body>", "<body>" + string.Concat(publicPages.Keys.Select(link => $"<a href=\"{link}\">Public page</a>"))));
+                }
             }
         }
         var builder=WebApplication.CreateBuilder(new WebApplicationOptions{ContentRootPath=fixture,WebRootPath=root});
@@ -101,7 +130,7 @@ try
         app.UsePanelSocialPreviews();
         app.UseStaticFiles();
         app.MapGet("/api/private",()=>Results.StatusCode(401));
-        app.MapFallback(()=>Results.NotFound());
+        app.MapFallbackToFile("index.html");
         await app.StartAsync();
         using var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){BaseAddress=new Uri(app.Urls.Single())};
         client.DefaultRequestHeaders.UserAgent.ParseAdd("TelegramBot (like TwitterBot)");
@@ -129,6 +158,57 @@ try
             SocialCheck(audit.IsSuccessStatusCode&&html.Contains("https://orchestra.example.test/audit-portal/og/audit.png")&&!html.Contains("must-not-appear"),"embedded Audit nested route");
             using var cover=await client.GetAsync("/audit-portal/og/audit.png");
             SocialCheck(cover.IsSuccessStatusCode&&cover.Content.Headers.ContentType?.MediaType=="image/png","embedded Audit public image");
+
+            const string origin = "https://orchestra.example.test";
+            foreach (var (route, title) in publicPages)
+            {
+                var image = route == "/desktop-downloads" ? "/og/agent.png" : "/og/orchestra.png";
+                using var page = await client.GetAsync(route + "?ref=must-not-appear");
+                var content = await page.Content.ReadAsStringAsync();
+                SocialCheck((int)page.StatusCode == 200 && page.Content.Headers.ContentType?.MediaType == "text/html" &&
+                    content.Contains($"<title>{title}</title>") &&
+                    content.Contains($"<meta property=\"og:title\" content=\"{title}\"/>") &&
+                    content.Contains($"<link rel=\"canonical\" href=\"{origin}{route}\"/>") &&
+                    content.Contains($"<meta property=\"og:url\" content=\"{origin}{route}\"/>") &&
+                    content.Contains($"<meta property=\"og:image\" content=\"{origin}{image}\"/>") &&
+                    content.Contains($"<meta property=\"og:image:secure_url\" content=\"{origin}{image}\"/>") &&
+                    !content.Contains("must-not-appear") && !content.Contains("untrusted.example"), "public metadata " + route);
+                using var request = new HttpRequestMessage(HttpMethod.Head, route + "/");
+                using var publicHead = await client.SendAsync(request);
+                SocialCheck((int)publicHead.StatusCode == 200 && publicHead.Content.Headers.ContentLength == page.Content.Headers.ContentLength &&
+                    (await publicHead.Content.ReadAsByteArrayAsync()).Length == 0, "public HEAD " + route);
+                if (route is "/studio" or "/developer")
+                    SocialCheck(new[] { "/game", "/finance", "/investors" }.All(link => content.Contains($"href=\"{link}\"")), "public links from " + route);
+            }
+            using (var downloadsCover = await client.GetAsync("/og/agent.png"))
+                SocialCheck(downloadsCover.IsSuccessStatusCode && downloadsCover.Content.Headers.ContentType?.MediaType == "image/png" &&
+                    (await downloadsCover.Content.ReadAsByteArrayAsync()).SequenceEqual(File.ReadAllBytes(Path.Combine(root, "og", "agent.png"))),
+                    "downloads cover advertised by Orchestra is served");
+
+            using (var robots = await client.GetAsync("/robots.txt"))
+                SocialCheck(robots.IsSuccessStatusCode && (await robots.Content.ReadAsStringAsync()).Contains($"Sitemap: {origin}/sitemap.xml"), "public robots advertises canonical sitemap");
+            async Task<HashSet<string>> Sitemap()
+            {
+                using var response = await client.GetAsync("/sitemap.xml");
+                SocialCheck(response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType == "application/xml", "public sitemap XML");
+                return XDocument.Parse(await response.Content.ReadAsStringAsync())
+                    .Descendants(XName.Get("loc", "http://www.sitemaps.org/schemas/sitemap/0.9"))
+                    .Select(entry => entry.Value).ToHashSet(StringComparer.Ordinal);
+            }
+
+            SocialCheck((await Sitemap()).SetEquals(publicPages.Keys.Select(route => origin + route)), "all published public pages are listed");
+            File.Delete(Path.Combine(root, "social", "finance.html"));
+            using (var missing = await client.GetAsync("/finance"))
+                SocialCheck((int)missing.StatusCode == 404 && missing.Headers.TryGetValues("X-Robots-Tag", out var tags) &&
+                    tags.Contains("noindex, follow") && !(await missing.Content.ReadAsStringAsync()).Contains("MysticEgo"),
+                    "missing public HTML does not fall back to the sign-in shell");
+            SocialCheck((await Sitemap()).SetEquals(publicPages.Keys.Where(route => route != "/finance").Select(route => origin + route)),
+                "sitemap removes only the missing public page");
+        }
+        else
+        {
+            using var sitemap = await client.GetAsync("/sitemap.xml");
+            SocialCheck((int)sitemap.StatusCode == 404, role + " does not publish an Orchestra sitemap");
         }
         await app.StopAsync();
     }
