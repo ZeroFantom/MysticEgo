@@ -202,6 +202,8 @@ jobs:
       - name: Build CloudDesk and web panels
         run: |
           dotnet publish tools/MysticEgo.CloudDesk/backend/CloudDesk.csproj -c Release -o "$RUNNER_TEMP/clouddesk"
+          dotnet publish desktop/Bootstrap/MysticEgo.csproj -c Release -r win-x64 --self-contained false -o "$RUNNER_TEMP/windows-launchers"
+          dotnet publish desktop/StationBootstrap/AuditDesktop.csproj -c Release -r win-x64 --self-contained false -o "$RUNNER_TEMP/windows-launchers"
           dotnet publish tools/MysticEgo.DatabaseMigration/MysticEgo.DatabaseMigration.csproj -c Release -p:UseAppHost=false -o "$RUNNER_TEMP/database-migration"
           npm --prefix tools/MysticEgo.CloudDesk install --ignore-scripts --no-audit
           npm --prefix tools/MysticEgo.CloudDesk run build
@@ -264,6 +266,15 @@ jobs:
         run: |
           root="$PWD/bundle/MysticEgo"
           desk="$root/tools/MysticEgo.CloudDesk"
+          # The Windows Agent and Local installers both pass a role to AuditDesktop.exe.
+          # Refresh the apphost, entry assembly and manifests together from this SHA.
+          for launcher in MysticEgo AuditDesktop; do
+            for extension in exe dll deps.json runtimeconfig.json; do
+              source="$RUNNER_TEMP/windows-launchers/$launcher.$extension"
+              test -s "$source"
+              cp "$source" "$root/"
+            done
+          done
           rm -rf "$desk/dist" "$desk/out"
           cp -a tools/MysticEgo.CloudDesk/dist "$desk/dist"
           rm -rf "$root/desktop/dist"
