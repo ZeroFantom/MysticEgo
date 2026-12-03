@@ -41,3 +41,4 @@ Check(ServiceLoadMonitor.KnownUnit("mysticego-lmstudio.service")&&!ServiceLoadMo
 Check(ServiceLoadMonitor.ParseSystemdTime("Thu 2026-01-01 00:00:00 UTC")==time,"Systemd timestamp parsing");
 Check(ServiceLoadMonitor.ParseSystemdTime("n/a")==null,"Missing accounting time remains unknown");
 Console.WriteLine("PASS: JSON, TXT, XLSX, formula safety and bounded check history");
+await CapacityMcpReadSmoke.RunAsync();

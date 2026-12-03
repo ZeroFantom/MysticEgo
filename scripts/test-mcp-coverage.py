@@ -20,6 +20,13 @@ app.MapHub<Demo>("/hub");
         self.assertEqual(len(set(r["id"] for r in rows)), len(rows))
         self.assertTrue(all("sourceSha256" in r and "source" not in r for r in rows))
 
+    def test_inventory_includes_mcp_descriptor_initializers(self):
+        rows = coverage.scan_file("services/Api.Test/Controller.cs", '''
+var descriptor = new McpToolDescriptor { Name = "capacity.reserve_plan" };
+var constructed = new McpToolDescriptor() { Name = "capacity.status" };
+''')
+        self.assertEqual([row["kind"] for row in rows], ["mcp-declaration", "mcp-declaration"])
+
     def test_js_and_native_candidates(self):
         rows = coverage.scan_file("desktop/main.cjs", '''
 ipcMain.handle("test", handler);

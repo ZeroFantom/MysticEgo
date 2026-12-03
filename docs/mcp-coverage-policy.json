@@ -3,7 +3,19 @@
   "epic": 213,
   "stableReleaseRequired": true,
   "notes": "Source candidates are not runtime operations. Reviews must be linked to tests and reviewed evidence; empty evidence and incomplete runtime verification block stable release.",
-  "reviews": {},
+  "reviews": {
+    "services/Api.Orchestra/CapacityMcpController.cs:mcp-declaration:2": {
+      "sourceSha256": "7deff75de755a9c9eb592b77bcf5bc7b074c0b6a556e5ae0be3403652b6c645c",
+      "classification": "mcp-read",
+      "operationId": "capacity.reserve_plan",
+      "owner": "Orchestra / DevelopmentTeam",
+      "scope": "Владелец Orchestra. При Node:RequireLiveAccountSession проверяется действующая сессия до выдачи результата.",
+      "rationale": "Читает параметры готовности резерва. Возвращает конфигурацию как признаки и не запускает резерв.",
+      "contractTest": "tests/DiagnosticReportSmoke/CapacityMcpReadSmoke.cs — ограниченный список MCP, структура и значения ответа для неподготовленного резерва",
+      "negativeTest": "tests/DiagnosticReportSmoke/CapacityMcpReadSmoke.cs — другой аккаунт, роль, устройство, отзыв сеанса, недоступность Auth и запрет запуска",
+      "acceptanceEvidence": "Команда dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release. Контроллер с синтетическим Auth и неподготовленным резервом."
+    }
+  },
   "surfaceEvidence": {},
   "domainEvidence": {}
 }
