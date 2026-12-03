@@ -20,6 +20,7 @@
         android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" android:supportsRtl="true">
         <activity android:name=".DarkIdentityCandidateActivity" android:exported="false"/>
         <activity android:name=".DarkIdentityActivity" android:exported="false"/>
+        <activity android:name=".SavedActivity" android:exported="false"/>
         <activity android:name=".PhoneActivity" android:exported="false"/>
         <activity android:name=".MobileAgentActivity" android:exported="false"/>
         <activity android:name=".EmbeddedModelActivity" android:exported="false" android:process=":localai"/>

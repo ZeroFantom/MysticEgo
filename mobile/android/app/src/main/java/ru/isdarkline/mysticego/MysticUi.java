@@ -47,6 +47,15 @@ final class MysticUi {
             return insets;
         });
     }
+    static void sheet(android.app.AlertDialog dialog){
+        dialog.show();
+        android.view.Window window=dialog.getWindow();
+        if(window!=null){
+            window.setGravity(android.view.Gravity.BOTTOM);
+            window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            window.setWindowAnimations(android.R.style.Animation_InputMethod);
+        }
+    }
     static void appear(View view){
         view.animate().cancel();view.setAlpha(1f);view.setTranslationY(0f);
         if(!ValueAnimator.areAnimatorsEnabled())return;
