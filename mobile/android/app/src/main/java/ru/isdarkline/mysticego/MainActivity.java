@@ -21,7 +21,6 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.ScrollView;
 import android.content.pm.PackageManager;
 import android.Manifest;
@@ -164,7 +163,9 @@ public final class MainActivity extends ComponentActivity {
         TextView title = new TextView(this);
         workspaceTitle=title;
         workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
-        MysticUi.title(title,"MysticEgo · "+workspace,20);
+        MysticUi.title(title,workspaceLabel(),20);
+        title.setOnClickListener(v->chooseWorkspace());
+        title.setContentDescription("Выбрать пространство");
         title.setPadding(dp(12), 0, dp(4), 0);
         title.setMinHeight(dp(52));
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
@@ -172,12 +173,17 @@ public final class MainActivity extends ComponentActivity {
         Button[] actions = {
             button("Чаты", "Открыть личные сообщения", () -> web.loadUrl(chatUrl())),
             button("Телефон", "Телефон и контакты", () -> startActivity(new Intent(this, PhoneActivity.class))),
-            button("Режим", "Выбрать Audit или Orchestra", this::chooseWorkspace),
+            button("Избранное", "Избранное на этом телефоне", this::openSaved),
             button("Ещё", "Дополнительные инструменты MysticEgo", this::showTools)
         };
+        int[] icons={R.drawable.nav_chat,R.drawable.nav_phone,R.drawable.nav_saved,R.drawable.nav_menu};
         for (int index = 0; index < actions.length; index++) {
             Button action = actions[index];
-            action.setMinimumHeight(dp(48));
+            action.setMinimumHeight(dp(56));
+            action.setPadding(dp(2),dp(6),dp(2),dp(6));
+            action.setTextSize(12);
+            action.setCompoundDrawablesWithIntrinsicBounds(0,icons[index],0,0);
+            action.setCompoundDrawablePadding(dp(3));
             GridLayout.LayoutParams cell = new GridLayout.LayoutParams(
                 GridLayout.spec(index / columns), GridLayout.spec(index % columns, 1f));
             cell.width = 0;
@@ -281,8 +287,13 @@ public final class MainActivity extends ComponentActivity {
         setContentView(root);
         root.requestApplyInsets();
         openIntent(getIntent());
+        android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+        if(manager!=null && manager.getActiveNetwork()==null)showOffline();
     }
 
+    private String workspaceLabel(){
+        return "MysticEgo   /   "+(MobileWorkspace.ORCHESTRA.equals(workspace)?"Orchestra":"Audit")+"  ▾";
+    }
     private String chatUrl(){
         return MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"collective":"audit-collective"));
     }
@@ -423,10 +434,10 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showTools(){
-        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra","Безопасность аккаунта","Избранное · на телефоне","Главная пространства"};
+        String[] tools={"Назад","Обновить страницу","Сканировать QR","Вычисления ИИ","Mobile Agent — сопряжение телефона","DarkIdentity","Сведения о связи и SIM","Пространственный разлом","Creator Hub","Финансы Orchestra","Безопасность аккаунта","Сменить пространство","Главная пространства"};
         MysticUi.sheet(new android.app.AlertDialog.Builder(this).setTitle("Меню").setItems(tools,(d,i)->{
             switch(i){
-                case 11:openSaved();break;
+                case 11:chooseWorkspace();break;
                 case 12:web.loadUrl(MobileWorkspace.home(workspace));break;
                 case 0:if(web.canGoBack())web.goBack();break;
                 case 1:web.reload();break;
@@ -462,7 +473,7 @@ public final class MainActivity extends ComponentActivity {
                 }
                 workspace=MobileWorkspace.normalize(mode[2]);
                 getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace).apply();
-                workspaceTitle.setText("MysticEgo · "+workspace);MysticUi.appear(workspaceTitle);
+                workspaceTitle.setText(workspaceLabel());MysticUi.appear(workspaceTitle);
                 web.loadUrl(MobileWorkspace.home(workspace));
             });
             LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);item.bottomMargin=dp(8);choices.addView(card,item);
@@ -498,7 +509,7 @@ public final class MainActivity extends ComponentActivity {
         if(data==null){web.loadUrl(chatUrl());return;}
         String target=MobileRoutes.resolve(data);
         workspace=MobileWorkspace.fromPage(target);
-        workspaceTitle.setText("MysticEgo · "+workspace);
+        workspaceTitle.setText(workspaceLabel());
         web.loadUrl(target);
     }
 

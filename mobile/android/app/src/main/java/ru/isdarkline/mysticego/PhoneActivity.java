@@ -4,19 +4,20 @@ import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.ContactsContract;
 import android.telecom.TelecomManager;
 import android.widget.*;
 import androidx.activity.ComponentActivity;
-import java.util.ArrayList;
+
 
 /** Local-only phonebook. No WebView bridge, cloud upload or call recording. */
 public final class PhoneActivity extends ComponentActivity {
     private EditText number;
     private TextView status;
+    private EditText search;
+    private ArrayAdapter<String> contactsAdapter;
     private static final int CALL=502;
     private ListView phonebook;
     private String pendingNumber;
@@ -58,9 +59,36 @@ public final class PhoneActivity extends ComponentActivity {
         dialCard.addView(keypad,new LinearLayout.LayoutParams(-1,-2));
         Button dial=new Button(this);dial.setText("Позвонить");MysticUi.button(dial,true);dial.setOnClickListener(v->confirmCall());
         LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(-1,-2);dialParams.topMargin=MysticUi.dp(this,12);dialCard.addView(dial,dialParams);
+        Button options=new Button(this);
+        MysticUi.button(options,false);
+        options.setText("Параметры телефона");
+        options.setOnClickListener(v->MysticUi.sheet(new AlertDialog.Builder(this).setItems(
+            new String[]{"Добавить введённый номер в контакты","Приложения по умолчанию"},(dialog,index)->{
+                Intent action=new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+                if(index==0){
+                    String target=android.telephony.PhoneNumberUtils.stripSeparators(number.getText().toString());
+                    if(!validNumber(target)){number.setError("Введите номер");return;}
+                    action=new Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
+                        .putExtra(ContactsContract.Intents.Insert.PHONE,target);
+                }
+                try{startActivity(action);}catch(android.content.ActivityNotFoundException ex){status.setText("Недоступно на этом устройстве.");}
+            }).create()));
+        root.addView(options);
         status=new TextView(this);
         MysticUi.body(status,"Контакты");
+        status.setPadding(0,pad,0,0);
         root.addView(status);
+        search=new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Поиск по контактам");
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+            public void afterTextChanged(android.text.Editable value){}
+            public void onTextChanged(CharSequence value,int start,int before,int count){
+                if(contactsAdapter!=null)contactsAdapter.getFilter().filter(value);
+            }
+        });
+        root.addView(search);
         LinearLayout page=new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackground(MysticUi.backdrop());
@@ -85,7 +113,9 @@ public final class PhoneActivity extends ComponentActivity {
         PhoneBook.refresh(this,(contacts,available)->{
             if(isDestroyed() || isFinishing())return;
             status.setText(available?"Контакты · "+contacts.size():"Контакты недоступны");
-            phonebook.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,contacts));
+            contactsAdapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,contacts);
+            phonebook.setAdapter(contactsAdapter);
+            contactsAdapter.getFilter().filter(search.getText().toString());
         });
     }
     private void confirmCall(){
