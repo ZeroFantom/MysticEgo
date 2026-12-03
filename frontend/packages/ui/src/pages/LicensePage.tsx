@@ -18,7 +18,8 @@ const summary=[
 ];
 export function LicensePage({scope=''}:{scope?:string}){
  const t=useLocale();
- useEffect(()=>{const old=document.title;document.title='Лицензия · MysticEgo';return()=>{document.title=old}},[]);
+ const title=t('Лицензия MysticEgo');
+ useEffect(()=>{const old=document.title;document.title=title;return()=>{document.title=old}},[title]);
  return <div className="studio-site studio-landing license-site" data-landing="license">
   <PublicNavigation current="/license" scope={scope}/>
   <main className="studio-content license-content">
@@ -27,7 +28,7 @@ export function LicensePage({scope=''}:{scope?:string}){
      <p className="landing-kicker">{t("MysticEgo / Правовая информация")}</p>
      <h1 id="license-title">{t("Лицензия")}</h1>
      <h2>PolyForm Noncommercial 1.0.0</h2>
-     <p>Условия использования исходного кода текущей редакции MysticEgo, принадлежащего DarkLie:Zero. Исходный код доступен, но не все способы коммерческого использования разрешены автоматически.</p>
+     <p>{t("Условия использования исходного кода текущей редакции MysticEgo, принадлежащего DarkLie:Zero. Исходный код доступен, но не все способы коммерческого использования разрешены автоматически.")}</p>
      <div className="studio-actions">
       <a className="studio-button primary" href="#license-text"><BookOpen size={17} aria-hidden="true"/>{t("Читать лицензию")}</a>
       <a className="studio-button" href="/license.txt" download="MysticEgo-LICENSE.txt"><Download size={17} aria-hidden="true"/>{t("Скачать текст")}</a>
@@ -38,24 +39,24 @@ export function LicensePage({scope=''}:{scope?:string}){
    </section>
    <section className="studio-section" aria-labelledby="license-summary">
     <h2 id="license-summary">{t("Основные условия")}</h2>
-    <div className="studio-grid">{summary.map(item=><article key={item.title} className="studio-card"><ShieldCheck size={24} aria-hidden="true"/><h3>{t(item.title)}</h3><p>{item.text}</p></article>)}</div>
-    <p className="studio-note">Это краткое пояснение на русском, не юридический перевод и не замена оригинальным условиям. Лицензия предусматривает также разрешённые категории некоммерческих организаций, обязательные уведомления, ограничения ответственности и другие положения.</p>
+    <div className="studio-grid">{summary.map(item=><article key={item.title} className="studio-card"><ShieldCheck size={24} aria-hidden="true"/><h3>{t(item.title)}</h3><p>{t(item.text)}</p></article>)}</div>
+    <p className="studio-note">{t("Это краткое пояснение. Юридическую силу имеет оригинальный текст лицензии. В нём также указаны разрешённые категории некоммерческих организаций, обязательные уведомления и ограничения ответственности.")}</p>
    </section>
    <section className="studio-section license-commercial" aria-labelledby="license-commercial-title">
     <h2 id="license-commercial-title">{t("Коммерческое использование")}</h2>
-    <p>Для применения, не покрываемого текущими условиями, запросите письменное разрешение. Укажите организацию, версию MysticEgo, способ использования и предполагаемый масштаб. Объём прав, срок и стоимость согласуются отдельно.</p>
+    <p>{t("Для применения, не покрываемого текущими условиями, запросите письменное разрешение. Укажите организацию, версию MysticEgo, способ использования и предполагаемый масштаб. Объём прав, срок и стоимость согласуются отдельно.")}</p>
     <div className="studio-actions"><a className="studio-button primary" href="mailto:zero.dark.lie@gmail.com?subject=MysticEgo%20-%20commercial%20license">{t("Запросить разрешение")}</a><a className="studio-button" href={repository+'/blob/main/docs/legal/commercial.md'} target="_blank" rel="noreferrer">{t("Условия сотрудничества")} <ArrowUpRight size={15} aria-hidden="true"/></a></div>
    </section>
-   <section className="studio-section" aria-labelledby="mobile-use-title"><h2 id="mobile-use-title">Использование мобильного приложения</h2><p>При первой инициализации MysticEgo Mobile показывает технический профиль устройства и назначение разрешений. Условия сервиса и уведомление об обработке данных принимаются отдельно при регистрации. Разрешения Android выдаёт и отзывает пользователь; лицензия исходного кода не является согласием на сбор данных или управление устройством.</p><p>Камера используется для добровольного сканирования QR входа и контактов. QR не содержит паролей или токенов. Приложение не требует доступа к контактам, SMS, геопозиции, микрофону или всем файлам для обычного входа.</p></section>
+   <section className="studio-section" aria-labelledby="mobile-use-title"><h2 id="mobile-use-title">{t("Использование мобильного приложения")}</h2><p>{t("При первой инициализации MysticEgo Mobile показывает технический профиль устройства и назначение разрешений. Условия сервиса и уведомление об обработке данных принимаются отдельно при регистрации. Разрешения Android выдаёт и отзывает пользователь; лицензия исходного кода не является согласием на сбор данных или управление устройством.")}</p><p>{t("Камера используется для добровольного сканирования QR входа и контактов. QR не содержит паролей или токенов. Приложение не требует доступа к контактам, SMS, геопозиции, микрофону или всем файлам для обычного входа.")}</p></section>
    <section id="license-text" className="studio-section" aria-labelledby="license-text-title">
     <h2 id="license-text-title">{t("Полный оригинальный текст")}</h2>
-    <p>Английский текст из файла LICENSE этой сборки. <a href={official} target="_blank" rel="noreferrer">Официальная публикация PolyForm <ArrowUpRight size={14} aria-hidden="true"/></a></p>
+    <p>{t("Английский текст из файла LICENSE этой сборки.")} <a href={official} target="_blank" rel="noreferrer">{t("Официальная публикация PolyForm")} <ArrowUpRight size={14} aria-hidden="true"/></a></p>
     <div className="license-document-links">
-      <a className="studio-button" href={repository+'/blob/main/docs/legal/LICENSE-APACHE-2.0.txt'} target="_blank" rel="noreferrer">Архив Apache 2.0 <ArrowUpRight size={15} aria-hidden="true"/></a>
+      <a className="studio-button" href={repository+'/blob/main/docs/legal/LICENSE-APACHE-2.0.txt'} target="_blank" rel="noreferrer">{t("Архив Apache 2.0")} <ArrowUpRight size={15} aria-hidden="true"/></a>
     </div>
     <div className="license-document-layout">
-     <nav className="license-toc" aria-label="Содержание оригинальной лицензии">
-      <strong>{t("Содержание")}</strong>{sections.map(item=><a key={item.id} href={'#'+item.id}>{item.title}</a>)}
+     <nav className="license-toc" aria-label={t("Содержание оригинальной лицензии")}>
+      <strong>{t("Содержание")}</strong>{sections.map(item=><a key={item.id} href={'#'+item.id} lang="en">{item.title}</a>)}
      </nav>
      <article className="license-document" lang="en">
       <ReactMarkdown components={{
@@ -67,8 +68,8 @@ export function LicensePage({scope=''}:{scope?:string}){
    </section>
    <section className="studio-section license-previous" aria-labelledby="license-previous-title">
     <h2 id="license-previous-title">{t("Предыдущие версии и сторонние компоненты")}</h2>
-    <p>Ранее полученные версии под Apache 2.0 сохраняют условия этой лицензии. Сторонние компоненты распространяются на условиях собственных лицензий. Эта страница не изменяет их права.</p>
-    <a href={repository+'/blob/main/docs/legal/LICENSE-APACHE-2.0.txt'} target="_blank" rel="noreferrer">Apache 2.0 для применимых версий <ArrowUpRight size={15} aria-hidden="true"/></a>
+    <p>{t("Ранее полученные версии под Apache 2.0 сохраняют условия этой лицензии. Сторонние компоненты распространяются на условиях собственных лицензий. Эта страница не изменяет их права.")}</p>
+    <a href={repository+'/blob/main/docs/legal/LICENSE-APACHE-2.0.txt'} target="_blank" rel="noreferrer">{t("Apache 2.0 для применимых версий")} <ArrowUpRight size={15} aria-hidden="true"/></a>
    </section>
   </main>
   <footer className="studio-footer"><a href={repository}><Github size={17} aria-hidden="true"/>{t("Исходный код")}</a><span>DarkLie:Zero · MysticEgo</span><a href="/studio">{t("Студия")}</a></footer>

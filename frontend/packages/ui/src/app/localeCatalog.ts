@@ -1,5 +1,8 @@
+import {publicSiteCatalog} from './publicSiteCatalog';
+
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
+  ...publicSiteCatalog,
   "Локальная диагностика только для владельца. Состояние обработчика доступно в метриках.": ["Local owner-only diagnostics. Worker status is available in metrics.","仅供所有者使用的本地诊断。处理器状态见指标。","소유자 전용 로컬 진단입니다. 처리기 상태는 지표에서 확인할 수 있습니다."],
   "Итерации наблюдаются": ["Iterations observed","已观测到迭代","반복 실행 관측됨"],
   "Сбой итерации": ["Iteration failed","迭代失败","반복 실행 실패"],
