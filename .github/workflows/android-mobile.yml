@@ -119,3 +119,24 @@ jobs:
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Record Android dependency paths for review
+        id: dependency-paths
+        if: hashFiles('mobile/android/gradle/verification-metadata.xml') != ''
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/android-dependency-paths"
+          mkdir "$report"
+          git rev-parse HEAD > "$report/COMMIT.txt"
+          sha256sum gradle/verification-metadata.xml > "$report/BASELINE-SHA256.txt"
+          gradle --no-daemon --console=plain --offline --dependency-verification strict \
+            :buildEnvironment :app:buildEnvironment :app:dependencies \
+            | tee "$report/gradle-dependency-paths.txt" >/dev/null
+      - name: Upload dependency paths for review
+        if: steps.dependency-paths.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-dependency-paths-review
+          path: ${{ runner.temp }}/android-dependency-paths
+          if-no-files-found: error
+          retention-days: 7
