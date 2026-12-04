@@ -27,6 +27,12 @@ var constructed = new McpToolDescriptor() { Name = "capacity.status" };
 ''')
         self.assertEqual([row["kind"] for row in rows], ["mcp-declaration", "mcp-declaration"])
 
+    def test_grouped_http_attributes_do_not_renumber_existing_reviews(self):
+        rows = coverage.scan_file("services/Test.cs", '[Authorize,HttpPost("ticket")]\n[HttpGet]\n[Authorize, HttpDelete]')
+        self.assertEqual([row["kind"] for row in rows].count("http-grouped-attribute"), 2)
+        self.assertIn("services/Test.cs:http-attribute:1", [row["id"] for row in rows])
+        self.assertIn("long-poll-reconnect", coverage.evaluate(rows, {})["missingSurfaces"])
+
     def test_js_and_native_candidates(self):
         rows = coverage.scan_file("desktop/main.cjs", '''
 ipcMain.handle("test", handler);

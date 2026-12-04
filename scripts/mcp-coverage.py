@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOMAINS = ("auth-identity", "infrastructure", "node-commands", "audit-profile",
            "development-github", "updates-recovery", "ai-models-mcp", "game",
            "finance", "external-integrations")
-SURFACES = ("runtime-http-per-host", "signalr-commands", "mcp-per-role",
+SURFACES = ("runtime-http-per-host", "signalr-commands", "long-poll-reconnect", "mcp-per-role",
             "desktop-ipc", "browser-playwright", "windows-flaui",
             "linux-desktop", "android", "clouddesk", "ai-generated-proposals",
             "security-negative-and-revocation")
@@ -21,6 +21,7 @@ CLASSIFICATIONS = {"mcp-read", "mcp-write", "confirmed", "local-consent",
 PATTERNS = {
     ".cs": [
         ("http-attribute", r'\[\s*Http(?:Get|Post|Put|Patch|Delete|Head|Options)(?:\s*\([^]\r\n]*\))?'),
+        ("http-grouped-attribute", r',\s*Http(?:Get|Post|Put|Patch|Delete|Head|Options)(?=\s*[(,\]])'),
         ("http-route", r'\[\s*Route\s*\([^]\r\n]*\)'),
         ("http-map", r'\.Map(?:Get|Post|Put|Patch|Delete|Methods|Group|Hub|Fallback(?:ToFile)?)(?:\s*<[^<>\r\n]+>)?\s*\('),
         ("mcp-declaration", r'\b(?:(?:Tool|BuiltIn|McpToolDescriptor|MapMcpEndpoints)\s*\(|new\s+McpToolDescriptor\s*\{)'),
