@@ -18,3 +18,7 @@
 kpackagetool6 --type Plasma/Applet --remove ru.isdarkline.mysticego.audit
 kpackagetool6 --type Plasma/Applet --remove ru.isdarkline.mysticego.orchestra
 ```
+
+## План автоматической подготовки и клубных сеансов
+
+[Спецификация Windows/Linux, Plasma и P2P](../../docs/linux-provisioning-secure-peer-network.md): автоматическая установка совместимой Plasma и нужных зависимостей после согласия, per-user layouts, гостевые UID и одноразовые Audit-сеансы на Agent. Эти функции ещё не реализованы; действующий install.sh устанавливает виджеты, не подготавливает полную ОС.
