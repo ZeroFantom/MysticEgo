@@ -147,3 +147,7 @@ python3 scripts/project-map.py --check
 В опубликованном предварительном релизе [R3.2.48](https://github.com/ZeroFantom/MysticEgo/releases/tag/v1.0.0-beta.7-r3.2.48) доступны сборки Windows/Linux. Подписанный Android-кандидат для R3.2.49 подготовлен для проверки в [GitHub Actions](https://github.com/ZeroFantom/MysticEgo/actions/runs/46337015995).
 
 Публичное скачивание APK появится после выпуска и проверки файла в [GitHub Releases](https://github.com/ZeroFantom/MysticEgo/releases). Порядок сборки и публикации описан в [документации Android](mobile/android/README.md).
+
+## Планируемые пользовательские знания и аналитика
+
+[**Knowledge / Atlas / Observatory / Human Core**](docs/knowledge-atlas-human-observatory.md) — целевой контур для обычных пользователей: независимая база знаний, живая карта мира, открытые источники, проверка доказательств, офлайн-библиотеки, измерения устройств и сетей, личная активность, интересы, голос, физиология, распорядок и финансовая аналитика. Это долгосрочный план, не выпущенные функции; приоритеты стабильного ядра и безопасности сохраняются.
