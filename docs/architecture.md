@@ -176,4 +176,8 @@ Auth security дополнен отдельным CI-заданием recovery-p
 
 ## Club Profile Manager и переносимый Audit (целевой контур)
 
-[Клубные сессии](club-session-profiles.md): Auth владеет постоянной идентичностью Audit; Local — клубным допуском и сессией; Agent и ограниченный локальный broker — сопоставлением с учётной записью ОС, изоляцией и жизненным циклом. Local Profile Store — опциональное хранилище с квотами; Audit Sync переносит только явно разрешённые домены, не пароли, SID и целый AppData. Общая библиотека ПО и системный слой защищены от записи гостя. Freeze/Recovery отдельно, без обязательного отката ОС при logoff. События Observatory ограничены техническими метриками.
+[Клубные сессии](club-session-profiles.md): Auth владеет постоянной идентичностью Audit; Local — клубным допуском и сессией; Agent и ограниченный локальный broker — сопоставлением с учётной записью ОС, изоляцией и жизненным циклом. Local Profile Store — опциональное хранилище только временных гостей с квотами; Audit Sync переносит явно разрешённые домены между одноразовым сеансом и доверенным личным хранилищем вне клуба. Обязательная очистка аккаунта и данных Audit после выхода; Local/Global не хранят их. Общая библиотека ПО и системный слой защищены от записи гостя. Freeze/Recovery отдельно, без обязательного отката ОС при logoff. События Observatory ограничены техническими метриками.
+
+## Provisioning, Secure Transport и Peer Network (целевой контур)
+
+[Спецификация](linux-provisioning-secure-peer-network.md): единый bootstrap по роли и ОС, Linux/Plasma, Agent → Local → Global, Audit → Auth/Orchestra без Local; control plane с текущими scoped grants отделён от data plane и опционального SSH. Orchestra координирует каталог, подписанный manifest издателя, Local/Global caches, разрешённые peers и origin fallback. Персональный E2EE обмен отдельно от общей раздачи; Audit на Agent не сохраняется после сессии и не кешируется клубными узлами.
