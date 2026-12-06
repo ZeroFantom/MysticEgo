@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796564212
+      "last_seen": 1796564216
     }
   },
   "log": [
@@ -38,6 +38,27 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "local-web-installer-0225ced",
       "time": 1796564212
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "budget": 7200,
+      "context": "После подтверждения устройства проверить подписанный APK run 47604092293 по #326 и передать обезличенный отчёт.",
+      "depends": [
+        "local-web-installer-0225ced"
+      ],
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "android-signed-device",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "status": "BACKLOG",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "r3249-android-device-0225ced",
+      "time": 1796564216
     }
   ],
   "schema": 1,
@@ -65,6 +86,34 @@
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
       "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "r3249-android-device-0225ced": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "main",
+      "budget": 7200,
+      "context": "После подтверждения устройства проверить подписанный APK run 47604092293 по #326 и передать обезличенный отчёт.",
+      "depends": [
+        "local-web-installer-0225ced"
+      ],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "android-signed-device",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "status": "BACKLOG",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
