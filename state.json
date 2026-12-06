@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796565436
+      "last_seen": 1796565440
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -108,6 +108,15 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1796565436
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7458478105",
+      "status": "DONE",
+      "task": "local-web-installer-0225ced",
+      "time": 1796565440
     }
   ],
   "schema": 1,
@@ -134,7 +143,7 @@
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "VALIDATED",
+      "status": "DONE",
       "target": "MYSTICEGO-LOCAL",
       "validation": {
         "actor": "MYSTICEGO-LOCAL",
