@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1796566169
+      "last_seen": 1796566175
     }
   },
   "log": [
@@ -158,6 +158,16 @@
       "status": "LOCAL_TESTING",
       "task": "local-desktop-mcp-catalog-0225ced",
       "time": 1796566169
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 12,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7458755118",
+      "status": "BLOCKED",
+      "summary": "Electron sandbox unavailable on this Kubuntu session; window never opened",
+      "task": "local-desktop-mcp-catalog-0225ced",
+      "time": 1796566175
     }
   ],
   "schema": 1,
@@ -174,12 +184,7 @@
         "local-web-installer-0225ced"
       ],
       "kind": "verification",
-      "lease": {
-        "expires": 1796566380,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 12
-      },
+      "lease": null,
       "max_attempts": 2,
       "merge_sha": null,
       "priority": "P1",
@@ -189,9 +194,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "LOCAL_TESTING",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
