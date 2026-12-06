@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1796566446
+      "last_seen": 1796566620
     }
   },
   "log": [
@@ -209,6 +209,17 @@
       "status": "LOCAL_TESTING",
       "task": "r3249-android-device-0225ced",
       "time": 1796566446
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "lease": 19,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7458859465",
+      "status": "BLOCKED",
+      "summary": "Update 4→5, cold start, navigation and background/return PASS; missing confirmed test account and server",
+      "task": "r3249-android-device-0225ced",
+      "time": 1796566620
     }
   ],
   "schema": 1,
@@ -285,12 +296,7 @@
         "local-web-installer-0225ced"
       ],
       "kind": "verification",
-      "lease": {
-        "expires": 1796567342,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 19
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -300,9 +306,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "LOCAL_TESTING",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
