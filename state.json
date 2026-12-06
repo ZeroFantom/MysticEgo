@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796565444
+      "last_seen": 1796566325
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -168,6 +168,11 @@
       "summary": "Electron sandbox unavailable on this Kubuntu session; window never opened",
       "task": "local-desktop-mcp-catalog-0225ced",
       "time": 1796566175
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1796566325
     }
   ],
   "schema": 1,
