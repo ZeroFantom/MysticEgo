@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796564206
+      "last_seen": 1796564212
     }
   },
   "log": [
@@ -21,8 +21,52 @@
       ],
       "op": "register",
       "time": 1796564206
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "budget": 7200,
+      "context": "Проверить сборку веб-панелей и InstallerProfilesSmoke по #326 на Kubuntu. Вернуть отчёт в #326.",
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "web-build-installer-profiles",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "local-web-installer-0225ced",
+      "time": 1796564212
     }
   ],
   "schema": 1,
-  "tasks": {}
+  "tasks": {
+    "local-web-installer-0225ced": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "main",
+      "budget": 7200,
+      "context": "Проверить сборку веб-панелей и InstallerProfilesSmoke по #326 на Kubuntu. Вернуть отчёт в #326.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "web-build-installer-profiles",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    }
+  }
 }
