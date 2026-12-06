@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796566325
+      "last_seen": 1796566330
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -173,6 +173,15 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1796566325
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "op": "report",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7458788198",
+      "summary": "Android 12/API 31 с авторизованным ADB подтверждён локальным агентом. Проверить обновление 4→5 и пользовательские сценарии по заданию #326.",
+      "task": "r3249-android-device-0225ced",
+      "time": 1796566330
     }
   ],
   "schema": 1,
