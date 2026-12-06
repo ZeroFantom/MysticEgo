@@ -8,6 +8,14 @@
         "review"
       ],
       "last_seen": 1796564216
+    },
+    "MYSTICEGO-LOCAL": {
+      "capabilities": [
+        "kubuntu",
+        "dotnet10",
+        "node"
+      ],
+      "last_seen": 1796564462
     }
   },
   "log": [
@@ -59,6 +67,16 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "r3249-android-device-0225ced",
       "time": 1796564216
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "capabilities": [
+        "kubuntu",
+        "dotnet10",
+        "node"
+      ],
+      "op": "register",
+      "time": 1796564462
     }
   ],
   "schema": 1,
