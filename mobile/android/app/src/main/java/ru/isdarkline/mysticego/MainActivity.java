@@ -173,7 +173,8 @@ public final class MainActivity extends ComponentActivity {
         android.content.res.Configuration layout = getResources().getConfiguration();
         int columns = layout.screenWidthDp>=340&&layout.fontScale<=1.25f?4:2;
         bar.setColumnCount(columns);
-        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
+        bar.setPadding(dp(4), dp(3), dp(4), dp(3));
+        bar.setBackground(MysticUi.card(this,MysticUi.SURFACE,32));
         TextView title = new TextView(this);
         workspaceTitle=title;
         workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
@@ -202,8 +203,8 @@ public final class MainActivity extends ComponentActivity {
                 GridLayout.spec(index / columns), GridLayout.spec(index % columns, 1f));
             cell.width = 0;
             cell.height = -2;
-            cell.setMargins(dp(4), dp(4), dp(4), dp(4));
-            action.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x337F70AE),null,null));
+            cell.setMargins(dp(1), dp(1), dp(1), dp(1));
+            action.setBackground(MysticUi.ripple(this,android.graphics.Color.TRANSPARENT,28));
             bar.addView(action, cell);
         }
         android.widget.ProgressBar progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -322,7 +323,9 @@ public final class MainActivity extends ComponentActivity {
         offlinePanel.addView(retry,retryParams);
         offlinePanel.setVisibility(android.view.View.GONE);
         root.addView(offlinePanel,new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams navParams=new LinearLayout.LayoutParams(-1,-2);
+        navParams.setMargins(dp(12),dp(6),dp(12),dp(8));
+        root.addView(bar,navParams);
         setContentView(root);
         root.requestApplyInsets();
         openIntent(getIntent());
@@ -527,30 +530,26 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void chooseWorkspace(){
-        LinearLayout choices=new LinearLayout(this);choices.setOrientation(LinearLayout.VERTICAL);choices.setPadding(dp(18),dp(10),dp(18),dp(8));
-        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Пространство MysticEgo").setNegativeButton("Отмена",null).create();
-        String[][] modes={{"Audit","Играть, общаться, создавать и смотреть трансляции",MobileWorkspace.AUDIT},{"Orchestra","Управлять студией и её инфраструктурой",MobileWorkspace.ORCHESTRA},{"Agent / Local","Локальные ПК · "+(wifiConnected()?"Wi-Fi подключён":"Wi-Fi не подключён"),"agent"}};
-        for(String[] mode:modes){
-            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(12),dp(14),dp(12));card.setBackground(MysticUi.card(this,MysticUi.SURFACE,18));
-            TextView label=new TextView(this);MysticUi.title(label,mode[0]+(workspace.equals(mode[2])?" · текущее":""),18);card.addView(label);
-            TextView desc=new TextView(this);MysticUi.body(desc,mode[1]);card.addView(desc);
-            Button select=new Button(this);select.setText(mode[2].equals("agent")?"Проверить доступность":"Открыть "+mode[0]);MysticUi.button(select,workspace.equals(mode[2]));
-            LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-1,-2);btn.topMargin=dp(8);card.addView(select,btn);
-            select.setOnClickListener(v->{
-                dialog.dismiss();
-                if(mode[2].equals("agent")){
-                    new android.app.AlertDialog.Builder(this).setTitle("Agent · Local")
-                    .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
-                    .setPositiveButton("Закрыть",null).show();return;
-                }
-                workspace=MobileWorkspace.normalize(mode[2]);
-                getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace).apply();
-                workspaceTitle.setText(workspaceLabel());MysticUi.appear(workspaceTitle);
-                web.loadUrl(MobileWorkspace.home(workspace));
-            });
-            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);item.bottomMargin=dp(8);choices.addView(card,item);
+        String[] modes={MobileWorkspace.AUDIT,MobileWorkspace.ORCHESTRA,"agent"};
+        String[] labels={"Audit","Orchestra","Agent / Local"};
+        String[] details={"Общение, творчество и трансляции","Студия и инфраструктура",
+            wifiConnected()?"Локальные ПК · Wi-Fi подключён":"Локальные ПК · Wi-Fi не подключён"};
+        for(int i=0;i<modes.length;i++){
+            if(workspace.equals(modes[i]))labels[i]+=" · текущее";
         }
-        ScrollView scroll=new ScrollView(this);scroll.addView(choices);dialog.setView(scroll);MysticUi.sheet(dialog);
+        MysticActions.show(this,"Пространство MysticEgo",labels,new String[]{"✦","◈","⌁"},details,index->{
+            if(index==2){
+                new android.app.AlertDialog.Builder(this).setTitle("Agent · Local")
+                    .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
+                    .setPositiveButton("Закрыть",null).show();
+                return;
+            }
+            workspace=MobileWorkspace.normalize(modes[index]);
+            getPreferences(MODE_PRIVATE).edit().putString("workspace",workspace).apply();
+            workspaceTitle.setText(workspaceLabel());
+            MysticUi.appear(workspaceTitle);
+            web.loadUrl(MobileWorkspace.home(workspace));
+        });
     }
     private boolean wifiConnected(){
         android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
