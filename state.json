@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796566330
+      "last_seen": 1796566334
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -182,6 +182,13 @@
       "summary": "Android 12/API 31 с авторизованным ADB подтверждён локальным агентом. Проверить обновление 4→5 и пользовательские сценарии по заданию #326.",
       "task": "r3249-android-device-0225ced",
       "time": 1796566330
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "READY",
+      "task": "r3249-android-device-0225ced",
+      "time": 1796566334
     }
   ],
   "schema": 1,
@@ -270,7 +277,7 @@
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "BACKLOG",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
