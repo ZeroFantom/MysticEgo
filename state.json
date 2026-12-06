@@ -1,6 +1,28 @@
 {
-  "agents": {},
-  "log": [],
+  "agents": {
+    "MYSTICEGO-CLOUD": {
+      "capabilities": [
+        "github",
+        "git",
+        "ci",
+        "review"
+      ],
+      "last_seen": 1796564206
+    }
+  },
+  "log": [
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "capabilities": [
+        "github",
+        "git",
+        "ci",
+        "review"
+      ],
+      "op": "register",
+      "time": 1796564206
+    }
+  ],
   "schema": 1,
   "tasks": {}
 }
