@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796564216
+      "last_seen": 1796565436
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -103,6 +103,11 @@
       "summary": "PASS: npm ci, frontend build, InstallerProfilesSmoke",
       "task": "local-web-installer-0225ced",
       "time": 1796564977
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1796565436
     }
   ],
   "schema": 1,
