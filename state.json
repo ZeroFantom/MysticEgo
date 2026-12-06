@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1796566442
+      "last_seen": 1796566446
     }
   },
   "log": [
@@ -201,6 +201,14 @@
       "task": "r3249-android-device-0225ced",
       "time": 1796566442,
       "ttl": 900
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 19,
+      "op": "transition",
+      "status": "LOCAL_TESTING",
+      "task": "r3249-android-device-0225ced",
+      "time": 1796566446
     }
   ],
   "schema": 1,
@@ -280,7 +288,7 @@
       "lease": {
         "expires": 1796567342,
         "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
+        "retry_state": "LOCAL_TEST_REQUIRED",
         "token": 19
       },
       "max_attempts": 3,
@@ -294,7 +302,7 @@
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "ASSIGNED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
