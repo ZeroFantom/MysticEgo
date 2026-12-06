@@ -73,7 +73,7 @@ public final class PhoneActivity extends ComponentActivity {
         search.setTextSize(15);
         search.setHint("Имя или номер");
         search.setPadding(pad,0,pad,0);
-        search.setBackground(MysticUi.card(this,MysticUi.SURFACE,18));
+        search.setBackground(MysticUi.card(this,MysticUi.SURFACE,28));
         LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(-1,dp(48));
         searchParams.setMargins(pad,dp(8),pad,dp(6));
         page.addView(search,searchParams);
@@ -97,7 +97,7 @@ public final class PhoneActivity extends ComponentActivity {
         });
         LinearLayout dock=new LinearLayout(this);
         dock.setOrientation(LinearLayout.VERTICAL);
-        dock.setBackground(MysticUi.card(this,0xFF211D30,22));
+        dock.setBackground(MysticUi.card(this,MysticUi.SURFACE,30));
         dock.setPadding(dp(12),dp(4),dp(12),dp(6));
         page.addView(dock,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout entry=new LinearLayout(this);
@@ -120,7 +120,7 @@ public final class PhoneActivity extends ComponentActivity {
         GridLayout keypad=new GridLayout(this);keypad.setColumnCount(3);
         String[] keys={"1","2","3","4","5","6","7","8","9","+","0","⌫"};
         for(int i=0;i<keys.length;i++){
-            String key=keys[i];Button b=new Button(this);b.setText(key);MysticUi.button(b,false);b.setTextSize(23);
+            String key=keys[i];Button b=new Button(this);b.setText(key);MysticUi.button(b,false);b.setTextSize(26);
             b.setContentDescription(key.equals("⌫")?"Удалить последнюю цифру":key.equals("+")?"Плюс":key);
             b.setOnClickListener(v->{
                 String value=number.getText().toString();
@@ -129,7 +129,7 @@ public final class PhoneActivity extends ComponentActivity {
                 number.setSelection(number.length());
             });
             GridLayout.LayoutParams cell=new GridLayout.LayoutParams(GridLayout.spec(i/3),GridLayout.spec(i%3,1f));cell.width=0;cell.height=-2;
-            b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x337F70AE),MysticUi.card(this,MysticUi.SURFACE,32),null));
+            b.setBackground(MysticUi.ripple(this,android.graphics.Color.TRANSPARENT,28));
             cell.height=MysticUi.dp(this,48);int margin=MysticUi.dp(this,4);cell.setMargins(margin,margin,margin,margin);keypad.addView(b,cell);
         }
         dialCard.addView(keypad,new LinearLayout.LayoutParams(-1,-2));

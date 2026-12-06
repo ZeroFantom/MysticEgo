@@ -14,12 +14,16 @@ import android.widget.TextView;
 
 /** Shared native visual language; system font scale and animation preference remain authoritative. */
 final class MysticUi {
-    static final int BACK=Color.rgb(19,16,31), SURFACE=Color.rgb(37,30,54), BORDER=Color.rgb(79,66,108);
+    static final int BACK=Color.rgb(19,18,27), SURFACE=Color.rgb(39,35,54), BORDER=Color.rgb(57,49,76);
     static final int INK=Color.rgb(244,239,255), MUTED=Color.rgb(190,177,216), ACCENT=Color.rgb(190,164,255);
     private MysticUi(){}
     static int dp(Context c,float v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable card(Context c,int color,int radius){
-        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));d.setStroke(dp(c,1),BORDER);return d;
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;
+    }
+    static RippleDrawable ripple(Context context,int fill,int radius){
+        return new RippleDrawable(ColorStateList.valueOf(0x44796E9F),
+            card(context,fill,radius),card(context,Color.WHITE,radius));
     }
     static GradientDrawable backdrop(){
         return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{Color.rgb(37,27,59),BACK,BACK});
@@ -30,7 +34,8 @@ final class MysticUi {
         b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));b.setMinWidth(0);b.setMinimumWidth(0);
         b.setPadding(dp(c,8),dp(c,8),dp(c,8),dp(c,8));
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x337D68AF),card(c,primary?ACCENT:SURFACE,16),null));
+        b.setBackgroundTintList(null);
+        b.setBackground(ripple(c,primary?ACCENT:SURFACE,32));
     }
     static void title(TextView t,String text,float sp){
         t.setText(text);t.setTextSize(sp);t.setTextColor(INK);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
@@ -52,6 +57,7 @@ final class MysticUi {
         android.view.Window window=dialog.getWindow();
         if(window!=null){
             window.setGravity(android.view.Gravity.BOTTOM);
+            window.setBackgroundDrawableResource(android.R.color.transparent);
             window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setWindowAnimations(android.R.style.Animation_InputMethod);
         }
