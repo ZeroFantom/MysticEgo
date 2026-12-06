@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1796564462
+      "last_seen": 1796564476
     }
   },
   "log": [
@@ -77,6 +77,13 @@
       ],
       "op": "register",
       "time": 1796564462
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "local-web-installer-0225ced",
+      "time": 1796564476,
+      "ttl": 1200
     }
   ],
   "schema": 1,
@@ -84,26 +91,31 @@
     "local-web-installer-0225ced": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "main",
       "budget": 7200,
       "context": "Проверить сборку веб-панелей и InstallerProfilesSmoke по #326 на Kubuntu. Вернуть отчёт в #326.",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1796565676,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 5
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "web-build-installer-profiles",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 1200,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
