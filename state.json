@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796565440
+      "last_seen": 1796565444
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -117,10 +117,59 @@
       "status": "DONE",
       "task": "local-web-installer-0225ced",
       "time": 1796565440
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "main",
+      "budget": 3600,
+      "context": "По #316/#334 проверить на реальном Kubuntu штатное включение MCP в отдельном тестовом окне LocalDesktop с видимым согласием, initialize и tools/list, затем отключение и закрытие соединения. Только изолированная тестовая сессия; действия с рабочим столом и обновления не вызывать. В #326 вернуть SHA, тип сессии, имена инструментов и результаты без токена или конфигурации. При отсутствии графической сессии или необходимого согласия указать BLOCKED.",
+      "depends": [
+        "local-web-installer-0225ced"
+      ],
+      "kind": "verification",
+      "max_attempts": 2,
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "desktop-mcp-catalog-manual",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "local-desktop-mcp-catalog-0225ced",
+      "time": 1796565444
     }
   ],
   "schema": 1,
   "tasks": {
+    "local-desktop-mcp-catalog-0225ced": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "main",
+      "budget": 3600,
+      "context": "По #316/#334 проверить на реальном Kubuntu штатное включение MCP в отдельном тестовом окне LocalDesktop с видимым согласием, initialize и tools/list, затем отключение и закрытие соединения. Только изолированная тестовая сессия; действия с рабочим столом и обновления не вызывать. В #326 вернуть SHA, тип сессии, имена инструментов и результаты без токена или конфигурации. При отсутствии графической сессии или необходимого согласия указать BLOCKED.",
+      "depends": [
+        "local-web-installer-0225ced"
+      ],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 2,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "desktop-mcp-catalog-manual",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
     "local-web-installer-0225ced": {
       "attempts": {
         "local": 0,
