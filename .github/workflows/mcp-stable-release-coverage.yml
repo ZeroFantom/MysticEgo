@@ -19,6 +19,8 @@ jobs:
         run: python3 scripts/test-mcp-coverage.py
       - name: Scenario proposal regression
         run: node --test tools/MysticEgo.UiAutomation/scenario-contract.test.mjs
+      - name: Desktop MCP catalog per host
+        run: node --test desktop/interface-mcp-catalog.test.cjs
       - name: Generate inventory
         run: python3 scripts/mcp-coverage.py --output "$RUNNER_TEMP/mcp-coverage.json"
       - uses: actions/upload-artifact@v4
