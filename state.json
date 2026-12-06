@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1796564476
+      "last_seen": 1796564482
     }
   },
   "log": [
@@ -84,6 +84,14 @@
       "task": "local-web-installer-0225ced",
       "time": 1796564476,
       "ttl": 1200
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 5,
+      "op": "transition",
+      "status": "LOCAL_TESTING",
+      "task": "local-web-installer-0225ced",
+      "time": 1796564482
     }
   ],
   "schema": 1,
@@ -101,7 +109,7 @@
       "lease": {
         "expires": 1796565676,
         "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
+        "retry_state": "LOCAL_TEST_REQUIRED",
         "token": 5
       },
       "max_attempts": 3,
@@ -115,7 +123,7 @@
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "ASSIGNED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
