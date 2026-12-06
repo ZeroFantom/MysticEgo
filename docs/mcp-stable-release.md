@@ -37,3 +37,17 @@
 Состояние: Epic открыт. Первый срез — source inventory/gate + proposal schema и регрессионные тесты. Полный API, FlaUI, recorder/replay, AI codegen и runtime evidence ещё не реализованы.
 
 01.12 — regression correction: use neutral synthetic profile-summary semantic target in positive tests, retain sensitive card rejection (including payment/DarkIdentity card). No change to proposal validator or permissions. Core security completion precedes expansion of #213.
+
+### Чтение состояния рабочего ПК в Orchestra
+
+В графе сети откройте площадку и выберите включённый Agent. Карточка и инструмент `managed.agent.status` читают один отчёт станции. Обращение допускается для аккаунта с доступом к организации или команды разработки. Устройство, неизвестный Agent и чужая организация получают одинаковый ответ 404.
+
+| Транспорт | Запрос | Результат |
+| --- | --- | --- |
+| REST | `GET /api/v1/managed/agents/{id}/status` | `id`, `state` (`online`, `offline`, `unknown`), `seen`, `cursor` |
+| Long Polling | Тот же GET с `after=<cursor>&waitSeconds=15` | Новый снимок при изменении, 204 при истечении ожидания. После разрыва клиент заново запрашивает снимок |
+| MCP | `POST /api/v1/managed/agents/{id}/mcp`, затем `tools/list` и `tools/call` с именем `managed.agent.status` и пустыми аргументами | Тот же снимок в `content[0].text` |
+
+Отчёт старше 30 секунд получает состояние `unknown`. Курсор относится к текущему снимку. Промежуточные события не сохраняются. Проверка сценария входит в `tests/DiagnosticReportSmoke`.
+
+Для контроллера состояния Agent тест получает маршруты из MVC EndpointDataSource и сверяет путь, HTTP-метод и метаданные доступа. Идентификатор GET должен совпасть с инструментом в ответе MCP tools/list. Добавление или удаление маршрута в этом контроллере требует обновления контракта.

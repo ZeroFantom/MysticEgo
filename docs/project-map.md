@@ -62,6 +62,7 @@ flowchart TD
 | `/api/auth/device-actions/mcp` | [DeviceActionsController.cs](../core/Api.Auth/Controllers/DeviceActionsController.cs) |
 | `/api/auth/mobile-agent/mcp` | [MobileAgentController.cs](../core/Api.Auth/Controllers/MobileAgentController.cs) |
 | `/api/v1/interface-control/mcp` | [InterfaceAutomation.cs](../services/MysticEgo.Distributed/InterfaceAutomation.cs) |
+| `/api/v1/managed/agents/{id:guid}/mcp` | [ManagedAgentStatusController.cs](../services/Api.Orchestra/Controllers/ManagedAgentStatusController.cs) |
 | `/api/v1/managed/development-workspace/mcp` | [WorkspaceMcpController.cs](../services/Api.Orchestra/Development/WorkspaceMcpController.cs) |
 | `/api/v1/managed/panel-assistant/mcp` | [PanelAssistant.cs](../services/Api.Orchestra/PanelAssistant.cs) |
 | `/api/v1/managed/ui-automation/mcp` | [UiAutomationBridge.cs](../services/MysticEgo.Distributed/UiAutomationBridge.cs) |

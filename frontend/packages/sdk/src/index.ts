@@ -17,9 +17,12 @@ export class NodeApi {
     const timeoutMessage=path.startsWith('/assistant/')?'Ассистент не ответил вовремя. Проверьте состояние модели в журнале MysticEgo.':
       'Запрос не завершился за отведённое время. Проверьте подключение к узлу.';
     const timer=setTimeout(()=>controller.abort(new DOMException(timeoutMessage, 'TimeoutError')),timeoutMs);
+    const cancel=()=>controller.abort(options.signal?.reason);
+    if(options.signal?.aborted)cancel();
+    else options.signal?.addEventListener('abort',cancel,{once:true});
     try {
       const response=await fetch(this.baseUrl.replace(/\/$/,'')+'/api/v1'+path,{
-        ...options,signal:options.signal??controller.signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+this.getToken(),...(options.headers??{})}
+        ...options,signal:controller.signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+this.getToken(),...(options.headers??{})}
       });
       if(!response.ok){
         const text=await response.text(); let description=text.slice(0,300);
@@ -30,7 +33,7 @@ export class NodeApi {
       if(response.status===204)return undefined as T;
       const body=await response.text();
       return body.trim()?JSON.parse(body) as T:undefined as T;
-    }catch(error){ if(error instanceof DOMException && (error.name==='AbortError'||error.name==='TimeoutError'))throw new Error(timeoutMessage);throw error; }finally{clearTimeout(timer)}
+    }catch(error){ if(error instanceof DOMException && (error.name==='AbortError'||error.name==='TimeoutError'))throw new Error(timeoutMessage);throw error; }finally{clearTimeout(timer);options.signal?.removeEventListener('abort',cancel)}
   }
   async selfTestReport(format:'json'|'txt'|'xlsx'):Promise<Blob>{
     const response=await fetch(this.baseUrl.replace(/\/$/,'')+'/api/v1/orchestra/self-tests/report?format='+format,{headers:{Authorization:'Bearer '+this.getToken()},cache:'no-store',signal:AbortSignal.timeout(25000)});
