@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1796564482
+      "last_seen": 1796564977
     }
   },
   "log": [
@@ -92,6 +92,17 @@
       "status": "LOCAL_TESTING",
       "task": "local-web-installer-0225ced",
       "time": 1796564482
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "lease": 5,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7458478105",
+      "status": "VALIDATED",
+      "summary": "PASS: npm ci, frontend build, InstallerProfilesSmoke",
+      "task": "local-web-installer-0225ced",
+      "time": 1796564977
     }
   ],
   "schema": 1,
@@ -106,12 +117,7 @@
       "context": "Проверить сборку веб-панелей и InstallerProfilesSmoke по #326 на Kubuntu. Вернуть отчёт в #326.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1796565676,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 5
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -123,9 +129,15 @@
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "LOCAL_TESTING",
+      "status": "VALIDATED",
       "target": "MYSTICEGO-LOCAL",
-      "validation": null
+      "validation": {
+        "actor": "MYSTICEGO-LOCAL",
+        "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7458478105",
+        "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+        "summary": "PASS: npm ci, frontend build, InstallerProfilesSmoke",
+        "time": 1796564977
+      }
     },
     "r3249-android-device-0225ced": {
       "attempts": {
