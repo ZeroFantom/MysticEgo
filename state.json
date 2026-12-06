@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1796564977
+      "last_seen": 1796566076
     }
   },
   "log": [
@@ -138,6 +138,11 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "local-desktop-mcp-catalog-0225ced",
       "time": 1796565444
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "heartbeat",
+      "time": 1796566076
     }
   ],
   "schema": 1,
