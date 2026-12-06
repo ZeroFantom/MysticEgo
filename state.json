@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796566913
+      "last_seen": 1796567079
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -246,6 +246,14 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "timeweb-android-auth-0225ced",
       "time": 1796566913
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "report",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7458966466",
+      "summary": "Денежный потолок и право запуска подтверждены. Проверить доступный остаток и полный тариф на ПК. Штатное развёртывание тестовой инфраструктуры разрешено также для самостоятельной серверной проверки.",
+      "task": "timeweb-android-auth-0225ced",
+      "time": 1796567079
     }
   ],
   "schema": 1,
