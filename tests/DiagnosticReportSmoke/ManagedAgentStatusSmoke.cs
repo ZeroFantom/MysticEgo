@@ -1,6 +1,12 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Models.Commands;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Models.Commands.Mcp;
@@ -11,6 +17,43 @@ using MysticEgo.Distributed;
 
 internal static class ManagedAgentStatusSmoke
 {
+    // Limit discovery to this contract so a new action on the same controller must be classified.
+    private sealed class StatusControllerPart : ApplicationPart, IApplicationPartTypeProvider
+    {
+        public override string Name => nameof(ManagedAgentStatusController);
+        public IEnumerable<System.Reflection.TypeInfo> Types =>
+            [System.Reflection.IntrospectionExtensions.GetTypeInfo(typeof(ManagedAgentStatusController))];
+    }
+
+    private static async Task CheckRegisteredRoutesAsync(string tool)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddControllers().ConfigureApplicationPartManager(parts =>
+        {
+            parts.ApplicationParts.Clear();
+            parts.ApplicationParts.Add(new StatusControllerPart());
+        });
+        await using var app = builder.Build();
+        app.MapControllers();
+        var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+            .OfType<RouteEndpoint>().ToArray();
+        const string prefix = "api/v1/managed/agents/{id:guid}/";
+        var expected = new HashSet<(string?, string)> { (prefix + "status", "GET"), (prefix + "mcp", "POST") };
+        foreach (var route in routes)
+        {
+            var methods = route.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods;
+            if (methods?.Count != 1 || !expected.Remove((route.RoutePattern.RawText, methods[0])))
+                throw new Exception($"Unclassified Agent endpoint: {route.DisplayName}");
+            if (route.Metadata.GetMetadata<IAllowAnonymous>() is not null ||
+                !route.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data => data.Policy == "operator") ||
+                route.Metadata.GetMetadata<RequireCurrentAccountAttribute>() is null)
+                throw new Exception($"Missing account boundary: {route.DisplayName}");
+            if (methods[0] == "GET" && route.Metadata.GetMetadata<ApiCapabilityAttribute>()?.Id != tool)
+                throw new Exception("Registered REST capability differs from MCP tools/list");
+        }
+        if (expected.Count != 0) throw new Exception("Managed Agent endpoint missing from MVC routing");
+    }
+
     internal static async Task RunAsync()
     {
         static void Check(bool value, string reason) { if (!value) throw new Exception(reason); }
@@ -54,6 +97,7 @@ internal static class ManagedAgentStatusSmoke
             Check(online.State=="online" && online.Cursor!=unknown.Cursor,"Long poll did not see station check-in");
             var tools=(McpListToolsResult)((JsonRpcResponse)((OkObjectResult)await Mcp(api,"tools/list")).Value!).Result!;
             Check(tools.Tools.Count==1 && tools.Tools[0].Name=="managed.agent.status" && tools.Tools[0].Annotations.ReadOnlyHint==true,"Unexpected tools");
+            await CheckRegisteredRoutesAsync(tools.Tools[0].Name);
             var reply=(McpCallToolResult)((JsonRpcResponse)((OkObjectResult)await Mcp(api,"tools/call")).Value!).Result!;
             Check(reply.Content.Single().Text==JsonSerializer.Serialize(online,json),"MCP differs from the HTTP snapshot");
             var unknownTool=(JsonRpcResponse)((OkObjectResult)await Mcp(api,"tools/call","other")).Value!;
