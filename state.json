@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1796566909
+      "last_seen": 1796566913
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -225,6 +225,27 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1796566909
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "budget": 7200,
+      "context": "Открыть установленный CloudDesk в существующей сессии на ПК; развернуть изолированный тестовый стенд по #326, комментарий 7458923665, и проверить вход и reconnect на Android. Перед заказом сверить допустимый origin кандидата, лимит и смету. Отчёт и фактический этап в #326.",
+      "depends": [
+        "local-web-installer-0225ced"
+      ],
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "clouddesk-timeweb-android-auth",
+      "resources": [
+        "local/kubuntu",
+        "timeweb/android-acceptance"
+      ],
+      "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "timeweb-android-auth-0225ced",
+      "time": 1796566913
     }
   ],
   "schema": 1,
@@ -314,6 +335,35 @@
       "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "timeweb-android-auth-0225ced": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "main",
+      "budget": 7200,
+      "context": "Открыть установленный CloudDesk в существующей сессии на ПК; развернуть изолированный тестовый стенд по #326, комментарий 7458923665, и проверить вход и reconnect на Android. Перед заказом сверить допустимый origin кандидата, лимит и смету. Отчёт и фактический этап в #326.",
+      "depends": [
+        "local-web-installer-0225ced"
+      ],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "clouddesk-timeweb-android-auth",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu",
+        "timeweb/android-acceptance"
+      ],
+      "resume_state": null,
+      "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
