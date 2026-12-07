@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 
 /** Deep links are navigation hints only. No session, URL, private identifier or command is accepted. */
 final class MobileRoutes {
-    static final String ORIGIN = "https://orchestra.isdarkline.ru";
+    static final String ORIGIN = "https://" + BuildConfig.PANEL_HOST;
     static final String HOME = ORIGIN + "/audit-portal/";
     static final Map<String, String> ROUTES;
     static {
@@ -53,7 +53,7 @@ final class MobileRoutes {
         if (input == null) return false;
         try {
             URI uri = URI.create(input);
-            return "https".equals(uri.getScheme()) && "orchestra.isdarkline.ru".equals(uri.getHost())
+            return "https".equals(uri.getScheme()) && BuildConfig.PANEL_HOST.equals(uri.getHost())
                 && uri.getRawUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443);
         } catch (IllegalArgumentException ex) { return false; }
     }
