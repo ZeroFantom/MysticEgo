@@ -371,10 +371,18 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
     public ManagedNodeStatus[] Topology(Guid actor, bool developer)
     {
         var nodes = Nodes();
-        return nodes.Where(x => CanRead(x, actor, developer)).Select(x => new ManagedNodeStatus(x with { Machine = null, OwnerLogin = x.Kind == "audit" && x.OwnerId != actor ? null : x.OwnerLogin }, Report(x.Id),
+        return nodes.Where(x => CanRead(x, actor, developer)).Select(x => new ManagedNodeStatus(x with { Machine = null, OwnerLogin = x.Kind == "audit" && x.OwnerId != actor ? null : x.OwnerLogin }, VisibleReport(x),
             x.Kind == "global" ? (x.Members?.Length ?? 0) + (x.OwnerId.HasValue ? 1 : 0) : 0,
             x.Kind == "global" ? nodes.Count(local => local.Kind == "local" && local.ParentId == x.Id) : 0))
             .ToArray();
+
+        StationObservation? VisibleReport(ManagedNode node)
+        {
+            var report = Report(node.Id);
+            if (report?.Inventory is null) return report;
+            return node.Kind == "agent" && node.Enabled && CanManage(node, actor, developer)
+                ? report : report with { Inventory = null };
+        }
     }
 
     public StationObservation? Report(Guid id) => stations.Observation(id);

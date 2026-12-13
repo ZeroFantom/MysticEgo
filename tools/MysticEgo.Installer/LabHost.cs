@@ -296,6 +296,18 @@ internal sealed class LabHost(Dictionary<string,string> flags)
         StationLink? link = null;
         string? lastNotice = null;
         var updates = activeRole == "agent" && endpoints is not null ? new AgentStationUpdates(data, endpoints) : null;
+        AgentPlatformInventory? inventory = null;
+        if (activeRole == "agent" && endpoints?.Mode == "native")
+        {
+            var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" :
+                OperatingSystem.IsMacOS() ? "macos" : "other";
+            var architecture = RuntimeInformation.OSArchitecture switch
+            {
+                Architecture.X64 => "x64", Architecture.X86 => "x86", Architecture.Arm64 => "arm64",
+                Architecture.Arm => "arm", _ => "other"
+            };
+            inventory = new(platform, architecture, Environment.ProcessorCount);
+        }
         var synced = false;
         while(!Ct.IsCancellationRequested)
         {
@@ -330,7 +342,7 @@ internal sealed class LabHost(Dictionary<string,string> flags)
                     synced = true;
                 }
                 using var req=new HttpRequestMessage(HttpMethod.Post,Central("orchestra")+"/api/v1/stations/check-in"){
-                    Content=JsonContent.Create(new StationReport(healthy,error,link,machine))};
+                    Content=JsonContent.Create(new StationReport(healthy,error,link,machine,inventory))};
                 req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
                 using var result=await http.SendAsync(req,Ct);
                 result.EnsureSuccessStatusCode();

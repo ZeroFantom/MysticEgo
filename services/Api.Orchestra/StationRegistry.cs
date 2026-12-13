@@ -7,7 +7,7 @@ using MysticEgo.Distributed;
 namespace MysticEgo.Api.Orchestra;
 
 public sealed record Station(Guid Id, string Name, string[] Roles, bool Enabled, string? Machine = null);
-public sealed record StationObservation(DateTimeOffset Seen, string[] Healthy, string? Error, StationLink? Link = null);
+public sealed record StationObservation(DateTimeOffset Seen, string[] Healthy, string? Error, StationLink? Link = null, AgentPlatformInventory? Inventory = null);
 
 public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHttpClientFactory http)
 {
@@ -27,7 +27,7 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
     public object List()
     {
         lock (gate) return Load().Select(s => new { s.Id, s.Name, s.Roles, s.Enabled,
-            report = reports.GetValueOrDefault(s.Id) }).ToArray();
+            report = reports.TryGetValue(s.Id, out var report) ? report with { Inventory = null } : null }).ToArray();
     }
     public async Task<StationProfile> Create(StationRequest request, string authorization, CancellationToken ct, bool requireUniqueName = true, string? machine = null)
     {
@@ -97,6 +97,8 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
             var index = rows.FindIndex(s => s.Id == id);
             if (index < 0) return false;
             rows[index] = rows[index] with { Enabled = enabled, Name = name ?? rows[index].Name };
+            if (!enabled && reports.TryGetValue(id, out var previous))
+                reports[id] = previous with { Inventory = null };
             Save(rows);
             return true;
         }
@@ -150,7 +152,8 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
                 if (row.Machine is null || !reports.ContainsKey(id)) reports[id] = new(DateTimeOffset.UtcNow, [], reason);
                 return new(false, reason);
             }
-            reports[id] = new(DateTimeOffset.UtcNow, healthy, report.Error is { Length: > 300 } e ? e[..300] : report.Error, report.Link);
+            reports[id] = new(DateTimeOffset.UtcNow, healthy, report.Error is { Length: > 300 } e ? e[..300] : report.Error, report.Link,
+                AgentPlatformInventory.ForStation(row.Roles, row.Enabled, report.Inventory));
             return new(row.Enabled);
         }
     }

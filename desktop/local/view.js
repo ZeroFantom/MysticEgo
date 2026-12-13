@@ -22,7 +22,7 @@ async function refresh(){
 }
 async function run(action){
   if(busy)return;
-  busy=true;$('connect').querySelector('button').disabled=true;
+  busy=true;$('inventory-list').replaceChildren();$('inventory-status').textContent='';$('connect').querySelector('button').disabled=true;
   $('message').textContent='';
   try{await action()}catch(error){$('message').textContent=error.message}
   finally{busy=false;$('connect').querySelector('button').disabled=false;await refresh()}
@@ -44,4 +44,15 @@ $('connect').onsubmit=event=>{
 };
 $('provision').onsubmit=event=>{event.preventDefault();void run(()=>api.provision($('provision').elements.site.value))};
 for(const action of ['start','stop','panel'])$(action).onclick=()=>void run(api[action]);
+$('inventory-refresh').onclick=()=>void run(async()=>{
+  const rows=await api.inventory();
+  $('inventory-status').textContent=rows.length?'Снимок получен в '+new Date().toLocaleTimeString('ru-RU'):'В этой площадке нет зарегистрированных станций.';
+  for(const row of rows){
+    const item=document.createElement('li');
+    const summary=!row.enabled?'Станция отключена':!row.seen?'Нет свежего отчёта':!row.platform?'Инвентаризация недоступна':
+      row.platform+' · '+row.architecture+' · доступно логических процессоров: '+row.logicalProcessors;
+    item.textContent=row.name+' — '+summary;
+    $('inventory-list').append(item);
+  }
+});
 void refresh();setInterval(()=>refresh().catch(()=>{}),1500);

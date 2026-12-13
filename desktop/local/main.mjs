@@ -2,6 +2,7 @@ import interfaceMcp from '../interface-mcp.cjs';
 import {app,BrowserWindow,ipcMain,shell,dialog} from 'electron';
 import pairing from '../browser-pairing.cjs';
 import updater from '../desktop-updates.cjs';
+import {siteInventory} from './site-inventory.mjs';
 import {launch,json} from '../control/center.mjs';
 import {getDotnet} from '../launch-runtime.mjs';
 import {mkdirSync} from 'node:fs';
@@ -78,7 +79,7 @@ async function connect({global,login,password}){
   if(!rows.some(({node})=>node.kind==='global'&&node.id===runtime.nodeId&&node.enabled))
     throw Error('Укажите зарегистрированный Global.');
   const sites=rows.map(row=>row.node).filter(node=>node.kind==='local'&&node.enabled&&node.mode==='native'&&node.parentId===runtime.nodeId);
-  connection={base,headers,sites,refreshToken:auth.refreshToken,expiresAt:Date.parse(auth.expiresAt),login:auth.user?.login||login};
+  connection={base,globalId:runtime.nodeId,headers,sites,refreshToken:auth.refreshToken,expiresAt:Date.parse(auth.expiresAt),login:auth.user?.login||login};
   return sites.map(({id,name,publicUrl})=>({id,name,publicUrl}));
 }
 async function provision(id){
@@ -116,6 +117,15 @@ async function open(){
   handle('connect',connect);
   handle('account-security',async value=>{await shell.openExternal(origin(value,true)+'/account-security')});
   handle('provision',provision);
+  handle('inventory',async()=>{
+    const session=connection;
+    const siteId=profile?.credentials[0]?.identityId;
+    if(!session || !siteId || profile.endpoints.globalId!==session.globalId ||
+        origin(profile.endpoints.globalUrl,true)!==session.base || !(Date.now()<session.expiresAt))
+      throw Error('Подключитесь к Global текущей площадки.');
+    const rows=await json(session.base+'/api/v1/managed/topology',{headers:session.headers});
+    return siteInventory(rows,siteId,session.globalId);
+  });
   handle('release-highlights-dismiss',tag=>highlights.dismiss(tag),false);
   handle('status',async()=>{
     online=await health();
