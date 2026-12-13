@@ -6,6 +6,7 @@ on:
       - 'tools/MysticEgo.CloudDesk/desktop/**'
       - 'ops/desktop-releases/**'
       - 'frontend/visual/desktop-update-smoke.mjs'
+      - 'frontend/visual/station-launcher-smoke.mjs'
       - '.github/workflows/desktop-anonymous-updates.yml'
   workflow_dispatch:
 permissions:
@@ -32,3 +33,4 @@ jobs:
           npm --prefix frontend/visual install --ignore-scripts --no-audit --no-package-lock
           npm --prefix frontend/visual exec -- playwright install --with-deps chromium
           node frontend/visual/desktop-update-smoke.mjs
+          node frontend/visual/station-launcher-smoke.mjs

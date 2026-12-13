@@ -4,14 +4,52 @@
 <link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"></head>
 <body>
 <div id="embedded" class="embedded-toolbar" hidden><button id="back" data-interface-id="back" class="secondary">← Приложение</button><strong>MysticEgo</strong><button id="embedded-update" class="secondary embedded-update" type="button" hidden>Обновление</button></div>
-<div id="workspace">
-<header class="desktop-header"><img id="product-icon" class="product-icon" src="audit-icon.png" alt=""><div><h1 id="product-title">AuditDesktop</h1><p id="product-subtitle">Личный профиль MysticEgo</p></div><span id="state" class="status">Ожидание подключения</span></header>
-<main>
+<div id="workspace" class="station-shell">
+<aside class="station-rail">
+  <div class="station-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt=""><div><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div></div>
+  <nav class="station-nav" aria-label="Разделы приложения">
+<button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true">⌂</span><span>Обзор</span></button>
+<button type="button" data-screen="tools" aria-controls="screen-tools"><span aria-hidden="true">⌘</span><span>Инструменты</span></button>
+<button type="button" data-screen="account" aria-controls="screen-account"><span aria-hidden="true">◎</span><span>Учётная запись</span></button>
+<button type="button" data-screen="journal" aria-controls="screen-journal"><span aria-hidden="true">≋</span><span>Журнал</span></button>
+<button type="button" data-screen="appearance" aria-controls="screen-appearance" data-interface-id="appearance"><span aria-hidden="true">◒</span><span>Оформление</span></button>
+  </nav>
+  <div class="rail-session"><span class="session-mark" aria-hidden="true">◎</span><div><strong id="rail-owner"></strong><span id="product-subtitle"></span></div></div>
+</aside>
+<main class="station-main">
+<header class="station-bar"><h1 tabindex="-1" id="screen-title">Обзор</h1><span id="state" class="status"></span></header>
 <div id="desktop-update-root"></div><section class="desktop-card release-highlights" id="release-highlights" hidden aria-label="Что нового"><details><summary><h2>Что нового</h2></summary><pre></pre><div class="actions"><button type="button" class="secondary">Ознакомился</button></div></details></section>
-<div class="desktop-columns">
+
+<div id="screen-overview" class="station-screen">
+  <section id="audit-hero" class="audit-hero" hidden>
+    <img class="hero-traveller" src="ether-chibi-traveller-read.webp" alt="">
+    <div class="hero-copy"><h2>Личный ассистент</h2><p>Продолжайте один разговор на ПК и телефоне с вашей учётной записью Audit.</p>
+      <div class="actions"><button type="button" id="personal-assistant" hidden>Открыть ассистента</button><button type="button" data-open-screen="account" id="audit-sign-in">Войти в аккаунт</button><button type="button" class="secondary" id="audit-companion" aria-describedby="avatar-hint" hidden disabled>Аватар на рабочем столе</button></div>
+      <p id="avatar-hint" hidden>Для аватара запустите личный Audit на этом ПК.</p>
+      <button class="plain" id="home" hidden>Открыть личный Audit</button>
+    </div>
+  </section>
+  <section id="device-card" class="station-node" hidden>
+    <div class="node-summary"><div><h2>Станция Agent</h2><p id="current"></p></div>
+      <div class="node-link" aria-label="Подключение к Local"><span>Agent</span><i aria-hidden="true"></i><span>Local</span></div>
+    </div>
+    <div class="node-enrollment"><div class="row"><h3>Подключение к Local</h3><span id="agent-badge" class="status"></span></div>
+<form id="join-form" hidden><label>Приглашение из панели Local<textarea id="invitation" rows="3" maxlength="65536" required spellcheck="false" autocomplete="off"></textarea></label><button>Получить профиль по сети</button></form>
+<div class="actions"><button id="import" class="secondary">Открыть файл приглашения</button><button id="start" disabled>Запустить</button><button id="stop" disabled class="secondary">Остановить</button></div>
+<div class="actions"><button id="panel" disabled class="plain">Открыть панель роли</button><button id="companion" disabled class="plain">Открыть аватар</button></div>
+
+    </div>
+  </section>
+  <div class="overview-actions">
+    <button type="button" data-open-screen="tools" id="tools-shortcut" hidden><span class="shortcut-icon" aria-hidden="true">⌘</span><strong>Инструменты ПК</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="account"><span class="shortcut-icon" aria-hidden="true">◎</span><strong>Учётная запись</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true">≋</span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+  </div>
+</div>
+<div id="screen-account" class="station-screen" hidden>
 <section class="desktop-card account-card">
 <div id="identity" hidden><div class="row"><h2 id="identity-name"></h2><button class="plain" id="logout">Выйти</button></div>
-<div class="actions"><button class="secondary" id="home">Открыть личный Audit</button><button class="secondary" id="personal-assistant" hidden>Ассистент на ПК и телефоне</button><button class="plain" id="audit-companion" disabled>Аватар Audit</button><button class="plain" id="audit-stop" disabled>Остановить Audit</button><select id="global-panel" aria-label="Панель Global"><option value="">Мои организации Global</option></select></div>
+<div class="actions"><select id="global-panel" aria-label="Панель Global"><option value="">Мои организации Global</option></select></div>
 <div id="team" hidden>
   <h3>Команда разработки</h3>
   <p id="team-status" role="status"></p>
@@ -43,13 +81,10 @@
 <button class="plain" id="account-security" type="button">Безопасность аккаунта · браузер</button>
 </div>
 </section>
-<section id="device-card" class="desktop-card"><div class="row"><h2>Клубная станция</h2><span id="agent-badge" class="status">● Agent</span></div>
-<p id="current">Agent подключается из комплекта Local. Для Global и Local используется конфигурация администратора.</p>
-<form id="join-form" hidden><label>Приглашение из панели Local<textarea id="invitation" rows="3" maxlength="65536" required spellcheck="false" autocomplete="off"></textarea></label><button>Получить профиль по сети</button></form>
-<div class="actions"><button id="import" class="secondary">Открыть файл приглашения</button><button id="start" disabled>Запустить</button><button id="stop" disabled class="secondary">Остановить</button></div>
-<div class="actions"><button id="panel" disabled class="plain">Открыть панель роли</button><button id="companion" disabled class="plain">Открыть аватар</button></div>
-</section>
+
 </div>
+<div id="screen-tools" class="station-screen" hidden>
+  <section class="desktop-card" id="audit-controls" hidden><h2>Личный Audit</h2><div class="actions"><button class="plain" id="audit-stop" disabled>Остановить Audit</button></div></section>
 <section class="desktop-card" id="apps" hidden><h2>Приложения для ассистента</h2>
  <label>Псевдоним приложения<input id="app-alias" placeholder="Например, warp или notepad"></label>
  <div class="actions"><button id="app-add" class="secondary">Выбрать установленное приложение</button><button id="app-remove" class="plain">Удалить псевдоним</button></div>
@@ -74,9 +109,11 @@
  <button id="diagnostics-read" type="button" class="secondary">Показать ресурсы</button>
  <p id="diagnostics-result" class="message" role="status"></p>
 </section>
-<section class="desktop-card"><div class="row"><h2>Журнал запуска</h2><button id="folder" class="plain">Открыть папку</button></div><pre id="logs"></pre></section>
-<details class="desktop-card"><summary data-interface-id="appearance">Оформление</summary><div id="presentation-controls"></div><p id="presentation-status" role="status"></p><div id="design"></div></details>
+
+</div>
+<div id="screen-journal" class="station-screen" hidden><section class="desktop-card"><div class="row"><h2>Журнал запуска</h2><button id="folder" class="plain">Открыть папку</button></div><p id="empty-log" class="muted">Событий запуска пока нет.</p><pre id="logs" hidden></pre></section></div>
+<div id="screen-appearance" class="station-screen" hidden><section class="desktop-card">
+<div id="presentation-controls"></div><p id="presentation-status" role="status"></p><div id="design"></div>
+</section></div>
 <p id="message" class="message" role="status"></p>
 </main></div><script type="module" src="view.js"></script></body></html>
-
-

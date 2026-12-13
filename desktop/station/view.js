@@ -6,6 +6,24 @@ const $=id=>document.getElementById(id);
 const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
 mountToolbarUpdate($('embedded-update'),window.desktopUpdates);
+const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
+function showScreen(name, focusHeading=true){
+  const selected=screens.find(item=>item.dataset.screen===name&&!item.hidden);
+  if(!selected)return;
+  for(const item of screens){
+    const active=item===selected;
+    $('screen-'+item.dataset.screen).hidden=!active;
+    item.classList.toggle('active',active);
+    if(active)item.setAttribute('aria-current','page');
+    else item.removeAttribute('aria-current');
+  }
+  $('screen-title').textContent=selected.lastElementChild.textContent;
+  if(focusHeading)$('screen-title').focus();
+}
+for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
+for(const button of document.querySelectorAll('[data-open-screen]')){
+  button.onclick=()=>showScreen(button.dataset.openScreen);
+}
 let initialized=false,centralEdited=false,register=false;
 let documents=null;
 let documentRequest=0;
@@ -55,19 +73,28 @@ async function refresh(){
   $('product-subtitle').textContent=state.isAgent?t("Клубная рабочая станция"):t("Личный профиль MysticEgo");
   const icon=state.isAgent?'agent-icon.png':'audit-icon.png';
   if($('product-icon').getAttribute('src')!==icon)$('product-icon').src=icon;
+  $('audit-hero').hidden=state.isAgent;
+  $('audit-sign-in').hidden=authorized;
+  $('audit-controls').hidden=state.isAgent||!authorized;
+  $('rail-owner').textContent=state.actor||t('Гость');
+  const toolsNav=screens.find(item=>item.dataset.screen==='tools');
+  toolsNav.hidden=$('tools-shortcut').hidden=!authorized;
+  if(!authorized&&!$('screen-tools').hidden)showScreen('overview',false);
+  $('screen-title').textContent=screens.find(item=>item.hasAttribute('aria-current')).lastElementChild.textContent;
   $('device-card').hidden=!state.isAgent;
   $('register').hidden=state.isAgent;
   $('portal').hidden=state.isAgent;
   $('personal-assistant').hidden=state.isAgent||!authorized;
-  $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent;
+  $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent||!authorized;
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
   $('embedded').hidden=!state.embedded;$('workspace').hidden=state.embedded;
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';
   $('state').textContent=(state.online||state.personalOnline)?t("В сети"):state.running?t("Узел запускается"):node?t("Узел остановлен"):t("Ожидание подключения");
-  $('state').classList.toggle('online',state.online);
+  $('state').classList.toggle('online',state.isAgent?state.online:state.personalOnline);
   $('agent-badge').classList.toggle('online',state.clubAvailable);
-  $('agent-badge').textContent=state.beacon?'● '+state.beacon:'○ Agent';
+  $('agent-badge').textContent=state.beacon||t(state.clubAvailable?'В сети':'Ожидание подключения');
+  $('device-card').classList.toggle('local-available',state.clubAvailable);
   $('current').textContent=node?node.name+' · '+node.kind+' · '+node.url:t("Вставьте приглашение от Local. ПК должен находиться в сети клуба.");
   const global=$('global-panel');
   const tag=JSON.stringify(state.globals);
@@ -92,6 +119,7 @@ async function refresh(){
   $('home').disabled=!authorized;
   $('home').textContent=state.personalOnline?t("Открыть Audit"):state.personalRunning?t("Audit запускается…"):t("Запустить и открыть Audit");
   $('audit-companion').disabled=!state.personalOnline;
+  $('avatar-hint').hidden=state.isAgent||!authorized||state.personalOnline;
   $('audit-stop').disabled=!state.personalRunning;
   $('folder').hidden=!authorized;
   $('allow').disabled=$('processes').disabled=state.running||state.personalRunning;$('record').disabled=state.recording;$('finish').disabled=!state.recording;
@@ -101,6 +129,8 @@ async function refresh(){
   $('automation').hidden=!authorized||state.platform!=='win32'||Boolean(node&&!['audit','agent'].includes(node.kind));
   $('personal-diagnostics').hidden=!authorized||state.isAgent;
   $('duplicate-search').hidden=!authorized||state.isAgent||state.platform!=='linux';
+  $('logs').hidden=state.logs.length===0;
+  $('empty-log').hidden=state.logs.length>0;
   const logs=state.logs.join('\n');if($('logs').textContent!==logs){$('logs').textContent=logs;$('logs').scrollTop=$('logs').scrollHeight}
 }
 async function run(action){
