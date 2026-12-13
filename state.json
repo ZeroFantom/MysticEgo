@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797158874
+      "last_seen": 1797174179
     }
   },
   "log": [
@@ -634,6 +634,11 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "plasma-shape-e692a2b",
       "time": 1797171910
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "heartbeat",
+      "time": 1797174179
     }
   ],
   "schema": 1,
