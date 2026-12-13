@@ -53,9 +53,14 @@ jobs:
         timeout-minutes: 3
         run: |
           sudo apt-get install -y --no-install-recommends openbox xvfb xauth
+          # Ubuntu 24.04 restricts unprivileged user namespaces. Use the runner's
+          # root-owned Chrome helper without elevating files from the checkout.
+          helper=/opt/google/chrome/chrome-sandbox
+          test "$(stat -Lc '%u:%a' "$helper")" = 0:4755
+          ln -sf "$helper" desktop/node_modules/electron/dist/chrome-sandbox
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' bash -ec '
             openbox & wm=$!
             trap "kill $wm 2>/dev/null || true" EXIT
             sleep 1
-            desktop/node_modules/electron/dist/electron --disable-setuid-sandbox --force-device-scale-factor=1.25 tests/DesktopGeometry/window-frame.cjs
+            desktop/node_modules/electron/dist/electron --force-device-scale-factor=1.25 tests/DesktopGeometry/window-frame.cjs
           '
