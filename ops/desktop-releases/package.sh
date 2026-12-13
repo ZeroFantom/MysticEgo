@@ -17,6 +17,7 @@ package() {
             agent=agent-desktop
             local_launcher=local-desktop
             test -x "$folder/$electron/electron"
+            test -f "$folder/desktop/native/linux_geometry.py"
             test -x "$folder/$audit" && test -x "$folder/$agent" && test -x "$folder/$local_launcher"
             ;;
         win-x64)
