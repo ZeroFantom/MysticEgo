@@ -23,12 +23,24 @@ export function chooseDestination(snapshot, work, bounds, toDip, index) {
     const bottom = toDip({x:element.x, y:element.y + element.height}).y;
     const beside = center.y - bounds.height >= work.y ? center.y - bounds.height : bottom;
     options.push({x:clamp(center.x - Math.floor(bounds.width / 2), work.x, right),
-      y:clamp(beside, work.y, floor), element:true});
+      y:clamp(beside, work.y, floor), kind:'element'});
   }
   if (options.length) return options[index % options.length];
+  const frame = snapshot?.windows?.[0];
+  if (frame && ['ok','partial'].includes(snapshot.status) &&
+      [frame.x, frame.y, frame.width, frame.height].every(Number.isSafeInteger) && frame.width > 0 && frame.height > 0) {
+    const top = toDip({x:frame.x, y:frame.y});
+    const bottom = toDip({x:frame.x + frame.width, y:frame.y + frame.height});
+    const leftEdge = Math.max(top.x, work.x), rightEdge = Math.min(bottom.x, work.x + work.width);
+    if (rightEdge > leftEdge && top.y < work.y + work.height && bottom.y > work.y) {
+      const edge = index % 2 ? leftEdge : rightEdge - bounds.width;
+      const y = top.y - bounds.height >= work.y ? top.y - bounds.height : bottom.y;
+      return {x:clamp(edge, work.x, right), y:clamp(y, work.y, floor), kind:'window'};
+    }
+  }
   return {
     x:bounds.x - work.x < (right - work.x) / 2 ? Math.max(work.x, right) : work.x,
-    y:Math.max(work.y, floor), element:false
+    y:Math.max(work.y, floor), kind:'desktop'
   };
 }
 
@@ -69,12 +81,13 @@ export function startRoaming({window, screen, snapshot, onMotion, onStatus}) {
         const data = await snapshot(controller.signal);
         if (controller.signal.aborted || window.isDestroyed()) return;
         const selected = chooseDestination(data, work, bounds, point => screen.screenToDipPoint(point), index);
-        onStatus(selected.element ? 'Доступны элементы окна' : 'Прогулка без доступных элементов');
-        if (!target || selected.element || target.element) target = selected;
+        onStatus({element:'Прогулка у элементов окна', window:'Прогулка у границы активного окна',
+          desktop:'Прогулка по рабочей области'}[selected.kind]);
+        if (!target || selected.kind !== 'desktop' || target.kind !== 'desktop') target = selected;
         nextRead = Date.now() + 2400;
       }
       if (bounds.x === target.x && bounds.y === target.y) {
-        if (target.element && !perchUntil) perchUntil = now + 1800;
+        if (target.kind !== 'desktop' && !perchUntil) perchUntil = now + 1800;
         if (now >= perchUntil) { index++; target = null; perchUntil = 0; }
         animate('perch');
       } else {

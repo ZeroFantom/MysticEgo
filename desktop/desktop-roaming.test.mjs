@@ -17,9 +17,9 @@ test('places avatar above accessible target, or below one near the top, on the s
   const snapshot = {status:'ok', elements:[
     {role:'button',x:400,y:500,width:100,height:30}, {role:'text',x:-800,y:500,width:60,height:30},
     {role:'button',x:-800,y:500,width:80,height:30}, {role:'tab',x:-1120,y:50,width:80,height:30}]};
-  assert.deepEqual(chooseDestination(snapshot,area,bounds,toDip,0),{x:-460,y:50,element:true});
-  assert.deepEqual(chooseDestination(snapshot,area,bounds,toDip,1),{x:-600,y:40,element:true});
-  assert.deepEqual(chooseDestination(null,area,bounds,toDip,0),{x:-160,y:310,element:false});
+  assert.deepEqual(chooseDestination(snapshot,area,bounds,toDip,0),{x:-460,y:50,kind:'element'});
+  assert.deepEqual(chooseDestination(snapshot,area,bounds,toDip,1),{x:-600,y:40,kind:'element'});
+  assert.deepEqual(chooseDestination(null,area,bounds,toDip,0),{x:-160,y:310,kind:'desktop'});
   assert.deepEqual(stepTowards(bounds,{x:-488,y:229}),{x:-494,y:225});
 });
 
@@ -32,4 +32,14 @@ test('stopping while geometry is pending discards the snapshot without moving th
   stop(); release({status:'ok',elements:[]});
   await Promise.resolve();
   assert.equal(signal.aborted,true); assert.equal(moved,false);
+});
+
+test('follows a current window edge when controls disappear, then patrols after the window disappears', () => {
+  const active = {status:'partial', elements:[], windows:[{x:-1060,y:320,width:500,height:200}]};
+  const first = chooseDestination(active,area,bounds,toDip,0);
+  assert.deepEqual(first,{x:-440,y:260,kind:'window'});
+  active.windows[0].x -= 40;
+  assert.equal(chooseDestination(active,area,bounds,toDip,0).x,first.x-20);
+  active.windows=[];
+  assert.equal(chooseDestination(active,area,bounds,toDip,0).kind,'desktop');
 });
