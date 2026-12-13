@@ -1,6 +1,8 @@
 const {app, BrowserWindow, dialog, Tray} = require('electron');
 const assert = require('node:assert/strict');
-const {execFileSync} = require('node:child_process');
+const {execFile,execFileSync} = require('node:child_process');
+const {promisify} = require('node:util');
+const runFile=promisify(execFile);
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
@@ -8,7 +10,7 @@ const {setTimeout: wait} = require('node:timers/promises');
 const scratch = process.env.MYSTIC_TEST_SCRATCH;
 if (!scratch || process.env.XAUTHORITY !== path.join(scratch,'Xauthority')) throw Error('Use companion-input.sh');
 app.setPath('userData', path.join(scratch, 'profile'));
-const mouse = (...steps) => execFileSync('/usr/bin/python3', ['-I', path.join(__dirname,'fixture-pointer.py'), ...steps]);
+const mouse = (...steps) => runFile('/usr/bin/python3', ['-I', path.join(__dirname,'fixture-pointer.py'), ...steps]);
 async function until(check, reason, timeout=15000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
@@ -67,11 +69,11 @@ async function run() {
   await bg.loadURL('data:text/html,<button style="position:fixed;inset:0">Fixture</button><script>window.count=0;document.onclick=()=>count++</script>');
   bg.show(); bg.focus(); await wait(500);
   const point = (u,v) => { const b=win.getBounds();return [b.x+Math.round(b.width*u),b.y+Math.round(b.height*v)]; };
-  mouse(point(.02,.02).join(',')); await wait(150); mouse('down','up');
+  await mouse(point(.02,.02).join(',')); await wait(150); await mouse('down','up');
   await until(async () => (await bg.webContents.executeJavaScript('count')) === 1, 'Transparent corner intercepted the click');
   let grab;
   for (const v of [.28,.42,.55]) {
-    const position=point(.5,v); mouse(position.join(','));
+    const position=point(.5,v); await mouse(position.join(','));
     const deadline=Date.now()+2200;
     while (!input.get(win) && Date.now()<deadline) await wait(30);
     if (input.get(win)) { grab=position; break; }
@@ -83,14 +85,14 @@ async function run() {
     grab[0]+Math.round(dx*(i+1)/6),grab[1]+Math.round(dy*(i+1)/6)
   ].join(','));
   // The private XTest helper sleeps 15 ms between events. This gesture lasts about 135 ms.
-  mouse('down', ...steps, steps.at(-1), steps.at(-1), 'up');
+  await mouse('down', ...steps, steps.at(-1), steps.at(-1), 'up');
   await until(() => js('window.released'), 'Pointer capture was not released');
   const end=win.getBounds();
-  assert.ok(Math.abs(end.x-start.x-dx)<26 && Math.abs(end.y-start.y-dy)<26, 'Mesh drag did not move the native window');
+  assert.ok(Math.abs(end.x-start.x-dx)<26 && Math.abs(end.y-start.y-dy)<26, 'Mesh drag did not move the native window: '+JSON.stringify({start,end,dx,dy,grab}));
   assert.equal(await bg.webContents.executeJavaScript('count'),1);
   const active=execFileSync('xprop',['-root','_NET_ACTIVE_WINDOW'],{encoding:'utf8'}).trim().split(' ').at(-1);
   assert.equal(Number(active),bg.getNativeWindowHandle().readUInt32LE(), 'The figure took focus from the active application');
-  mouse('8,8'); await wait(300);
+  await mouse('8,8'); await wait(300);
   assert.ok(Math.abs(win.getBounds().x-end.x)<90, 'Released figure followed the pointer');
   menu.items.find(item=>item.label==='Остановить прогулку').click();
   await until(() => js("!!document.querySelector('.floating-controls')"), 'Tray stop did not restore controls');
