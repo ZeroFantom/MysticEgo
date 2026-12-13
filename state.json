@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797171280
+      "last_seen": 1797171284
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -604,6 +604,15 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797171280
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7673861599",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "Сборка lab APK через Actions, повтор после окна ограничений Timeweb на другом совместимом тарифе. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7673861599",
+      "task": "timeweb-orchestra-456b613",
+      "time": 1797171284
     }
   ],
   "schema": 1,
@@ -905,9 +914,9 @@
         "local/android",
         "local/kubuntu"
       ],
-      "resume_state": "LOCAL_TEST_REQUIRED",
+      "resume_state": null,
       "sha": "456b61380609dbe07a763a5db61096c26e7c442d",
-      "status": "BLOCKED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
