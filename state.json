@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797158263
+      "last_seen": 1797158270
     }
   },
   "log": [
@@ -529,6 +529,13 @@
       "summary": "Штатный Companion: VRM, прозрачный сквозной клик и остановка через лоток прошли. Фигура не захватывается мышью на Plasma X11.",
       "task": "owner-figure-drag-0b3371b",
       "time": 1797158263
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "audit-vrm-plasma-0225ced",
+      "time": 1797158270,
+      "ttl": 480
     }
   ],
   "schema": 1,
@@ -590,26 +597,31 @@
     "audit-vrm-plasma-0225ced": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "main",
       "budget": 3600,
       "context": "Прозрачная VRM на рабочем столе, движение, отличие геометрии окон и кнопок, остановка. Сценарий: https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670340269",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797158750,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 52
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-vrm-plasma",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 480,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
