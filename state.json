@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797157902
+      "last_seen": 1797158129
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -501,6 +501,23 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "timeweb-orchestra-456b613",
       "time": 1797157902
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "Аппаратная приёмка окончательного нативного захвата VRM на прозрачном фоне, быстрого drag и сохранения активного окна. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670656802",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "owner-figure-drag",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "e20095170b1e8d878bddf0bb2b96457ab4b636b2",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "plasma-vrm-input-e200951",
+      "time": 1797158129
     }
   ],
   "schema": 1,
@@ -699,6 +716,32 @@
       "resume_state": null,
       "sha": "0b3371b7a9c3423fe1ca15af8cbd94d6f936f18f",
       "status": "LOCAL_TESTING",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "plasma-vrm-input-e200951": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "Аппаратная приёмка окончательного нативного захвата VRM на прозрачном фоне, быстрого drag и сохранения активного окна. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670656802",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "owner-figure-drag",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "e20095170b1e8d878bddf0bb2b96457ab4b636b2",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
