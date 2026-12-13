@@ -49,11 +49,8 @@ function figureFocusHint(mode) {
 function fromCompanion(event) {
  return canRoam && event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === bundledPage;
 }
-ipcMain.on('avatar:roaming-hit',(event,id,hit)=>{
- if (fromCompanion(event)) pointer?.hit(id,hit);
-});
-ipcMain.handle('avatar:roaming-drag',(event,enabled,sampleId)=>
- fromCompanion(event) && ownerExpires > Date.now() && (pointer?.drag(enabled,sampleId) ?? false));
+ipcMain.handle('avatar:roaming-drag',(event,enabled,u,v)=>
+ fromCompanion(event) && ownerExpires > Date.now() && (pointer?.drag(enabled,u,v) ?? false));
 function stopRoaming() {
  clearInterval(pointerTimer);
  pointer?.reset(); pointer = null;
@@ -92,13 +89,17 @@ ipcMain.handle('avatar:roaming', async (event, enabled) => {
   ]));
   tray.setToolTip('MysticEgo · Прогулка');
   const area = screen.getDisplayMatching(savedBounds).workArea;
-  window.setBounds({x:savedBounds.x, y:savedBounds.y, width:Math.min(180,area.width), height:Math.min(235,area.height)});
+  // Keep an explicit logical size during motion. Repeated setPosition calls on
+  // X11 can round the current size up on every move at fractional display scales.
+  const size = {width:Math.min(180,area.width),height:Math.min(235,area.height)};
+  const move = (x,y) => window.setBounds({x,y,...size},false);
+  move(savedBounds.x,savedBounds.y);
   window.setIgnoreMouseEvents(true); window.setFocusable(false); window.showInactive();
   previousFigureHint=figureFocusHint('enter');
-  pointer = createRoamingPointer({window,screen,probe:point=>window.webContents.send('avatar:roaming-probe',point)});
+  pointer = createRoamingPointer({window,screen,move});
   pointerTimer = setInterval(()=>pointer?.tick(),25);
   let lastStatus;
-  cancelRoaming = startRoaming({window, screen, paused:()=>pointer?.paused(), snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal),
+  cancelRoaming = startRoaming({window, screen, move, paused:()=>pointer?.paused(), snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal),
    onMotion:motion => window.webContents.send('avatar:roaming-motion',motion),
    onStatus:status => { if (status !== lastStatus) { lastStatus = status; tray?.setToolTip('MysticEgo · ' + status); } }});
   ownerTimer = setTimeout(stopRoaming, Math.min(ownerExpires - Date.now(), 2147483647));

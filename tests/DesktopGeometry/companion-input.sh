@@ -21,5 +21,5 @@ dbus-run-session -- xvfb-run -a -f "$scratch/Xauthority" -s '-screen 0 1100x800x
   openbox >"$MYSTIC_TEST_SCRATCH/wm.log" 2>&1 & wm=$!
   trap "kill $wm 2>/dev/null || true" EXIT
   sleep .5
-  timeout -k 2 90 "$1" --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader "$2"
+  timeout -k 2 90 "$1" --force-device-scale-factor="${MYSTIC_TEST_SCALE:-1}" --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader "$2"
 ' smoke "$electron" "$dir/companion-input.cjs"

@@ -1,94 +1,95 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRoamingPointer} from './roaming-pointer.mjs';
+import {createRoamingPointer, figureShape} from './roaming-pointer.mjs';
+
+function frame(scale = 1) {
+  const width = 20 * scale, height = 20 * scale;
+  const pixels = Buffer.alloc(width * height * 4);
+  for (let y = 4 * scale; y < 16 * scale; y++) {
+    for (let x = 4 * scale; x < 16 * scale; x++) {
+      if (x >= 8 * scale && x < 12 * scale) continue;
+      pixels[4 * (y * width + x) + 3] = x < 8 * scale ? 255 : 128;
+    }
+  }
+  return {getSize:()=>({width,height}), toBitmap:()=>pixels};
+}
+
+test('the native shape includes both visible parts and leaves the transparent gap open at different scales', () => {
+  for (const scale of [1,1.25,2]) {
+    const spans = figureShape(frame(scale),{width:20,height:20});
+    assert.equal(spans.length,24);
+    assert.deepEqual(spans.filter(r=>r.y===11),[
+      {x:4,y:11,width:4,height:1},{x:12,y:11,width:4,height:1}
+    ]);
+  }
+});
 
 function fixture() {
-  const bounds = {x:200, y:100, width:180, height:235};
-  const cursor = {x:245, y:147};
-  const probes = [], ignored = [];
-  let time = 1000;
-  const pointer = createRoamingPointer({
-    window:{
-      getContentBounds:()=>bounds, getBounds:()=>bounds, isDestroyed:()=>false,
-      setIgnoreMouseEvents:value=>ignored.push(value), setPosition:(x,y)=>Object.assign(bounds,{x,y})
-    },
-    screen:{getCursorScreenPoint:()=>cursor, getDisplayNearestPoint:()=>({workArea:{x:0,y:0,width:800,height:600}})},
-    probe:sample=>probes.push(sample), now:()=>time
-  });
-  return {pointer,bounds,cursor,probes,ignored,advance:ms=>{time+=ms;}};
+  let image, time=0;
+  const shapes=[], ignores=[];
+  const bounds={x:80,y:90,width:20,height:20}, cursor={x:0,y:0};
+  const window={
+    webContents:{capturePage:async()=>image},
+    isDestroyed:()=>false,
+    setIgnoreMouseEvents:value=>ignores.push(value),
+    setShape:rects=>shapes.push(rects),
+    getBounds:()=>bounds, getContentBounds:()=>bounds,
+    setPosition:(x,y)=>Object.assign(bounds,{x,y})
+  };
+  const screen={
+    getCursorScreenPoint:()=>cursor, getDisplayMatching:()=>({scaleFactor:1}),
+    getDisplayNearestPoint:()=>({workArea:{x:-200,y:0,width:400,height:300}})
+  };
+  const pointer=createRoamingPointer({window,screen,move:window.setPosition,now:()=>time});
+  return {bounds,cursor,shapes,ignores,pointer,advance:ms=>{time+=ms;},send:frame=>{ image=frame; return pointer.tick(); }};
 }
-test('only a confirmed current hit captures a drag, preserving the grab offset', () => {
-  const {pointer,bounds,cursor,probes,ignored} = fixture();
-  pointer.tick();
-  assert.equal(probes.length,1);
-  assert.deepEqual([probes[0].u,probes[0].v],[.25,.2]);
-  assert.deepEqual(Object.keys(probes[0]).sort(),['id','u','v']);
-  assert.equal(pointer.drag(true),false);
-  pointer.hit(probes[0].id,true);
-  assert.equal(pointer.drag(true),true);
-  assert.equal(pointer.paused(),true);
-  Object.assign(cursor,{x:345,y:227});
-  pointer.tick();
-  assert.deepEqual([bounds.x,bounds.y],[300,180]);
+
+test('a fast click starts on the body even without prior hover and releases on another monitor', async () => {
+  const {pointer,cursor,bounds,send,shapes,ignores}=fixture();
+  await send(frame());
+  assert.equal(shapes.length,1);
+  assert.deepEqual(ignores,[false]);
+  assert.equal(pointer.drag(true,.5,.5),false);
+  assert.equal(pointer.drag(true,NaN,.5),false);
+  Object.assign(cursor,{x:-35,y:50});
+  assert.equal(pointer.drag(true,.25,.5),true);
+  assert.deepEqual([bounds.x,bounds.y],[-40,40]);
+  cursor.x=-55;
   pointer.drag(false);
-  Object.assign(cursor,{x:10,y:10});
+  cursor.x=-130;
   pointer.tick();
-  assert.deepEqual([bounds.x,bounds.y],[300,180]);
-  assert.deepEqual(ignored,[false,true]);
+  assert.equal(bounds.x,-60);
   assert.equal(pointer.paused(),false);
-});
-test('transparent pixels, expired replies, and hits from a different cursor position pass through', () => {
-  const {pointer,cursor,probes,ignored,advance} = fixture();
-  pointer.tick();
-  pointer.hit(probes.at(-1).id,false);
-  assert.equal(pointer.drag(true),false);
-  advance(100);
-  pointer.tick();
-  cursor.x += 30;
-  pointer.hit(probes.at(-1).id,true);
-  assert.equal(pointer.drag(true),false);
-  pointer.tick();
-  advance(5001);
-  pointer.hit(probes.at(-1).id,true);
-  assert.equal(pointer.drag(true),false);
-  assert.deepEqual(ignored,[]);
-  cursor.x=0;
-  pointer.tick();
-  const length=probes.length;
-  pointer.tick();
-  assert.equal(probes.length,length);
+  pointer.reset();
+  await send(frame());
+  assert.deepEqual(shapes.at(-1),[]);
+  assert.equal(pointer.drag(true,.25,.5),false);
 });
 
-test('a slow renderer can classify a stationary cursor before patrol moves the model', () => {
-  const {pointer,probes,advance} = fixture();
-  pointer.tick();
-  const id = probes[0].id;
+test('aiming briefly pauses patrol over the margin while transparent gaps still pass clicks through', async () => {
+  const {pointer,cursor,send,advance}=fixture();
+  await send(frame());
+  Object.assign(cursor,{x:86,y:99});
   assert.equal(pointer.paused(),true);
-  advance(250);
-  pointer.tick();
-  assert.equal(probes.length,1);
-  pointer.hit(id,false);
+  advance(400);
+  assert.equal(pointer.paused(),true);
+  cursor.x=90;
+  assert.equal(pointer.paused(),true);
+  assert.equal(pointer.drag(true,.5,.45),false);
+  advance(400);
   assert.equal(pointer.paused(),false);
-  advance(100);
-  pointer.tick();
-  assert.equal(pointer.paused(),false);
-  advance(1700);
-  pointer.hit(probes.at(-1).id,true);
-  assert.equal(pointer.drag(true),true);
 });
 
-test('a quick press preserves the accepted body pixel even when the cursor moves before IPC arrives', () => {
-  const {pointer,probes,bounds,cursor} = fixture();
-  pointer.tick();
-  const id = probes[0].id;
-  pointer.hit(id,true);
-  cursor.x += 100;
-  cursor.y -= 15;
-  pointer.tick();
-  assert.equal(pointer.drag(true,id+900),false);
-  assert.equal(pointer.drag(true,id),true);
-  pointer.tick();
-  assert.deepEqual([bounds.x,bounds.y],[300,85]);
-  pointer.drag(false);
-  assert.equal(pointer.drag(true,id),false);
+test('an unreadable frame passes clicks through and a late capture cannot reshape the restored window', async () => {
+  const {pointer,send,shapes,ignores,advance}=fixture();
+  await send(frame());
+  advance(80);
+  await send(undefined);
+  assert.deepEqual(ignores,[false,true]);
+  advance(80);
+  const pending=send(frame());
+  pointer.reset();
+  await pending;
+  assert.deepEqual(shapes.at(-1),[]);
+  assert.deepEqual(ignores,[false,true]);
 });

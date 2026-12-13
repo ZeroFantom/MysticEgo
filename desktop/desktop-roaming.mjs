@@ -74,7 +74,7 @@ export function readGeometry(script, signal) {
 }
 
 // Only the main process receives the snapshot. The renderer receives animation names.
-export function startRoaming({window, screen, snapshot, onMotion, onStatus, paused = () => false}) {
+export function startRoaming({window, screen, snapshot, onMotion, onStatus, move, paused = () => false}) {
   const controller = new AbortController();
   let target, lastDisplay, index = 0, lastMotion = '', nextRead = 0, perchUntil = 0, busy = false;
   function animate(motion) {
@@ -106,7 +106,7 @@ export function startRoaming({window, screen, snapshot, onMotion, onStatus, paus
       } else {
         perchUntil = 0;
         const p = stepTowards(bounds, target);
-        window.setPosition(p.x, p.y, false);
+        move(p.x,p.y);
         animate('walk');
       }
     } catch {

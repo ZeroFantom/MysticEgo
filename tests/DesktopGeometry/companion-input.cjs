@@ -10,7 +10,15 @@ const {setTimeout: wait} = require('node:timers/promises');
 const scratch = process.env.MYSTIC_TEST_SCRATCH;
 if (!scratch || process.env.XAUTHORITY !== path.join(scratch,'Xauthority')) throw Error('Use companion-input.sh');
 app.setPath('userData', path.join(scratch, 'profile'));
-const mouse = (...steps) => runFile('/usr/bin/python3', ['-I', path.join(__dirname,'fixture-pointer.py'), ...steps]);
+function mouse(...steps) {
+  const points = steps.map(step => {
+    if (!step.includes(',')) return step;
+    const [x,y] = step.split(',').map(Number);
+    const physical = require('electron').screen.dipToScreenPoint({x,y});
+    return [physical.x,physical.y].join(',');
+  });
+  return runFile('/usr/bin/python3', ['-I', path.join(__dirname,'fixture-pointer.py'), ...points]);
+}
 async function until(check, reason, timeout=15000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
@@ -42,9 +50,11 @@ async function run() {
   let menu;
   const setMenu = Tray.prototype.setContextMenu;
   Tray.prototype.setContextMenu = function(value) { menu=value; return setMenu.call(this,value); };
-  const input = new WeakMap(), ignore = BrowserWindow.prototype.setIgnoreMouseEvents;
-  BrowserWindow.prototype.setIgnoreMouseEvents = function(value,...args) {
-    input.set(this,!value); return ignore.call(this,value,...args);
+  let silhouette = [];
+  const setShape = BrowserWindow.prototype.setShape;
+  BrowserWindow.prototype.setShape = function(rects) {
+    silhouette=rects;
+    return setShape.call(this,rects);
   };
   dialog.showMessageBox = async (_window,options) => { assert.match(options.title,/Прогулка/); return {response:1}; };
   await import('../../desktop/main.mjs');
@@ -65,27 +75,27 @@ async function run() {
   const original = win.getBounds();
   await js(`window.testCanvas=document.querySelector('canvas');${walk}.click()`);
   await until(() => menu && js("!!document.querySelector('[data-surface=figure]')"), 'Figure mode did not start');
-  const bg = new BrowserWindow({width:1100,height:800,x:0,y:0,frame:false,webPreferences:{sandbox:true}});
+  // Keep the other app windowed. Openbox can stack a fullscreen client
+  // above all floating windows, including an always-on-top Companion.
+  const {width,height} = require('electron').screen.getPrimaryDisplay().workArea;
+  const bg = new BrowserWindow({width:width-5,height:height-5,x:0,y:0,frame:false,webPreferences:{sandbox:true}});
   await bg.loadURL('data:text/html,<button style="position:fixed;inset:0">Fixture</button><script>window.count=0;document.onclick=()=>count++</script>');
   bg.show(); bg.focus(); await wait(500);
-  const point = (u,v) => { const b=win.getBounds();return [b.x+Math.round(b.width*u),b.y+Math.round(b.height*v)]; };
-  await mouse(point(.02,.02).join(',')); await wait(150); await mouse('down','up');
+  // Move directly from transparent space to a visible point and press within
+  // a single gesture. No waiting for a hover response or a renderer GPU probe.
+  await until(()=>silhouette.some(r=>r.y>80 && r.y<160 && r.width>12), 'Missing visible body');
+  const corner=win.getBounds();
+  await mouse([corner.x+3,corner.y+3].join(','),'down','up');
   await until(async () => (await bg.webContents.executeJavaScript('count')) === 1, 'Transparent corner intercepted the click');
-  let grab;
-  for (const v of [.28,.42,.55]) {
-    const position=point(.5,v); await mouse(position.join(','));
-    const deadline=Date.now()+2200;
-    while (!input.get(win) && Date.now()<deadline) await wait(30);
-    if (input.get(win)) { grab=position; break; }
-  }
-  assert.ok(grab, 'No interactive pixel on the visible model');
   await js("window.released=false;addEventListener('pointerup',()=>{window.released=true},{once:true})");
   const start=win.getBounds(), dx=start.x>250?-160:160, dy=start.y>140?-90:90;
+  const torso=silhouette.filter(r=>r.y>80 && r.y<160).sort((a,b)=>b.width-a.width)[0];
+  const grab=[start.x+torso.x+Math.floor(torso.width/2),start.y+torso.y];
   const steps=Array.from({length:6},(_,i)=>[
     grab[0]+Math.round(dx*(i+1)/6),grab[1]+Math.round(dy*(i+1)/6)
   ].join(','));
   // The private XTest helper sleeps 15 ms between events. This gesture lasts about 135 ms.
-  await mouse('down', ...steps, steps.at(-1), steps.at(-1), 'up');
+  await mouse(grab.join(','), 'down', ...steps, steps.at(-1), steps.at(-1), 'up');
   await until(() => js('window.released'), 'Pointer capture was not released');
   const end=win.getBounds();
   assert.ok(Math.abs(end.x-start.x-dx)<26 && Math.abs(end.y-start.y-dy)<26, 'Mesh drag did not move the native window: '+JSON.stringify({start,end,dx,dy,grab}));
@@ -96,7 +106,13 @@ async function run() {
   assert.ok(Math.abs(win.getBounds().x-end.x)<90, 'Released figure followed the pointer');
   menu.items.find(item=>item.label==='Остановить прогулку').click();
   await until(() => js("!!document.querySelector('.floating-controls')"), 'Tray stop did not restore controls');
-  assert.deepEqual(win.getBounds(),original);
+  // X11 may round the restored DIP bounds by one pixel at fractional scales.
+  const tolerance = Number.isInteger(require('electron').screen.getPrimaryDisplay().scaleFactor) ? 0 : 1;
+  const restored = win.getBounds();
+  for (const key of Object.keys(original)) {
+    assert.ok(Math.abs(restored[key]-original[key]) <= tolerance, 'Incorrect restored ' + key);
+  }
+  assert.deepEqual(silhouette,[]);
   assert.ok(await js("window.testCanvas===document.querySelector('canvas') && document.querySelector('.mystic-avatar-stage').dataset.phase==='ready'"));
   console.log('Passed native input, focus, mesh drag, release, tray stop and VRM continuity');
 }

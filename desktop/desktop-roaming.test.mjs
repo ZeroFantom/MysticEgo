@@ -25,7 +25,7 @@ test('places avatar above accessible target, or below one near the top, on the s
 
 test('stopping while geometry is pending discards the snapshot without moving the window', async () => {
   let release, signal, moved=false;
-  const stop=startRoaming({window:{getBounds:()=>bounds,isDestroyed:()=>false,setPosition:()=>{moved=true;}},
+  const stop=startRoaming({window:{getBounds:()=>bounds,isDestroyed:()=>false},move:()=>{moved=true;},
     screen:{getDisplayMatching:()=>({id:1,workArea:area}),screenToDipPoint:toDip},
     snapshot:s=>{signal=s;return new Promise(resolve=>{release=resolve;});},
     onMotion:()=>assert.fail('late motion'),onStatus:()=>assert.fail('late status')});

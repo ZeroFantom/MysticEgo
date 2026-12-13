@@ -20,8 +20,7 @@ type Reply={ok:boolean;status:number;data:Uint8Array};
 declare global {
  interface Window{mysticDesktop?:{
   context:()=>Promise<{api:string;scope:Service;canRoam:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
-  onRoamingProbe:(handler:(point:{id:number;u:number;v:number})=>void)=>()=>void;
-  roamingHit:(id:number,hit:boolean)=>void;roamingDrag:(enabled:boolean,probeId?:number)=>Promise<boolean>;
+  roamingDrag:(enabled:boolean,u?:number,v?:number)=>Promise<boolean>;
   roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'walk'|'perch')=>void)=>()=>void;
   handoffReady:()=>Promise<boolean>;
   login:(login:string,password:string)=>Promise<string>;
@@ -47,7 +46,7 @@ function Overlay(){
  const [login,setLogin]=useState(''),[password,setPassword]=useState(''),[token,setToken]=useState(''),[guest,setGuest]=useState('');
  const localVrm=useLocalSessionVrm(scope==='audit'&&token&&!guest?JSON.stringify([api,token]):null);
  const [canRoam,setCanRoam]=useState(false),[roaming,setRoaming]=useState(false);
- const onLocalHitTester=useRoamingDrag(roaming,service);
+ useRoamingDrag(roaming,service);
  const [readyUrl,setReadyUrl]=useState<string>();
  const [model,setModel]=useState<{url?:string;mime:string}>({mime:'.vrm'});
  const [animations,setAnimations]=useState<Partial<Record<AvatarMotion,ClipAsset>>>({});
@@ -196,7 +195,7 @@ function Overlay(){
    <button title="Стоп" onClick={stop}>■</button>
    <button title="Закрыть" onClick={()=>void service?.close()}>×</button>
   </div>}
-  <AvatarStage onLocalHitTester={onLocalHitTester} url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??(motion==='talk'&&!voice.speaking?appearance?.idleMotion??'idle':motion)} mood={answer?inferVisualMood(answer):handoffMood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady} speech={voice.speech} viseme={voice.viseme}
+  <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??(motion==='talk'&&!voice.speaking?appearance?.idleMotion??'idle':motion)} mood={answer?inferVisualMood(answer):handoffMood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady} speech={voice.speech} viseme={voice.viseme}
    beat={music.beat} gaze={face.motion} animations={animations} appearance={appearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
   {!roaming&&settings&&<section className="settings">
    {localVrm.controls}

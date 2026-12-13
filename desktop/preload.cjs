@@ -1,13 +1,7 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
  roaming:value=>ipcRenderer.invoke('avatar:roaming',value===true),
- onRoamingProbe:handler=>{
-  const listen=(_event,point)=>handler(point);
-  ipcRenderer.on('avatar:roaming-probe',listen);
-  return ()=>ipcRenderer.removeListener('avatar:roaming-probe',listen);
- },
- roamingHit:(id,hit)=>ipcRenderer.send('avatar:roaming-hit',id,hit===true),
- roamingDrag:(value,sampleId)=>ipcRenderer.invoke('avatar:roaming-drag',value===true,sampleId),
+ roamingDrag:(value,u,v)=>ipcRenderer.invoke('avatar:roaming-drag',value===true,u,v),
  onRoamingMotion:handler=>{
   const listen=(_event,motion)=>handler(motion);
   ipcRenderer.on('avatar:roaming-motion',listen);
