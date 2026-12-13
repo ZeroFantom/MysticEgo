@@ -52,6 +52,10 @@ internal static class AgentPlatformInventorySmoke
             if (registry.Observation(agent.Id)?.Inventory!=null) throw new Exception("Disabled Agent retained inventory");
             Console.WriteLine("PASS: Agent platform inventory and topology access");
         }
-        finally { root.Delete(true); }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            root.Delete(true);
+        }
     }
 }
