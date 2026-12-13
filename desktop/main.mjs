@@ -1,5 +1,6 @@
 import {app,BrowserWindow,dialog,ipcMain,Menu,screen,shell,Tray} from 'electron';
-import {execFile} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
+import {endianness} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
 import {createRoamingPointer} from './roaming-pointer.mjs';
@@ -37,7 +38,14 @@ function create(){
 const canRoam = supportsRoaming(process.platform, process.env);
 const bundledPage = pathToFileURL(path.join(home,'dist','index.html')).href;
 let tray, cancelRoaming, savedBounds, ownerTimer, ownerExpires = 0, askingToRoam = false;
-let pointer, pointerTimer;
+let pointer, pointerTimer, previousFigureHint;
+function figureFocusHint(mode) {
+ // Only the main-process BrowserWindow handle is accepted. No renderer or IPC supplies the XID.
+ const handle=window.getNativeWindowHandle();
+ const xid=endianness()==='LE'?handle.readUInt32LE():handle.readUInt32BE();
+ return execFileSync('/usr/bin/python3',['-I',path.join(home,'native','figure_focus.py'),String(xid),mode],
+   {timeout:1500,maxBuffer:1024,encoding:'utf8'}).trim();
+}
 function fromCompanion(event) {
  return canRoam && event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === bundledPage;
 }
@@ -55,9 +63,13 @@ function stopRoaming() {
  tray?.destroy(); tray = null;
  if (!window.isDestroyed()) {
   window.setIgnoreMouseEvents(false); window.setFocusable(true);
+  if(previousFigureHint!==undefined){
+   try{figureFocusHint(previousFigureHint)}catch{console.error('Не удалось восстановить подсказку фокуса X11.')}
+  }
   window.setBounds(savedBounds); window.webContents.send('avatar:roaming-motion','off');
   window.show();
  }
+ previousFigureHint=undefined;
  savedBounds = null;
 }
 ipcMain.handle('avatar:roaming', async (event, enabled) => {
@@ -82,6 +94,7 @@ ipcMain.handle('avatar:roaming', async (event, enabled) => {
   const area = screen.getDisplayMatching(savedBounds).workArea;
   window.setBounds({x:savedBounds.x, y:savedBounds.y, width:Math.min(180,area.width), height:Math.min(235,area.height)});
   window.setIgnoreMouseEvents(true); window.setFocusable(false); window.showInactive();
+  previousFigureHint=figureFocusHint('enter');
   pointer = createRoamingPointer({window,screen,probe:point=>window.webContents.send('avatar:roaming-probe',point)});
   pointerTimer = setInterval(()=>pointer?.tick(),25);
   let lastStatus;

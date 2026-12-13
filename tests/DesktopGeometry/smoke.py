@@ -29,6 +29,20 @@ def window_fixture():
     box.pack_start(hidden, False, False, 0)
     window.show_all()
     window.present()
+    # The guard accepts only this calling process's own X11 window.
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11
+    xid = str(GdkX11.X11Window.get_xid(window.get_window()))
+    guard = [sys.executable, "-I", str(reader.with_name("figure_focus.py"))]
+    def hints():
+        return subprocess.check_output(["xprop","-id",xid,"WM_HINTS"], env=dict(os.environ,LC_ALL="C"))
+    before = hints()
+    previous = subprocess.check_output([*guard,xid,"enter"], text=True).strip()
+    assert b"input focus: False" in hints()
+    subprocess.run([*guard,xid,previous], check=True)
+    assert hints() == before
+    root = str(GdkX11.X11Window.get_xid(window.get_screen().get_root_window()))
+    assert subprocess.run([*guard,root,"enter"]).returncode != 0
 
     def command(_stream, _condition):
         if sys.stdin.readline().strip() == "move":
