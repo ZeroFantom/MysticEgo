@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797158709
+      "last_seen": 1797158738
     }
   },
   "log": [
@@ -580,6 +580,14 @@
       "task": "plasma-vrm-input-e200951",
       "time": 1797158709,
       "ttl": 1200
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 57,
+      "op": "transition",
+      "status": "LOCAL_TESTING",
+      "task": "plasma-vrm-input-e200951",
+      "time": 1797158738
     }
   ],
   "schema": 1,
@@ -789,7 +797,7 @@
       "lease": {
         "expires": 1797159909,
         "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
+        "retry_state": "LOCAL_TEST_REQUIRED",
         "token": 57
       },
       "max_attempts": 3,
@@ -803,7 +811,7 @@
       ],
       "resume_state": null,
       "sha": "e20095170b1e8d878bddf0bb2b96457ab4b636b2",
-      "status": "ASSIGNED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
