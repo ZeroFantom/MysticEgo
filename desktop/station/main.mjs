@@ -166,6 +166,7 @@ async function userSession(input){
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
   duplicateSearch.cancel();
+  if(embeddedRole==='personal-assistant')closePanel();
   accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
   if(!isAgent)await topology().catch(()=>{});
@@ -216,10 +217,10 @@ function closePanel(){
   window.contentView.removeChildView(old);
   old.webContents.close();
 }
-async function openPanel(url,role=''){
+async function openPanel(url,role='',partition){
   const target=new URL(url);
   closePanel();
-  const view=new WebContentsView({webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  const view=new WebContentsView({webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,partition}});
   embedded=view;
   embeddedRole=role;
   window.contentView.addChildView(view);
@@ -578,6 +579,16 @@ async function open(){
     return openPanel(node.url,node.kind);
   });
   handle('home',activateHome);
+  handle('personal-assistant',async()=>{
+    if(isAgent)throw Error('Личный ассистент доступен в AuditDesktop.');
+    const generation=accountGeneration;
+    const session=await authorized();
+    if(generation!==accountGeneration||session!==actor)throw Error('Учётная запись изменилась.');
+    const origin=address(session.central);
+    if(new URL(origin).protocol!=='https:')throw Error('Для общего ассистента нужен HTTPS-адрес Orchestra.');
+    // The portal authenticates its own web session in an in-memory partition per native login.
+    return openPanel(origin+'/audit-portal/assistant','personal-assistant','audit-assistant-'+generation);
+  });
   handle('audit-stop',async()=>{
     await authorized();
     if(embeddedRole==='audit')closePanel();

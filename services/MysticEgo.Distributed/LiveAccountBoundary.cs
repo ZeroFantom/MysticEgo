@@ -10,7 +10,11 @@ namespace MysticEgo.Distributed;
 // Marks account-only endpoints which must not fall through to legacy/device/service credentials
 // when the existing live-session pilot is enabled. No permission is granted by this marker.
 [AttributeUsage(AttributeTargets.Class|AttributeTargets.Method)]
-public sealed class RequireCurrentAccountAttribute:Attribute { }
+public class RequireCurrentAccountAttribute:Attribute { }
+
+// Shared personal history always checks Auth at Orchestra, even outside the broader live-session pilot.
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class PersonalConversationAttribute:RequireCurrentAccountAttribute { }
 
 public static class LiveAccountBoundary
 {
@@ -34,16 +38,22 @@ public static class LiveAccountBoundary
             !user.HasClaim("token_use","device")?Decision.Validate:Decision.Skip;
     }
 
-    public static void UseLiveAccountBoundary(this WebApplication app,Uri endpoint)
+    public static void UseLiveAccountBoundary(this WebApplication app,Uri? endpoint,bool personalConversationOnly=false)
     {
         app.Use(async (context,next)=>
         {
             var metadata=context.GetEndpoint()?.Metadata;
+            if(personalConversationOnly && metadata?.GetMetadata<PersonalConversationAttribute>() is null)
+            {
+                await next(context);
+                return;
+            }
             var decision=Decide(context.User,metadata?.GetMetadata<RequireCurrentAccountAttribute>()!=null,
                 metadata?.GetMetadata<IAllowAnonymous>()!=null);
             if(decision==Decision.Skip){await next(context);return;}
             var result=LiveSessionResult.Rejected;
-            if(decision==Decision.Validate)
+            if(decision==Decision.Validate && endpoint is null) result=LiveSessionResult.Unavailable;
+            if(decision==Decision.Validate && endpoint is not null)
             {
                 using var client=context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("mysticego-live-session");
                 var authorization=context.Request.Headers.Authorization;

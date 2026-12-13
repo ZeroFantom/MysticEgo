@@ -58,6 +58,7 @@ async function refresh(){
   $('device-card').hidden=!state.isAgent;
   $('register').hidden=state.isAgent;
   $('portal').hidden=state.isAgent;
+  $('personal-assistant').hidden=state.isAgent||!authorized;
   $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent;
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
@@ -171,6 +172,7 @@ $('team-apply').onclick=async()=>{
 };
 $('orchestra').onclick=()=>run(api.orchestra);
 $('global-panel').onchange=event=>{const id=event.currentTarget.value;event.currentTarget.value='';if(id)void run(()=>api.global(id))};
+$('personal-assistant').onclick=()=>run(()=>api['personal-assistant']());
 $('portal').onclick=()=>run(()=>api.portal($('central').value,$('portal-lan').checked));
 $('account-security').onclick=()=>run(()=>api['account-security']($('central').value));
 $('back').onclick=()=>run(api.back);

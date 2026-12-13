@@ -31,8 +31,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
   const visible=hasAvatar&&view.showOnSite;
   const media=useAvatarMedia(selection?.assetId??clubTheme?.modelId??'bundled',selection?.motions,
     clubTheme?club.value?.assets:library.value?.assets,clubTheme?'/avatars/theme/assets/':(library.value?.path??deviceAvatar)+'/asset/',undefined,visible&&!library.loading);
-  const history=useRemote(()=>api.request<Message[]>('/assistant/workbench/history'),[api]);
-  const [stored,setStored]=useState<Message[]|null>(null);
+  const history=useRemote(()=>api.request<Message[]>('/assistant/workbench/history'),[api,preferenceScope],portal?10000:0,true);
   const [text,setText]=useState(''),[pending,setPending]=useState(''),[clearing,setClearing]=useState(false);
   const [error,setError]=useState(''),[proposals,setProposals]=useState<Proposal[]>([]),[result,setResult]=useState('');
   useEffect(()=>{
@@ -59,7 +58,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
   const playback=useRef<{motion:AvatarMotion;seconds:number}>({motion:'idle',seconds:0});
   const list=useRef<HTMLDivElement>(null);
   const editor=useRef<HTMLTextAreaElement>(null);
-  const messages=stored??history.value??[];
+  const messages=history.value??[];
   useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[messages.length,pending]);
   const name=status?.character.name??'Эхо';
   const busy=Boolean(pending);
@@ -104,7 +103,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
     setText('');setPending(message);setError('');setResult('');setProposals([]);
     try {
       const reply=await api.request<Reply>('/assistant/workbench/chat',{method:'POST',body:JSON.stringify({text:message})});
-      setStored(previous=>[...(previous??history.value??[]).slice(-38),reply.sent,reply.received]);
+      history.reload();
       setProposals(reply.proposals??[]);setExpression(reply.received.text);
       if(view.animateReplies||status?.character.voice)voice.say(reply.received.text,status?.character.voice===true);
     }catch(problem){setText(value=>value||message);setError(problem instanceof Error?problem.message:String(problem))}
@@ -112,7 +111,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
   }
   async function clear(){
     setError('');
-    try{await api.request('/assistant/workbench/history',{method:'DELETE'});setStored([]);setClearing(false);setProposals([]);setResult('');setExpression('');voice.stop()}
+    try{await api.request('/assistant/workbench/history',{method:'DELETE'});history.reload();setClearing(false);setProposals([]);setResult('');setExpression('');voice.stop()}
     catch(problem){setError(String(problem))}
   }
   async function confirm(proposal:Proposal){
