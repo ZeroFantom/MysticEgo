@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797156377
+      "last_seen": 1797156432
     }
   },
   "log": [
@@ -344,6 +344,17 @@
       "status": "LOCAL_TESTING",
       "task": "audit-owner-lm-0225ced",
       "time": 1797156377
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "lease": 33,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670270351",
+      "status": "BLOCKED",
+      "summary": "AuditDesktop открылся и LM Studio сгенерировал ответ отдельно. Для проверки обоих режимов в Audit нужна выделенная тестовая учётная запись.",
+      "task": "audit-owner-lm-0225ced",
+      "time": 1797156432
     }
   ],
   "schema": 1,
@@ -358,12 +369,7 @@
       "context": "Проверить AuditDesktop и генерацию локального/облачного LM на физическом ПК, выбор и отказ облачного адаптера; результаты каждого этапа в #326. Полный профиль: https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670231689",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797157250,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 33
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -373,9 +379,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "LOCAL_TESTING",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
