@@ -40,14 +40,18 @@ jobs:
           printf '%s\n' 'Temporary synthetic test accounts only. For this isolated lab use a fictional name and no real personal information.' > "$app/orchestra/wwwroot/preview-terms.txt"
           printf '%s\n' 'Synthetic test logins and messages are stored in the disposable lab databases. The lab operator removes this data after testing.' > "$app/orchestra/wwwroot/preview-privacy.txt"
           echo "$SOURCE_SHA" > "$app/SOURCE_SHA"
-      - name: Test isolated package and fingerprint the download
+      - name: Prepare isolated mobile browser
+        run: |
+          npm --prefix frontend/visual install --ignore-scripts --no-audit --no-package-lock
+          npm --prefix frontend/visual exec -- playwright install --with-deps chromium
+      - name: Test isolated package, mobile recovery and fingerprint the download
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/artifact"
           tar -czf "$output/orchestra-auth-linux-x64.tar.gz" -C "$RUNNER_TEMP/preview" .
           mkdir "$RUNNER_TEMP/unpacked"
           tar -xzf "$output/orchestra-auth-linux-x64.tar.gz" -C "$RUNNER_TEMP/unpacked"
-          python3 ops/server-preview/smoke.py "$RUNNER_TEMP/unpacked"
+          python3 ops/server-preview/smoke.py "$RUNNER_TEMP/unpacked" --browser
           cp "$RUNNER_TEMP/unpacked/"{README.md,SOURCE_SHA} "$output/"
           cd "$output"
           sha256sum orchestra-auth-linux-x64.tar.gz > SHA256SUMS

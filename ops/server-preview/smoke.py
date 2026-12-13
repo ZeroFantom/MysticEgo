@@ -1,4 +1,5 @@
 """Exercise the assembled Linux package over loopback, with two disposable Audit accounts."""
+import contextlib
 import json
 import pathlib
 import secrets
@@ -9,12 +10,33 @@ import time
 import urllib.error
 import urllib.request
 
+DESKTOP, FIRST = "Проверка с компьютера", "Первое сообщение принято"
+MOBILE, SECOND = "Проверка с телефона", "Оба сообщения получены"
+MESSAGES = [DESKTOP, FIRST, MOBILE, SECOND]
+
+
+@contextlib.contextmanager
+def model_fixture():
+    # Bind first. If port 1234 is busy, do not send any test data to its occupant.
+    fixture = pathlib.Path(__file__).with_name("model-fixture.mjs")
+    with subprocess.Popen(["node", fixture], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+        child.stdin.write(json.dumps(MESSAGES) + "\n")
+        child.stdin.flush()
+        if child.stdout.readline().strip() != "ready":
+            raise RuntimeError("Could not start the isolated model fixture")
+        try:
+            yield
+        finally:
+            child.stdin.close()
+            child.wait(timeout=10)
+
+
 bundle = pathlib.Path(sys.argv[1]).resolve()
 base = "http://127.0.0.1:5500"
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def call(method, path, expected=200, body=None, token=None):
+def call(method, path, expected=200, body=None, token=None, retry=True):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"}
     if token:
@@ -25,6 +47,12 @@ def call(method, path, expected=200, body=None, token=None):
     except urllib.error.HTTPError as error:
         response = error
     with response:
+        if response.status == 429 and method == "GET" and retry:
+            delay = int(response.headers.get("Retry-After", "1"))
+            if 1 <= delay <= 5:
+                response.close()
+                time.sleep(delay)
+                return call(method, path, expected, body, token, retry=False)
         if response.status != expected:
             raise RuntimeError(f"{method} {path}: expected {expected}, got {response.status}")
         if "application/json" in response.headers.get("Content-Type", ""):
@@ -32,9 +60,9 @@ def call(method, path, expected=200, body=None, token=None):
         return response.read()
 
 
-with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp:
-    root = pathlib.Path(tmp)
-    with (root / "service.log").open("wb") as log:
+@contextlib.contextmanager
+def running(root):
+    with (root / "service.log").open("ab") as log:
         server = subprocess.Popen([bundle / "run.sh", "https://preview.invalid", root / "data"],
                                   stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -50,23 +78,70 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp:
                     time.sleep(.3)
             else:
                 raise RuntimeError("Packaged services failed their readiness check")
-            assert b"<html" in call("GET", "/audit-portal/assistant").lower()
-            assert b"synthetic" in call("GET", "/preview-privacy.txt").lower()
-            credentials = []
-            for _ in range(2):
-                account = {"login": "test-" + secrets.token_hex(5), "password": secrets.token_urlsafe(32) + "Aa1!"}
-                call("POST", "/api/auth/audit/register", 201, account | {
-                    "nickname": "Preview fixture", "termsVersion": docs["terms"]["version"],
-                    "privacyVersion": docs["privacy"]["version"], "licenseVersion": docs["license"]["version"],
-                    "permissionPolicyVersion": docs["permissionPolicyVersion"], "enabledScopes": []})
-                credentials.append(call("POST", "/api/auth/login", body=account))
-            path = "/api/v1/assistant/workbench/history"
-            for account in credentials:
-                assert call("GET", path, token=account["accessToken"]) == []
-            call("POST", "/api/auth/logout", body={"refreshToken": credentials[0]["refreshToken"]})
-            call("GET", path, 401, token=credentials[0]["accessToken"])
-            assert call("GET", path, token=credentials[1]["accessToken"]) == []
-            print("Packaged Auth, Orchestra, Audit Portal, separate logins and revocation passed.")
+            yield live["node"], docs
         finally:
             server.terminate()
             server.wait(timeout=30)
+
+
+browser = "--browser" in sys.argv[2:]
+with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
+    model_fixture() if browser else contextlib.nullcontext()
+):
+    root = pathlib.Path(tmp)
+    history = "/api/v1/assistant/workbench/history"
+    persona = "/api/v1/assistant/persona"
+    with running(root) as (node_id, docs):
+        assert b"<html" in call("GET", "/audit-portal/assistant").lower()
+        assert b"synthetic" in call("GET", "/preview-privacy.txt").lower()
+        accounts, credentials = [], []
+        for _ in range(2):
+            account = {"login": "test-" + secrets.token_hex(5), "password": secrets.token_urlsafe(32) + "Aa1!"}
+            call("POST", "/api/auth/audit/register", 201, account | {
+                "nickname": "Preview fixture", "termsVersion": docs["terms"]["version"],
+                "privacyVersion": docs["privacy"]["version"], "licenseVersion": docs["license"]["version"],
+                "permissionPolicyVersion": docs["permissionPolicyVersion"], "enabledScopes": []})
+            accounts.append(account)
+            credentials.append(call("POST", "/api/auth/login", body=account))
+
+        desktop, other = credentials
+        second = call("POST", "/api/auth/login", body=accounts[0])
+        for session in (desktop, second, other):
+            assert call("GET", history, token=session["accessToken"]) == []
+        # Persist an identifiable setting even when this host has no LM.
+        profile = call("GET", persona, token=desktop["accessToken"])
+        profile["name"] = "Preview-" + secrets.token_hex(4)
+        call("PUT", persona, body=profile, token=desktop["accessToken"])
+        assert call("GET", persona, token=second["accessToken"])["name"] == profile["name"]
+        assert call("GET", persona, token=other["accessToken"])["name"] != profile["name"]
+        transcript = []
+        if browser:
+            call("POST", "/api/v1/assistant/workbench/chat", body={"text": DESKTOP}, token=desktop["accessToken"])
+            transcript = call("GET", history, token=desktop["accessToken"])
+            assert [entry["text"] for entry in transcript] == [DESKTOP, FIRST]
+            assert call("GET", history, token=other["accessToken"]) == []
+        call("POST", "/api/auth/logout", body={"refreshToken": desktop["refreshToken"]})
+        call("GET", history, 401, token=desktop["accessToken"])
+        assert call("GET", history, token=second["accessToken"]) == transcript
+
+    with running(root) as (restored, _):
+        assert restored == node_id
+        call("GET", history, 401, token=desktop["accessToken"])
+        call("POST", "/api/auth/refresh", 401, {"refreshToken": desktop["refreshToken"]})
+        refreshed = call("POST", "/api/auth/refresh", body={"refreshToken": second["refreshToken"]})
+        assert refreshed["refreshToken"] != second["refreshToken"]
+        assert call("GET", persona, token=refreshed["accessToken"])["name"] == profile["name"]
+        assert call("GET", history, token=refreshed["accessToken"]) == transcript
+        assert call("GET", history, token=other["accessToken"]) == []
+        assert call("GET", persona, token=other["accessToken"])["name"] != profile["name"]
+        print("Packaged Auth, Orchestra, Audit Portal, account isolation, restart, refresh and revocation passed.", flush=True)
+        if browser:
+            subprocess.run(["node", pathlib.Path(__file__).resolve().parents[2] / "frontend/visual/audit-reconnect.mjs"],
+                           input=json.dumps(dict(account=accounts[0], messages=MESSAGES)), text=True, check=True, timeout=100)
+            synchronized = call("GET", history, token=refreshed["accessToken"])
+            assert synchronized[:2] == transcript
+            assert [item["text"] for item in synchronized] == MESSAGES
+            assert call("GET", history, token=other["accessToken"]) == []
+            call("DELETE", history, 204, token=refreshed["accessToken"])
+            assert call("GET", history, token=refreshed["accessToken"]) == []
+            print("Assistant history synchronized in both directions using a deterministic model fixture.")
