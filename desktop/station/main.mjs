@@ -627,9 +627,13 @@ async function open(){
   handle('companion',async role=>{
     const node=(role||embeddedRole)==='audit'?(personalProfile?current(personalProfile):null):current();
     if(!node||!['audit','agent'].includes(node.kind)||!await health(node))throw Error('Для аватара требуется Audit или Agent.');
-    if(node.kind==='audit')await authorized();
-    if(companion)return;
+    const generation=accountGeneration;
+    const auth=node.kind==='audit'?await authorized():null;
+    if(companion||closing||generation!==accountGeneration)return;
+    const personalOwner=!isAgent&&role==='audit'&&auth&&personalProfile?.endpoints.ownerLogin===auth.login&&
+      personalProfile.endpoints.orchestraUrl===auth.central;
     companion=launch(process.execPath,[path.join(root,'desktop')],root,log,{
+      MYSTICEGO_PERSONAL_COMPANION:personalOwner?'1':'0', MYSTICEGO_COMPANION_OWNER:personalOwner?auth.login:'',
       MYSTICEGO_DOTNET:dotnet,MYSTICEGO_DESKTOP_API_URL:node.url,MYSTICEGO_DESKTOP_AUTH_URL:node.url,MYSTICEGO_DESKTOP_SCOPE:node.kind
     });
     companion.done.catch(error=>log(error.message)).finally(()=>{companion=null});

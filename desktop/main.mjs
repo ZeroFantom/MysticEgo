@@ -1,7 +1,8 @@
-import {app,BrowserWindow,ipcMain,screen,shell} from 'electron';
+import {app,BrowserWindow,dialog,ipcMain,Menu,screen,shell,Tray} from 'electron';
 import {execFile} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
+import {readGeometry, startRoaming, supportsRoaming} from './desktop-roaming.mjs';
 const home=path.dirname(fileURLToPath(import.meta.url));
 let window,walkTimer;
 let handoff = null, handoffShown = false;
@@ -25,22 +26,75 @@ function create(){
   webPreferences:{preload:path.join(home,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
  window.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:false});
  window.webContents.setWindowOpenHandler(({url})=>{if(isLocal(url))shell.openExternal(url);return {action:'deny'}});
- window.webContents.on('will-navigate',(event,url)=>{if(process.env.MYSTICEGO_AVATAR_HANDOFF==='1'||(!url.startsWith('file:')&&!isLocal(url)))event.preventDefault()});
+ window.webContents.on('will-navigate',(event,url)=>{if(canRoam||process.env.MYSTICEGO_AVATAR_HANDOFF==='1'||(!url.startsWith('file:')&&!isLocal(url)))event.preventDefault()});
  const url=process.env.MYSTICEGO_AVATAR_HANDOFF==='1'?'':process.env.MYSTICEGO_DESKTOP_DEV_URL;
  if(url&&isLocal(url))window.loadURL(url);else window.loadFile(path.join(home,'dist','index.html'));
+ window.once('closed',stopRoaming);
+ window.webContents.on('render-process-gone',()=>window.close());
  window.once('ready-to-show',()=>{if(!handoffShown){dockTaskbar();if(process.env.MYSTICEGO_AVATAR_HANDOFF!=='1')window.show()}});
 }
+const canRoam = supportsRoaming(process.platform, process.env);
+const bundledPage = pathToFileURL(path.join(home,'dist','index.html')).href;
+let tray, cancelRoaming, savedBounds, ownerTimer, ownerExpires = 0, askingToRoam = false;
+function stopRoaming() {
+ clearTimeout(ownerTimer);
+ if (!savedBounds) return;
+ cancelRoaming?.(); cancelRoaming = null;
+ tray?.destroy(); tray = null;
+ if (!window.isDestroyed()) {
+  window.setIgnoreMouseEvents(false); window.setFocusable(true);
+  window.setBounds(savedBounds); window.webContents.send('avatar:roaming-motion','off');
+  window.show();
+ }
+ savedBounds = null;
+}
+ipcMain.handle('avatar:roaming', async (event, enabled) => {
+ if (!canRoam || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== bundledPage) return false;
+ if (enabled !== true) { ownerExpires = 0; stopRoaming(); return false; }
+ if (!(ownerExpires > Date.now())) throw Error('Войдите в Companion с действующей учётной записью владельца AuditDesktop.');
+ if (cancelRoaming || askingToRoam) return Boolean(cancelRoaming);
+ askingToRoam = true;
+ try {
+  const {response} = await dialog.showMessageBox(window, {type:'question', title:'Прогулка по рабочему столу',
+   message:'Разрешить аватару подходить к элементам активного окна?',
+   detail:'На время прогулки Companion читает координаты доступных элементов через AT-SPI на этом ПК. Остановить прогулку или закрыть аватар можно из системного лотка.',
+   buttons:['Отмена','Начать прогулку'], defaultId:0, cancelId:0});
+  if (response !== 1 || window.isDestroyed() || !(ownerExpires > Date.now())) return false;
+  stopWalk(); savedBounds = window.getBounds();
+  tray = new Tray(path.join(home,'station','audit-icon.png'));
+  tray.setContextMenu(Menu.buildFromTemplate([
+   {label:'Остановить прогулку', click:stopRoaming},
+   {label:'Закрыть аватар', click:() => window.close()}
+  ]));
+  tray.setToolTip('MysticEgo · Прогулка');
+  const area = screen.getDisplayMatching(savedBounds).workArea;
+  window.setBounds({x:savedBounds.x, y:savedBounds.y, width:Math.min(180,area.width), height:Math.min(235,area.height)});
+  window.setIgnoreMouseEvents(true); window.setFocusable(false); window.showInactive();
+  let lastStatus;
+  cancelRoaming = startRoaming({window, screen, snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal),
+   onMotion:motion => window.webContents.send('avatar:roaming-motion',motion),
+   onStatus:status => { if (status !== lastStatus) { lastStatus = status; tray?.setToolTip('MysticEgo · ' + status); } }});
+  ownerTimer = setTimeout(stopRoaming, Math.min(ownerExpires - Date.now(), 2147483647));
+  return true;
+ } catch (error) {
+  stopRoaming(); throw error;
+ } finally { askingToRoam = false; }
+});
 function stopWalk(){if(walkTimer){clearInterval(walkTimer);walkTimer=null}}
 function dockTaskbar(){stopWalk();const display=screen.getDisplayMatching(window.getBounds());const w=window.getBounds().width,h=window.getBounds().height;window.setPosition(display.workArea.x+display.workArea.width-w-10,display.workArea.y+display.workArea.height-h)}
 const geoBinary=process.env.MYSTICEGO_GEOMETRY_PATH||path.join(home,'native','published','MysticEgo.DesktopGeometry'+(process.platform==='win32'?'.exe':''));
 function geometry(){return new Promise((resolve,reject)=>{execFile(process.env.MYSTICEGO_DOTNET||geoBinary,process.env.MYSTICEGO_DOTNET?[path.join(home,'..','runtime','app','bin','MysticEgo.DesktopGeometry.dll'),'--json']:['--json'],{timeout:3500,maxBuffer:262144},(error,stdout)=>{if(error)return reject(error);try{resolve(JSON.parse(stdout))}catch(e){reject(e)}})})}
-ipcMain.handle('avatar:login',async(_event,login,password)=>{
+ipcMain.handle('avatar:login',async(event,login,password)=>{
+ if(event.sender!==window.webContents || event.senderFrame!==window.webContents.mainFrame)throw Error('Недопустимый источник');
+ ownerExpires=0;stopRoaming();
  if(typeof login!=='string'||typeof password!=='string'||login.length>160||password.length>256)throw new Error('Некорректные данные входа');
  const auth=process.env.MYSTICEGO_DESKTOP_AUTH_URL||'http://127.0.0.1:5400';
  if(!isLocal(auth))throw new Error('Требуется локальный API');
  const response=await fetch(auth.replace(/\/$/,'')+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login,password}),redirect:'error',signal:AbortSignal.timeout(10000)});
  if(!response.ok)throw new Error('Ошибка входа: '+response.status);
- return (await response.json()).accessToken;
+ const result=await response.json();
+ if(canRoam&&event.senderFrame?.url===bundledPage&&result.user?.login&&result.user.login===process.env.MYSTICEGO_COMPANION_OWNER)ownerExpires=Date.parse(result.expiresAt);
+ return result.accessToken;
 });
 ipcMain.handle('avatar:request',async(event,params)=>{
  if(event.sender!==window.webContents)throw new Error('Недопустимый источник');
@@ -63,6 +117,7 @@ ipcMain.handle('avatar:request',async(event,params)=>{
 });
 ipcMain.handle('avatar:walk',(event,enabled)=>{
  if(event.sender!==window.webContents)throw new Error('Недопустимый источник');
+ if(cancelRoaming)return false;
  stopWalk();if(enabled!==true)return true;
  let direction=-1;
  walkTimer=setInterval(()=>{
@@ -85,7 +140,7 @@ ipcMain.handle('avatar:approved-link',(event,raw)=>{
 ipcMain.handle('avatar:context',async event=>{
  if(event.sender!==window.webContents)throw Error('Недопустимый источник');
  if(!handoffShown)handoff=await handoffInput;
- return {api:configuredApi,scope:process.env.MYSTICEGO_DESKTOP_SCOPE||'audit',handoff};
+ return {api:configuredApi,canRoam,scope:process.env.MYSTICEGO_DESKTOP_SCOPE||'audit',handoff};
 });
 ipcMain.handle('avatar:handoff-ready',event=>{
  if(event.sender!==window.webContents||!handoff||handoffShown) return false;
@@ -101,10 +156,11 @@ ipcMain.handle('avatar:dock-taskbar',()=>{dockTaskbar();return true});
 ipcMain.handle('avatar:windows',async()=>{try{return await geometry()}catch{return []}});
 ipcMain.handle('avatar:anchor',async(_event,title)=>{
  stopWalk();
+ if(cancelRoaming)return false;
  if(typeof title!=='string'||title.length>160)throw new Error('Bad title');
  const windows=await geometry().catch(()=>[]);
  const match=windows.find(x=>x.title===title&&x.width>100&&x.height>100);
- if(!match)return false;
+ if(cancelRoaming||!match)return false;
  const display=screen.getDisplayMatching({x:match.x,y:match.y,width:match.width,height:match.height});
  const bounds=display.workArea;const w=window.getBounds().width,h=window.getBounds().height;
  window.setPosition(Math.max(bounds.x,Math.min(bounds.x+bounds.width-w,match.x+match.width-w)),Math.max(bounds.y,Math.min(bounds.y+bounds.height-h,match.y-h+52)));

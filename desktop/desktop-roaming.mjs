@@ -1,0 +1,94 @@
+import {execFile} from 'node:child_process';
+
+export function supportsRoaming(platform, env) {
+  return platform === 'linux' && env.XDG_SESSION_TYPE === 'x11' && /^(unix\/)?(:\d+)(\.\d+)?$/.test(env.DISPLAY ?? '') &&
+    (env.XDG_CURRENT_DESKTOP ?? '').toUpperCase().split(':').includes('KDE') &&
+    env.MYSTICEGO_PERSONAL_COMPANION === '1' && env.MYSTICEGO_DESKTOP_SCOPE === 'audit' &&
+    env.MYSTICEGO_AVATAR_HANDOFF !== '1' && !env.MYSTICEGO_DESKTOP_DEV_URL;
+}
+
+const clamp = (value, low, high) => Math.min(Math.max(low, high), Math.max(low, value));
+const roles = new Set(['button', 'tab', 'menu', 'toolbar']);
+
+export function chooseDestination(snapshot, work, bounds, toDip, index) {
+  const right = work.x + work.width - bounds.width;
+  const floor = work.y + work.height - bounds.height;
+  const options = [];
+  // Remain on the current display. Both native rectangles and Electron points have absolute origins.
+  for (const element of (snapshot?.status === 'ok' || snapshot?.status === 'partial' ? snapshot.elements ?? [] : [])) {
+    if (!roles.has(element?.role) || ![element.x, element.y, element.width, element.height].every(Number.isSafeInteger) ||
+        element.width <= 0 || element.height <= 0) continue;
+    const center = toDip({x:element.x + Math.floor(element.width / 2), y:element.y});
+    if (center.x < work.x || center.x >= work.x + work.width || center.y < work.y || center.y >= work.y + work.height) continue;
+    const bottom = toDip({x:element.x, y:element.y + element.height}).y;
+    const beside = center.y - bounds.height >= work.y ? center.y - bounds.height : bottom;
+    options.push({x:clamp(center.x - Math.floor(bounds.width / 2), work.x, right),
+      y:clamp(beside, work.y, floor), element:true});
+  }
+  if (options.length) return options[index % options.length];
+  return {
+    x:bounds.x - work.x < (right - work.x) / 2 ? Math.max(work.x, right) : work.x,
+    y:Math.max(work.y, floor), element:false
+  };
+}
+
+export function stepTowards(bounds, target) {
+  const dx = target.x - bounds.x, dy = target.y - bounds.y;
+  const length = Math.hypot(dx, dy);
+  const step = length > 8 ? 8 / length : 1;
+  return {x:Math.round(bounds.x + dx * step), y:Math.round(bounds.y + dy * step)};
+}
+
+export function readGeometry(script, signal) {
+  return new Promise(resolve => {
+    execFile('/usr/bin/python3', ['-I', script, '--snapshot'], {signal, timeout:2700, maxBuffer:65536}, (error, stdout) => {
+      if (error) return resolve(null);
+      try { resolve(JSON.parse(stdout)); } catch { resolve(null); }
+    });
+  });
+}
+
+// Only the main process receives the snapshot. The renderer receives animation names.
+export function startRoaming({window, screen, snapshot, onMotion, onStatus}) {
+  const controller = new AbortController();
+  let target, lastDisplay, index = 0, lastMotion = '', nextRead = 0, perchUntil = 0, busy = false;
+  function animate(motion) {
+    if (motion !== lastMotion) { lastMotion = motion; onMotion(motion); }
+  }
+  async function tick() {
+    if (busy || controller.signal.aborted || window.isDestroyed()) return;
+    busy = true;
+    try {
+      const now = Date.now();
+      const bounds = window.getBounds();
+      const display = screen.getDisplayMatching(bounds);
+      const work = display.workArea;
+      const workKey = [display.id, work.x, work.y, work.width, work.height].join(',');
+      if (workKey !== lastDisplay) { target = null; lastDisplay = workKey; }
+      if (!target || now >= nextRead) {
+        const data = await snapshot(controller.signal);
+        if (controller.signal.aborted || window.isDestroyed()) return;
+        const selected = chooseDestination(data, work, bounds, point => screen.screenToDipPoint(point), index);
+        onStatus(selected.element ? 'Доступны элементы окна' : 'Прогулка без доступных элементов');
+        if (!target || selected.element || target.element) target = selected;
+        nextRead = Date.now() + 2400;
+      }
+      if (bounds.x === target.x && bounds.y === target.y) {
+        if (target.element && !perchUntil) perchUntil = now + 1800;
+        if (now >= perchUntil) { index++; target = null; perchUntil = 0; }
+        animate('perch');
+      } else {
+        perchUntil = 0;
+        const p = stepTowards(bounds, target);
+        window.setPosition(p.x, p.y, false);
+        animate('walk');
+      }
+    } catch {
+      onStatus('Геометрия окна недоступна');
+      nextRead = Date.now() + 2400;
+    } finally { busy = false; }
+  }
+  const timer = setInterval(tick, 50);
+  void tick();
+  return () => { clearInterval(timer); controller.abort(); };
+}
