@@ -8,6 +8,7 @@ npm --prefix frontend run build
 npm --prefix frontend/visual install --ignore-scripts --no-package-lock
 npm --prefix frontend/visual exec -- playwright install --with-deps chromium
 npm --prefix frontend/visual test
+node frontend/visual/avatar-hit-test.mjs
 ```
 
 Playwright закреплён отдельной зависимостью и не меняет lock-файл основного фронтенда. Тесты запускают временные локальные серверы для пяти ролей, подменяют конфигурацию адресами loopback и отвечают на запросы API синтетическими данными. Внешние ресурсы блокируются.

@@ -7,14 +7,17 @@ import type {FaceMotion} from './faceTracking';
 import {avatarClip,type ClipAsset} from './AvatarClips';
 import type {AvatarAppearance} from './PersonalAvatar';
 import {avatarResourceUrl} from './avatarResourceUrl';
+import {localAvatarPicker,type AvatarHitSurface,type LocalAvatarHitTest} from './localAvatarHitTest';
+export type {LocalAvatarHitTest} from './localAvatarHitTest';
 
 export type AvatarMood='neutral'|'happy'|'sad'|'angry'|'surprised';
 export type AvatarMotion='idle'|'wave'|'nod'|'dance'|'talk'|'sit'|'walk'|'lean'|'perch'|'bump'|'listen';
 export type Viseme='aa'|'ih'|'ou'|'ee'|'oh';
-export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,viseme='aa',beat=0,gaze,animations,intensity=1,appearance,play=0,initialPhase=0,onPlayback,onReady}: 
+export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,viseme='aa',beat=0,gaze,animations,intensity=1,appearance,play=0,initialPhase=0,onPlayback,onReady,onLocalHitTester}:
   {url?:string;mime?:string;motion?:AvatarMotion;mood?:AvatarMood;speech?:number;viseme?:Viseme;beat?:number;gaze?:FaceMotion;
-    animations?:Partial<Record<AvatarMotion,ClipAsset>>;intensity?:number;appearance?:AvatarAppearance;play?:number;initialPhase?:number;onPlayback?:(motion:AvatarMotion,seconds:number)=>void;onReady?:()=>void}){
+    animations?:Partial<Record<AvatarMotion,ClipAsset>>;intensity?:number;appearance?:AvatarAppearance;play?:number;initialPhase?:number;onPlayback?:(motion:AvatarMotion,seconds:number)=>void;onReady?:()=>void;onLocalHitTester?:(test:LocalAvatarHitTest|null)=>void}){
  const mount=useRef<HTMLDivElement>(null);
+ const hitSurface=useRef<AvatarHitSurface|null>(null);
  const [notice,setNotice]=useState('');
  const [phase,setPhase]=useState('waiting');
  const [imported,setImported]=useState(false);
@@ -63,6 +66,7 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
   const loaded=(object:THREE.Object3D)=>{
    if(dead){VRMUtils.deepDispose(object);return}
    subject=object;pivot.add(object);fit(object);setPhase('ready');
+   if(vrm)hitSurface.current={model:object,scene,camera,renderer};
   };
   const manager=new THREE.LoadingManager();
   manager.setURLModifier(requested=>avatarResourceUrl(url,requested));
@@ -164,8 +168,15 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    if(subject){s.onPlayback?.(s.motion,t);if(!readyReported){readyReported=true;s.onReady?.()}}
    frame=requestAnimationFrame(tick);
   };tick();
-  return ()=>{dead=true;cancelAnimationFrame(frame);ro.disconnect();mixer?.stopAllAction();VRMUtils.deepDispose(pivot);renderer.dispose();renderer.domElement.remove();};
+  return ()=>{dead=true;hitSurface.current=null;cancelAnimationFrame(frame);ro.disconnect();mixer?.stopAllAction();VRMUtils.deepDispose(pivot);renderer.dispose();renderer.domElement.remove();};
  },[url,mime,animations]);
+ useEffect(()=>{
+  const surface=hitSurface.current;
+  if(!onLocalHitTester||phase!=='ready'||!surface)return;
+  const picker=localAvatarPicker(surface);
+  onLocalHitTester((x,y)=>surface===hitSurface.current&&picker.test(x,y));
+  return ()=>{picker.dispose();onLocalHitTester(null)};
+ },[onLocalHitTester,phase,url,mime,animations]);
  return <div className="mystic-avatar-stage" data-phase={phase} data-motion-source={imported?'import':'built-in'} aria-label="Трёхмерный ассистент">
    <div ref={mount} className="avatar-canvas-host"/>
    {(notice||phase!=='ready')&&<span className="avatar-stage-notice" role="status">{notice||(phase==='loading'?'Загружаем 3D-модель…':'Готовим сцену…')}</span>}
