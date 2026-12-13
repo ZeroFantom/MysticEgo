@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797156471
+      "last_seen": 1797156516
     }
   },
   "log": [
@@ -370,6 +370,17 @@
       "status": "LOCAL_TESTING",
       "task": "audit-vtube-render-0225ced",
       "time": 1797156471
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "lease": 36,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670289715",
+      "status": "BLOCKED",
+      "summary": "VRM владельца: рендер, движение, синтетический липсинк и повторное открытие прошли в отдельном локальном окне. Интеграция с Audit и Studio не подтверждена.",
+      "task": "audit-vtube-render-0225ced",
+      "time": 1797156516
     }
   ],
   "schema": 1,
@@ -410,12 +421,7 @@
       "context": "Проверить имеющуюся VTube-модель на реальном ПК (определить Live2D/VTube Studio или VRM), фактический рендер, движение, липсинк, повторное открытие и связь с Audit. Результаты в #326. Полный профиль: https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670231689",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797157339,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 36
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -425,9 +431,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "LOCAL_TESTING",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
