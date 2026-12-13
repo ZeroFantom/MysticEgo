@@ -1,8 +1,9 @@
 // X11 does not forward pointer moves through an input-transparent window. Probe only
 // the local viewport and let its renderer decide whether the current pixel hits the model.
 let sequence = 0;
+const probeTimeoutMs = 5000;
 export function createRoamingPointer({window, screen, probe, now = Date.now}) {
-  let ignoring = true, dragOffset = null, pending = null, lastHit = null, lastResolved = null;
+  let ignoring = true, inside = false, dragOffset = null, pending = null, lastHit = null, lastResolved = null;
   const setIgnoring = value => {
     if (value !== ignoring && !window.isDestroyed()) window.setIgnoreMouseEvents(value);
     ignoring = value;
@@ -16,6 +17,7 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
   }
   const near = (a, b) => a && b && Math.abs(a.x-b.x) <= 3 && Math.abs(a.y-b.y) <= 3;
   function reset() {
+    inside = false;
     pending = lastHit = lastResolved = dragOffset = null;
     setIgnoring(true);
   }
@@ -32,12 +34,20 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
       return;
     }
     const point = viewportPoint();
-    if (!point) { reset(); return; }
+    inside = Boolean(point);
+    if (!inside) {
+      lastHit = lastResolved = null;
+      setIgnoring(true);
+      return;
+    }
     if (!near(lastHit, point) || now() - lastHit.time > 1200) {
       lastHit = null;
       setIgnoring(true);
     }
-    if (pending && near(pending, point) && now()-pending.time < 1200) return;
+    // GPU picking can be slower than the cursor timer, especially on software GL.
+    // Never queue additional GPU reads while the renderer is still classifying one.
+    if (pending && now()-pending.time < probeTimeoutMs) return;
+    if (near(lastResolved,point) && now()-lastResolved.time < 80) return;
     pending = {...point, id:++sequence, time:now()};
     probe({id:pending.id, u:point.u, v:point.v});
   }
@@ -45,12 +55,12 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
     if (!pending || pending.id !== id || dragOffset || window.isDestroyed()) return;
     const sample = pending;
     pending = null;
-    if (now()-sample.time >= 1200 || !near(sample, viewportPoint())) {
+    if (now()-sample.time >= probeTimeoutMs || !near(sample, viewportPoint())) {
       lastHit = lastResolved = null;
       setIgnoring(true);
       return;
     }
-    lastResolved = sample;
+    lastResolved = {...sample, time:now()};
     if (body !== true) {
       lastHit = null;
       setIgnoring(true);
@@ -68,5 +78,5 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
     return true;
   }
   return {tick, hit, drag, reset, paused:() => Boolean(dragOffset || lastHit ||
-    (pending && !near(lastResolved, pending) && now()-pending.time < 1200))};
+    (inside && pending && !near(lastResolved, pending) && now()-pending.time < probeTimeoutMs))};
 }

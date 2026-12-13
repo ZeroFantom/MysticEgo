@@ -42,12 +42,13 @@ test('transparent pixels, expired replies, and hits from a different cursor posi
   pointer.tick();
   pointer.hit(probes.at(-1).id,false);
   assert.equal(pointer.drag(true),false);
+  advance(100);
   pointer.tick();
   cursor.x += 30;
   pointer.hit(probes.at(-1).id,true);
   assert.equal(pointer.drag(true),false);
   pointer.tick();
-  advance(1201);
+  advance(5001);
   pointer.hit(probes.at(-1).id,true);
   assert.equal(pointer.drag(true),false);
   assert.deepEqual(ignored,[]);
@@ -68,9 +69,10 @@ test('a slow renderer can classify a stationary cursor before patrol moves the m
   assert.equal(probes.length,1);
   pointer.hit(id,false);
   assert.equal(pointer.paused(),false);
+  advance(100);
   pointer.tick();
   assert.equal(pointer.paused(),false);
-  advance(200);
+  advance(1700);
   pointer.hit(probes.at(-1).id,true);
   assert.equal(pointer.drag(true),true);
 });
