@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797171906
+      "last_seen": 1797171910
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -618,6 +618,22 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797171906
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "context": "Проверить без ожидания курсора перетаскивание за торс и руку в KWin, фокус и клики в просветах. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7674037672",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "owner-figure-drag",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "e692a2b1beaed67b149b5411656259bd0c4d9c2c",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "plasma-shape-e692a2b",
+      "time": 1797171910
     }
   ],
   "schema": 1,
@@ -811,6 +827,32 @@
       "resume_state": null,
       "sha": "0b3371b7a9c3423fe1ca15af8cbd94d6f936f18f",
       "status": "FIX_REQUIRED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "plasma-shape-e692a2b": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "Проверить без ожидания курсора перетаскивание за торс и руку в KWin, фокус и клики в просветах. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7674037672",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "owner-figure-drag",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "e692a2b1beaed67b149b5411656259bd0c4d9c2c",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
