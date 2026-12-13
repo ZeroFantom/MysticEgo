@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797156344
+      "last_seen": 1797156350
     }
   },
   "log": [
@@ -329,6 +329,13 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1797156344
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "audit-owner-lm-0225ced",
+      "time": 1797156350,
+      "ttl": 900
     }
   ],
   "schema": 1,
@@ -336,26 +343,31 @@
     "audit-owner-lm-0225ced": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "main",
       "budget": 3600,
       "context": "Проверить AuditDesktop и генерацию локального/облачного LM на физическом ПК, выбор и отказ облачного адаптера; результаты каждого этапа в #326. Полный профиль: https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670231689",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797157250,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 33
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-local-cloud-lm",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 900,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
