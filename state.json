@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797156966
+      "last_seen": 1797157207
     }
   },
   "log": [
@@ -435,6 +435,17 @@
       "status": "LOCAL_TESTING",
       "task": "audit-device-validation-fc4454a",
       "time": 1797156966
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "fc4454a3611afa66efd85237350f2bdc86a100c8",
+      "lease": 42,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670446361",
+      "status": "BLOCKED",
+      "summary": "CloudDesk и Timeweb доступны, предварительный дефицит 0. Серверный пакет для точного SHA не опубликован штатным workflow. Диагностический VRM-оверлей прошёл рендер, перетаскивание, реакцию на фокус окна и кнопку.",
+      "task": "audit-device-validation-fc4454a",
+      "time": 1797157207
     }
   ],
   "schema": 1,
@@ -449,12 +460,7 @@
       "context": "Создай временный аккаунт Audit, проверь вход/валидацию, связь и повторный вход с физического Android, при необходимости разверни стенд через CloudDesk. Владелец разрешил. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670359716",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797157830,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 42
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
@@ -466,9 +472,9 @@
         "local/android",
         "local/timeweb"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "fc4454a3611afa66efd85237350f2bdc86a100c8",
-      "status": "LOCAL_TESTING",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
