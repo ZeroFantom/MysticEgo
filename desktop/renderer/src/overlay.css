@@ -44,3 +44,24 @@
 :root[data-interface] .settings label{flex-wrap:wrap;overflow-wrap:anywhere}
 :root[data-ui-motion=off] .floating-controls button:active{scale:1}
 @media(prefers-reduced-motion:reduce){:root[data-interface] .floating-controls button:active{scale:1}}
+
+/* WebGL scales its drawing buffer with devicePixelRatio. Layout stays in CSS pixels. */
+.avatar-canvas-host canvas { width: 100%; height: 100%; }
+html, body, #root { overflow: clip; overscroll-behavior: none; }
+
+.overlay-root[data-surface="figure"] {
+  display: block;
+  overflow: clip;
+  background: transparent;
+  pointer-events: none;
+}
+.overlay-root[data-surface="figure"] .mystic-avatar-stage {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  filter: none;
+  background: transparent;
+  overflow: clip;
+}
+.overlay-root[data-surface="figure"] canvas { pointer-events: auto; }
+.overlay-root[data-surface="figure"] :is(.avatar-stage-notice, .floating-controls, .settings) { display: none; }
