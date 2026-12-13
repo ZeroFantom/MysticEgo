@@ -60,7 +60,7 @@ function Overlay(){
  const stageUrl=handoff&&profileToken!==token?undefined:localVrm.url??model.url;
  const voice=useAvatarVoice(),music=useMusicBeat(),face=useFaceTracking();
 
- useEffect(()=>{void service?.context().then(value=>{setCanRoam(value.canRoam);setScope(value.scope);setApi(value.api||'http://127.0.0.1:5350');if(value.handoff){setModel({mime:'.vrm'});setToken(value.handoff.token);setHandoff({motion:value.handoff.motion,phaseSeconds:value.handoff.phaseSeconds,mood:value.handoff.mood});setHandoffMood(value.handoff.mood);setMotion(value.handoff.motion);setSettings(false)}})},[]);
+ useEffect(()=>{void service?.context().then(value=>{setCanRoam(value.canRoam);if(value.canRoam)setSettings(false);setScope(value.scope);setApi(value.api||'http://127.0.0.1:5350');if(value.handoff){setModel({mime:'.vrm'});setToken(value.handoff.token);setHandoff({motion:value.handoff.motion,phaseSeconds:value.handoff.phaseSeconds,mood:value.handoff.mood});setHandoffMood(value.handoff.mood);setMotion(value.handoff.motion);setSettings(false)}})},[]);
  useEffect(()=>{
   const dispose=service?.onEdge(()=>{setMotion('bump');window.setTimeout(()=>setMotion(current=>current==='bump'?'walk':current),780)});
   return()=>dispose?.();
