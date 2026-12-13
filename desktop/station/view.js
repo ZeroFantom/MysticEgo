@@ -12,6 +12,7 @@ let documentRequest=0;
 const effects=initEffects($('design'),{onChange:patch=>void savePref(patch)});
 let prefs={language:'en',font:'modern'},owner=null,serverGeneration=0,preferenceGeneration=0,saveChain=Promise.resolve();
 let duplicateBusy=false;
+let diagnosticsRequest=0;
 try{prefs={...prefs,...JSON.parse(localStorage.getItem('mysticego.desktop.guest.presentation')||'{}')}}catch{}
 const host=$('presentation-controls');
 const languageSelect=document.createElement('select'),fontSelect=document.createElement('select');
@@ -34,6 +35,8 @@ fontSelect.onchange=()=>void savePref({font:fontSelect.value});
 async function bindOwner(next,expected){
  if(next===owner&&expected===serverGeneration)return;
  owner=next;serverGeneration=expected;const generation=++preferenceGeneration;
+ diagnosticsRequest++;
+ $('diagnostics-result').textContent='';
  $('duplicate-results').replaceChildren();$('duplicate-status').textContent='';
  prefs={language:'en',font:'modern'};applyPrefs();$('presentation-status').textContent='';
  if(!next){languageSelect.disabled=fontSelect.disabled=false;$('design').inert=false;try{prefs={...prefs,...JSON.parse(localStorage.getItem('mysticego.desktop.guest.presentation')||'{}')}}catch{}applyPrefs();return}
@@ -95,6 +98,7 @@ async function refresh(){
   $('app-add').disabled=$('app-remove').disabled=state.running||state.personalRunning;
   $('app-list').textContent=Object.keys(state.features.apps||{}).join(' · ');
   $('automation').hidden=!authorized||state.platform!=='win32'||Boolean(node&&!['audit','agent'].includes(node.kind));
+  $('personal-diagnostics').hidden=!authorized||state.isAgent;
   $('duplicate-search').hidden=!authorized||state.isAgent||state.platform!=='linux';
   const logs=state.logs.join('\n');if($('logs').textContent!==logs){$('logs').textContent=logs;$('logs').scrollTop=$('logs').scrollHeight}
 }
@@ -170,7 +174,11 @@ $('global-panel').onchange=event=>{const id=event.currentTarget.value;event.curr
 $('portal').onclick=()=>run(()=>api.portal($('central').value,$('portal-lan').checked));
 $('account-security').onclick=()=>run(()=>api['account-security']($('central').value));
 $('back').onclick=()=>run(api.back);
-$('logout').onclick=()=>run(api.logout);
+$('logout').onclick=()=>{
+  $('diagnostics-result').textContent='';
+  diagnosticsRequest++;
+  return run(api.logout);
+};
 $('companion').onclick=()=>run(()=>api.companion('device'));
 $('audit-companion').onclick=()=>run(()=>api.companion('audit'));
 $('audit-stop').onclick=()=>run(api['audit-stop']);
@@ -179,6 +187,27 @@ $('app-remove').onclick=()=>run(()=>api.app($('app-alias').value,true));
 $('record').onclick=()=>run(()=>api.record($('record-process').value));
 $('finish').onclick=()=>run(api['finish-record']);
 $('folder').onclick=()=>run(api.folder);
+$('diagnostics-read').onclick=async()=>{
+  const generation=serverGeneration, request=++diagnosticsRequest;
+  const button=$('diagnostics-read'), result=$('diagnostics-result');
+  const current=()=>owner && request===diagnosticsRequest && generation===serverGeneration;
+  button.disabled=true;
+  result.textContent='';
+  try{
+    const info=await api['personal-diagnostics'](generation);
+    if(current()){
+      const platform={win32:'Windows',linux:'Linux',darwin:'macOS'}[info.platform]??info.platform;
+      const number=new Intl.NumberFormat(prefs.language);
+      result.textContent=[
+        platform,
+        t('Логические процессоры')+' '+(info.logicalProcessors??'—'),
+        t('ОЗУ, МиБ')+' '+number.format(info.totalMiB),
+        t('Свободно, МиБ')+' '+number.format(info.freeMiB),
+      ].join(' · ');
+    }
+  }catch(error){if(current())result.textContent=error.message}
+  finally{button.disabled=false}
+};
 $('duplicate-cancel').onclick=()=>{
   $('duplicate-cancel').disabled=true;
   void api['duplicate-cancel']().catch(()=>{});

@@ -13,6 +13,7 @@ import path from 'node:path';
 import {launch,json} from '../control/center.mjs';
 import {developmentTeam} from './development-team.mjs';
 import {createDuplicateSearch} from './duplicate-scan.mjs';
+import {readPersonalDiagnostics} from './personal-diagnostics.mjs';
 import {getDotnet} from '../launch-runtime.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -653,6 +654,16 @@ async function open(){
     return 'Запись включена. Перейдите в выбранное приложение.';
   });
   handle('finish-record',async()=>{await authorized();if(recording){recording.child.stdin.end('\n');await recording.done;return 'Запись завершена.'}});
+  if (!isAgent) {
+    handle('personal-diagnostics', expected => readPersonalDiagnostics(
+      expected,
+      () => actor && !closing && !embedded ? accountGeneration : null,
+      async () => {
+        const session = await accountSecurityRequest(await authorized(), 'sessions/current');
+        return session.ok && (await session.json()).active === true;
+      }
+    ));
+  }
   handle('duplicate-scan',()=>duplicateSearch.start());
   handle('duplicate-cancel',()=>duplicateSearch.cancel());
   handle('folder',async()=>{await authorized();const result=await shell.openPath(current()?path.join(home,current().id):home);if(result)throw Error(result)});
