@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797158270
+      "last_seen": 1797158303
     }
   },
   "log": [
@@ -536,6 +536,17 @@
       "task": "audit-vrm-plasma-0225ced",
       "time": 1797158270,
       "ttl": 480
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
+      "lease": 52,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670693536",
+      "status": "BLOCKED",
+      "summary": "На назначенном SHA отсутствуют штатная прогулка и считыватель AT-SPI из PR #339. Проверка нового SHA записана отдельным результатом.",
+      "task": "audit-vrm-plasma-0225ced",
+      "time": 1797158303
     }
   ],
   "schema": 1,
@@ -604,12 +615,7 @@
       "context": "Прозрачная VRM на рабочем столе, движение, отличие геометрии окон и кнопок, остановка. Сценарий: https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670340269",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797158750,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
-        "token": 52
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -619,9 +625,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "ASSIGNED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
