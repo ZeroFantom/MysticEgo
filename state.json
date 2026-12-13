@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797158738
+      "last_seen": 1797158874
     }
   },
   "log": [
@@ -588,6 +588,17 @@
       "status": "LOCAL_TESTING",
       "task": "plasma-vrm-input-e200951",
       "time": 1797158738
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "e20095170b1e8d878bddf0bb2b96457ab4b636b2",
+      "lease": 57,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670818369",
+      "status": "FIX_REQUIRED",
+      "summary": "KWin X11: VRM, прозрачный клик, фокус фонового окна и остановка прошли. Захват модели не работает: при жесте фигура продолжает патруль, клик получает фон.",
+      "task": "plasma-vrm-input-e200951",
+      "time": 1797158874
     }
   ],
   "schema": 1,
@@ -794,12 +805,7 @@
       "context": "Аппаратная приёмка окончательного нативного захвата VRM на прозрачном фоне, быстрого drag и сохранения активного окна. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670656802",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797159909,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 57
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -811,7 +817,7 @@
       ],
       "resume_state": null,
       "sha": "e20095170b1e8d878bddf0bb2b96457ab4b636b2",
-      "status": "LOCAL_TESTING",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
