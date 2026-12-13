@@ -79,14 +79,14 @@ async function run() {
   assert.ok(grab, 'No interactive pixel on the visible model');
   await js("window.released=false;addEventListener('pointerup',()=>{window.released=true},{once:true})");
   const start=win.getBounds(), dx=start.x>250?-160:160, dy=start.y>140?-90:90;
-  mouse('down'); await wait(55);
-  for (let step=1;step<=6;step++) {
-    mouse([grab[0]+Math.round(dx*step/6),grab[1]+Math.round(dy*step/6)].join(','));
-    await wait(16);
-  }
-  const end=win.getBounds(); mouse('up');
-  assert.ok(Math.abs(end.x-start.x-dx)<26 && Math.abs(end.y-start.y-dy)<26, 'Mesh drag did not move the native window');
+  const steps=Array.from({length:6},(_,i)=>[
+    grab[0]+Math.round(dx*(i+1)/6),grab[1]+Math.round(dy*(i+1)/6)
+  ].join(','));
+  // The private XTest helper sleeps 15 ms between events. This gesture lasts about 135 ms.
+  mouse('down', ...steps, steps.at(-1), steps.at(-1), 'up');
   await until(() => js('window.released'), 'Pointer capture was not released');
+  const end=win.getBounds();
+  assert.ok(Math.abs(end.x-start.x-dx)<26 && Math.abs(end.y-start.y-dy)<26, 'Mesh drag did not move the native window');
   assert.equal(await bg.webContents.executeJavaScript('count'),1);
   const active=execFileSync('xprop',['-root','_NET_ACTIVE_WINDOW'],{encoding:'utf8'}).trim().split(' ').at(-1);
   assert.equal(Number(active),bg.getNativeWindowHandle().readUInt32LE(), 'The figure took focus from the active application');
