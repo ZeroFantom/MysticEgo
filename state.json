@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797156516
+      "last_seen": 1797156924
     }
   },
   "log": [
@@ -415,6 +415,11 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-device-validation-fc4454a",
       "time": 1797156811
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "heartbeat",
+      "time": 1797156924
     }
   ],
   "schema": 1,
