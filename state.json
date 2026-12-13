@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797183752
+      "last_seen": 1797183756
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -709,6 +709,14 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797183752
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Заменено по уточнению владельца. Проверять веб-панели Orchestra, Global, Local в браузере и окна AuditDesktop, AgentDesktop, CloudDesk на новой ревизии PR 339.",
+      "task": "plasma-windows-506ef78",
+      "time": 1797183756
     }
   ],
   "schema": 1,
@@ -977,9 +985,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "506ef781e8f0273430ae2d725809018a1f66ce59",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
