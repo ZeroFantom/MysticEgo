@@ -27,6 +27,7 @@
         <activity android:name=".BrowserActivity" android:exported="false" android:process=":browser"/>
         <activity android:name=".SmsActivity" android:exported="false"/>
         <activity android:name=".PhoneActivity" android:exported="false"/>
+        <activity android:name=".MobileWorkplaceActivity" android:exported="false" android:process=":workplace"/>
         <activity android:name=".MobileAgentActivity" android:exported="false"/>
         <activity android:name=".EmbeddedModelActivity" android:exported="false" android:process=":localai"/>
         <activity android:name=".LocalModelActivity" android:exported="false"/>

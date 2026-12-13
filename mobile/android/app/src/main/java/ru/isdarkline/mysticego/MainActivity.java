@@ -533,15 +533,13 @@ public final class MainActivity extends ComponentActivity {
         String[] modes={MobileWorkspace.AUDIT,MobileWorkspace.ORCHESTRA,"agent"};
         String[] labels={"Audit","Orchestra","Agent / Local"};
         String[] details={"Общение, творчество и трансляции","Студия и инфраструктура",
-            wifiConnected()?"Локальные ПК · Wi-Fi подключён":"Локальные ПК · Wi-Fi не подключён"};
+            "Рабочий аккаунт и регистрация телефона на площадке"};
         for(int i=0;i<modes.length;i++){
             if(workspace.equals(modes[i]))labels[i]+=" · текущее";
         }
         MysticActions.show(this,"Пространство MysticEgo",labels,new String[]{"✦","◈","⌁"},details,index->{
             if(index==2){
-                new android.app.AlertDialog.Builder(this).setTitle("Agent · Local")
-                    .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
-                    .setPositiveButton("Закрыть",null).show();
+                startActivity(new Intent(this, MobileWorkplaceActivity.class));
                 return;
             }
             workspace=MobileWorkspace.normalize(modes[index]);

@@ -57,6 +57,7 @@ import {AgentSystem} from '../pages/AgentSystem';
 import {AccountSecurity} from '../pages/AccountSecurity';
 import {Settings,initPalette,ThemeToggle,applyAccountAppearance} from '../pages/Settings';
 import {SignIn} from '../pages/SignIn';
+import {MobileWorkplace} from '../pages/MobileWorkplace';
 import {AgentDesktopEntry,PanelDirectory} from '../pages/PanelDirectory';
 import {Identities} from '../pages/Identities';
 import {Users} from '../pages/Users';
@@ -333,6 +334,7 @@ function Workspace({logout}:{logout:()=>void}){
 
 export function MysticApp(props:{mode:NodeMode;title:string;defaultApi:string}){
  const path=location.pathname.replace(/\/+$/,'');
+ if (props.mode==='local' && path==='/mobile-workplace') return <MobileWorkplace/>;
  const publicPage=path==='/share'||path==='/audit-portal/share'||props.mode==='orchestra'&&['/studio','/developer','/game','/finance','/investors','/desktop-downloads','/license'].includes(path);
  return <BrowserPreferences publicPage={publicPage}><MysticAppContent {...props} publicPath={path}/>{!publicPage&&<ReleaseHighlights mode={props.mode} portal={path==='/audit-portal'||path.startsWith('/audit-portal/')}/>}</BrowserPreferences>;
 }
