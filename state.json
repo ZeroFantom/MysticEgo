@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797157608
+      "last_seen": 1797157902
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -482,6 +482,25 @@
       "status": "LOCAL_TESTING",
       "task": "owner-figure-drag-0b3371b",
       "time": 1797157674
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Пакет Orchestra/Auth построен, artifact 16669856018. Развернуть на пустом VPS через CloudDesk и SSH, проверить реальный Android и освободить ресурсы. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670606402",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "cloud-orchestra-android",
+      "resources": [
+        "local/timeweb",
+        "local/android",
+        "local/kubuntu"
+      ],
+      "sha": "456b61380609dbe07a763a5db61096c26e7c442d",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "timeweb-orchestra-456b613",
+      "time": 1797157902
     }
   ],
   "schema": 1,
@@ -737,6 +756,34 @@
       "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "timeweb-orchestra-456b613": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Пакет Orchestra/Auth построен, artifact 16669856018. Развернуть на пустом VPS через CloudDesk и SSH, проверить реальный Android и освободить ресурсы. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670606402",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "cloud-orchestra-android",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/timeweb",
+        "local/android",
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "456b61380609dbe07a763a5db61096c26e7c442d",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
