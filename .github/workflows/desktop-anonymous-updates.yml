@@ -17,6 +17,7 @@ permissions:
 jobs:
   updater:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
@@ -56,16 +57,18 @@ jobs:
           # Permit the Electron test binary to create its own user namespace on Noble.
           # Keep the renderer sandbox and the runner's system-wide policy enabled.
           if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
-            sudo apparmor_parser -r - <<PROFILE
+            profile="$RUNNER_TEMP/mysticego-electron.apparmor"
+            cat >"$profile" <<PROFILE
           abi <abi/4.0>,
           profile mysticego-electron "$PWD/desktop/node_modules/electron/dist/electron" flags=(unconfined) {
             userns,
           }
           PROFILE
+            sudo apparmor_parser -r "$profile"
           fi
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' bash -ec '
             openbox & wm=$!
             trap "kill $wm 2>/dev/null || true" EXIT
             sleep 1
-            desktop/node_modules/electron/dist/electron --force-device-scale-factor=1.25 tests/DesktopGeometry/window-frame.cjs
+            desktop/node_modules/electron/dist/electron --disable-setuid-sandbox --force-device-scale-factor=1.25 tests/DesktopGeometry/window-frame.cjs
           '
