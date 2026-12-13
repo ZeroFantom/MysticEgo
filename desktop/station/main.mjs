@@ -634,6 +634,7 @@ async function open(){
       personalProfile.endpoints.orchestraUrl===auth.central;
     companion=launch(process.execPath,[path.join(root,'desktop')],root,log,{
       MYSTICEGO_PERSONAL_COMPANION:personalOwner?'1':'0', MYSTICEGO_COMPANION_OWNER:personalOwner?auth.login:'',
+      MYSTICEGO_PERSONAL_AUTH:personalOwner?auth.central:'',
       MYSTICEGO_DOTNET:dotnet,MYSTICEGO_DESKTOP_API_URL:node.url,MYSTICEGO_DESKTOP_AUTH_URL:node.url,MYSTICEGO_DESKTOP_SCOPE:node.kind
     });
     companion.done.catch(error=>log(error.message)).finally(()=>{companion=null});

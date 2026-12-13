@@ -7,6 +7,19 @@ export function supportsRoaming(platform, env) {
     env.MYSTICEGO_AVATAR_HANDOFF !== '1' && !env.MYSTICEGO_DESKTOP_DEV_URL;
 }
 
+// Only the station launcher supplies the exact origin that authenticated the current owner.
+export function companionLoginOrigin(env, bundled) {
+  const personal = env.MYSTICEGO_PERSONAL_COMPANION === '1' && env.MYSTICEGO_DESKTOP_SCOPE === 'audit' &&
+    env.MYSTICEGO_AVATAR_HANDOFF !== '1' && bundled;
+  const raw = personal ? env.MYSTICEGO_PERSONAL_AUTH : env.MYSTICEGO_DESKTOP_AUTH_URL || 'http://127.0.0.1:5400';
+  const url = new URL(raw);
+  const loopback = ['127.0.0.1','localhost','[::1]'].includes(url.hostname);
+  if (url.username || url.password || url.hash || url.search || url.pathname !== '/' ||
+      !(url.protocol === 'https:' && (personal || loopback) || url.protocol === 'http:' && loopback))
+    throw Error('Для входа требуется HTTPS-адрес центра владельца или локальная служба Auth.');
+  return url.origin;
+}
+
 const clamp = (value, low, high) => Math.min(Math.max(low, high), Math.max(low, value));
 const roles = new Set(['button', 'tab', 'menu', 'toolbar']);
 

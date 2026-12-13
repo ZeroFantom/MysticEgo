@@ -2,7 +2,7 @@ import {app,BrowserWindow,dialog,ipcMain,Menu,screen,shell,Tray} from 'electron'
 import {execFile} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
-import {readGeometry, startRoaming, supportsRoaming} from './desktop-roaming.mjs';
+import {companionLoginOrigin, readGeometry, startRoaming, supportsRoaming} from './desktop-roaming.mjs';
 const home=path.dirname(fileURLToPath(import.meta.url));
 let window,walkTimer;
 let handoff = null, handoffShown = false;
@@ -88,8 +88,7 @@ ipcMain.handle('avatar:login',async(event,login,password)=>{
  if(event.sender!==window.webContents || event.senderFrame!==window.webContents.mainFrame)throw Error('Недопустимый источник');
  ownerExpires=0;stopRoaming();
  if(typeof login!=='string'||typeof password!=='string'||login.length>160||password.length>256)throw new Error('Некорректные данные входа');
- const auth=process.env.MYSTICEGO_DESKTOP_AUTH_URL||'http://127.0.0.1:5400';
- if(!isLocal(auth))throw new Error('Требуется локальный API');
+ const auth=companionLoginOrigin(process.env,event.senderFrame.url===bundledPage);
  const response=await fetch(auth.replace(/\/$/,'')+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login,password}),redirect:'error',signal:AbortSignal.timeout(10000)});
  if(!response.ok)throw new Error('Ошибка входа: '+response.status);
  const result=await response.json();

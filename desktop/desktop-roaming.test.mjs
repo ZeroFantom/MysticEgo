@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chooseDestination, startRoaming, stepTowards, supportsRoaming} from './desktop-roaming.mjs';
+import {companionLoginOrigin, chooseDestination, startRoaming, stepTowards, supportsRoaming} from './desktop-roaming.mjs';
 
 const local = {XDG_SESSION_TYPE:'x11', DISPLAY:':1', XDG_CURRENT_DESKTOP:'KDE', MYSTICEGO_PERSONAL_COMPANION:'1', MYSTICEGO_DESKTOP_SCOPE:'audit'};
 test('only a manually launched personal Audit on local Plasma X11 can enable the mode', () => {
@@ -42,4 +42,13 @@ test('follows a current window edge when controls disappear, then patrols after 
   assert.equal(chooseDestination(active,area,bounds,toDip,0).x,first.x-20);
   active.windows=[];
   assert.equal(chooseDestination(active,area,bounds,toDip,0).kind,'desktop');
+});
+
+test('personal Audit signs into its verified station origin while station and handoff stay local', () => {
+  const env = {...local, MYSTICEGO_PERSONAL_AUTH:'https://auth.example', MYSTICEGO_DESKTOP_AUTH_URL:'http://127.0.0.1:5350'};
+  assert.equal(companionLoginOrigin(env,true),'https://auth.example');
+  assert.equal(companionLoginOrigin({...env,MYSTICEGO_AVATAR_HANDOFF:'1'},true),'http://127.0.0.1:5350');
+  assert.equal(companionLoginOrigin(env,false),'http://127.0.0.1:5350');
+  for (const bad of ['https://user@auth.example','http://auth.example','https://auth.example/other'])
+    assert.throws(()=>companionLoginOrigin({...env,MYSTICEGO_PERSONAL_AUTH:bad},true));
 });
