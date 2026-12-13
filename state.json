@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797156924
+      "last_seen": 1797156930
     }
   },
   "log": [
@@ -420,6 +420,13 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1797156924
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "audit-device-validation-fc4454a",
+      "time": 1797156930,
+      "ttl": 900
     }
   ],
   "schema": 1,
@@ -427,20 +434,25 @@
     "audit-device-validation-fc4454a": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "development/clients",
       "budget": 7200,
       "context": "Создай временный аккаунт Audit, проверь вход/валидацию, связь и повторный вход с физического Android, при необходимости разверни стенд через CloudDesk. Владелец разрешил. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670359716",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797157830,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 42
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
       "profile": "audit-device-validation",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 900,
       "resources": [
         "local/kubuntu",
         "local/android",
@@ -448,7 +460,7 @@
       ],
       "resume_state": null,
       "sha": "fc4454a3611afa66efd85237350f2bdc86a100c8",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
