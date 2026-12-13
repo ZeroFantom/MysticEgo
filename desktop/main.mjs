@@ -2,6 +2,7 @@ import {app,BrowserWindow,dialog,ipcMain,Menu,screen,shell,Tray} from 'electron'
 import {execFile} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
+import {createRoamingPointer} from './roaming-pointer.mjs';
 import {companionLoginOrigin, readGeometry, startRoaming, supportsRoaming} from './desktop-roaming.mjs';
 const home=path.dirname(fileURLToPath(import.meta.url));
 let window,walkTimer;
