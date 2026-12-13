@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797158396
+      "last_seen": 1797158698
     }
   },
   "log": [
@@ -562,6 +562,17 @@
       "status": "LOCAL_TESTING",
       "task": "timeweb-orchestra-456b613",
       "time": 1797158396
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "456b61380609dbe07a763a5db61096c26e7c442d",
+      "lease": 54,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670779062",
+      "status": "BLOCKED",
+      "summary": "Пакет верифицирован, локальный smoke PASS. Timeweb отклонил 3 заказа из-за отсутствия мощностей, VPS не создан, начислений нет.",
+      "task": "timeweb-orchestra-456b613",
+      "time": 1797158698
     }
   ],
   "schema": 1,
@@ -851,12 +862,7 @@
       "context": "Пакет Orchestra/Auth построен, artifact 16669856018. Развернуть на пустом VPS через CloudDesk и SSH, проверить реальный Android и освободить ресурсы. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670606402",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797159843,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 54
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
@@ -868,9 +874,9 @@
         "local/android",
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "456b61380609dbe07a763a5db61096c26e7c442d",
-      "status": "LOCAL_TESTING",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
