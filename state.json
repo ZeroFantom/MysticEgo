@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797174517
+      "last_seen": 1797174524
     }
   },
   "log": [
@@ -657,6 +657,13 @@
       "summary": "CloudDesk создал VPS в ru-2, SSH не ответил. Удаление VPS и отсутствие плавающего IP подтверждены. Android CI остановился на Maven 429, ADB не видит устройство.",
       "task": "timeweb-orchestra-456b613",
       "time": 1797174517
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "plasma-shape-e692a2b",
+      "time": 1797174524,
+      "ttl": 900
     }
   ],
   "schema": 1,
@@ -856,26 +863,31 @@
     "plasma-shape-e692a2b": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "integration/deviceops-personal",
       "budget": 3600,
       "context": "Проверить без ожидания курсора перетаскивание за торс и руку в KWin, фокус и клики в просветах. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7674037672",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797175424,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 67
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "owner-figure-drag",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 900,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "e692a2b1beaed67b149b5411656259bd0c4d9c2c",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
