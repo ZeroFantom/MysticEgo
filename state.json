@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797155376
+      "last_seen": 1797155382
     }
   },
   "log": [
@@ -259,6 +259,13 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1797155376
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "timeweb-android-auth-0225ced",
+      "time": 1797155382,
+      "ttl": 900
     }
   ],
   "schema": 1,
@@ -354,7 +361,7 @@
     "timeweb-android-auth-0225ced": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "main",
       "budget": 7200,
@@ -363,20 +370,25 @@
         "local-web-installer-0225ced"
       ],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797156282,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 26
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
       "profile": "clouddesk-timeweb-android-auth",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 900,
       "resources": [
         "local/kubuntu",
         "timeweb/android-acceptance"
       ],
       "resume_state": null,
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
