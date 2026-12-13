@@ -7,6 +7,10 @@ on:
       - 'ops/desktop-releases/**'
       - 'frontend/visual/desktop-update-smoke.mjs'
       - 'frontend/visual/station-launcher-smoke.mjs'
+      - 'frontend/visual/avatar-hit-test.mjs'
+      - 'frontend/visual/fixtures/avatar-hit-test.tsx'
+      - 'frontend/packages/ui/src/avatar/AvatarStage.tsx'
+      - 'frontend/packages/ui/src/avatar/localAvatarHitTest.ts'
       - '.github/workflows/desktop-anonymous-updates.yml'
   workflow_dispatch:
 permissions:
@@ -34,3 +38,5 @@ jobs:
           npm --prefix frontend/visual exec -- playwright install --with-deps chromium
           node frontend/visual/desktop-update-smoke.mjs
           node frontend/visual/station-launcher-smoke.mjs
+          npm --prefix frontend ci --ignore-scripts --no-audit
+          node frontend/visual/avatar-hit-test.mjs
