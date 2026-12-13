@@ -47,7 +47,7 @@ test('transparent pixels, expired replies, and hits from a different cursor posi
   pointer.hit(probes.at(-1).id,true);
   assert.equal(pointer.drag(true),false);
   pointer.tick();
-  advance(201);
+  advance(1201);
   pointer.hit(probes.at(-1).id,true);
   assert.equal(pointer.drag(true),false);
   assert.deepEqual(ignored,[]);
@@ -56,4 +56,21 @@ test('transparent pixels, expired replies, and hits from a different cursor posi
   const length=probes.length;
   pointer.tick();
   assert.equal(probes.length,length);
+});
+
+test('a slow renderer can classify a stationary cursor before patrol moves the model', () => {
+  const {pointer,probes,advance} = fixture();
+  pointer.tick();
+  const id = probes[0].id;
+  assert.equal(pointer.paused(),true);
+  advance(250);
+  pointer.tick();
+  assert.equal(probes.length,1);
+  pointer.hit(id,false);
+  assert.equal(pointer.paused(),false);
+  pointer.tick();
+  assert.equal(pointer.paused(),false);
+  advance(200);
+  pointer.hit(probes.at(-1).id,true);
+  assert.equal(pointer.drag(true),true);
 });

@@ -2,7 +2,7 @@
 // the local viewport and let its renderer decide whether the current pixel hits the model.
 let sequence = 0;
 export function createRoamingPointer({window, screen, probe, now = Date.now}) {
-  let ignoring = true, dragOffset = null, pending = null, lastHit = null;
+  let ignoring = true, dragOffset = null, pending = null, lastHit = null, lastResolved = null;
   const setIgnoring = value => {
     if (value !== ignoring && !window.isDestroyed()) window.setIgnoreMouseEvents(value);
     ignoring = value;
@@ -16,7 +16,7 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
   }
   const near = (a, b) => a && b && Math.abs(a.x-b.x) <= 3 && Math.abs(a.y-b.y) <= 3;
   function reset() {
-    pending = lastHit = dragOffset = null;
+    pending = lastHit = lastResolved = dragOffset = null;
     setIgnoring(true);
   }
   function tick() {
@@ -33,11 +33,11 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
     }
     const point = viewportPoint();
     if (!point) { reset(); return; }
-    if (!near(lastHit, point) || now() - lastHit.time > 160) {
+    if (!near(lastHit, point) || now() - lastHit.time > 1200) {
       lastHit = null;
       setIgnoring(true);
     }
-    if (pending && near(pending, point) && now()-pending.time < 100) return;
+    if (pending && near(pending, point) && now()-pending.time < 1200) return;
     pending = {...point, id:++sequence, time:now()};
     probe({id:pending.id, u:point.u, v:point.v});
   }
@@ -45,7 +45,13 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
     if (!pending || pending.id !== id || dragOffset || window.isDestroyed()) return;
     const sample = pending;
     pending = null;
-    if (body !== true || now()-sample.time >= 160 || !near(sample, viewportPoint())) {
+    if (now()-sample.time >= 1200 || !near(sample, viewportPoint())) {
+      lastHit = lastResolved = null;
+      setIgnoring(true);
+      return;
+    }
+    lastResolved = sample;
+    if (body !== true) {
       lastHit = null;
       setIgnoring(true);
       return;
@@ -55,11 +61,12 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
   }
   function drag(enabled) {
     if (enabled !== true) { reset(); return false; }
-    if (window.isDestroyed() || !lastHit || now()-lastHit.time >= 160 || !near(lastHit, viewportPoint())) return false;
+    if (window.isDestroyed() || !lastHit || now()-lastHit.time >= 1200 || !near(lastHit, viewportPoint())) return false;
     const cursor = screen.getCursorScreenPoint(), bounds = window.getBounds();
     dragOffset = {x:cursor.x-bounds.x, y:cursor.y-bounds.y};
     pending = null;
     return true;
   }
-  return {tick, hit, drag, reset, paused:() => Boolean(dragOffset || lastHit)};
+  return {tick, hit, drag, reset, paused:() => Boolean(dragOffset || lastHit ||
+    (pending && !near(lastResolved, pending) && now()-pending.time < 1200))};
 }
