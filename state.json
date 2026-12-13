@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797182941
+      "last_seen": 1797182945
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -688,6 +688,22 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797182941
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "context": "Orchestra, Global, Audit, Local, Agent — проверка оформления встроенных панелей и окон в Plasma. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7676885896",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "506ef781e8f0273430ae2d725809018a1f66ce59",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "plasma-windows-506ef78",
+      "time": 1797182945
     }
   ],
   "schema": 1,
@@ -933,6 +949,32 @@
       "resume_state": null,
       "sha": "e20095170b1e8d878bddf0bb2b96457ab4b636b2",
       "status": "FIX_REQUIRED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "plasma-windows-506ef78": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "Orchestra, Global, Audit, Local, Agent — проверка оформления встроенных панелей и окон в Plasma. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7676885896",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "506ef781e8f0273430ae2d725809018a1f66ce59",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
