@@ -240,7 +240,7 @@ function App(){
  const resumeQuick=()=>{if(!['reserve','ssh'].includes(quickJob?.phase)||busy||wizBusy||wizard)return;const f=quickJob.f;H({...f,serverId:'',requireDual:''});targetRef.current=targetKey(f);runSSH(quickJob.phase==='reserve'?'deploy.reserve':'deploy',f);};
  const cancelQuick=()=>{if(busy||wizBusy||wizardLock.current||quickLock.current)return;if(!confirm('Остановить ожидание? VPS и закреплённое имя сохранятся. Новый запуск на том же VPS продолжит с этим именем.'))return;closeWizard();J(null);};
  const authScreen=<div className="auth-wrap"><div className="auth-intro"><DesktopUpdate/><AppearanceControls/><div className="eyebrow">MYSTICEGO / CONTROL PLANE</div><div className="auth-logo">◈</div><h1>Твоя инфраструктура.<br/>Под твоим контролем.</h1><p>Подключи GitHub и Timeweb Cloud для удалённого управления. Локальный центр доступен без облачной авторизации.</p><button className="subtle" onClick={()=>T('local')}>Открыть локальный центр</button><div className="auth-progress"><span className={gh.data?.connected?'filled':''}/><span className={tw.data?.connected?'filled':''}/><small>{Number(!!gh.data?.connected)+Number(!!tw.data?.connected)} / 2 сервиса</small></div></div><div className="auth-cards"><section><div className="sectiontop"><div className="provider github">GH</div><span className={'pill '+(gh.data?.connected?'green':'')}>{status(gh)}</span></div><h2>GitHub</h2><p>{gh.data?.connected?`@${github.login??'—'} · ${repo?.nameWithOwner??'ZeroFantom/MysticEgo'}`:'Вход через официальный GitHub CLI и браузер.'}</p>{gh.error&&<p className="warning">{gh.error}</p>}{gh.data?.warning&&<p className="warning">{gh.data.warning}</p>}{gh.data?.connected?button('Отключить CloudDesk',()=>updateAuth('github.disconnect')):button('Войти через GitHub ↗',login,'primary',authChanging)}</section><section><div className="sectiontop"><div className="provider timeweb">TW</div><span className={'pill '+(tw.data?.connected?'green':'')}>{status(tw)}</span></div><h2>Timeweb Cloud</h2>{tw.data?.connected?<p>{account.login??'Аккаунт подключён'} · {fmt(finance.balance)} {finance.currency??''}</p>:<><label>API-токен<input type="password" autoComplete="off" value={token} placeholder="Вставь токен Timeweb" onChange={e=>K(e.target.value)}/></label><label className="check"><input type="checkbox" checked={remember} onChange={e=>R(e.target.checked)}/>Запомнить в системном хранилище</label></>}{tw.error&&<p className="warning">{tw.error}</p>}{tw.data?.connected?button('Отключить',()=>updateAuth('timeweb.disconnect')):<div className="actions">{button('Подключить',()=>{const value=token;K('');updateAuth('timeweb.connect',{token:value,remember});},'primary',!token.trim()||authChanging)}{button('Получить токен ↗',()=>api.portal())}</div>}</section>{operationError&&<p className="warning">{operationError}</p>}{authLoading&&<p className="muted">Проверяем сессии…</p>}</div></div>;
- if(tab==='local')return <div className="layout"><aside><div className="brand"><span className="mark">◈</span><div><b>MYSTICEGO</b><small>CLOUDDESK</small></div></div><div className="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div><button className="nav active" aria-current="page"><span>◈</span>Локальный центр</button><button className="nav" onClick={()=>T('home')}><span>⟷</span>Облачная инфраструктура</button><div className="bottom"><AppearanceControls/><div className="version">WINDOWS / LINUX</div></div></aside><main><header><div><div className="eyebrow">LOCAL CONTROL PLANE</div><h1>Локальный центр</h1></div><button onClick={()=>T('home')}>Облачное управление ↗</button></header><DesktopUpdate/>{quickJob&&<div className="notice">Сохранённое облачное развёртывание продолжает обслуживаться при наличии подключения. <button onClick={()=>T('monitor')}>Открыть</button></div>}<LocalCenter/></main></div>;
+ if(tab==='local')return <div className="layout desk-local-layout"><aside><div className="brand"><span className="mark">◈</span><div><b>MYSTICEGO</b><small>CLOUDDESK</small></div></div><div className="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div><button className="nav active" aria-current="page"><span>◈</span>Локальный центр</button><button className="nav" onClick={()=>T('home')}><span>⟷</span>Облачная инфраструктура</button><div className="bottom"><AppearanceControls/><div className="version">WINDOWS / LINUX</div></div></aside><main><header><div><div className="eyebrow">LOCAL CONTROL PLANE</div><h1>Локальный центр</h1></div><button onClick={()=>T('home')}>Облачное управление</button></header><DesktopUpdate/>{quickJob&&<div className="notice">Сохранённое облачное развёртывание продолжает обслуживаться при наличии подключения. <button onClick={()=>T('monitor')}>Открыть</button></div>}<LocalCenter/></main></div>;
  if(!connected)return authScreen;
  return <div className="layout"><aside><div className="brand"><span className="mark">◈</span><div><b>MYSTICEGO</b><small>CLOUDDESK / 0.5.0</small></div></div><div className="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div><button ref={navigationToggle} className="desk-nav-toggle" type="button" aria-controls="desk-navigation desk-preferences" aria-expanded={navigationOpen} onClick={()=>setNavigationOpen(open=>!open)}>Разделы CloudDesk <span aria-hidden="true">{navigationOpen?'−':'+'}</span></button>
  <nav className="desk-navigation" id="desk-navigation" data-open={navigationOpen} aria-label="Разделы CloudDesk" onKeyDown={event=>{if(event.key==='Escape'&&navigationOpen)closeNavigation();}}>
@@ -322,4 +322,37 @@ function App(){
  {(tab==='journal'||tab==='ssh')&&<section><div className="sectiontop"><h2>Журнал операций</h2>{button('Очистить журнал',()=>L([]),'subtle')}</div>{!log.length&&<div className="empty">Ожидание операций</div>}{log.map((entry,i)=><details key={i} className={'entry '+entry.level} open={i===0}><summary>{stamp(entry.at)} · {entry.action} · {entry.level==='ok'?'Готово':entry.level==='error'?'Ошибка':'Выполняется'}</summary><pre>{entry.message}</pre></details>)}</section>}
  </div></main>{wizardView}</div>;
 }
-createRoot(document.getElementById('root')).render(<App/>);
+
+function WindowBar({controls}){
+  const [maximized,setMaximized]=useState(false);
+  useEffect(()=>{
+    let pending=true;
+    const unsubscribe=controls.onChange(value=>{pending=false;setMaximized(value)});
+    controls.isMaximized().then(value=>{if(pending)setMaximized(value)});
+    return ()=>{pending=false;unsubscribe()};
+  },[controls]);
+  const restore=maximized?'Восстановить':'Развернуть';
+  return <div className="desk-window-bar">
+    <div className="desk-window-title" onDoubleClick={()=>controls.toggleMaximize()}>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1 19 10 10 19 1 10Z" fill="none" stroke="currentColor" strokeWidth="1.5"/><path d="M10 5 15 10 10 15 5 10Z" fill="currentColor"/></svg>
+      <span>MysticEgo CloudDesk</span>
+    </div>
+    <div className="desk-window-actions" role="group" aria-label="Управление окном">
+      <button type="button" aria-label="Свернуть" title="Свернуть" onClick={()=>controls.minimize()}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8.5h12"/></svg>
+      </button>
+      <button type="button" aria-label={restore} title={restore} onClick={()=>controls.toggleMaximize()}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">{maximized?
+          <path d="M5.5 5.5v-3h8v8h-3 M2.5 5.5h8v8h-8Z"/>:<rect x="2.5" y="2.5" width="11" height="11" rx="1"/>}</svg>
+      </button>
+      <button type="button" aria-label="Закрыть" title="Закрыть" onClick={()=>controls.close()}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg>
+      </button>
+    </div>
+  </div>;
+}
+
+createRoot(document.getElementById('root')).render(<>
+  {window.deskWindow&&<WindowBar controls={window.deskWindow}/>}
+  <App/>
+</>);

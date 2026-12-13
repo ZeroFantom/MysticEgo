@@ -1,5 +1,6 @@
+import {frameOptions, installWindowFrame, panelBounds} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
-import {app,BrowserWindow,WebContentsView,dialog,ipcMain,Menu,shell,Tray} from 'electron';
+import {app,BrowserWindow,screen,WebContentsView,dialog,ipcMain,Menu,shell,Tray} from 'electron';
 import pairing from '../browser-pairing.cjs';
 import updater from '../desktop-updates.cjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -55,7 +56,7 @@ async function refreshTeam(force=false){
 let tray,quitRequested=false,agentPaused=false;
 let window,embedded,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
 let personalProfile, personalFile, personalRunner, openingAudit;
-let embeddedRole='';
+let embeddedRole='', setPanelTitle;
 let beacon='',clubAvailable=false,playerGlobals=[],features={allow:true,processes:'notepad, mspaint, calc',apps:{}};
 
 function log(line){logs.push(new Date().toLocaleTimeString('ru-RU')+'  '+String(line).slice(0,1200));if(logs.length>150)logs.shift()}
@@ -207,13 +208,13 @@ async function stopRunner(process){
 }
 function fitPanel(){
   if(!embedded)return;
-  const [width,height]=window.getContentSize();
-  embedded.setBounds({x:0,y:57,width,height:Math.max(0,height-57)});
+  embedded.setBounds(panelBounds(window));
 }
 function closePanel(){
   const old=embedded;if(!old)return;
   embedded=null;
   embeddedRole='';
+  setPanelTitle('');
   window.contentView.removeChildView(old);
   old.webContents.close();
 }
@@ -223,13 +224,14 @@ async function openPanel(url,role='',partition){
   const view=new WebContentsView({webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,partition}});
   embedded=view;
   embeddedRole=role;
+  setPanelTitle(({orchestra:'Orchestra',global:'Global',audit:'Audit',agent:'Agent',local:'Local','personal-assistant':'Audit · Assistant',portal:'Audit Portal'})[role]||product);
   window.contentView.addChildView(view);
   fitPanel();
   view.webContents.setWindowOpenHandler(({url:next})=>{
     try{
       const value=new URL(next);
       const known=playerGlobals.some(node=>new URL(node.publicUrl).origin===value.origin);
-      if(known)void openPanel(value.href);
+      if(known)void openPanel(value.href,'global');
       else if(['https:','http:'].includes(value.protocol)&&!value.username&&!value.password)void shell.openExternal(value.href);
     }catch{}
     return {action:'deny'};
@@ -508,8 +510,9 @@ async function open(){
     assignment=parseInvitation(kit);
     beacon='Ищем Local · '+assignment.name;
   }catch(error){if(error.code!=='ENOENT')log(error.message)}
-  window=new BrowserWindow({title:product+' · MysticEgo',icon:path.join(here,isAgent?'agent-icon.png':'audit-icon.png'),width:1090,height:795,minWidth:670,minHeight:620,backgroundColor:'#15131e',
+  window=new BrowserWindow({title:product+' · MysticEgo',icon:path.join(here,isAgent?'agent-icon.png':'audit-icon.png'),...frameOptions(screen,1090,795),backgroundColor:'#15131e',
     webPreferences:{preload:path.join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  setPanelTitle=installWindowFrame(window,ipcMain,launcher);
   setupAgentTray();
   window.on('resize',fitPanel);
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -604,12 +607,12 @@ async function open(){
     const session=await authorized();
     const target=await development.orchestra(session);
     if(!actor||accountGeneration!==generation)throw Error('Учётная запись изменилась. Повторите действие.');
-    return openPanel(target);
+    return openPanel(target,'orchestra');
   });
   handle('global',async id=>{
     await authorized();const org=playerGlobals.find(node=>node.id===id);
     if(!org)throw Error('Организация ещё не готова.');
-    return openPanel(address(org.publicUrl,actor.lan));
+    return openPanel(address(org.publicUrl,actor.lan),'global');
   });
   handle('registration-documents',registrationDocuments);
   handle('registration-document-open',async(kind,central,lan)=>{
@@ -617,7 +620,7 @@ async function open(){
     const documents=await registrationDocuments(central,lan);
     if(documents.required)await shell.openExternal(documents[kind].url);
   });
-  handle('portal',(value,lan)=>openPanel(address(value,lan===true)+'/audit-portal/'));
+  handle('portal',(value,lan)=>openPanel(address(value,lan===true)+'/audit-portal/','portal'));
   handle('account-security',async value=>{
     const base=address(value,false);
     if(new URL(base).protocol!=='https:')throw Error('Для безопасности аккаунта требуется HTTPS.');
@@ -683,6 +686,8 @@ async function open(){
   handle('duplicate-scan',()=>duplicateSearch.start());
   handle('duplicate-cancel',()=>duplicateSearch.cancel());
   handle('folder',async()=>{await authorized();const result=await shell.openPath(current()?path.join(home,current().id):home);if(result)throw Error(result)});
+  updatesController=updater.startDesktopUpdates({app,root,product,window:()=>window,canRestart:()=>!closing&&!activeOperations&&!recording&&!savingInvitation&&!discovering&&!openingAudit&&!handoffBusy&&!checkingAccount});
+  updater.registerUpdateIpc(ipcMain,()=>window,updatesController);
   await window.loadFile(layout);
   interfaceMcp.installInterfaceMcp(window,product,0,{updates:()=>updatesController});
   void followClub();
@@ -694,7 +699,8 @@ else{
   app.whenReady().then(async()=>{
     // Keep the launcher and updates available on all supported desktop environments.
     // The separate native executor enforces its own Windows/X11 restriction.
-    await open();updatesController=updater.startDesktopUpdates({app,root,product,window:()=>window,canRestart:()=>!closing&&!activeOperations&&!recording&&!savingInvitation&&!discovering&&!openingAudit&&!handoffBusy&&!checkingAccount});updater.registerUpdateIpc(ipcMain,()=>window,updatesController)}).catch(error=>{dialog.showErrorBox(product,error.message);app.quit()});
+    await open();
+  }).catch(error=>{dialog.showErrorBox(product,error.message);app.quit()});
   app.on('window-all-closed',()=>app.quit());
 }
 

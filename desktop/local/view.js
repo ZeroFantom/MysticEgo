@@ -1,3 +1,4 @@
+import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate} from '../control/desktop-update-view.js';
 import {renderReleaseHighlights} from '../control/release-highlights.js';
 import {initEffects} from '../control/effects.js';
@@ -56,3 +57,5 @@ $('inventory-refresh').onclick=()=>void run(async()=>{
   }
 });
 void refresh();setInterval(()=>refresh().catch(()=>{}),1500);
+
+mountFrame();

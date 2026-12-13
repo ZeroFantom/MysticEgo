@@ -1,12 +1,16 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>AuditDesktop</title>
-<link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"></head>
+<link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css"></head>
 <body>
-<div id="embedded" class="embedded-toolbar" hidden><button id="back" data-interface-id="back" class="secondary">← Приложение</button><strong>MysticEgo</strong><button id="embedded-update" class="secondary embedded-update" type="button" hidden>Обновление</button></div>
+<header class="window-frame">
+<div class="window-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt="" draggable="false"><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div>
+<div id="embedded" class="embedded-toolbar" hidden><button id="back" aria-label="← Приложение" data-interface-id="back" class="secondary">← Приложение</button><strong id="panel-title"></strong><button id="embedded-update" class="secondary embedded-update" type="button" hidden>Обновление</button></div>
+<div class="window-actions"></div>
+</header>
+
 <div id="workspace" class="station-shell">
 <aside class="station-rail">
-  <div class="station-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt=""><div><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div></div>
   <nav class="station-nav" aria-label="Разделы приложения">
 <button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true">⌂</span><span>Обзор</span></button>
 <button type="button" data-screen="tools" aria-controls="screen-tools"><span aria-hidden="true">⌘</span><span>Инструменты</span></button>

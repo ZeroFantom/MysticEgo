@@ -33,7 +33,7 @@
 /* Full panorama: an actual aspect-ratio box, not a background squeezed
    into a short text block. Text is a local card, not a wash over the scene. */
 :root[data-interface] .mystic-workspace .dashboard-hero{
- position:relative;display:grid;grid-template-columns:minmax(0,1fr);isolation:isolate;overflow:hidden;
+ position:relative;display:grid;grid-template-columns:minmax(0,1fr);isolation:isolate;overflow:hidden;container:dashboard / inline-size;
  border:1px solid var(--mystic-line);border-radius:18px;margin-bottom:18px;padding:0;
  background:var(--mystic-surface);color:var(--mystic-ink);
 }
@@ -43,9 +43,10 @@
 }
 :root[data-interface] .mystic-workspace .dashboard-hero-copy{
  grid-column:1;grid-row:1;align-self:center;justify-self:start;position:relative;
- width:min(44%,440px);margin:clamp(14px,2.4vw,28px);padding:clamp(14px,2vw,22px);
+ width:min(46%,440px);margin:clamp(14px,2cqi,28px);padding:clamp(14px,1.65cqi,22px);gap:clamp(7px,.8cqi,10px);
  background:var(--mystic-surface);border:1px solid var(--mystic-line);border-radius:14px;
 }
-@media(max-width:1100px){
+.dashboard-hero-copy h1{font-size:clamp(26px,3.55cqi,40px)}
+@container dashboard (max-width:51rem){
  :root[data-interface] .mystic-workspace .dashboard-hero-copy{grid-row:2;width:auto;justify-self:stretch;margin:0;padding:18px;border:0;border-radius:0}
 }

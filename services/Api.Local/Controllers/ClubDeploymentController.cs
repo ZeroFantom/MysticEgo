@@ -61,6 +61,10 @@ public sealed class ClubDeploymentController(NodeOptions node, IdentityTokenSour
             {
                 await using (var entry = archive.CreateEntry("club-assignment.json").Open()) await entry.WriteAsync(assignment, ct);
                 var includes = new List<string> { "desktop/station", "desktop/control/center.mjs", "desktop/control/style.css", "desktop/control/effects.js",
+                    "desktop/control/window-frame.mjs", "desktop/control/window-frame.js", "desktop/control/window-frame.css",
+                    "desktop/control/desktop-update-view.js", "desktop/control/desktop-update.css", "desktop/control/release-highlights.js",
+                    "desktop/control/presentation.js", "desktop/control/appearance-art",
+                    "desktop/interface-mcp.cjs", "desktop/browser-pairing.cjs", "desktop/desktop-updates.cjs",
                     "desktop/launch-runtime.mjs", "desktop/main.mjs", "desktop/desktop-roaming.mjs", "desktop/roaming-pointer.mjs", "desktop/preload.cjs", "desktop/package.json", "desktop/dist",
                     "runtime/app/bin", "runtime/app/settings", "runtime/app/web/agent", "runtime/app/web/audit", "runtime/vision", "runtime/avatars" };
                 if (platform == "windows") includes.AddRange(["AgentDesktop.cmd", "runtime/electron", "runtime/win-x64"]);

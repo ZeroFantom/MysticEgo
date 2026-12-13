@@ -137,11 +137,16 @@
 :root[data-interface="simplified"][data-theme="light"]{--mystic-header-art:url("./appearance-art/simplified-light-header.webp");--mystic-sidebar-art:url("./appearance-art/simplified-light-sidebar.webp")}
 :root[data-interface="immersive"][data-theme="dark"]{--mystic-header-art:url("./appearance-art/immersive-dark-header.webp");--mystic-sidebar-art:url("./appearance-art/immersive-dark-sidebar.webp")}
 :root[data-interface="immersive"][data-theme="light"]{--mystic-header-art:url("./appearance-art/immersive-light-header.webp");--mystic-sidebar-art:url("./appearance-art/immersive-light-sidebar.webp")}
+/* Keep the whole narrow illustration. Fade the edges into the rail on short
+   displays, where the 169–173 × 708 artwork cannot span its full width. */
 :root[data-interface][data-theme] .mystic-workspace .sidebar{
- background:linear-gradient(180deg,var(--mystic-surface) 16%,var(--mystic-veil) 42%,transparent 100%),var(--mystic-sidebar-art) center bottom/contain no-repeat,var(--mystic-surface)
+ --art-edge:max(0px,calc(50% - 11.9svh));
+ --rail-edges:linear-gradient(90deg,var(--mystic-surface) var(--art-edge),transparent calc(var(--art-edge) + 22px),transparent calc(100% - var(--art-edge) - 22px),var(--mystic-surface) calc(100% - var(--art-edge)));
+ --rail-shade:linear-gradient(180deg,var(--mystic-surface) 16%,color-mix(in srgb,var(--mystic-surface) 74%,transparent) 42%,color-mix(in srgb,var(--mystic-surface) 52%,transparent) 100%);
+ background:var(--rail-edges),var(--rail-shade),var(--mystic-sidebar-art) center bottom/contain no-repeat,var(--mystic-surface)
 }
 :root[data-interface=simplified][data-theme] .mystic-workspace .sidebar{
- background:linear-gradient(180deg,var(--mystic-surface) 45%,var(--mystic-veil) 68%,transparent 160%),var(--mystic-sidebar-art) center bottom/contain no-repeat,var(--mystic-surface)
+ --rail-shade:linear-gradient(180deg,var(--mystic-surface) 45%,color-mix(in srgb,var(--mystic-surface) 78%,transparent) 68%,color-mix(in srgb,var(--mystic-surface) 58%,transparent) 100%);
 }
 
 /* Art direction by surface, not one shared landscape. Overview preserves the

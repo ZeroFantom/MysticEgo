@@ -128,6 +128,12 @@ for(const [name,width,height] of [
  assert.equal(art.subarray(0,4).toString(),'RIFF');assert.equal(art.subarray(8,12).toString(),'WEBP');
  assert.equal(art.subarray(12,16).toString(),'VP8 ');assert.equal(art.subarray(23,26).toString('hex'),'9d012a');
  assert.equal(art.readUInt16LE(26)&0x3fff,width);assert.equal(art.readUInt16LE(28)&0x3fff,height);
+ if(name.endsWith('-overview.webp')){
+   const rule=web.split('}').find(rule=>rule.includes(name));
+   const ratio=rule?.match(/--mystic-overview-ratio:\s*(\d+)\s*\/\s*(\d+)/);
+   assert.ok(ratio,'Missing aspect ratio for '+name);
+   assert.equal(width*Number(ratio[2]),height*Number(ratio[1]),'Distorted panorama: '+name);
+ }
 }
 
 const landing=read('frontend/packages/ui/src/pages/Studio.tsx');

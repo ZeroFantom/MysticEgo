@@ -1,4 +1,5 @@
-const {app,BrowserWindow,ipcMain,shell,dialog,clipboard}=require('electron');
+const {app,BrowserWindow,ipcMain,shell,dialog,clipboard,screen}=require('electron');
+const {installWindowControls,windowBounds}=require('./window-controls.cjs');
 const {createLocalCenter}=require('./local-center.cjs');
 const {identityOperationsUrl}=require('./identity-operations.cjs');
 const {installInterfaceMcp}=require('./interface-mcp.cjs');
@@ -110,7 +111,9 @@ app.whenReady().then(()=>{
  ipcMain.handle('cloudConsole',e=>{check(e);return shell.openExternal('https://timeweb.cloud/my/');});
  ipcMain.handle('portal',e=>{check(e);return shell.openExternal('https://timeweb.cloud/my/api-keys');});
  ipcMain.handle('script',async e=>{check(e);const r=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Bash',extensions:['sh']}]});return r.canceled?'':r.filePaths[0];});
- win=new BrowserWindow({width:1320,height:900,minWidth:900,minHeight:650,backgroundColor:'#101016',icon:path.join(__dirname,'icon.png'),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ win=new BrowserWindow({frame:false,...windowBounds(screen.getPrimaryDisplay().workAreaSize),backgroundColor:'#101016',icon:path.join(__dirname,'icon.png'),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ win.setMenu(null);
+ installWindowControls(win,ipcMain,check);
  const pairingPath=path.join(bundle,'desktop','browser-pairing.cjs');
  if(fs.existsSync(pairingPath)){
    const pairing=require(pairingPath);

@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - 'tests/DesktopGeometry/window-frame.cjs'
+      - 'services/Api.Local/Controllers/ClubDeploymentController.cs'
       - 'tools/MysticEgo.CloudDesk/desktop/**'
       - 'ops/desktop-releases/**'
       - 'frontend/visual/desktop-update-smoke.mjs'
@@ -24,6 +26,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --test desktop/desktop-updates.test.cjs desktop/interface-mcp.test.cjs
+      - run: node --test desktop/control/window-frame.test.mjs tools/MysticEgo.CloudDesk/desktop/window-controls.test.cjs
       - run: node --check desktop/station/main.mjs
       - run: node --check desktop/local/main.mjs
       - run: node --check tools/MysticEgo.CloudDesk/desktop/main.cjs
@@ -35,3 +38,24 @@ jobs:
           npm --prefix frontend/visual exec -- playwright install --with-deps chromium
           node frontend/visual/desktop-update-smoke.mjs
           node frontend/visual/station-launcher-smoke.mjs
+      - name: Install pinned Electron for native window checks
+        run: |
+          npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
+          node desktop/node_modules/electron/install.js
+      - name: Test Windows title controls and embedded panels
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: |
+          $process = Start-Process -FilePath desktop/node_modules/electron/dist/electron.exe -ArgumentList '--force-device-scale-factor=1.25','tests/DesktopGeometry/window-frame.cjs' -Wait -PassThru -NoNewWindow
+          exit $process.ExitCode
+      - name: Test Linux title controls and embedded panels
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: |
+          sudo apt-get install -y --no-install-recommends openbox xvfb xauth
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' bash -ec '
+            openbox & wm=$!
+            trap "kill $wm 2>/dev/null || true" EXIT
+            sleep 1
+            desktop/node_modules/electron/dist/electron --disable-setuid-sandbox --force-device-scale-factor=1.25 tests/DesktopGeometry/window-frame.cjs
+          '

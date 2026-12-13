@@ -1,5 +1,6 @@
+import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
-import {app,BrowserWindow,ipcMain,shell,dialog} from 'electron';
+import {app,BrowserWindow,screen,ipcMain,shell,dialog} from 'electron';
 import pairing from '../browser-pairing.cjs';
 import updater from '../desktop-updates.cjs';
 import {siteInventory} from './site-inventory.mjs';
@@ -107,8 +108,9 @@ function handle(name,action,mutating=true){
 async function open(){
   await highlights.load();
   try{profile=validate(JSON.parse(await fs.readFile(profileFile,'utf8')))}catch(error){if(error.code!=='ENOENT')log(error.message)}
-  window=new BrowserWindow({title:'LocalDesktop · MysticEgo',icon:path.join(here,'local-icon.png'),width:900,height:700,autoHideMenuBar:true,
+  window=new BrowserWindow({title:'LocalDesktop · MysticEgo',icon:path.join(here,'local-icon.png'),...frameOptions(screen,900,700),backgroundColor:'#15131e',
     webPreferences:{preload:path.join(here,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  installWindowFrame(window,ipcMain,view);
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());
   pairing.installBrowserPairing({product:'LocalDesktop',window:()=>window,
@@ -139,6 +141,8 @@ async function open(){
     event.preventDefault();closing=true;
     void stop().finally(()=>window.close());
   });
+  updatesController=updater.startDesktopUpdates({app,root,product:'LocalDesktop',window:()=>window,canRestart:()=>!closing&&!busy});
+  updater.registerUpdateIpc(ipcMain,()=>window,updatesController);
   await window.loadURL(view);
   interfaceMcp.installInterfaceMcp(window,'LocalDesktop',0,{updates:()=>updatesController});
   if(!await health())start();
@@ -147,5 +151,5 @@ if(!app.requestSingleInstanceLock())app.quit();
 else{
   app.on('second-instance',()=>window?.focus());
   app.on('window-all-closed',()=>app.quit());
-  app.whenReady().then(async()=>{await open();updatesController=updater.startDesktopUpdates({app,root,product:'LocalDesktop',window:()=>window,canRestart:()=>!closing&&!busy});updater.registerUpdateIpc(ipcMain,()=>window,updatesController)}).catch(error=>{console.error(error);app.quit()});
+  app.whenReady().then(open).catch(error=>{console.error(error);app.quit()});
 }

@@ -6,3 +6,8 @@ contextBridge.exposeInMainWorld('station',Object.fromEntries(
 
 
 contextBridge.exposeInMainWorld('desktopUpdates',Object.freeze({status:()=>ipcRenderer.invoke('desktop-update:status'),action:action=>ipcRenderer.invoke('desktop-update:action',action)}));
+
+contextBridge.exposeInMainWorld('desktopFrame',Object.freeze({
+  command:action=>ipcRenderer.invoke('frame:command',action),
+  onState:callback=>{ipcRenderer.on('frame:state',(_event,state)=>callback(state))}
+}));

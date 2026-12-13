@@ -212,3 +212,57 @@ aside .desk-art-preview{width:100%;max-height:none}
   .layout .actions > button {flex:1 1 9rem;min-block-size:44px;overflow-wrap:anywhere}
   .layout :is(.sectiontop,.fields) > * {min-inline-size:0;max-inline-size:100%}
 }
+
+/* The native window is frameless. Keep its controls reachable even while
+   scrolling a large deployment plan or displaying the SSH wizard. */
+:root{--desk-title-height:0px}
+:root:has(.desk-window-bar){--desk-title-height:40px;scroll-padding-top:var(--desk-title-height)}
+.desk-window-bar {
+  position:sticky;inset-block-start:0;z-index:200;display:flex;
+  height:var(--desk-title-height);background:var(--desk-panel);color:var(--desk-ink);
+  box-shadow:inset 0 -1px var(--desk-line);user-select:none;
+}
+.desk-window-title {
+  -webkit-app-region:drag;app-region:drag;flex:1;min-width:0;
+  display:flex;align-items:center;gap:10px;padding-inline:14px;
+  font-size:13px;font-weight:600;letter-spacing:.015em;
+}
+.desk-window-title svg{width:18px;height:18px;flex:none;color:var(--desk-accent)}
+.desk-window-title span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk-window-actions{display:flex;-webkit-app-region:no-drag;app-region:no-drag}
+.desk-window-actions button {
+  width:clamp(42px,5vw,48px);display:grid;place-items:center;
+  padding:0;border:0;border-radius:0;background:transparent;color:inherit;
+}
+.desk-window-actions svg{height:16px;width:16px;stroke:currentColor;fill:none;stroke-width:1.35}
+:root[data-interface] .desk-window-actions button:is(:hover,:active){transform:none;background:var(--desk-raised)}
+:root[data-interface] .desk-window-actions button:last-child:is(:hover,:active){background:#b91c3e;color:white}
+:root[data-interface] .desk-window-actions button:focus-visible{outline-offset:-4px}
+:root[data-interface] .desk-window-actions button:active svg{scale:.9}
+.layout,.auth-wrap{min-height:calc(100dvh - var(--desk-title-height))}
+@media(min-width:701px){
+  :root[data-interface] aside{top:var(--desk-title-height);height:calc(100dvh - var(--desk-title-height))}
+}
+.ssh-overlay{inset-block-start:var(--desk-title-height)}
+.ssh-modal{max-height:calc(100dvh - var(--desk-title-height) - 44px)}
+:root[data-interface][data-theme] main>header{width:100%;max-width:100%;min-height:112px;flex-wrap:wrap}
+@media(min-width:701px) and (max-width:980px){
+  :root[data-interface][data-theme] main>header{aspect-ratio:auto}
+  :root[data-interface] .nav{gap:6px;padding-inline:6px;font-size:13px}
+}
+
+.desk-external-link::after{
+  content:"";display:inline-block;width:.75em;height:.75em;margin-left:.5em;
+  border-top:1.5px solid;border-right:1.5px solid;
+  background:linear-gradient(135deg,transparent 42%,currentColor 44% 56%,transparent 58%);
+}
+@media(max-width:700px){
+  :root[data-interface] .desk-local-layout aside{
+    display:grid;max-height:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+  }
+  .desk-local-layout aside :is(.brand,.bottom){grid-column:1/-1}
+  .desk-local-layout aside .nav-label,.desk-window-bar + .desk-local-layout aside .brand{display:none}
+  .desk-local-layout aside .nav{gap:6px;padding:8px;font-size:13px}
+  .desk-local-layout aside .bottom .desk-appearance{margin-bottom:0}
+}
+@media(max-width:420px){.desk-local-layout aside .nav span{display:none}}

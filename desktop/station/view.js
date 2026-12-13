@@ -1,3 +1,4 @@
+import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate,mountToolbarUpdate} from '../control/desktop-update-view.js';
 import {renderReleaseHighlights} from '../control/release-highlights.js';
 import {initEffects} from '../control/effects.js';
@@ -88,7 +89,7 @@ async function refresh(){
   $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent||!authorized;
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
-  $('embedded').hidden=!state.embedded;$('workspace').hidden=state.embedded;
+  if(!window.desktopFrame){$('embedded').hidden=!state.embedded;$('workspace').hidden=state.embedded;}
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';
   $('state').textContent=(state.online||state.personalOnline)?t("В сети"):state.running?t("Узел запускается"):node?t("Узел остановлен"):t("Ожидание подключения");
   $('state').classList.toggle('online',state.isAgent?state.online:state.personalOnline);
@@ -280,3 +281,5 @@ $('duplicate-start').onclick=async()=>{
 refresh();window.setInterval(()=>refresh().catch(()=>{}),1600);
 
 
+
+mountFrame();
