@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797174597
+      "last_seen": 1797174603
     }
   },
   "log": [
@@ -672,6 +672,17 @@
       "status": "LOCAL_TESTING",
       "task": "plasma-shape-e692a2b",
       "time": 1797174597
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "e692a2b1beaed67b149b5411656259bd0c4d9c2c",
+      "lease": 67,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7674727954",
+      "status": "FIX_REQUIRED",
+      "summary": "Plasma X11: торс, рука, отпускание, сквозной клик и фокус прошли в обычном и развёрнутом окнах. При полноэкранном фоне KWin помещает Companion под окно.",
+      "task": "plasma-shape-e692a2b",
+      "time": 1797174603
     }
   ],
   "schema": 1,
@@ -878,12 +889,7 @@
       "context": "Проверить без ожидания курсора перетаскивание за торс и руку в KWin, фокус и клики в просветах. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7674037672",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797175424,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 67
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -895,7 +901,7 @@
       ],
       "resume_state": null,
       "sha": "e692a2b1beaed67b149b5411656259bd0c4d9c2c",
-      "status": "LOCAL_TESTING",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
