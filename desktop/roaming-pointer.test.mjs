@@ -76,3 +76,19 @@ test('a slow renderer can classify a stationary cursor before patrol moves the m
   pointer.hit(probes.at(-1).id,true);
   assert.equal(pointer.drag(true),true);
 });
+
+test('a quick press preserves the accepted body pixel even when the cursor moves before IPC arrives', () => {
+  const {pointer,probes,bounds,cursor} = fixture();
+  pointer.tick();
+  const id = probes[0].id;
+  pointer.hit(id,true);
+  cursor.x += 100;
+  cursor.y -= 15;
+  pointer.tick();
+  assert.equal(pointer.drag(true,id+900),false);
+  assert.equal(pointer.drag(true,id),true);
+  pointer.tick();
+  assert.deepEqual([bounds.x,bounds.y],[300,85]);
+  pointer.drag(false);
+  assert.equal(pointer.drag(true,id),false);
+});

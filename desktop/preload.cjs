@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
   return ()=>ipcRenderer.removeListener('avatar:roaming-probe',listen);
  },
  roamingHit:(id,hit)=>ipcRenderer.send('avatar:roaming-hit',id,hit===true),
- roamingDrag:value=>ipcRenderer.invoke('avatar:roaming-drag',value===true),
+ roamingDrag:(value,sampleId)=>ipcRenderer.invoke('avatar:roaming-drag',value===true,sampleId),
  onRoamingMotion:handler=>{
   const listen=(_event,motion)=>handler(motion);
   ipcRenderer.on('avatar:roaming-motion',listen);

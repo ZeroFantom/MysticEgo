@@ -3,7 +3,7 @@
 let sequence = 0;
 const probeTimeoutMs = 5000;
 export function createRoamingPointer({window, screen, probe, now = Date.now}) {
-  let ignoring = true, inside = false, dragOffset = null, pending = null, lastHit = null, lastResolved = null;
+  let ignoring = true, inside = false, dragOffset = null, pending = null, lastHit = null, lastResolved = null, grabPoint = null;
   const setIgnoring = value => {
     if (value !== ignoring && !window.isDestroyed()) window.setIgnoreMouseEvents(value);
     ignoring = value;
@@ -18,7 +18,7 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
   const near = (a, b) => a && b && Math.abs(a.x-b.x) <= 3 && Math.abs(a.y-b.y) <= 3;
   function reset() {
     inside = false;
-    pending = lastHit = lastResolved = dragOffset = null;
+    pending = lastHit = lastResolved = dragOffset = grabPoint = null;
     setIgnoring(true);
   }
   function tick() {
@@ -62,18 +62,25 @@ export function createRoamingPointer({window, screen, probe, now = Date.now}) {
     }
     lastResolved = {...sample, time:now()};
     if (body !== true) {
+      if (near(grabPoint,sample)) grabPoint = null;
       lastHit = null;
       setIgnoring(true);
       return;
     }
-    lastHit = {...sample, time:now()};
+    lastHit = grabPoint = {...sample, time:now()};
     setIgnoring(false);
   }
-  function drag(enabled) {
+  function drag(enabled, sampleId) {
     if (enabled !== true) { reset(); return false; }
-    if (window.isDestroyed() || !lastHit || now()-lastHit.time >= 1200 || !near(lastHit, viewportPoint())) return false;
-    const cursor = screen.getCursorScreenPoint(), bounds = window.getBounds();
-    dragOffset = {x:cursor.x-bounds.x, y:cursor.y-bounds.y};
+    if (window.isDestroyed()) return false;
+    // A trusted pointerdown may arrive after the cursor has already moved. Anchor it
+    // at the confirmed model pixel so a quick drag keeps its original grab offset.
+    const matched = Number.isSafeInteger(sampleId) && grabPoint?.id === sampleId;
+    const press = matched ? grabPoint : lastHit;
+    if (!press || now()-press.time >= 1200 || (!matched && !near(press,viewportPoint()))) return false;
+    const content = window.getContentBounds(), bounds = window.getBounds();
+    dragOffset = {x:press.x + content.x - bounds.x, y:press.y + content.y - bounds.y};
+    setIgnoring(false);
     pending = null;
     return true;
   }

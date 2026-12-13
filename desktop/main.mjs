@@ -44,8 +44,8 @@ function fromCompanion(event) {
 ipcMain.on('avatar:roaming-hit',(event,id,hit)=>{
  if (fromCompanion(event)) pointer?.hit(id,hit);
 });
-ipcMain.handle('avatar:roaming-drag',(event,enabled)=>
- fromCompanion(event) && ownerExpires > Date.now() && (pointer?.drag(enabled) ?? false));
+ipcMain.handle('avatar:roaming-drag',(event,enabled,sampleId)=>
+ fromCompanion(event) && ownerExpires > Date.now() && (pointer?.drag(enabled,sampleId) ?? false));
 function stopRoaming() {
  clearInterval(pointerTimer);
  pointer?.reset(); pointer = null;
