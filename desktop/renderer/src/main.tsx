@@ -58,6 +58,7 @@ function Overlay(){
  const [motion,setMotion]=useState<AvatarMotion>('idle'),[text,setText]=useState(''),[answer,setAnswer]=useState('');
  const [settings,setSettings]=useState(true),[walking,setWalking]=useState(false),[busy,setBusy]=useState(false),[proposals,setProposals]=useState<Proposal[]>([]);
  const stageUrl=handoff&&profileToken!==token?undefined:localVrm.url??model.url;
+ const figureReady=Boolean(stageUrl&&readyUrl===stageUrl&&(localVrm.url||profileToken===token)&&persona.moveDesktop!==false);
  const voice=useAvatarVoice(),music=useMusicBeat(),face=useFaceTracking();
 
  useEffect(()=>{void service?.context().then(value=>{setCanRoam(value.canRoam);if(value.canRoam)setSettings(false);setScope(value.scope);setApi(value.api||'http://127.0.0.1:5350');if(value.handoff){setModel({mime:'.vrm'});setToken(value.handoff.token);setHandoff({motion:value.handoff.motion,phaseSeconds:value.handoff.phaseSeconds,mood:value.handoff.mood});setHandoffMood(value.handoff.mood);setMotion(value.handoff.motion);setSettings(false)}})},[]);
@@ -69,7 +70,7 @@ function Overlay(){
   setRoaming(next!=='off');setMotion(next==='off'?'idle':next);if(next==='off')setSettings(true);
  }),[]);
  async function roam(){
-  if(!service||!token||guest||!canRoam||!stageUrl||readyUrl!==stageUrl||persona.moveDesktop===false)return;
+  if(!service||!token||guest||!canRoam||!figureReady)return;
   try{
    if(await service.roaming(true)){
     setAnchor('');setWalking(false);setRoaming(true);setSettings(false);music.stop();face.stop();voice.stop();
@@ -199,7 +200,7 @@ function Overlay(){
    beat={music.beat} gaze={face.motion} animations={animations} appearance={appearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
   {!roaming&&settings&&<section className="settings">
    {localVrm.controls}
-   {canRoam&&token&&!guest&&<button disabled={!stageUrl||readyUrl!==stageUrl||persona.moveDesktop===false} onClick={()=>void roam()}>Гулять по элементам окон</button>}
+   {canRoam&&token&&!guest&&<button disabled={!figureReady} onClick={()=>void roam()}>Гулять по элементам окон</button>}
    <details className="overlay-appearance"><summary>Оформление</summary><label>Тема<select value={look.theme} onChange={e=>setLook(v=>({...v,theme:e.target.value as OverlayLook['theme']}))}><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Системная</option></select></label><label>Стиль<select value={look.interfaceStyle} onChange={e=>setLook(v=>({...v,interfaceStyle:e.target.value as OverlayLook['interfaceStyle']}))}><option value="simplified">Упрощённый</option><option value="immersive">Насыщенный</option></select></label><label>Анимации<select value={look.uiMotion} onChange={e=>setLook(v=>({...v,uiMotion:e.target.value as OverlayLook['uiMotion']}))}><option value="normal">Обычные</option><option value="low">Минимальные</option><option value="off">Выкл.</option></select></label><label>Переход<select value={look.transition} onChange={e=>setLook(v=>({...v,transition:e.target.value as OverlayLook['transition']}))}><option value="flow">Мягкий</option><option value="fade">Растворение</option><option value="slide">Скольжение</option><option value="scale">Масштаб</option></select></label></details>
    {!token&&!guest?<><label>Логин<input value={login} onChange={event=>setLogin(event.target.value)} autoComplete="username"/></label>
    <label>Пароль<input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="current-password"/></label>
