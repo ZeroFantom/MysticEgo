@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797157674
+      "last_seen": 1797158263
     }
   },
   "log": [
@@ -518,6 +518,17 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "plasma-vrm-input-e200951",
       "time": 1797158129
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "0b3371b7a9c3423fe1ca15af8cbd94d6f936f18f",
+      "lease": 47,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670685118",
+      "status": "FIX_REQUIRED",
+      "summary": "Штатный Companion: VRM, прозрачный сквозной клик и остановка через лоток прошли. Фигура не захватывается мышью на Plasma X11.",
+      "task": "owner-figure-drag-0b3371b",
+      "time": 1797158263
     }
   ],
   "schema": 1,
@@ -698,12 +709,7 @@
       "context": "Штатный Companion, VRM владельца без рамки и скроллбара, тащить за фигуру, сквозной клик и остановка из трея. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670537841",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797159143,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 47
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
@@ -715,7 +721,7 @@
       ],
       "resume_state": null,
       "sha": "0b3371b7a9c3423fe1ca15af8cbd94d6f936f18f",
-      "status": "LOCAL_TESTING",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
