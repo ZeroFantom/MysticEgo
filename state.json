@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797174186
+      "last_seen": 1797174517
     }
   },
   "log": [
@@ -646,6 +646,17 @@
       "task": "timeweb-orchestra-456b613",
       "time": 1797174186,
       "ttl": 1500
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "456b61380609dbe07a763a5db61096c26e7c442d",
+      "lease": 65,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7674707785",
+      "status": "BLOCKED",
+      "summary": "CloudDesk создал VPS в ru-2, SSH не ответил. Удаление VPS и отсутствие плавающего IP подтверждены. Android CI остановился на Maven 429, ADB не видит устройство.",
+      "task": "timeweb-orchestra-456b613",
+      "time": 1797174517
     }
   ],
   "schema": 1,
@@ -961,12 +972,7 @@
       "context": "Пакет Orchestra/Auth построен, artifact 16669856018. Развернуть на пустом VPS через CloudDesk и SSH, проверить реальный Android и освободить ресурсы. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670606402",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797175686,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 65
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
@@ -978,9 +984,9 @@
         "local/android",
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "456b61380609dbe07a763a5db61096c26e7c442d",
-      "status": "LOCAL_TESTING",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
