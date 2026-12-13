@@ -31,6 +31,11 @@ public sealed record NewManagedNode(string Kind, string Name, Guid? ParentId, st
 public sealed record ManagedNodeEdit(string Name, bool Enabled);
 public sealed record ManagedNodeStatus(ManagedNode Node, StationObservation? Report, int People, int Sites);
 
+/// <summary>Состояние регистрации площадки и время её последнего наблюдения.</summary>
+public sealed record OrganizationLocalSite(Guid Id, string Name, bool Enabled, int RegisteredAgents, DateTimeOffset? LastReportAt);
+/// <summary>Сводка одной организации без личных профилей и инвентарных данных станций.</summary>
+public sealed record OrganizationSiteOverview(string OrganizationName, OrganizationLocalSite[] Sites);
+
 public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttpClientFactory factory, StationRegistry stations)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -383,6 +388,21 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
             return node.Kind == "agent" && node.Enabled && CanManage(node, actor, developer)
                 ? report : report with { Inventory = null };
         }
+    }
+
+    /// <summary>Связывает родительский Global с владельцем или участником в одном снимке реестра.</summary>
+    public OrganizationSiteOverview? OrganizationSites(Guid globalId, Guid actor)
+    {
+        var nodes = Nodes();
+        var organization = nodes.FirstOrDefault(x => x.Id == globalId && x.Kind == "global" && x.Enabled);
+        if (organization is null || (organization.OwnerId != actor && organization.Members?.Contains(actor) != true))
+            return null;
+        var agents = nodes.Where(x => x.Kind == "agent").ToLookup(x => x.ParentId);
+        var sites = nodes.Where(x => x.Kind == "local" && x.ParentId == organization.Id)
+            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id)
+            .Select(x => new OrganizationLocalSite(x.Id, x.Name, x.Enabled, agents[x.Id].Count(), Report(x.Id)?.Seen))
+            .ToArray();
+        return new OrganizationSiteOverview(organization.Name, sites);
     }
 
     public StationObservation? Report(Guid id) => stations.Observation(id);

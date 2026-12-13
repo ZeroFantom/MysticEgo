@@ -46,6 +46,7 @@ import {PlayerPrivacyPage,PlayerPrivacyNotice} from '../pages/PlayerPrivacy';
 import {AuditCalls} from '../pages/AuditCalls';
 import {AuditCallNotice} from './AuditCallNotice';
 import {StreamDirectory} from '../pages/StreamDirectory';
+import {GlobalSites} from '../pages/GlobalSites';
 import {NetworkPage,OrchestraOverview} from '../pages/Network';
 import {Deployment,OrganizationRequests} from '../pages/Deployment';
 import {Overview} from '../pages/Overview';
@@ -275,7 +276,7 @@ function Workspace({logout}:{logout:()=>void}){
         <div className="top-actions"><InterfaceControl/><MaintenanceNotices enabled={mode==='orchestra'&&developer.value?.owner===true}/><ThemeToggle scope={preferenceScope}/><AccountMenu logout={logout}/><NotificationsFloat/></div>
       </header>
       <main className="content">{mode==='audit'&&<AuditCallNotice key={preferenceScope}/>}<PlayerPrivacyNotice key={preferenceScope}/>{mode==='audit'&&<RiftWifiReceiver key={'rift-'+preferenceScope}/>}{mode==='audit'&&pathname!=='/nearby'&&<NearbyNotice key={preferenceScope}/>}<DeviceActions key={preferenceScope}/>{android&&pathname==='/'&&<section className="mobile-home-hero"><span>MYSTICEGO / MOBILE</span><h1>{t('Личное пространство')}</h1><p>{t('Ваши устройства, коллектив и персональный ассистент.')}</p><Link to="/assistant" className="btn"><Sparkles size={17}/>{t('Ассистент')}</Link></section>}<AnimatedArea><Routes>
-        <Route path="/" element={mode==='orchestra'||mode==='global'||mode==='local'?<OrchestraOverview/>:mode==='audit'?<AuditHome/>:<Overview/>}/>
+        <Route path="/" element={mode==='global'?<GlobalSites key={preferenceScope}/>:mode==='orchestra'||mode==='local'?<OrchestraOverview/>:mode==='audit'?<AuditHome/>:<Overview/>}/>
         {['audit','orchestra'].includes(mode)&&<Route path="/development-team" element={<DevelopmentTeam/>}/>}
         {mode==='orchestra'&&<Route path="/development-workspace" element={cloudDownloads?<DevelopmentWorkspace/>:<p>{t('Development team access required.')}</p>}/>}
         {mode==='orchestra'&&<Route path="/model-workers" element={<Navigate to="/assistant?tab=models" replace/>}/>}

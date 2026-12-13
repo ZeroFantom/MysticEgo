@@ -45,6 +45,7 @@ function apiResponse(path,origin){
     '/api/auth/presentation':{language:'ru',font:'modern'},'/api/auth/sessions/current':{active:true},
     '/api/v1/collective/me':profile,'/api/v1/collective/notifications':[],'/api/v1/collective/shard/quests':[],
     '/api/v1/collective/contacts':[contact],'/api/v1/collective/messages/visual-peer':messages,
+    '/api/v1/managed/organization/sites':{organizationName:'Организация тестового Global',sites:[{id:'site-a',name:'Площадка тестового Global',enabled:true,registeredAgents:3,lastReportAt:null}]},
     '/api/v1/managed/context':{rootId:'root',rootName:'Оркестр',orchestraUrl:origin,authUrl:origin,developer:false,owner:false,actor:'visual-user',lan:false},
     '/api/v1/public/desktop-downloads':Object.fromEntries(['audit','agent','local'].flatMap(app=>['windows','linux'].map(os=>[app+'-'+os,{tag:'v1.0.0-test',url:'https://github.com/ZeroFantom/MysticEgo/releases/download/test/'+app+(os==='windows'?'.exe':'.run'),format:os==='windows'?'exe':'run',fileName:app+(os==='windows'?'.exe':'.run')}]))),
     '/api/v1/managed/topology':topology,'/api/v1/managed/development-team':{owner:false},
@@ -463,7 +464,12 @@ async function assertModalCentered(locator,viewport){
               await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
               await visible(page.locator('.dashboard-hero'));
               if(role==='audit'){await visible(page.getByRole('link',{name:'Открыть игровой профиль',exact:true}));await visible(page.getByRole('link',{name:'Открыть коллектив',exact:true}));await visible(page.getByRole('link',{name:'Открыть VRM Studio',exact:true}));}
-              if(['orchestra','global','local'].includes(role))await visible(page.locator('.dashboard-network .network-card').first());
+              if(['orchestra','local'].includes(role))await visible(page.locator('.dashboard-network .network-card').first());
+              if(role==='global'){
+                await visible(page.getByRole('heading',{name:'Организация тестового Global'}));
+                await visible(page.getByRole('rowheader',{name:'Площадка тестового Global'}));
+                await visible(page.getByRole('cell',{name:'Нет отчёта'}));
+              }
               if(role==='orchestra')await visible(page.locator('.dashboard-monitor-grid .chart-gap-bridge').first());
               for(const [theme,style] of combinations){
                 await switchAppearance(page,theme,style);
