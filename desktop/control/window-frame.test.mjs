@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {readFileSync} from 'node:fs';
-import {frameHeight,frameOptions,installWindowFrame,panelBounds} from './window-frame.mjs';
+import {frameHeight,frameOptions,installWindowFrame} from './window-frame.mjs';
 
-test('launcher size and embedded views use logical desktop coordinates',()=>{
+test('launcher uses logical desktop coordinates',()=>{
   const screen={getCursorScreenPoint:()=>({x:-10,y:15}),
     getDisplayNearestPoint:p=>({workArea:{width:p.x<0?360:1920,height:310}})};
   const options=frameOptions(screen,1090,795);
@@ -13,10 +13,6 @@ test('launcher size and embedded views use logical desktop coordinates',()=>{
   assert.equal(options.minHeight,310);
   const css=readFileSync(new URL('window-frame.css',import.meta.url),'utf8');
   assert.ok(css.includes('--frame-height:'+frameHeight+'px'));
-  for(const zoom of [1,1.25,1.5,1.75,2]){
-    const bounds=panelBounds({getContentSize:()=>[720,400],webContents:{getZoomFactor:()=>zoom}});
-    assert.deepEqual(bounds,{x:0,y:40*zoom,width:720,height:400-40*zoom});
-  }
 });
 
 test('only the exact local main frame can request window commands',()=>{
@@ -32,9 +28,8 @@ test('only the exact local main frame can request window commands',()=>{
     webContents:sender,setMenu(){},isDestroyed:()=>false,
     isFullScreen:()=>false,isMaximized:()=>false,close:()=>{closed=true}
   });
-  const panel=installWindowFrame(win,ipc,frame.url);
-  panel('Orchestra');
-  assert.deepEqual(command(event,'state'),{maximized:false,panel:'Orchestra'});
+  installWindowFrame(win,ipc,frame.url);
+  assert.deepEqual(command(event,'state'),{maximized:false});
   assert.throws(()=>command({...event,sender:{}},'close'));
   assert.throws(()=>command({...event,senderFrame:{...frame}},'close'));
   assert.throws(()=>command(event,'destroy'));
@@ -57,4 +52,13 @@ test('Local packages every shared launcher dependency referenced by AgentDesktop
       assert.ok(controller.includes('"desktop/'+dependency+'"'),'Missing '+dependency+' in Agent package');
     }
   }
+});
+
+test('station UI is bundled, browser destinations are external, and chat belongs to Audit',()=>{
+  const read=file=>readFileSync(new URL('../station/'+file,import.meta.url),'utf8');
+  assert.doesNotMatch(read('main.mjs'),/WebContentsView|loadURL\(|openPanel\(/);
+  assert.match(read('main.mjs'),/if\(!isAgent\)\{\s+const chat=createPersonalChat/);
+  assert.match(read('main.mjs'),/shell\.openExternal\(address\(target\)\)/);
+  assert.match(read('main.mjs'),/shell\.openExternal\(address\(org\.publicUrl/);
+  assert.doesNotMatch(read('index.html'),/<(iframe|webview)|id="(embedded|panel|portal)"/);
 });

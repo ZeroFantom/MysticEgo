@@ -1,12 +1,14 @@
+import {mountChat} from './chat-view.js';
 import {mountFrame} from '../control/window-frame.js';
-import {mountDesktopUpdate,mountToolbarUpdate} from '../control/desktop-update-view.js';
+import {mountDesktopUpdate} from '../control/desktop-update-view.js';
 import {renderReleaseHighlights} from '../control/release-highlights.js';
 import {initEffects} from '../control/effects.js';
 import {applyPresentation,captureStatic,fonts,languages,t} from '../control/presentation.js';
 const $=id=>document.getElementById(id);
 const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
-mountToolbarUpdate($('embedded-update'),window.desktopUpdates);
+const chat=mountChat(api,t);
+$('mcp-menu').onclick=()=>run(api['mcp-menu']);
 const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
 function showScreen(name, focusHeading=true){
   const selected=screens.find(item=>item.dataset.screen===name&&!item.hidden);
@@ -20,6 +22,7 @@ function showScreen(name, focusHeading=true){
   }
   $('screen-title').textContent=selected.lastElementChild.textContent;
   if(focusHeading)$('screen-title').focus();
+  chat.visible(name==='chat');
 }
 for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
 for(const button of document.querySelectorAll('[data-open-screen]')){
@@ -68,7 +71,12 @@ async function refresh(){
   const state=await api.snapshot();
   renderReleaseHighlights(state.releaseHighlights,api['release-highlights-dismiss']);
   const node=state.node,authorized=Boolean(state.actor);
+  const canChat=authorized&&!state.isAgent;
+  chat.bind(canChat?state.accountGeneration:null);
+  screens.find(item=>item.dataset.screen==='chat').hidden=!canChat;
+  if(!canChat&&!$('screen-chat').hidden)showScreen('overview',false);
   await bindOwner(state.actor?JSON.stringify([state.central,state.actor]):null,state.accountGeneration);
+  if(state.accountGeneration!==serverGeneration)return;
   document.body.dataset.product=state.isAgent?'agent':'audit';
   $('product-title').textContent=state.isAgent?'AgentDesktop':'AuditDesktop';
   $('product-subtitle').textContent=state.isAgent?t("Клубная рабочая станция"):t("Личный профиль MysticEgo");
@@ -84,12 +92,10 @@ async function refresh(){
   $('screen-title').textContent=screens.find(item=>item.hasAttribute('aria-current')).lastElementChild.textContent;
   $('device-card').hidden=!state.isAgent;
   $('register').hidden=state.isAgent;
-  $('portal').hidden=state.isAgent;
   $('personal-assistant').hidden=state.isAgent||!authorized;
   $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent||!authorized;
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
-  if(!window.desktopFrame){$('embedded').hidden=!state.embedded;$('workspace').hidden=state.embedded;}
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';
   $('state').textContent=(state.online||state.personalOnline)?t("В сети"):state.running?t("Узел запускается"):node?t("Узел остановлен"):t("Ожидание подключения");
   $('state').classList.toggle('online',state.isAgent?state.online:state.personalOnline);
@@ -101,7 +107,7 @@ async function refresh(){
   const tag=JSON.stringify(state.globals);
   if(global.dataset.options!==tag){
     global.dataset.options=tag;
-    global.replaceChildren(new Option(t('Мои организации Global'),''),...state.globals.map(org=>new Option(org.name,org.id)));
+    global.replaceChildren(new Option(t('Global в браузере'),''),...state.globals.map(org=>new Option(org.name,org.id)));
   }
   global.disabled=!state.globals.length;
   const team=state.team;
@@ -115,10 +121,9 @@ async function refresh(){
   $('join-form').hidden=!state.isAgent||!!node;
   $('import').hidden=!state.isAgent||node?.kind==='agent';$('start').hidden=$('stop').hidden=!authorized;
   $('start').disabled=!node||state.running||state.online;$('stop').disabled=!state.running;
-  $('panel').disabled=!state.online||node?.kind!=='agent'&&!authorized;
   $('companion').disabled=!state.online||!['audit','agent'].includes(node?.kind)||node?.kind==='audit'&&!authorized;
-  $('home').disabled=!authorized;
-  $('home').textContent=state.personalOnline?t("Открыть Audit"):state.personalRunning?t("Audit запускается…"):t("Запустить и открыть Audit");
+  $('home').disabled=!authorized||state.personalOnline||state.personalRunning;
+  $('home').textContent=state.personalOnline?t("Audit запущен"):state.personalRunning?t("Audit запускается…"):t("Запустить Audit");
   $('audit-companion').disabled=!state.personalOnline;
   $('avatar-hint').hidden=state.isAgent||!authorized||state.personalOnline;
   $('audit-stop').disabled=!state.personalRunning;
@@ -195,7 +200,6 @@ $('join-form').onsubmit=event=>{
 $('import').onclick=()=>run(api.import);
 $('start').onclick=()=>run(()=>api.start({allow:$('allow').checked,processes:$('processes').value}));
 $('stop').onclick=()=>run(api.stop);
-$('panel').onclick=()=>run(api.panel);
 $('home').onclick=()=>run(api.home);
 $('team-apply').onclick=async()=>{
   $('team-apply').disabled=true;
@@ -203,11 +207,9 @@ $('team-apply').onclick=async()=>{
 };
 $('orchestra').onclick=()=>run(api.orchestra);
 $('global-panel').onchange=event=>{const id=event.currentTarget.value;event.currentTarget.value='';if(id)void run(()=>api.global(id))};
-$('personal-assistant').onclick=()=>run(()=>api['personal-assistant']());
-$('portal').onclick=()=>run(()=>api.portal($('central').value,$('portal-lan').checked));
 $('account-security').onclick=()=>run(()=>api['account-security']($('central').value));
-$('back').onclick=()=>run(api.back);
 $('logout').onclick=()=>{
+  chat.bind(null);
   $('diagnostics-result').textContent='';
   diagnosticsRequest++;
   return run(api.logout);

@@ -36,12 +36,6 @@ export function mountFrame(){
   function update(state){
     maximized=state.maximized;
     paint();
-    const embedded=document.getElementById('embedded');
-    if(embedded){
-      embedded.hidden=!state.panel;
-      document.getElementById('workspace').hidden=!!state.panel;
-      document.getElementById('panel-title').textContent=state.panel;
-    }
   }
   paint();
   new MutationObserver(paint).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});

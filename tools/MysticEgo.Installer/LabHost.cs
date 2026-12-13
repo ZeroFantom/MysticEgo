@@ -554,6 +554,8 @@ internal sealed class LabHost(Dictionary<string,string> flags)
         if (role is "agent" or "audit" or "orchestra")
             env["Avatar__BundledDirectory"] = Path.Combine(root, "runtime", "avatars");
         env["ASPNETCORE_URLS"]=Bind(role);env["ASPNETCORE_CONTENTROOT"]=dir;
+        if(role is "agent" or "audit")
+            env["MYSTICEGO_LAB_WEB_PANELS"]=!joining && (acceptance || flags.ContainsKey("lab")) && string.IsNullOrWhiteSpace(centerHost) ? "1" : "0";
         if(role!="auth")env["ASPNETCORE_WEBROOT"]=Path.Combine(root,"runtime","app","web",role);
         env["Authorization__Jwt__PublicKeyPath"]=PublicKey;
         env["Node__DataPath"]=Path.Combine(dir,"node.db");env["Node__AuthUrl"]=Central("auth");

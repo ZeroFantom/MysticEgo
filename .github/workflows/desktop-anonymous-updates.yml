@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --test desktop/desktop-updates.test.cjs desktop/interface-mcp.test.cjs
-      - run: node --test desktop/control/window-frame.test.mjs tools/MysticEgo.CloudDesk/desktop/window-controls.test.cjs
+      - run: node --test desktop/station/personal-chat.test.mjs desktop/control/window-frame.test.mjs tools/MysticEgo.CloudDesk/desktop/window-controls.test.cjs
       - run: node --check desktop/station/main.mjs
       - run: node --check desktop/local/main.mjs
       - run: node --check tools/MysticEgo.CloudDesk/desktop/main.cjs
@@ -42,22 +42,27 @@ jobs:
         run: |
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
           node desktop/node_modules/electron/install.js
-      - name: Test Windows title controls and embedded panels
+      - name: Test Windows desktop title controls
         if: runner.os == 'Windows'
         timeout-minutes: 3
         run: |
           $process = Start-Process -FilePath desktop/node_modules/electron/dist/electron.exe -ArgumentList '--force-device-scale-factor=1.25','tests/DesktopGeometry/window-frame.cjs' -Wait -PassThru -NoNewWindow
           exit $process.ExitCode
-      - name: Test Linux title controls and embedded panels
+      - name: Test Linux desktop title controls
         if: runner.os == 'Linux'
         timeout-minutes: 3
         run: |
           sudo apt-get install -y --no-install-recommends openbox xvfb xauth
-          # Ubuntu 24.04 restricts unprivileged user namespaces. Use the runner's
-          # root-owned Chrome helper without elevating files from the checkout.
-          helper=/opt/google/chrome/chrome-sandbox
-          test "$(stat -Lc '%u:%a' "$helper")" = 0:4755
-          ln -sf "$helper" desktop/node_modules/electron/dist/chrome-sandbox
+          # Permit the Electron test binary to create its own user namespace on Noble.
+          # Keep the renderer sandbox and the runner's system-wide policy enabled.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+            sudo apparmor_parser -r - <<PROFILE
+          abi <abi/4.0>,
+          profile mysticego-electron "$PWD/desktop/node_modules/electron/dist/electron" flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' bash -ec '
             openbox & wm=$!
             trap "kill $wm 2>/dev/null || true" EXIT

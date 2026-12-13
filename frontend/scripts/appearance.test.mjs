@@ -29,7 +29,11 @@ for(const [css,assets,settings] of groups){
  for(const option of ['interfaceStyle','uiMotion','transition','system','simplified','immersive'])assert(controls.includes(option),settings+' missing '+option);
  assert(styles.includes('prefers-reduced-motion')&&styles.includes('data-ui-motion=off'),css+' motion override missing');
 }
-assert(read('desktop/local/index.html').includes('type="module" src="view.js"'));
+const localPage=read('desktop/local/index.html');
+assert(localPage.includes('type="module" src="view.js"'));
+assert(localPage.includes('name="viewport"')&&localPage.includes('href="local.css"'));
+assert.doesNotMatch(localPage,/window-frame|desktopFrame|LocalDesktop/);
+assert.doesNotMatch(read('desktop/local/main.mjs'),/BrowserWindow|ipcMain|installWindowFrame/);
 assert(read('desktop/local/view.js').includes("initEffects($('design'))"));
 const station=read('desktop/station/view.js');
 assert(station.includes("initEffects($('design'),{onChange:")&&station.includes('effects?.applyAccount(prefs)')&&station.includes('api.presentation(expected,patch)'));

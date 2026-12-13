@@ -21,9 +21,14 @@ builder.Services.AddSoul();
 builder.Services.AddHomeAssessment();
 var app=builder.Build();
 Models.Autorization.Security.WebSecurityHeaders.UseMysticWebSecurity(app);
-app.UsePanelSocialPreviews();
-app.UseDefaultFiles();
-app.UseStaticFiles();
+// Only the isolated compatibility lab serves the legacy browser fixtures.
+var labPanel=Environment.GetEnvironmentVariable("MYSTICEGO_LAB_WEB_PANELS")=="1";
+if(labPanel)
+{
+    app.UsePanelSocialPreviews();
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
 app.UseNode(hub:false);
 // Отдельное разрешение владельца требуется для операций над домашним ПК.
 app.Use(async(context,next)=>
@@ -43,7 +48,7 @@ app.MapControllers();
 
 
 
-if(File.Exists(Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "index.html")))
+if(labPanel && File.Exists(Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "index.html")))
     app.MapFallbackToFile("index.html");
 app.Run();
 

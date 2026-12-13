@@ -1,0 +1,16 @@
+[hidden]{display:none!important}
+#notice{max-width:38rem;margin:10vh auto;padding:1.5rem}
+#local-workspace{overflow-wrap:anywhere}
+.desktop-header,footer{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.desktop-header img{width:clamp(2rem,4vw,3rem);height:auto}
+footer p{flex:1 1 17rem;color:var(--muted);font-size:.875rem}
+label,select,input,.desktop-columns>*{min-width:0;max-width:100%}
+button{white-space:normal;max-width:100%}
+form button{margin:.5rem .5rem 0 0}
+#provision{margin-top:1rem}
+@media(max-width:40rem){
+  .desktop-header,main,.desktop-card{padding:1rem}
+  .desktop-columns{grid-template-columns:1fr}
+  .desktop-header .status{margin-left:0}
+  .actions button,form button{flex:1 1 100%;width:100%;margin-right:0}
+}

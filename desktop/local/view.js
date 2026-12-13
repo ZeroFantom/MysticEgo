@@ -1,14 +1,37 @@
-import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate} from '../control/desktop-update-view.js';
 import {renderReleaseHighlights} from '../control/release-highlights.js';
 import {initEffects} from '../control/effects.js';
 const $=id=>document.getElementById(id);
-const api=window.local;
-mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
-initEffects($('design'));
+const grant=location.hash.slice(1);
+history.replaceState(null,'',location.pathname);
+let key=sessionStorage.getItem('local-session'),timer,stopUpdates;
+function lock(message){
+  clearInterval(timer);
+  stopUpdates?.();
+  sessionStorage.removeItem('local-session');
+  key=null;
+  $('local-workspace')?.remove();
+  $('notice').hidden=false;
+  $('notice').textContent=message;
+}
+async function request(action,input=null){
+  const response=await fetch('/api/'+action,{method:'POST',credentials:'omit',redirect:'error',
+    headers:{'Content-Type':'application/json','X-Mystic-Local':action==='session'?grant:key},
+    body:JSON.stringify(input)});
+  if(response.status===403){
+    lock('Сеанс завершён. Откройте Local через ярлык на станции администратора.');
+    throw Error('Нет доступа.');
+  }
+  const value=await response.json();
+  if(!response.ok)throw Error(value?.message||'Проверьте введённые данные.');
+  return value;
+}
+const api=Object.fromEntries(['connect','provision','inventory','start','stop','panel','status',
+  'account-security','release-highlights-dismiss'].map(name=>[name,value=>request(name,value)]));
 let dirty=false,busy=false;
 async function refresh(){
   const state=await api.status();
+  if(!key)return;
   renderReleaseHighlights(state.releaseHighlights,api['release-highlights-dismiss']);
   const input=$('connect').elements.global;
   if(!dirty&&state.global)input.value=state.global;
@@ -25,8 +48,8 @@ async function run(action){
   if(busy)return;
   busy=true;$('inventory-list').replaceChildren();$('inventory-status').textContent='';$('connect').querySelector('button').disabled=true;
   $('message').textContent='';
-  try{await action()}catch(error){$('message').textContent=error.message}
-  finally{busy=false;$('connect').querySelector('button').disabled=false;await refresh()}
+  try{await action()}catch(error){if(key)$('message').textContent=error.message}
+  finally{busy=false;if(key){$('connect').querySelector('button').disabled=false;await refresh().catch(()=>{})}}
 }
 $('connect').elements.global.oninput=()=>{dirty=true};
 $('account-security').onclick=()=>void run(()=>api['account-security']($('connect').elements.global.value));
@@ -56,6 +79,24 @@ $('inventory-refresh').onclick=()=>void run(async()=>{
     $('inventory-list').append(item);
   }
 });
-void refresh();setInterval(()=>refresh().catch(()=>{}),1500);
-
-mountFrame();
+$('logout').onclick=async()=>{
+  try{await request('logout')}finally{lock('Вы вышли. Для нового входа запустите Local ещё раз.')}
+};
+$('quit').onclick=async()=>{
+  if(!busy&&confirm('Остановить площадку и завершить работу Local?')){
+    try{await request('quit');lock('Работа Local завершена.')}catch(error){if(key)$('message').textContent=error.message}
+  }
+};
+async function open(){
+  if(grant){
+    key=await request('session');
+    sessionStorage.setItem('local-session',key);
+  }
+  await refresh();
+  $('notice').hidden=true;
+  $('local-workspace').hidden=false;
+  initEffects($('design'));
+  stopUpdates=mountDesktopUpdate($('desktop-update-root'),{status:()=>request('update-status'),action:value=>request('update-action',value)});
+  timer=setInterval(()=>refresh().catch(()=>{if(key)$('state').textContent='Нет связи с Local'}),1500);
+}
+open().catch(()=>{if($('local-workspace'))lock('Не удалось подключиться. Снова откройте Local на этой станции.')});

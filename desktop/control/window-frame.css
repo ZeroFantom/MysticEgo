@@ -1,7 +1,6 @@
-/* The native WebContentsView starts directly below this strip. */
 :root { --frame-height:40px }
 body { margin:0;overflow:hidden }
-#workspace,#local-workspace {
+#workspace {
   height:calc(100vh - var(--frame-height));
   overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border) var(--body);
 }
@@ -11,11 +10,10 @@ body { margin:0;overflow:hidden }
   color:var(--ink);background:var(--body);box-shadow:inset 0 -1px var(--border);
   user-select:none;app-region:drag;-webkit-app-region:drag;
 }
-.window-brand,.window-frame .embedded-toolbar {
+.window-brand {
   min-width:0;display:flex;align-items:center;gap:10px;
   height:100%;padding:0;border:0;white-space:nowrap;
 }
-.window-frame:has(#embedded:not([hidden])) .window-brand { display:none }
 .window-frame .product-icon { width:22px;height:22px;object-fit:contain;border-radius:6px;flex:none }
 .window-frame .brand-name { color:var(--muted);font-size:12px }
 .window-frame strong,.window-frame #product-title {
@@ -23,11 +21,7 @@ body { margin:0;overflow:hidden }
   letter-spacing:-.012em;min-width:0;overflow:hidden;text-overflow:ellipsis;
 }
 .window-frame button { -webkit-app-region:no-drag;app-region:no-drag;white-space:nowrap }
-.window-frame .embedded-toolbar { flex:1 }
-.window-frame .embedded-toolbar button {
-  font-size:12px;padding:5px 9px;min-height:28px;max-width:42%;
-  overflow:hidden;text-overflow:ellipsis;line-height:1.2;
-}
+.window-frame .frame-menu { color:var(--muted);background:none;font-size:12px;padding:4px 8px;min-height:28px }
 .window-frame button:focus-visible { outline:2px solid var(--accent);outline-offset:-3px }
 .window-actions { display:flex;align-self:stretch;margin-inline-start:auto;flex:none }
 .window-actions button {
@@ -42,8 +36,5 @@ body { margin:0;overflow:hidden }
 @media (max-width:500px){
   .window-frame { padding-inline-start:8px;gap:6px }
   .window-brand .brand-name { display:none }
-  .window-frame .embedded-toolbar { gap:6px }
-  .window-frame .embedded-toolbar #back { font-size:0;flex:none }
-  #back::before { content:"←";font-size:15px }
 }
 @media (prefers-reduced-motion:reduce){.window-actions button { transition:none }}

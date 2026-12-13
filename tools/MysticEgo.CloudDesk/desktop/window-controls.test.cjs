@@ -51,3 +51,22 @@ test('initial window fits the available logical desktop without applying scale t
   assert.deepEqual(windowBounds({width:960,height:512}),{width:960,height:512,minWidth:540,minHeight:420});
   assert.deepEqual(windowBounds({width:480,height:360}),{width:480,height:360,minWidth:480,minHeight:360});
 });
+
+test('CloudDesk opens panels only on explicit commands to the external browser',async t=>{
+  const fs=require('node:fs/promises');
+  const path=require('node:path');
+  const {createLocalCenter}=require('./local-center.cjs');
+  const dir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'desk-links-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const opened=[];
+  const center=createLocalCenter({root:dir,home:dir,data:path.join(dir,'data'),
+    probeService:async()=>true,openExternal:url=>opened.push(url)});
+  await center.snapshot();
+  await center.start();
+  assert.deepEqual(opened,[]);
+  await assert.rejects(center.link('https://outside.invalid'));
+  await center.link('orchestra');
+  await assert.rejects(center.link('audit'));
+  assert.deepEqual(opened,['http://127.0.0.1:5500/']);
+  await center.close();
+});

@@ -10,18 +10,9 @@ export function frameOptions(screen, width, height) {
   };
 }
 
-export function panelBounds(window) {
-  const [width,height] = window.getContentSize();
-  const top = Math.ceil(frameHeight * window.webContents.getZoomFactor());
-  return {x:0, y:top, width, height:Math.max(0, height-top)};
-}
-
-// Only the bundled launcher can manage its window. Embedded Orchestra and
-// Global documents use separate sandboxed WebContents without this preload.
 export function installWindowFrame(window, ipcMain, launcher) {
   window.setMenu(null);
-  let panel = '';
-  const state = () => ({maximized:window.isMaximized() || window.isFullScreen(), panel});
+  const state = () => ({maximized:window.isMaximized() || window.isFullScreen()});
   function publish() {
     if (!window.isDestroyed() && !window.webContents.isDestroyed())
       window.webContents.send('frame:state',state());
@@ -43,5 +34,4 @@ export function installWindowFrame(window, ipcMain, launcher) {
   for (const event of ['maximize','unmaximize','restore','enter-full-screen','leave-full-screen'])
     window.on(event,publish);
   window.once('closed',()=>ipcMain.removeHandler('frame:command'));
-  return name => { panel = name; publish(); };
 }

@@ -266,3 +266,8 @@ aside .desk-art-preview{width:100%;max-height:none}
   .desk-local-layout aside .bottom .desk-appearance{margin-bottom:0}
 }
 @media(max-width:420px){.desk-local-layout aside .nav span{display:none}}
+.desk-window-mcp{
+  -webkit-app-region:no-drag;app-region:no-drag;align-self:center;flex:none;
+  margin-right:6px;padding:4px 9px;border-radius:6px;
+  color:var(--desk-muted);background:transparent;font-size:12px;font-weight:600;
+}

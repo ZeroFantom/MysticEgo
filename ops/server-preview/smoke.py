@@ -36,6 +36,12 @@ base = "http://127.0.0.1:5500"
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def desktop_chat(token, clear=False):
+    subprocess.run(["node", pathlib.Path(__file__).with_name("desktop-chat.mjs")],
+                   input=json.dumps(dict(token=token, messages=MESSAGES, clear=clear)),
+                   text=True, check=True, timeout=40)
+
+
 def call(method, path, expected=200, body=None, token=None, retry=True):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"}
@@ -116,7 +122,7 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
         assert call("GET", persona, token=other["accessToken"])["name"] != profile["name"]
         transcript = []
         if browser:
-            call("POST", "/api/v1/assistant/workbench/chat", body={"text": DESKTOP}, token=desktop["accessToken"])
+            desktop_chat(desktop["accessToken"])
             transcript = call("GET", history, token=desktop["accessToken"])
             assert [entry["text"] for entry in transcript] == [DESKTOP, FIRST]
             assert call("GET", history, token=other["accessToken"]) == []
@@ -142,6 +148,6 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
             assert synchronized[:2] == transcript
             assert [item["text"] for item in synchronized] == MESSAGES
             assert call("GET", history, token=other["accessToken"]) == []
-            call("DELETE", history, 204, token=refreshed["accessToken"])
+            desktop_chat(refreshed["accessToken"], clear=True)
             assert call("GET", history, token=refreshed["accessToken"]) == []
             print("Assistant history synchronized in both directions using a deterministic model fixture.")

@@ -174,7 +174,28 @@ main.station-main { width:100%;max-width:1320px;min-width:0;padding:30px clamp(2
   .station-main button,.station-main input,.station-main select { max-width:100%;overflow-wrap:anywhere;white-space:normal }
   .desktop-header { flex-wrap:wrap;padding:16px }
   .desktop-header h1 { font-size:clamp(17px,5vw,22px) }
-  #local-workspace main { padding:16px 12px }
-  #local-workspace .desktop-card { padding:16px;overflow-wrap:anywhere }
-  #local-workspace #design { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }
+.conversation { display:grid;gap:16px;grid-template-columns:minmax(0,1fr) }
+.chat-info { display:flex;align-items:center;gap:14px;flex-wrap:wrap }
+.chat-info>div { flex:1 1 190px }
+.chat-info img { width:clamp(44px,6vw,66px);aspect-ratio:1;object-fit:contain }
+.chat-info p { margin:5px 0 0 }
+#chat-history {
+  display:flex;flex-direction:column;align-items:flex-start;gap:14px;
+  height:clamp(170px,calc(100vh - 500px),660px);padding:16px 5px;
+  border-block:1px solid var(--station-rule);overflow:auto;scrollbar-width:thin;
+}
+#chat-history article {
+  max-width:90%;padding:12px 16px;border-radius:4px 16px 16px;
+  background:var(--station-paper);overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.55;
+}
+#chat-history .chat-user {
+  align-self:flex-end;background:color-mix(in srgb,var(--accent) 15%,var(--panel));
+  border-radius:16px 4px 16px 16px;
+}
+#chat-history small { display:block;color:var(--muted);margin-bottom:4px }
+#chat-form { display:grid;gap:10px;grid-template-columns:minmax(0,1fr) }
+#chat-input { resize:vertical;min-height:64px;max-height:30vh;width:100%;font:inherit }
+#chat-form .row { flex-wrap:wrap }
+#chat-status { overflow-wrap:anywhere }
+#chat-status:empty { display:none }

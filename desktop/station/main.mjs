@@ -1,6 +1,7 @@
-import {frameOptions, installWindowFrame, panelBounds} from '../control/window-frame.mjs';
+import {createPersonalChat} from './personal-chat.mjs';
+import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
-import {app,BrowserWindow,screen,WebContentsView,dialog,ipcMain,Menu,shell,Tray} from 'electron';
+import {app,BrowserWindow,screen,dialog,ipcMain,Menu,shell,Tray} from 'electron';
 import pairing from '../browser-pairing.cjs';
 import updater from '../desktop-updates.cjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -34,7 +35,7 @@ const runtime=path.join(root,'runtime','app','bin');
 const installer=path.join(runtime,'MysticEgo.Installer.dll');
 const layout=path.join(here,'index.html');
 const launcher=pathToFileURL(layout).href;
-const roles={audit:'Audit',agent:'Agent',global:'Global',local:'Local'};
+const roles={audit:'Audit',agent:'Agent'};
 const ports={audit:5350,agent:5300,global:5100,local:5200};
 const dotnet=getDotnet(root);
 const execute=promisify(execFile);
@@ -54,9 +55,8 @@ async function refreshTeam(force=false){
   return teamRefresh;
 }
 let tray,quitRequested=false,agentPaused=false;
-let window,embedded,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
 let personalProfile, personalFile, personalRunner, openingAudit;
-let embeddedRole='', setPanelTitle;
 let beacon='',clubAvailable=false,playerGlobals=[],features={allow:true,processes:'notepad, mspaint, calc',apps:{}};
 
 function log(line){logs.push(new Date().toLocaleTimeString('ru-RU')+'  '+String(line).slice(0,1200));if(logs.length>150)logs.shift()}
@@ -167,14 +167,13 @@ async function userSession(input){
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
   duplicateSearch.cancel();
-  if(embeddedRole==='personal-assistant')closePanel();
   accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
   if(!isAgent)await topology().catch(()=>{});
   teamStatus=null;teamChecked=0;
   void refreshTeam();
   await fs.writeFile(path.join(home,'connection.json'),JSON.stringify({central:base,lan:actor.lan}),{mode:0o600});
-  if(!isAgent)await activateHome();
+  if(!isAgent)await activateHome().catch(error=>log(error.message));
   return 'Вход выполнен';
 }
 async function start(options={},passive=false){
@@ -192,7 +191,7 @@ async function start(options={},passive=false){
   started.done.catch(error=>log(error.message)).finally(()=>{if(runner===started)runner=null});
 }
 function launchStation(node,file,{sharedModel=false}={}){
-  const argv=[installer,'--join',file,'--parent-stdin','--root',root,'--output',path.join(node.kind==='agent'&&file.startsWith(legacyHome+path.sep)?legacyHome:home,node.id)];
+  const argv=[installer,'--join',file,'--no-browser','--parent-stdin','--root',root,'--output',path.join(node.kind==='agent'&&file.startsWith(legacyHome+path.sep)?legacyHome:home,node.id)];
   if(sharedModel)argv.push('--no-lm');
   return launch(dotnet,argv,root,line=>log(node.kind+': '+line),{
     MYSTICEGO_DOTNET:dotnet,MYSTICEGO_GUI_SESSION:'1',
@@ -205,40 +204,6 @@ function stop(){return stopRunner(runner)}
 async function stopRunner(process){
   if(!process)return;
   process.child.stdin.end('stop\n');await process.done.catch(()=>{});
-}
-function fitPanel(){
-  if(!embedded)return;
-  embedded.setBounds(panelBounds(window));
-}
-function closePanel(){
-  const old=embedded;if(!old)return;
-  embedded=null;
-  embeddedRole='';
-  setPanelTitle('');
-  window.contentView.removeChildView(old);
-  old.webContents.close();
-}
-async function openPanel(url,role='',partition){
-  const target=new URL(url);
-  closePanel();
-  const view=new WebContentsView({webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,partition}});
-  embedded=view;
-  embeddedRole=role;
-  setPanelTitle(({orchestra:'Orchestra',global:'Global',audit:'Audit',agent:'Agent',local:'Local','personal-assistant':'Audit · Assistant',portal:'Audit Portal'})[role]||product);
-  window.contentView.addChildView(view);
-  fitPanel();
-  view.webContents.setWindowOpenHandler(({url:next})=>{
-    try{
-      const value=new URL(next);
-      const known=playerGlobals.some(node=>new URL(node.publicUrl).origin===value.origin);
-      if(known)void openPanel(value.href,'global');
-      else if(['https:','http:'].includes(value.protocol)&&!value.username&&!value.password)void shell.openExternal(value.href);
-    }catch{}
-    return {action:'deny'};
-  });
-  view.webContents.on('will-navigate',(event,next)=>{if(new URL(next).origin!==target.origin)event.preventDefault()});
-  try{await view.webContents.loadURL(target.href)}
-  catch(error){if(embedded===view)closePanel();throw error}
 }
 function activateHome(){
   if(isAgent)throw Error('Для личного профиля запустите AuditDesktop.');
@@ -271,11 +236,11 @@ async function openPersonal(){
   const deadline=Date.now()+16000;
   while(!await health(node)){
     if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
-    if(Date.now()>deadline||!personalRunner)throw Error('Audit пока запускается. Откройте панель после готовности.');
+    if(Date.now()>deadline||!personalRunner)throw Error('Audit пока запускается. Проверьте журнал запуска.');
     await new Promise(resolve=>setTimeout(resolve,500));
   }
   if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
-  return openPanel(node.url,'audit');
+  return 'Личный узел Audit запущен.';
 }
 async function followClub(){
   if(!isAgent||discovering||closing||savingInvitation)return;
@@ -400,7 +365,7 @@ async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
   duplicateSearch.cancel();
   accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
-  closePanel();if(recording)recording.child.stdin.end('\n');
+  if(recording)recording.child.stdin.end('\n');
   if(companion)companion.child.kill();companionGrant=null;
   await stopRunner(personalRunner);
   personalProfile=undefined;personalFile=undefined;
@@ -466,7 +431,7 @@ async function pollAvatarHandoff(){
 let activeOperations=0;
 function handle(name,action){
   ipcMain.handle('station:'+name,async(event,...args)=>{
-    if(event.sender!==window.webContents||event.senderFrame?.url!==launcher)throw Error('Недопустимый источник запроса.');
+    if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame?.url!==launcher)throw Error('Недопустимый источник запроса.');
     if(name==='snapshot'||name==='release-highlights-dismiss')return action(...args);
     if(updatesController?.restarting())throw Error('Приложение перезапускается.');
     activeOperations++;try{return await action(...args)}finally{activeOperations--}
@@ -512,10 +477,10 @@ async function open(){
   }catch(error){if(error.code!=='ENOENT')log(error.message)}
   window=new BrowserWindow({title:product+' · MysticEgo',icon:path.join(here,isAgent?'agent-icon.png':'audit-icon.png'),...frameOptions(screen,1090,795),backgroundColor:'#15131e',
     webPreferences:{preload:path.join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
-  setPanelTitle=installWindowFrame(window,ipcMain,launcher);
+  installWindowFrame(window,ipcMain,launcher);
   setupAgentTray();
-  window.on('resize',fitPanel);
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  window.webContents.on('will-attach-webview',event=>event.preventDefault());
   window.webContents.on('will-navigate',event=>event.preventDefault());
   const discovery=setInterval(()=>void followClub(),6000);
   const handoffs=setInterval(()=>void pollAvatarHandoff(),2500);
@@ -523,7 +488,7 @@ async function open(){
   window.on('close',async event=>{
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
-    event.preventDefault();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);closePanel();
+    event.preventDefault();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -534,7 +499,7 @@ async function open(){
     void refreshTeam();
     if(actor&&Date.now()-lastTopology>18000){lastTopology=Date.now();void topology().catch(()=>{})}
     const [online,personalOnline]=await Promise.all([health(),personalProfile?health(current(personalProfile)):false]);
-    return {releaseHighlights:highlights.get(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,beacon,clubAvailable,embedded:!!embedded,
+    return {releaseHighlights:highlights.get(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,beacon,clubAvailable,
       actor:actor?.login,accountGeneration,team:actor?teamStatus:null,globals:playerGlobals.map(({id,name})=>({id,name})),central:current()?.central||assignment?.orchestraUrl||lastConnection.central,
       lan:profile?.endpoints.allowLanHttp===true||assignment?.allowLanHttp===true||lastConnection.lan,platform:process.platform,logs:[...logs]};
   });
@@ -556,7 +521,7 @@ async function open(){
   handle('logout',async()=>{
     duplicateSearch.cancel();
     accountGeneration++;
-    const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;closePanel();
+    const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
     await stopRunner(personalRunner);
@@ -576,25 +541,15 @@ async function open(){
   handle('club-join',acceptInvitation);
   handle('start',async options=>{await authorized();agentPaused=false;return start(options)});
   handle('stop',async()=>{await authorized();if(isAgent)agentPaused=true;return stop()});
-  handle('panel',async()=>{
-    const node=current();if(!node||!await health())throw Error('Дождитесь запуска выбранной роли.');
-    if(node.kind!=='agent')await authorized();
-    return openPanel(node.url,node.kind);
-  });
   handle('home',activateHome);
-  handle('personal-assistant',async()=>{
-    if(isAgent)throw Error('Личный ассистент доступен в AuditDesktop.');
-    const generation=accountGeneration;
-    const session=await authorized();
-    if(generation!==accountGeneration||session!==actor)throw Error('Учётная запись изменилась.');
-    const origin=address(session.central);
-    if(new URL(origin).protocol!=='https:')throw Error('Для общего ассистента нужен HTTPS-адрес Orchestra.');
-    // The portal authenticates its own web session in an in-memory partition per native login.
-    return openPanel(origin+'/audit-portal/assistant','personal-assistant','audit-assistant-'+generation);
-  });
+  if(!isAgent){
+    const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
+    handle('chat-history',chat.history);
+    handle('chat-send',chat.send);
+    handle('chat-clear',chat.clear);
+  }
   handle('audit-stop',async()=>{
     await authorized();
-    if(embeddedRole==='audit')closePanel();
     return stopRunner(personalRunner);
   });
   handle('team-apply',async()=>{
@@ -607,12 +562,12 @@ async function open(){
     const session=await authorized();
     const target=await development.orchestra(session);
     if(!actor||accountGeneration!==generation)throw Error('Учётная запись изменилась. Повторите действие.');
-    return openPanel(target,'orchestra');
+    return shell.openExternal(address(target));
   });
   handle('global',async id=>{
     await authorized();const org=playerGlobals.find(node=>node.id===id);
     if(!org)throw Error('Организация ещё не готова.');
-    return openPanel(address(org.publicUrl,actor.lan),'global');
+    return shell.openExternal(address(org.publicUrl,actor.lan));
   });
   handle('registration-documents',registrationDocuments);
   handle('registration-document-open',async(kind,central,lan)=>{
@@ -620,15 +575,13 @@ async function open(){
     const documents=await registrationDocuments(central,lan);
     if(documents.required)await shell.openExternal(documents[kind].url);
   });
-  handle('portal',(value,lan)=>openPanel(address(value,lan===true)+'/audit-portal/','portal'));
   handle('account-security',async value=>{
     const base=address(value,false);
     if(new URL(base).protocol!=='https:')throw Error('Для безопасности аккаунта требуется HTTPS.');
     await shell.openExternal(base+(isAgent?'/account-security':'/audit-portal/account-security'));
   });
-  handle('back',closePanel);
   handle('companion',async role=>{
-    const node=(role||embeddedRole)==='audit'?(personalProfile?current(personalProfile):null):current();
+    const node=role==='audit'?(personalProfile?current(personalProfile):null):current();
     if(!node||!['audit','agent'].includes(node.kind)||!await health(node))throw Error('Для аватара требуется Audit или Agent.');
     const generation=accountGeneration;
     const auth=node.kind==='audit'?await authorized():null;
@@ -676,7 +629,7 @@ async function open(){
   if (!isAgent) {
     handle('personal-diagnostics', expected => readPersonalDiagnostics(
       expected,
-      () => actor && !closing && !embedded ? accountGeneration : null,
+      () => actor && !closing ? accountGeneration : null,
       async () => {
         const session = await accountSecurityRequest(await authorized(), 'sessions/current');
         return session.ok && (await session.json()).active === true;
@@ -690,6 +643,10 @@ async function open(){
   updater.registerUpdateIpc(ipcMain,()=>window,updatesController);
   await window.loadFile(layout);
   interfaceMcp.installInterfaceMcp(window,product,0,{updates:()=>updatesController});
+  const menu=Menu.getApplicationMenu()?.items.find(item=>item.label==='MCP')?.submenu;
+  window.setMenu(null);
+  window.setMenuBarVisibility(false);
+  handle('mcp-menu',()=>{menu?.popup({window})});
   void followClub();
 }
 if(!app.requestSingleInstanceLock())app.quit();

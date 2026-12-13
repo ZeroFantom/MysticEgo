@@ -28,6 +28,12 @@ async function openStation(isAgent, width) {
       if (method === 'snapshot') return window.fixture;
       if (method === 'presentation') return {language: 'en', theme: 'dark', interfaceStyle: 'simplified'};
       window.calls.push([method, ...args]);
+      if (method === 'chat-history') return [{id:'0',role:'assistant',at:'2026-03-01T10:12:00Z',text:'<img src=x>'}];
+      if (method === 'chat-send') return [
+        {id:'1',role:'user',at:'2026-03-01T10:12:01Z',text:args[0]},
+        {id:'2',role:'assistant',at:'2026-03-01T10:12:02Z',text:'Reply'}
+      ];
+      if (method === 'chat-clear') return [];
     }});
   }, isAgent);
   return page;
@@ -48,6 +54,7 @@ try {
         assert(await page.locator('#join-form').isVisible());
         assert(await page.locator('#start').isDisabled());
         assert(await page.locator('#personal-assistant').isHidden());
+        assert(await nav('chat').isHidden());
         await page.evaluate(() => Object.assign(window.fixture, {
           node: {name: 'Station', kind: 'agent', url: 'https://local.test'},
           clubAvailable: true, online: true, running: true
@@ -57,8 +64,26 @@ try {
         assert(await page.locator('#stop').isEnabled());
       } else {
         await page.locator('#personal-assistant').click();
+        const log = page.locator('#chat-history');
+        await log.locator('article').waitFor();
+        assert.match(await log.innerText(), /<img src=x>/);
+        assert.equal(await log.locator('img').count(), 0);
+        const draft = page.locator('#chat-input');
+        await draft.fill('hello');
+        await draft.press('Enter');
+        await log.getByText('Reply').waitFor();
+        assert.equal(await draft.inputValue(), '');
+        await page.locator('#chat-clear').click();
+        await page.locator('#chat-cancel').click();
+        assert.equal(await log.locator('article').count(), 3);
+        await page.locator('#chat-clear').click();
+        await page.locator('#chat-delete').click();
+        await log.locator('article').first().waitFor({state:'detached'});
+        await draft.fill('private');
+        assert(await page.locator('#workspace').evaluate(el=>el.scrollWidth<=el.clientWidth));
+        await nav('overview').click();
         await page.locator('#audit-companion').click();
-        assert.deepEqual(await page.evaluate(() => window.calls), [['personal-assistant'], ['companion', 'audit']]);
+        assert.deepEqual(await page.evaluate(() => window.calls), [['chat-history',1], ['chat-send','hello',1], ['chat-clear',1], ['companion','audit']]);
         await page.evaluate(() => Object.assign(window.fixture, {personalOnline: false, personalRunning: false}));
         await page.locator('#avatar-hint').waitFor();
         assert(await page.locator('#audit-companion').isDisabled());
@@ -74,6 +99,9 @@ try {
       await nav('tools').waitFor({state: 'hidden'});
       assert.equal(await nav('overview').getAttribute('aria-current'), 'page');
       assert(await page.locator('#audit-companion').isHidden());
+      assert(await nav('chat').isHidden());
+      assert.equal(await page.locator('#chat-input').inputValue(), '');
+      assert.equal(await page.locator('#chat-history article').count(), 0);
       await nav('account').click();
       assert(await page.locator('#login-form').isVisible());
       assert.deepEqual(errors, []);

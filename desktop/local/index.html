@@ -1,29 +1,30 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self'">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>LocalDesktop</title>
-<link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="../station/station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css"></head>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Local · MysticEgo</title>
+<link rel="icon" href="local-icon.png">
+<link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="local.css"></head>
 <body>
-<header class="window-frame">
-<div class="window-brand"><img id="product-icon" class="product-icon" src="local-icon.png" alt="" draggable="false"><span class="brand-name">MysticEgo</span><strong id="product-title">LocalDesktop</strong></div>
-<div class="window-actions"></div>
-</header>
-<div id="local-workspace">
+<p id="notice" role="status">Открываем Local…</p>
+<div id="local-workspace" hidden>
 <header class="desktop-header">
-<h1>Площадка клуба</h1><span class="status" id="state"></span></header>
+<img width="44" height="44" src="local-icon.png" alt="">
+<div><h1>Local</h1><p>Станция администратора клуба</p></div>
+<span class="status" id="state"></span><button class="secondary" id="logout">Выйти</button></header>
 <main>
 <div id="desktop-update-root"></div><section class="desktop-card release-highlights" id="release-highlights" hidden aria-label="Что нового"><details><summary><h2>Что нового</h2></summary><pre></pre><div class="actions"><button type="button" class="secondary">Ознакомился</button></div></details></section>
-<section class="desktop-card"><h2>Удалённый Global</h2>
-<form id="connect"><label>HTTPS-адрес<input name="global" type="url" required placeholder="https://global.example.com"></label>
-<div class="desktop-columns"><label>Логин<input name="login" autocomplete="username" required></label>
-<label>Пароль<input name="password" type="password" autocomplete="current-password" required></label></div>
-<button>Загрузить список площадок</button><button type="button" class="secondary" id="account-security">Безопасность аккаунта · браузер</button></form>
-<form id="provision" hidden><label>Площадка<select name="site" required></select></label><button>Получить профиль и запустить</button></form>
-<p id="message" role="status"></p></section>
 <section class="desktop-card"><h2 id="name">Local</h2><p id="address"></p>
 <div class="actions"><button id="start" class="secondary">Запустить</button><button id="stop" class="secondary">Остановить</button><button id="panel">Открыть панель</button></div>
 <details><summary data-interface-id="logs">Журнал запуска</summary><pre id="logs"></pre></details></section>
+<section class="desktop-card"><h2>Подключение к Global</h2>
+<form id="connect"><label>HTTPS-адрес<input name="global" type="url" required placeholder="https://global.example.com"></label>
+<div class="desktop-columns"><label>Логин<input name="login" autocomplete="username" required></label>
+<label>Пароль<input name="password" type="password" autocomplete="current-password" required></label></div>
+<button>Загрузить список площадок</button><button type="button" class="secondary" id="account-security">Безопасность аккаунта</button></form>
+<form id="provision" hidden><label>Площадка<select name="site" required></select></label><button>Получить профиль и запустить</button></form>
+<p id="message" role="status"></p></section>
 <section class="desktop-card"><h2>Инвентаризация станций площадки</h2>
 <button class="secondary" id="inventory-refresh" type="button">Получить снимок</button>
 <p id="inventory-status" role="status"></p><ul id="inventory-list"></ul></section>
 <details class="desktop-card"><summary data-interface-id="appearance">Оформление</summary><div id="design"></div></details>
+<footer><p>После закрытия вкладки Local продолжит работу. Чтобы вернуться, снова запустите Local на этой станции.</p>
+<button class="secondary" id="quit">Завершить работу Local</button></footer>
 </main></div><script type="module" src="view.js"></script></body></html>

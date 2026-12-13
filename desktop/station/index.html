@@ -5,7 +5,7 @@
 <body>
 <header class="window-frame">
 <div class="window-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt="" draggable="false"><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div>
-<div id="embedded" class="embedded-toolbar" hidden><button id="back" aria-label="← Приложение" data-interface-id="back" class="secondary">← Приложение</button><strong id="panel-title"></strong><button id="embedded-update" class="secondary embedded-update" type="button" hidden>Обновление</button></div>
+<button type="button" class="frame-menu" id="mcp-menu">MCP</button>
 <div class="window-actions"></div>
 </header>
 
@@ -13,6 +13,7 @@
 <aside class="station-rail">
   <nav class="station-nav" aria-label="Разделы приложения">
 <button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true">⌂</span><span>Обзор</span></button>
+<button type="button" data-screen="chat" aria-controls="screen-chat" hidden><span aria-hidden="true">◌</span><span>Диалог</span></button>
 <button type="button" data-screen="tools" aria-controls="screen-tools"><span aria-hidden="true">⌘</span><span>Инструменты</span></button>
 <button type="button" data-screen="account" aria-controls="screen-account"><span aria-hidden="true">◎</span><span>Учётная запись</span></button>
 <button type="button" data-screen="journal" aria-controls="screen-journal"><span aria-hidden="true">≋</span><span>Журнал</span></button>
@@ -28,7 +29,7 @@
   <section id="audit-hero" class="audit-hero" hidden>
     <img class="hero-traveller" src="ether-chibi-traveller-read.webp" alt="">
     <div class="hero-copy"><h2>Личный ассистент</h2><p>Продолжайте один разговор на ПК и телефоне с вашей учётной записью Audit.</p>
-      <div class="actions"><button type="button" id="personal-assistant" hidden>Открыть ассистента</button><button type="button" data-open-screen="account" id="audit-sign-in">Войти в аккаунт</button><button type="button" class="secondary" id="audit-companion" aria-describedby="avatar-hint" hidden disabled>Аватар на рабочем столе</button></div>
+      <div class="actions"><button type="button" id="personal-assistant" data-open-screen="chat" hidden>Открыть ассистента</button><button type="button" data-open-screen="account" id="audit-sign-in">Войти в аккаунт</button><button type="button" class="secondary" id="audit-companion" aria-describedby="avatar-hint" hidden disabled>Аватар на рабочем столе</button></div>
       <p id="avatar-hint" hidden>Для аватара запустите личный Audit на этом ПК.</p>
       <button class="plain" id="home" hidden>Открыть личный Audit</button>
     </div>
@@ -40,7 +41,7 @@
     <div class="node-enrollment"><div class="row"><h3>Подключение к Local</h3><span id="agent-badge" class="status"></span></div>
 <form id="join-form" hidden><label>Приглашение из панели Local<textarea id="invitation" rows="3" maxlength="65536" required spellcheck="false" autocomplete="off"></textarea></label><button>Получить профиль по сети</button></form>
 <div class="actions"><button id="import" class="secondary">Открыть файл приглашения</button><button id="start" disabled>Запустить</button><button id="stop" disabled class="secondary">Остановить</button></div>
-<div class="actions"><button id="panel" disabled class="plain">Открыть панель роли</button><button id="companion" disabled class="plain">Открыть аватар</button></div>
+<div class="actions"><button id="companion" disabled class="plain">Открыть аватар</button></div>
 
     </div>
   </section>
@@ -50,16 +51,36 @@
     <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true">≋</span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
   </div>
 </div>
+<div id="screen-chat" class="station-screen" hidden>
+  <section class="desktop-card conversation">
+    <div class="chat-info">
+      <img src="ether-chibi-traveller-read.webp" alt="">
+      <div><h2>Личный ассистент</h2><p class="muted">Orchestra хранит этот диалог для ваших устройств Audit.</p></div>
+      <button id="chat-refresh" class="secondary">Обновить</button>
+    </div>
+    <div id="chat-history" role="log" aria-live="polite" aria-label="Диалог" tabindex="0"></div>
+    <form id="chat-form">
+      <textarea id="chat-input" aria-label="Сообщение" placeholder="Напишите сообщение…" maxlength="4000" rows="2" required autocomplete="off"></textarea>
+      <div class="row"><button id="chat-clear" type="button" class="plain">Очистить историю</button><button id="chat-send" type="submit">Отправить</button></div>
+    </form>
+    <div id="chat-confirm" hidden>
+      <p>Удалить историю на всех ваших устройствах Audit?</p>
+      <div class="actions"><button id="chat-cancel" class="secondary">Отмена</button><button id="chat-delete">Удалить историю</button></div>
+    </div>
+    <div id="chat-status" role="status" class="muted"></div>
+  </section>
+</div>
+
 <div id="screen-account" class="station-screen" hidden>
 <section class="desktop-card account-card">
 <div id="identity" hidden><div class="row"><h2 id="identity-name"></h2><button class="plain" id="logout">Выйти</button></div>
-<div class="actions"><select id="global-panel" aria-label="Панель Global"><option value="">Мои организации Global</option></select></div>
+<div class="actions"><select id="global-panel" aria-label="Global в браузере"><option value="">Мои организации Global</option></select></div>
 <div id="team" hidden>
   <h3>Команда разработки</h3>
   <p id="team-status" role="status"></p>
   <div class="actions">
     <button id="team-apply" class="secondary" hidden>Подать заявку</button>
-    <button id="orchestra" class="secondary" hidden>Открыть Orchestra</button>
+    <button id="orchestra" class="secondary" hidden>Orchestra в браузере</button>
   </div>
 </div></div>
 <div id="login-box">
@@ -81,7 +102,7 @@
 </fieldset>
 <div class="actions"><button id="login-button">Войти</button><button class="plain" type="button" id="register">Создать аккаунт</button></div>
 </form>
-<button class="plain" id="portal">Открыть портал Audit</button>
+
 <button class="plain" id="account-security" type="button">Безопасность аккаунта · браузер</button>
 </div>
 </section>
