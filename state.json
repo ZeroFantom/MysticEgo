@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797156811
+      "last_seen": 1797157608
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -446,6 +446,22 @@
       "summary": "CloudDesk и Timeweb доступны, предварительный дефицит 0. Серверный пакет для точного SHA не опубликован штатным workflow. Диагностический VRM-оверлей прошёл рендер, перетаскивание, реакцию на фокус окна и кнопку.",
       "task": "audit-device-validation-fc4454a",
       "time": 1797157207
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "context": "Штатный Companion, VRM владельца без рамки и скроллбара, тащить за фигуру, сквозной клик и остановка из трея. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670537841",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "owner-figure-drag",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "0b3371b7a9c3423fe1ca15af8cbd94d6f936f18f",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "owner-figure-drag-0b3371b",
+      "time": 1797157608
     }
   ],
   "schema": 1,
@@ -615,6 +631,32 @@
         "summary": "PASS: npm ci, frontend build, InstallerProfilesSmoke",
         "time": 1796564977
       }
+    },
+    "owner-figure-drag-0b3371b": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "Штатный Companion, VRM владельца без рамки и скроллбара, тащить за фигуру, сквозной клик и остановка из трея. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670537841",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "owner-figure-drag",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "0b3371b7a9c3423fe1ca15af8cbd94d6f936f18f",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
     },
     "r3249-android-device-0225ced": {
       "attempts": {
