@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797174179
+      "last_seen": 1797174186
     }
   },
   "log": [
@@ -639,6 +639,13 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1797174179
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "timeweb-orchestra-456b613",
+      "time": 1797174186,
+      "ttl": 1500
     }
   ],
   "schema": 1,
@@ -946,7 +953,7 @@
     },
     "timeweb-orchestra-456b613": {
       "attempts": {
-        "local": 0,
+        "local": 1,
         "work": 1
       },
       "branch": "integration/deviceops-personal",
@@ -954,13 +961,18 @@
       "context": "Пакет Orchestra/Auth построен, artifact 16669856018. Развернуть на пустом VPS через CloudDesk и SSH, проверить реальный Android и освободить ресурсы. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670606402",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797175686,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "LOCAL_TEST_REQUIRED",
+        "token": 65
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
       "profile": "cloud-orchestra-android",
       "require_local": true,
-      "reserved_seconds": 1500,
+      "reserved_seconds": 3000,
       "resources": [
         "local/timeweb",
         "local/android",
@@ -968,7 +980,7 @@
       ],
       "resume_state": null,
       "sha": "456b61380609dbe07a763a5db61096c26e7c442d",
-      "status": "LOCAL_TEST_REQUIRED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     }
