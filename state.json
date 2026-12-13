@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797182945
+      "last_seen": 1797183752
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -704,6 +704,11 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "plasma-windows-506ef78",
       "time": 1797182945
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797183752
     }
   ],
   "schema": 1,
