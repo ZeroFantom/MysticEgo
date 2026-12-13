@@ -74,14 +74,14 @@ export function readGeometry(script, signal) {
 }
 
 // Only the main process receives the snapshot. The renderer receives animation names.
-export function startRoaming({window, screen, snapshot, onMotion, onStatus}) {
+export function startRoaming({window, screen, snapshot, onMotion, onStatus, paused = () => false}) {
   const controller = new AbortController();
   let target, lastDisplay, index = 0, lastMotion = '', nextRead = 0, perchUntil = 0, busy = false;
   function animate(motion) {
     if (motion !== lastMotion) { lastMotion = motion; onMotion(motion); }
   }
   async function tick() {
-    if (busy || controller.signal.aborted || window.isDestroyed()) return;
+    if (busy || paused() || controller.signal.aborted || window.isDestroyed()) return;
     busy = true;
     try {
       const now = Date.now();
@@ -92,7 +92,7 @@ export function startRoaming({window, screen, snapshot, onMotion, onStatus}) {
       if (workKey !== lastDisplay) { target = null; lastDisplay = workKey; }
       if (!target || now >= nextRead) {
         const data = await snapshot(controller.signal);
-        if (controller.signal.aborted || window.isDestroyed()) return;
+        if (controller.signal.aborted || paused() || window.isDestroyed()) return;
         const selected = chooseDestination(data, work, bounds, point => screen.screenToDipPoint(point), index);
         onStatus({element:'Прогулка у элементов окна', window:'Прогулка у границы активного окна',
           desktop:'Прогулка по рабочей области'}[selected.kind]);

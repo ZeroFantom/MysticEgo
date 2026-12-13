@@ -36,7 +36,18 @@ function create(){
 const canRoam = supportsRoaming(process.platform, process.env);
 const bundledPage = pathToFileURL(path.join(home,'dist','index.html')).href;
 let tray, cancelRoaming, savedBounds, ownerTimer, ownerExpires = 0, askingToRoam = false;
+let pointer, pointerTimer;
+function fromCompanion(event) {
+ return canRoam && event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === bundledPage;
+}
+ipcMain.on('avatar:roaming-hit',(event,id,hit)=>{
+ if (fromCompanion(event)) pointer?.hit(id,hit);
+});
+ipcMain.handle('avatar:roaming-drag',(event,enabled)=>
+ fromCompanion(event) && ownerExpires > Date.now() && (pointer?.drag(enabled) ?? false));
 function stopRoaming() {
+ clearInterval(pointerTimer);
+ pointer?.reset(); pointer = null;
  clearTimeout(ownerTimer);
  if (!savedBounds) return;
  cancelRoaming?.(); cancelRoaming = null;
@@ -70,8 +81,10 @@ ipcMain.handle('avatar:roaming', async (event, enabled) => {
   const area = screen.getDisplayMatching(savedBounds).workArea;
   window.setBounds({x:savedBounds.x, y:savedBounds.y, width:Math.min(180,area.width), height:Math.min(235,area.height)});
   window.setIgnoreMouseEvents(true); window.setFocusable(false); window.showInactive();
+  pointer = createRoamingPointer({window,screen,probe:point=>window.webContents.send('avatar:roaming-probe',point)});
+  pointerTimer = setInterval(()=>pointer?.tick(),25);
   let lastStatus;
-  cancelRoaming = startRoaming({window, screen, snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal),
+  cancelRoaming = startRoaming({window, screen, paused:()=>pointer?.paused(), snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal),
    onMotion:motion => window.webContents.send('avatar:roaming-motion',motion),
    onStatus:status => { if (status !== lastStatus) { lastStatus = status; tray?.setToolTip('MysticEgo · ' + status); } }});
   ownerTimer = setTimeout(stopRoaming, Math.min(ownerExpires - Date.now(), 2147483647));
