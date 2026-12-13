@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797156726
+      "last_seen": 1797156811
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -396,10 +396,57 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-vrm-plasma-0225ced",
       "time": 1797156726
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "development/clients",
+      "budget": 7200,
+      "context": "Создай временный аккаунт Audit, проверь вход/валидацию, связь и повторный вход с физического Android, при необходимости разверни стенд через CloudDesk. Владелец разрешил. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670359716",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "audit-device-validation",
+      "resources": [
+        "local/kubuntu",
+        "local/android",
+        "local/timeweb"
+      ],
+      "sha": "fc4454a3611afa66efd85237350f2bdc86a100c8",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-device-validation-fc4454a",
+      "time": 1797156811
     }
   ],
   "schema": 1,
   "tasks": {
+    "audit-device-validation-fc4454a": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "development/clients",
+      "budget": 7200,
+      "context": "Создай временный аккаунт Audit, проверь вход/валидацию, связь и повторный вход с физического Android, при необходимости разверни стенд через CloudDesk. Владелец разрешил. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7670359716",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "audit-device-validation",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu",
+        "local/android",
+        "local/timeweb"
+      ],
+      "resume_state": null,
+      "sha": "fc4454a3611afa66efd85237350f2bdc86a100c8",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
     "audit-owner-lm-0225ced": {
       "attempts": {
         "local": 0,
