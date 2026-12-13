@@ -23,7 +23,7 @@ const allowedHosts=['127.0.0.1','localhost'];
 const configuredApi = process.env.MYSTICEGO_DESKTOP_API_URL || '';
 function isLocal(value){try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&allowedHosts.includes(u.hostname)}catch{return false}}
 function create(){
- window=new BrowserWindow({width:340,height:440,transparent:true,frame:false,alwaysOnTop:true,skipTaskbar:true,resizable:true,show:false,
+ window=new BrowserWindow({width:340,height:440,transparent:true,backgroundColor:'#00000000',frame:false,hasShadow:false,alwaysOnTop:true,skipTaskbar:true,resizable:true,show:false,
   webPreferences:{preload:path.join(home,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
  window.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:false});
  window.webContents.setWindowOpenHandler(({url})=>{if(isLocal(url))shell.openExternal(url);return {action:'deny'}});
