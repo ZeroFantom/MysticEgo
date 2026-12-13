@@ -79,10 +79,10 @@ async function run() {
   assert.ok(grab, 'No interactive pixel on the visible model');
   await js("window.released=false;addEventListener('pointerup',()=>{window.released=true},{once:true})");
   const start=win.getBounds(), dx=start.x>250?-160:160, dy=start.y>140?-90:90;
-  mouse('down'); await wait(1500);
+  mouse('down'); await wait(55);
   for (let step=1;step<=6;step++) {
     mouse([grab[0]+Math.round(dx*step/6),grab[1]+Math.round(dy*step/6)].join(','));
-    await wait(55);
+    await wait(16);
   }
   const end=win.getBounds(); mouse('up');
   assert.ok(Math.abs(end.x-start.x-dx)<26 && Math.abs(end.y-start.y-dy)<26, 'Mesh drag did not move the native window');

@@ -21,7 +21,7 @@ declare global {
  interface Window{mysticDesktop?:{
   context:()=>Promise<{api:string;scope:Service;canRoam:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
   onRoamingProbe:(handler:(point:{id:number;u:number;v:number})=>void)=>()=>void;
-  roamingHit:(id:number,hit:boolean)=>void;roamingDrag:(enabled:boolean)=>Promise<boolean>;
+  roamingHit:(id:number,hit:boolean)=>void;roamingDrag:(enabled:boolean,probeId?:number)=>Promise<boolean>;
   roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'walk'|'perch')=>void)=>()=>void;
   handoffReady:()=>Promise<boolean>;
   login:(login:string,password:string)=>Promise<string>;
