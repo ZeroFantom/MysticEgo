@@ -1,0 +1,61 @@
+name: Orchestra and Auth lab preview
+on:
+  pull_request:
+    branches: [development/clients]
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/deviceops-personal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build exact PR head and both web panels
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          npm run build --prefix frontend
+          app="$RUNNER_TEMP/preview"
+          mkdir -p "$app" "$RUNNER_TEMP/artifact"
+          dotnet publish core/Api.Auth/Api.Auth.csproj -c Release -r linux-x64 --self-contained true -p:DebugType=None -p:NuGetAuditLevel=high -warnaserror:NU1903,NU1904 -o "$app/auth"
+          dotnet publish services/Api.Orchestra/Api.Orchestra.csproj -c Release -r linux-x64 --self-contained true -p:DebugType=None -p:NuGetAuditLevel=high -warnaserror:NU1903,NU1904 -o "$app/orchestra"
+          mkdir -p "$app/orchestra/wwwroot"
+          cp -a frontend/apps/orchestra/dist/. "$app/orchestra/wwwroot/"
+          cp -a frontend/apps/audit/dist "$app/audit-web"
+          cp ops/server-preview/{run.sh,README.md} LICENSE "$app/"
+          printf '%s\n' 'Temporary synthetic test accounts only. For this isolated lab use a fictional name and no real personal information.' > "$app/orchestra/wwwroot/preview-terms.txt"
+          printf '%s\n' 'Synthetic test logins and messages are stored in the disposable lab databases. The lab operator removes this data after testing.' > "$app/orchestra/wwwroot/preview-privacy.txt"
+          echo "$SOURCE_SHA" > "$app/SOURCE_SHA"
+      - name: Test isolated package and fingerprint the download
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/artifact"
+          tar -czf "$output/orchestra-auth-linux-x64.tar.gz" -C "$RUNNER_TEMP/preview" .
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$output/orchestra-auth-linux-x64.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          python3 ops/server-preview/smoke.py "$RUNNER_TEMP/unpacked"
+          cp "$RUNNER_TEMP/unpacked/"{README.md,SOURCE_SHA} "$output/"
+          cd "$output"
+          sha256sum orchestra-auth-linux-x64.tar.gz > SHA256SUMS
+          cat SOURCE_SHA SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orchestra-auth-preview-${{ env.SOURCE_SHA }}
+          path: ${{ runner.temp }}/artifact/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
