@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797183863
+      "last_seen": 1797248100
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -769,6 +769,11 @@
       "summary": "Firefox и мастер Local прошли локальные сценарии, оконные кнопки доступны. Agent публикует неверный заголовок KWin, VRM не захватывается поверх fullscreen. HTTPS-диалог и организация не проверены.",
       "task": "desktop-web-984d1a4",
       "time": 1797247335
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797248100
     }
   ],
   "schema": 1,
