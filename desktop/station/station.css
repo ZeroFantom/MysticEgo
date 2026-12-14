@@ -199,3 +199,41 @@ main.station-main { width:100%;max-width:1320px;min-width:0;padding:30px clamp(2
 #chat-form .row { flex-wrap:wrap }
 #chat-status { overflow-wrap:anywhere }
 #chat-status:empty { display:none }
+#peripherals { grid-column:1/-1;overflow-wrap:anywhere }
+#peripherals p { margin:8px 0 0;line-height:1.5;color:var(--muted);font-size:.88rem }
+#peripheral-pad {
+  margin-top:16px;padding:clamp(12px,2vw,20px);user-select:none;outline-offset:2px;
+  border:1px dashed var(--border);border-radius:12px;background:var(--station-paper);
+}
+#peripheral-pad:focus { outline:2px solid var(--station-accent) }
+#peripheral-pad #peripheral-hint { margin:0;color:var(--ink) }
+.peripheral-indicators { display:flex;flex-wrap:wrap;gap:16px 24px;margin:18px 0;font-size:.84rem }
+.peripheral-keys { display:flex;flex-wrap:wrap;gap:6px;margin-top:8px }
+.peripheral-keys span {
+  display:grid;place-items:center;position:relative;
+  min-width:42px;min-height:40px;padding:5px 10px;background:var(--panel);
+  border:1px solid var(--border);border-radius:8px;box-shadow:0 2px 0 var(--border);
+}
+.peripheral-keys span[role=img] { font-size:1.1rem }
+.peripheral-keys [data-received] {
+  color:var(--ink);border-color:var(--station-accent);
+  background:color-mix(in srgb,var(--station-accent) 18%,var(--panel));
+}
+.peripheral-keys [data-received]::after {
+  content:'✓';position:absolute;top:-6px;right:-3px;display:grid;place-items:center;
+  width:16px;height:16px;border-radius:50%;font:bold 11px/1 system-ui;
+  color:var(--body);background:var(--ink);
+}
+#peripheral-status { color:var(--muted);font-size:.85rem;font-variant-numeric:tabular-nums }
+@media(max-width:410px),(max-height:520px){
+  .peripheral-indicators { gap:12px;margin:12px 0;font-size:.8rem }
+  .peripheral-keys span { min-width:34px;min-height:34px;padding:4px 7px }
+  #peripheral-pad { padding:10px;scroll-margin-block:6px }
+  #peripheral-pad #peripheral-hint { font-size:.8rem;line-height:1.4 }
+  #peripheral-status { font-size:.8rem }
+}
+
+#downloads-card { overflow-wrap:anywhere }
+#downloads-count { font-size:.88rem }
+#downloads-list { max-height:12rem;overflow:auto;padding-inline-start:1.2rem;line-height:1.7 }
+#downloads-list:empty,#downloads-status:empty { display:none }

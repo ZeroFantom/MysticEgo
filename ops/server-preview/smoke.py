@@ -1,6 +1,7 @@
 """Exercise the assembled Linux package over loopback, with two disposable Audit accounts."""
 import contextlib
 import json
+import os
 import pathlib
 import secrets
 import subprocess
@@ -40,6 +41,19 @@ def desktop_chat(token, clear=False):
     subprocess.run(["node", pathlib.Path(__file__).with_name("desktop-chat.mjs")],
                    input=json.dumps(dict(token=token, messages=MESSAGES, clear=clear)),
                    text=True, check=True, timeout=40)
+
+
+def desktop_window(root, accounts):
+    key, cert = str(root / "loopback.key"), str(root / "loopback.crt")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-keyout", key, "-out", cert], check=True, stderr=subprocess.DEVNULL)
+    env = dict(os.environ, NODE_EXTRA_CA_CERTS=cert, LOCALAPPDATA=str(root / "station"),
+               XDG_DATA_HOME=str(root / "station"), XDG_CONFIG_HOME=str(root / "config"),
+               XDG_CACHE_HOME=str(root / "cache"))
+    subprocess.run([os.environ["ELECTRON_BINARY"], pathlib.Path(__file__).with_name("audit-desktop.cjs")],
+                   input=json.dumps(dict(accounts=accounts, messages=MESSAGES, key=key, cert=cert)),
+                   text=True, env=env, check=True, timeout=65)
 
 
 def call(method, path, expected=200, body=None, token=None, retry=True):
@@ -90,7 +104,8 @@ def running(root):
             server.wait(timeout=30)
 
 
-browser = "--browser" in sys.argv[2:]
+desktop_ui = "--desktop" in sys.argv[2:]
+browser = desktop_ui or "--browser" in sys.argv[2:]
 with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
     model_fixture() if browser else contextlib.nullcontext()
 ):
@@ -148,6 +163,8 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
             assert synchronized[:2] == transcript
             assert [item["text"] for item in synchronized] == MESSAGES
             assert call("GET", history, token=other["accessToken"]) == []
+            if desktop_ui:
+                desktop_window(root, accounts)
             desktop_chat(refreshed["accessToken"], clear=True)
             assert call("GET", history, token=refreshed["accessToken"]) == []
             print("Assistant history synchronized in both directions using a deterministic model fixture.")

@@ -64,9 +64,11 @@ export function stepTowards(bounds, target) {
   return {x:Math.round(bounds.x + dx * step), y:Math.round(bounds.y + dy * step)};
 }
 
-export function readGeometry(script, signal) {
+export function readGeometry(script, signal, figureId) {
   return new Promise(resolve => {
-    execFile('/usr/bin/python3', ['-I', script, '--snapshot'], {signal, timeout:2700, maxBuffer:65536}, (error, stdout) => {
+    const args = ['-I', script, '--snapshot'];
+    if (figureId !== undefined) args.push(String(figureId));
+    execFile('/usr/bin/python3', args, {signal, timeout:2700, maxBuffer:65536}, (error, stdout) => {
       if (error) return resolve(null);
       try { resolve(JSON.parse(stdout)); } catch { resolve(null); }
     });
@@ -76,6 +78,7 @@ export function readGeometry(script, signal) {
 // Only the main process receives the snapshot. The renderer receives animation names.
 export function startRoaming({window, screen, snapshot, onMotion, onStatus, move, paused = () => false}) {
   const controller = new AbortController();
+  let covered = false;
   let target, lastDisplay, index = 0, lastMotion = '', nextRead = 0, perchUntil = 0, busy = false;
   function animate(motion) {
     if (motion !== lastMotion) { lastMotion = motion; onMotion(motion); }
@@ -90,15 +93,25 @@ export function startRoaming({window, screen, snapshot, onMotion, onStatus, move
       const work = display.workArea;
       const workKey = [display.id, work.x, work.y, work.width, work.height].join(',');
       if (workKey !== lastDisplay) { target = null; lastDisplay = workKey; }
-      if (!target || now >= nextRead) {
+      if ((!target && !covered) || now >= nextRead) {
         const data = await snapshot(controller.signal);
         if (controller.signal.aborted || paused() || window.isDestroyed()) return;
+        covered = data?.reason === 'covered';
+        if (covered) {
+          target = null;
+          perchUntil = 0;
+          nextRead = Date.now() + 1200;
+          onStatus('Фигура за активным окном. Переключите окно или выйдите из полноэкранного режима');
+          animate('perch');
+          return;
+        }
         const selected = chooseDestination(data, work, bounds, point => screen.screenToDipPoint(point), index);
         onStatus({element:'Прогулка у элементов окна', window:'Прогулка у границы активного окна',
           desktop:'Прогулка по рабочей области'}[selected.kind]);
         if (!target || selected.kind !== 'desktop' || target.kind !== 'desktop') target = selected;
         nextRead = Date.now() + 2400;
       }
+      if (covered) return;
       if (bounds.x === target.x && bounds.y === target.y) {
         if (target.kind !== 'desktop' && !perchUntil) perchUntil = now + 1800;
         if (now >= perchUntil) { index++; target = null; perchUntil = 0; }

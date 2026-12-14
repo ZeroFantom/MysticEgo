@@ -31,11 +31,6 @@ public sealed record NewManagedNode(string Kind, string Name, Guid? ParentId, st
 public sealed record ManagedNodeEdit(string Name, bool Enabled);
 public sealed record ManagedNodeStatus(ManagedNode Node, StationObservation? Report, int People, int Sites);
 
-/// <summary>Состояние регистрации площадки и время её последнего наблюдения.</summary>
-public sealed record OrganizationLocalSite(Guid Id, string Name, bool Enabled, int RegisteredAgents, DateTimeOffset? LastReportAt);
-/// <summary>Сводка одной организации без личных профилей и инвентарных данных станций.</summary>
-public sealed record OrganizationSiteOverview(string OrganizationName, OrganizationLocalSite[] Sites);
-
 public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttpClientFactory factory, StationRegistry stations)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -223,11 +218,14 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
             var local = all.FirstOrDefault(x => x.Id == localId && x.Kind == "local" && x.Enabled)
                 ?? throw new NodeApiException(403, "Local отключён.");
             var global = Organization(local) ?? throw new NodeApiException(409, "Нет Global площадки.");
-            if (!global.Enabled || Report(localId) is null) throw new NodeApiException(409, "Local пока не зарегистрирован в Оркестре.");
+            if (!global.Enabled || Report(localId) is not { } report || !report.Healthy.Contains("local") ||
+                !string.IsNullOrWhiteSpace(report.Error))
+                throw new NodeApiException(409, "Дождитесь актуального отчёта об исправной работе Local.");
             if (claim.Machine == state.Options.MachineFingerprint || stations.MachineInUse(claim.Machine, "global", "local") ||
                 all.Any(x => x.Kind == "agent" && x.Machine == claim.Machine && x.ParentId != localId))
                 throw new NodeApiException(409, "Роль Agent запрещена на компьютере сервера или другой площадки.");
             var current = all.FirstOrDefault(x => x.Kind == "agent" && x.ParentId == localId && x.Machine == claim.Machine);
+            if (current is { Enabled: false }) throw new NodeApiException(403, "Регистрация этой станции отключена.");
             if (current is not null) return await ReadProfile(current.Id, ct);
             if (all.Count(x => x.ParentId == localId && x.Kind == "agent") >= 400)
                 throw new NodeApiException(429, "Достигнут предел рабочих станций этой площадки.");
@@ -397,12 +395,39 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
         var organization = nodes.FirstOrDefault(x => x.Id == globalId && x.Kind == "global" && x.Enabled);
         if (organization is null || (organization.OwnerId != actor && organization.Members?.Contains(actor) != true))
             return null;
-        var agents = nodes.Where(x => x.Kind == "agent").ToLookup(x => x.ParentId);
-        var sites = nodes.Where(x => x.Kind == "local" && x.ParentId == organization.Id)
-            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id)
-            .Select(x => new OrganizationLocalSite(x.Id, x.Name, x.Enabled, agents[x.Id].Count(), Report(x.Id)?.Seen))
-            .ToArray();
-        return new OrganizationSiteOverview(organization.Name, sites);
+        var owner = organization.OwnerId == actor;
+        var locals = nodes.Where(x => x.Kind == "local" && x.ParentId == globalId)
+            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id).ToArray();
+        var ids = locals.Select(x => x.Id).ToHashSet();
+        var agents = nodes.Where(x => x.Kind == "agent" && ids.Contains(x.ParentId)).ToArray();
+        var bySite = agents.ToLookup(x => x.ParentId);
+        var reports = stations.FleetSnapshot(locals.Concat(agents));
+        var sites = locals.Select(site =>
+        {
+            var report = reports[site.Id];
+            var children = bySite[site.Id];
+            var counts = AgentReportCounts.Count(children.Select(agent => reports[agent.Id].State));
+            return new OrganizationLocalSite(site.Id, site.Name, site.Enabled, children.Count(),
+                report.Seen, report.State, counts, owner ? site.Mode : null, owner ? site.PublicUrl : null);
+        }).ToArray();
+        return new OrganizationSiteOverview(globalId, organization.Name, owner, sites);
+    }
+
+    /// <summary>Читает инвентарь только действующей площадки, принадлежащей подтверждённому Global владельца.</summary>
+    public SiteInventory? OrganizationStations(Guid globalId, Guid actor, Guid siteId)
+    {
+        var nodes = Nodes();
+        if (!nodes.Any(n => n.Id == globalId && n.Kind == "global" && n.Enabled && n.OwnerId == actor) ||
+            !nodes.Any(n => n.Id == siteId && n.Kind == "local" && n.Enabled && n.ParentId == globalId))
+            return null;
+        var children = nodes.Where(n => n.Kind == "agent" && n.ParentId == siteId)
+            .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ThenBy(n => n.Id).ToArray();
+        var reports = stations.FleetSnapshot(children);
+        return new SiteInventory(siteId, children.Select(agent =>
+        {
+            var report = reports[agent.Id];
+            return new SiteStation(agent.Id, agent.Name, agent.Enabled, report.State, report.Seen, report.Inventory);
+        }).ToArray());
     }
 
     public StationObservation? Report(Guid id) => stations.Observation(id);

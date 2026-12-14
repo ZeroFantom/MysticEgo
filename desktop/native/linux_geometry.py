@@ -35,7 +35,7 @@ def overlaps(a, b):
             and a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"])
 
 
-def front_window(Gdk):
+def front_window(Gdk, figure_id=None):
     # Force the X11 backend at scale 1 so X coordinates and AT-SPI screen coordinates agree.
     display = Gdk.Display.get_default()
     if display is None:
@@ -46,7 +46,8 @@ def front_window(Gdk):
         return None
     stack = screen.get_window_stack() or []
     covered = []
-    for window in reversed(stack):
+    for i in range(len(stack) - 1, -1, -1):
+        window = stack[i]
         if not window.is_viewable():
             continue
         rect = window.get_frame_extents()
@@ -58,7 +59,8 @@ def front_window(Gdk):
                 return None
             if any(contains(other, frame) for other in covered):
                 return None
-            return active, frame, covered
+            hidden = bool(figure_id and figure_covered(stack[:i], figure_id, frame))
+            return active, frame, covered, hidden
         covered.append(frame)
     return None
 
@@ -167,7 +169,19 @@ def controls(bus, Atspi, frame, covered):
     return found
 
 
-def snapshot():
+def figure_covered(below, figure_id, frame):
+    # EWMH orders clients bottom to top. Fullscreen can win even over
+    # ABOVE. Only pause if our own figure is actually below and enclosed.
+    from gi.repository import GdkX11
+    for window in below:
+        if GdkX11.X11Window.get_xid(window) == figure_id:
+            rect = window.get_frame_extents()
+            figure = bounds(rect.x, rect.y, rect.width, rect.height)
+            return figure is not None and contains(frame, figure)
+    return False
+
+
+def snapshot(figure_id=None):
     if not local_x11():
         return result("unavailable", "session")
     os.environ.update(GDK_BACKEND="x11", GDK_SCALE="1", GDK_DPI_SCALE="1")
@@ -176,12 +190,14 @@ def snapshot():
         gi.require_version("Gdk", "3.0")
         from gi.repository import Gdk
         Gdk.init_check([])
-        target = front_window(Gdk)
+        target = front_window(Gdk, figure_id)
     except (ValueError, ImportError, RuntimeError, OSError):
         return result("unavailable", "windows")
     if not target:
         return result("partial", "inactive")
-    _, frame, covered = target
+    _, frame, covered, hidden = target
+    if hidden:
+        return result("partial", "covered")
     try:
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi, Gio, GLib
@@ -190,19 +206,24 @@ def snapshot():
             elements = controls(bus, Atspi, frame, covered)
         finally:
             bus.bus.close_sync(None)
-        if elements is not None and front_window(Gdk) == target:
+        if elements is not None and front_window(Gdk, figure_id) == target:
             return result("ok", windows=[frame], elements=elements)
     except Exception:
         # Transport errors from remote toolkits can contain sensitive strings; do not log them.
         pass
-    if front_window(Gdk) != target:
+    if front_window(Gdk, figure_id) != target:
         return result("partial", "inactive")
     return result("partial", "accessibility", windows=[frame])
 
 
 if __name__ == "__main__":
     try:
-        output = snapshot() if sys.argv[1:] == ["--snapshot"] else result("unavailable", "inactive")
+        output = result("unavailable", "inactive")
+        if sys.argv[1:] == ["--snapshot"]:
+            output = snapshot()
+        elif (len(sys.argv) == 3 and sys.argv[1] == "--snapshot"
+              and re.fullmatch(r"[1-9][0-9]{0,9}", sys.argv[2]) and int(sys.argv[2]) <= 0xffffffff):
+            output = snapshot(int(sys.argv[2]))
     except Exception:
         output = result("unavailable", "windows")
     print(json.dumps(output))

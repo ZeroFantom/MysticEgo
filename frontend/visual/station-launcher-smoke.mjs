@@ -4,7 +4,7 @@ import {extname} from 'node:path';
 import {chromium} from 'playwright';
 
 const desktop = new URL('../../desktop/', import.meta.url);
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png'};
+const types = {'.mjs':'text/javascript','.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png'};
 const origin = 'http://station.test';
 const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
 
@@ -39,6 +39,64 @@ async function openStation(isAgent, width) {
   return page;
 }
 
+async function checkPeripherals(page,nav){
+  const pad = page.locator('#peripheral-pad');
+  const received = pad.locator('[data-received]');
+  const start = page.locator('#peripheral-start');
+  const calls = await page.evaluate(() => window.calls);
+  assert(await start.isVisible());
+  assert(await pad.isHidden());
+  await start.click();
+  assert(await pad.evaluate(el=>document.activeElement===el));
+  await page.keyboard.press('a');
+  await page.keyboard.press('Control+ArrowLeft');
+  await pad.dispatchEvent('keydown',{code:'ArrowUp'});
+  assert.equal(await received.count(),0);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await received.count(),1);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await received.count(),1);
+  for(const button of ['left','middle','right'])await pad.click({button});
+  assert.equal(await received.count(),4);
+  await pad.hover();
+  await page.mouse.wheel(0,-80);
+  await pad.locator('[data-input="wheel-up"][data-received]').waitFor();
+  await page.mouse.wheel(0,80);
+  await pad.locator('[data-input="wheel-down"][data-received]').waitFor();
+  for(const arrow of ['ArrowUp','ArrowDown','ArrowRight'])await page.keyboard.press(arrow);
+  assert.equal(await received.count(),9);
+  assert.match(await page.locator('#peripheral-status').innerText(),/9/);
+  assert(await page.locator('#workspace').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.locator('#peripheral-stop').click();
+  assert.equal(await received.count(),0);
+  assert(await pad.isHidden());
+  await start.click();
+  await page.keyboard.press('ArrowDown');
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  assert(await pad.isHidden());
+  assert.equal(await received.count(),0);
+  await start.click();
+  await page.keyboard.press('Escape');
+  assert(await pad.isHidden());
+  await start.click();
+  await page.keyboard.press('ArrowLeft');
+  await nav('overview').click();
+  await nav('tools').click();
+  assert(await pad.isHidden());
+  assert.equal(await received.count(),0);
+  await start.click();
+  await page.keyboard.press('ArrowRight');
+  await page.evaluate(()=>Object.assign(window.fixture,{actor:'Other',accountGeneration:2}));
+  await pad.waitFor({state:'hidden'});
+  assert.equal(await received.count(),0);
+  await start.click();
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await received.count(),1);
+  assert.deepEqual(await page.evaluate(() => window.calls),calls);
+}
+
 try {
   for (const isAgent of [false, true]) {
     for (const width of [395, 680, 1100]) {
@@ -52,11 +110,13 @@ try {
       const nav = screen => page.locator('.station-nav [data-screen="' + screen + '"]');
       if (isAgent) {
         assert(await page.locator('#join-form').isVisible());
+        assert(await page.locator('#downloads-card').isHidden());
         assert(await page.locator('#start').isDisabled());
         assert(await page.locator('#personal-assistant').isHidden());
         assert(await nav('chat').isHidden());
         await page.evaluate(() => Object.assign(window.fixture, {
-          node: {name: 'Station', kind: 'agent', url: 'https://local.test'},
+          node: {id:'site-pc1',name: 'Station', kind: 'agent', url: 'https://local.test'},
+          downloadNames:{cs2:['Club Name'],dota2:[]},
           clubAvailable: true, online: true, running: true
         }));
         await page.locator('#device-card.local-available').waitFor();
@@ -95,8 +155,26 @@ try {
       assert(await page.locator('#design').isVisible());
       await nav('tools').click();
       assert.equal(await page.locator('#personal-diagnostics').isVisible(), !isAgent);
-      await page.evaluate(() => Object.assign(window.fixture, {actor: null, accountGeneration: 2}));
+      assert.equal(await page.title(),(isAgent?'AgentDesktop':'AuditDesktop')+' · MysticEgo');
+      assert.equal(await page.locator('#downloads-card').isVisible(),isAgent);
+      if(isAgent){
+        const calls=await page.evaluate(()=>window.calls);
+        const [dialog]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#downloads-pick').click()]);
+        await dialog.setFiles(['Club_Name.exe','ClubName10.exe','private.txt'].map(name=>({
+          name,mimeType:'application/octet-stream',buffer:Buffer.from('test')})));
+        assert.equal(await page.locator('#downloads-list li').count(),1);
+        assert.match(await page.locator('#downloads-list').innerText(),/Club_Name.exe · CS2/);
+        assert.equal(await page.locator('#downloads-input').evaluate(el=>el.files.length),0);
+        assert.deepEqual(await page.evaluate(()=>window.calls),calls);
+        await nav('overview').click();
+        assert.equal(await page.locator('#downloads-list li').count(),0);
+        await nav('tools').click();
+      }
+      await checkPeripherals(page,nav);
+      await page.evaluate(() => Object.assign(window.fixture, {actor: null, accountGeneration: 3}));
       await nav('tools').waitFor({state: 'hidden'});
+      assert(await page.locator('#peripherals').isHidden());
+      assert.equal(await page.locator('#peripheral-pad [data-received]').count(),0);
       assert.equal(await nav('overview').getAttribute('aria-current'), 'page');
       assert(await page.locator('#audit-companion').isHidden());
       assert(await nav('chat').isHidden());

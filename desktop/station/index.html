@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>AuditDesktop</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>MysticEgo</title>
 <link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css"></head>
 <body>
 <header class="window-frame">
@@ -109,6 +109,53 @@
 
 </div>
 <div id="screen-tools" class="station-screen" hidden>
+<section class="desktop-card" id="peripherals" aria-labelledby="peripheral-title" hidden>
+  <div class="row">
+    <h2 id="peripheral-title">Мышь и клавиатура</h2>
+    <button type="button" class="secondary" id="peripheral-start" aria-controls="peripheral-pad">Начать проверку</button>
+    <button type="button" class="secondary" id="peripheral-stop" hidden>Завершить</button>
+  </div>
+  <p>Проверка проходит на этом ПК. Результаты сбрасываются при выходе из раздела.</p>
+  <div id="peripheral-pad" tabindex="0" role="group" aria-labelledby="peripheral-title" aria-describedby="peripheral-hint" hidden>
+    <p id="peripheral-hint">В этом поле нажмите три кнопки мыши, прокрутите колесо в обе стороны и нажмите четыре стрелки.</p>
+    <div class="peripheral-indicators">
+      <div><strong>Кнопки мыши</strong>
+        <div class="peripheral-keys">
+          <span data-input="mouse-0">Левая</span>
+          <span data-input="mouse-1">Средняя</span>
+          <span data-input="mouse-2">Правая</span>
+        </div>
+      </div>
+      <div><strong>Колесо</strong>
+        <div class="peripheral-keys">
+          <span data-input="wheel-up" role="img" aria-label="Прокрутка вверх">↑</span>
+          <span data-input="wheel-down" role="img" aria-label="Прокрутка вниз">↓</span>
+        </div>
+      </div>
+      <div><strong>Клавиши со стрелками</strong>
+        <div class="peripheral-keys">
+          <span data-input="ArrowLeft" role="img" aria-label="Стрелка влево">←</span>
+          <span data-input="ArrowUp" role="img" aria-label="Стрелка вверх">↑</span>
+          <span data-input="ArrowDown" role="img" aria-label="Стрелка вниз">↓</span>
+          <span data-input="ArrowRight" role="img" aria-label="Стрелка вправо">→</span>
+        </div>
+      </div>
+    </div>
+    <div id="peripheral-status" role="status" aria-atomic="true"></div>
+  </div>
+</section>
+<section class="desktop-card" id="downloads-card" hidden aria-labelledby="downloads-title">
+  <h2 id="downloads-title">Проверка загрузок · CS2 и Dota 2</h2>
+  <p>Выберите программы, скрипты или архивы. Agent сравнит только имена на этом ПК. Совпадение требует проверки и не доказывает нарушение.</p>
+  <p id="downloads-count" class="muted"></p>
+  <input id="downloads-input" type="file" multiple hidden>
+  <div class="actions">
+    <button type="button" id="downloads-pick" class="secondary">Выбрать файлы</button>
+    <button type="button" id="downloads-clear" class="plain" hidden>Очистить результаты</button>
+  </div>
+  <p role="status" id="downloads-status"></p>
+  <ul id="downloads-list"></ul>
+</section>
   <section class="desktop-card" id="audit-controls" hidden><h2>Личный Audit</h2><div class="actions"><button class="plain" id="audit-stop" disabled>Остановить Audit</button></div></section>
 <section class="desktop-card" id="apps" hidden><h2>Приложения для ассистента</h2>
  <label>Псевдоним приложения<input id="app-alias" placeholder="Например, warp или notepad"></label>

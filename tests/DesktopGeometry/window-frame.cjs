@@ -38,6 +38,9 @@ async function run(){
     await win.loadFile(page);
     await until(()=>js("document.querySelectorAll('.window-actions button').length===3"),'Missing controls');
     await until(()=>js('document.body.dataset.product==='+JSON.stringify(name)),'Wrong station');
+    const expected=(agent?'AgentDesktop':'AuditDesktop')+' · MysticEgo';
+    await until(()=>win.getTitle()===expected,'Wrong OS window title for '+name);
+    assert.equal(await js('document.title'),expected);
     assert.equal(await js("document.querySelector('.window-frame').getBoundingClientRect().height"),40);
     assert.equal(await js("document.querySelectorAll('iframe,webview,#panel,#embedded').length"),0);
     for(const width of [400,680]){

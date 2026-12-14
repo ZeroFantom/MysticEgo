@@ -5,9 +5,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const desktop=fileURLToPath(new URL('../',import.meta.url));
-const assets=new Set(['/local/index.html','/local/view.js','/local/local.css','/local/local-icon.png',
+const assets=new Set(['/local/index.html','/local/view.js','/local/inventory-view.mjs','/local/local.css','/local/local-icon.png',
   '/control/style.css','/control/effects.js','/control/desktop-update-view.js','/control/desktop-update.css','/control/release-highlights.js']);
-const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.webp':'image/webp'};
+const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.png':'image/png','.webp':'image/webp'};
 const random=()=>randomBytes(32).toString('hex');
 export class UserError extends Error {}
 
@@ -75,6 +75,7 @@ export async function serveAdmin({home,openPath,actions,now=Date.now,onSessionEn
       const data=await actions.get(name)(input,active);
       return active()?reply(200,data):reply(403);
     }catch(error){
+      if(!active())return reply(403);
       // Never forward upstream response bodies, stack traces or credentials.
       const message=error instanceof UserError?error.message:error.status===401||error.status===403?
         'Global отклонил запрос. Проверьте данные и права аккаунта.':'Операция не выполнена. Проверьте подключение и настройки площадки.';

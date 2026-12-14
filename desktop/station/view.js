@@ -1,3 +1,5 @@
+import {mountDownloadCheck} from './download-view.js';
+import {mountPeripheralCheck} from './peripheral-check.js';
 import {mountChat} from './chat-view.js';
 import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate} from '../control/desktop-update-view.js';
@@ -8,6 +10,8 @@ const $=id=>document.getElementById(id);
 const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
 const chat=mountChat(api,t);
+const peripherals=mountPeripheralCheck(t);
+const downloads=mountDownloadCheck(t);
 $('mcp-menu').onclick=()=>run(api['mcp-menu']);
 const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
 function showScreen(name, focusHeading=true){
@@ -23,6 +27,7 @@ function showScreen(name, focusHeading=true){
   $('screen-title').textContent=selected.lastElementChild.textContent;
   if(focusHeading)$('screen-title').focus();
   chat.visible(name==='chat');
+  if(name!=='tools'){peripherals.reset();downloads.reset()}
 }
 for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
 for(const button of document.querySelectorAll('[data-open-screen]')){
@@ -56,6 +61,8 @@ languageSelect.onchange=()=>void savePref({language:languageSelect.value});
 fontSelect.onchange=()=>void savePref({font:fontSelect.value});
 async function bindOwner(next,expected){
  if(next===owner&&expected===serverGeneration)return;
+ peripherals.reset();
+ $('peripherals').hidden=!next;
  owner=next;serverGeneration=expected;const generation=++preferenceGeneration;
  diagnosticsRequest++;
  $('diagnostics-result').textContent='';
@@ -71,6 +78,7 @@ async function refresh(){
   const state=await api.snapshot();
   renderReleaseHighlights(state.releaseHighlights,api['release-highlights-dismiss']);
   const node=state.node,authorized=Boolean(state.actor);
+  downloads.bind(state);
   const canChat=authorized&&!state.isAgent;
   chat.bind(canChat?state.accountGeneration:null);
   screens.find(item=>item.dataset.screen==='chat').hidden=!canChat;
@@ -78,7 +86,9 @@ async function refresh(){
   await bindOwner(state.actor?JSON.stringify([state.central,state.actor]):null,state.accountGeneration);
   if(state.accountGeneration!==serverGeneration)return;
   document.body.dataset.product=state.isAgent?'agent':'audit';
-  $('product-title').textContent=state.isAgent?'AgentDesktop':'AuditDesktop';
+  const product=state.isAgent?'AgentDesktop':'AuditDesktop';
+  $('product-title').textContent=product;
+  if(document.title!==product+' · MysticEgo')document.title=product+' · MysticEgo';
   $('product-subtitle').textContent=state.isAgent?t("Клубная рабочая станция"):t("Личный профиль MysticEgo");
   const icon=state.isAgent?'agent-icon.png':'audit-icon.png';
   if($('product-icon').getAttribute('src')!==icon)$('product-icon').src=icon;
@@ -209,7 +219,9 @@ $('orchestra').onclick=()=>run(api.orchestra);
 $('global-panel').onchange=event=>{const id=event.currentTarget.value;event.currentTarget.value='';if(id)void run(()=>api.global(id))};
 $('account-security').onclick=()=>run(()=>api['account-security']($('central').value));
 $('logout').onclick=()=>{
+  downloads.reset();
   chat.bind(null);
+  peripherals.reset();
   $('diagnostics-result').textContent='';
   diagnosticsRequest++;
   return run(api.logout);

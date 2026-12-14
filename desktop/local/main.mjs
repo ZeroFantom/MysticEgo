@@ -1,7 +1,7 @@
 import {app,shell} from 'electron';
 import {serveAdmin,UserError} from './admin-web.mjs';
 import updater from '../desktop-updates.cjs';
-import {siteInventory} from './site-inventory.mjs';
+import {signIn,readInventory,origin,validateProfile,fetchProfile} from './site-inventory.mjs';
 import {launch,json} from '../control/center.mjs';
 import {getDotnet} from '../launch-runtime.mjs';
 import {mkdirSync} from 'node:fs';
@@ -19,31 +19,29 @@ app.setPath('userData',path.join(home,'electron'));
 let updatesController;
 const highlights=updater.createReleaseHighlights({app,root,product:'LocalDesktop'});
 
-const guid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+let serial=0;
 let admin,connection,profile,runner,closing=false,busy=false;
 const logs=[];
 function log(line){
   logs.push(String(line).slice(0,500));
   if(logs.length>50)logs.shift();
 }
-function origin(value,https=false){
-  if(typeof value!=='string'||!URL.canParse(value))throw new UserError('Введите адрес узла.');
-  const url=new URL(value);
-  if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||
-    !(url.protocol==='https:'||!https&&url.protocol==='http:'))throw new UserError('Введите адрес узла без пути.');
-  return url.origin;
+function context(){
+  if(connection&&Date.now()>=connection.expiresAt)connection=undefined;
+  const session=connection;
+  const id=profile?.credentials[0]?.identityId;
+  const available=session&&id&&profile.endpoints.globalId===session.globalId&&
+    origin(profile.endpoints.globalUrl,true)===session.base&&session.sites.some(site=>site.id===id);
+  return {session,siteId:available?id:null};
 }
-function validate(entry,site,global){
-  const credential=entry?.credentials?.[0];
-  const links=entry?.endpoints;
-  if(entry?.credentials?.length!==1||credential.kind!=='local'||!guid.test(credential.identityId)||
-    links?.mode!=='native'||!guid.test(links.globalId)||links.globalId!==links.parentId)
-    throw new UserError('Получен неподходящий профиль Local.');
-  const upstream=origin(links.globalUrl,true);
-  const publicUrl=origin(links.publicUrl);
-  if(site&&(credential.identityId!==site.id||links.globalId!==site.parentId||upstream!==global||publicUrl!==origin(site.publicUrl)))
-    throw new UserError('Профиль не совпадает с выбранной площадкой Global.');
-  return entry;
+async function globalRequest(url,options){
+  const current=connection;
+  try{return await json(url,options)}
+  catch(error){
+    if(current===connection&&[401,403].includes(error.status))connection=undefined;
+    if(error.status===404||error instanceof SyntaxError)throw new UserError('Площадка недоступна. Проверьте назначение и версию Orchestra.');
+    throw error;
+  }
 }
 function localUrl(){
   const url=new URL(profile.endpoints.publicUrl);
@@ -72,26 +70,19 @@ async function stop(){
 async function connect({global,login,password},active){
   connection=undefined;
   const base=origin(global,true);
-  const auth=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({login,password})});
-  if(!auth.accessToken||!(Date.now()<Date.parse(auth.expiresAt)))throw new UserError('Войдите в Global повторно.');
-  const headers={Authorization:'Bearer '+auth.accessToken};
-  const [runtime,rows]=await Promise.all([json(base+'/api/v1/public/runtime'),json(base+'/api/v1/managed/topology',{headers})]);
-  if(!rows.some(({node})=>node.kind==='global'&&node.id===runtime.nodeId&&node.enabled))
-    throw new UserError('Укажите зарегистрированный Global.');
-  const sites=rows.map(row=>row.node).filter(node=>node.kind==='local'&&node.enabled&&node.mode==='native'&&node.parentId===runtime.nodeId);
+  const session=await signIn(base,{login,password},globalRequest);
   if(!active())return;
-  connection={base,globalId:runtime.nodeId,headers,sites,expiresAt:Date.parse(auth.expiresAt)};
-  return sites.map(({id,name,publicUrl})=>({id,name,publicUrl}));
+  const sites=session.sites.map(site=>({...site,publicUrl:origin(site.publicUrl)}));
+  connection={...session,sites,serial:++serial};
+  return {serial,sites};
 }
-async function provision(id,active){
+async function provision({id,serial},active){
   if(runner||await health())throw new UserError('Остановите текущий Local перед сменой площадки.');
-  if(!connection||!(Date.now()<connection.expiresAt))throw new UserError('Войдите в Global повторно.');
-  const site=connection.sites.find(item=>item.id===id);
-  if(!site||!guid.test(id))throw new UserError('Выберите площадку из списка Global.');
-  const {base,headers}=connection;
-  const entry=validate(await json(base+'/api/v1/managed/nodes/'+id+'/profile',{headers}),site,base);
+  if(!context().session||serial!==connection.serial)throw new UserError('Войдите в Global повторно.');
+  const session=connection;
+  const entry=await fetchProfile(session,id,globalRequest);
   if(closing||!active())return;
+  if(context().session!==session)throw new UserError('Войдите в Global повторно.');
   await fs.writeFile(profileFile+'.tmp',JSON.stringify(entry),{mode:0o600});
   await fs.rename(profileFile+'.tmp',profileFile);
   profile=entry;
@@ -111,24 +102,17 @@ function handle(name,action,mutating=true){
 }
 async function open(){
   await highlights.load();
-  try{profile=validate(JSON.parse(await fs.readFile(profileFile,'utf8')))}
+  try{profile=validateProfile(JSON.parse(await fs.readFile(profileFile,'utf8')))}
   catch(error){if(error.code!=='ENOENT')log('Не удалось загрузить сохранённый профиль. Подключитесь к Global повторно.')}
   handle('connect',connect);
   handle('account-security',async value=>{await shell.openExternal(origin(value,true)+'/account-security')});
   handle('provision',provision);
-  handle('inventory',async()=>{
-    const session=connection;
-    const siteId=profile?.credentials[0]?.identityId;
-    if(!session || !siteId || profile.endpoints.globalId!==session.globalId ||
-        origin(profile.endpoints.globalUrl,true)!==session.base || !(Date.now()<session.expiresAt))
-      throw new UserError('Подключитесь к Global текущей площадки.');
-    const rows=await json(session.base+'/api/v1/managed/topology',{headers:session.headers});
-    return siteInventory(rows,siteId,session.globalId);
-  });
+  handle('inventory',expected=>readInventory(expected,context,globalRequest),false);
   handle('release-highlights-dismiss',tag=>highlights.dismiss(tag),false);
   handle('status',async()=>{
     const online=await health();
-    return {releaseHighlights:highlights.get(),online,running:!!runner,name:profile?.name,global:profile?.endpoints.globalUrl,address:profile?.endpoints.publicUrl,logs};
+    const {session,siteId}=context();
+    return {serial:session?.serial??null,siteId,releaseHighlights:highlights.get(),online,running:!!runner,name:profile?.name,global:session?.base||profile?.endpoints.globalUrl,address:profile?.endpoints.publicUrl,logs};
   },false);
   handle('start',async()=>{if(!await health())start()});
   handle('stop',stop);

@@ -11,19 +11,31 @@
 <span class="status" id="state"></span><button class="secondary" id="logout">Выйти</button></header>
 <main>
 <div id="desktop-update-root"></div><section class="desktop-card release-highlights" id="release-highlights" hidden aria-label="Что нового"><details><summary><h2>Что нового</h2></summary><pre></pre><div class="actions"><button type="button" class="secondary">Ознакомился</button></div></details></section>
-<section class="desktop-card"><h2 id="name">Local</h2><p id="address"></p>
-<div class="actions"><button id="start" class="secondary">Запустить</button><button id="stop" class="secondary">Остановить</button><button id="panel">Открыть панель</button></div>
+<section class="desktop-card site"><div class="row"><div><h2 id="name">Local</h2><p id="address"></p></div>
+<div class="actions"><button id="start" class="secondary">Запустить</button><button id="stop" class="secondary">Остановить</button><button id="panel">Открыть панель</button></div></div>
 <details><summary data-interface-id="logs">Журнал запуска</summary><pre id="logs"></pre></details></section>
-<section class="desktop-card"><h2>Подключение к Global</h2>
+<details class="desktop-card" id="access" open><summary>Подключение к Global</summary>
 <form id="connect"><label>HTTPS-адрес<input name="global" type="url" required placeholder="https://global.example.com"></label>
-<div class="desktop-columns"><label>Логин<input name="login" autocomplete="username" required></label>
+<div class="desktop-columns"><label>Логин владельца<input name="login" autocomplete="username" required></label>
 <label>Пароль<input name="password" type="password" autocomplete="current-password" required></label></div>
 <button>Загрузить список площадок</button><button type="button" class="secondary" id="account-security">Безопасность аккаунта</button></form>
 <form id="provision" hidden><label>Площадка<select name="site" required></select></label><button>Получить профиль и запустить</button></form>
-<p id="message" role="status"></p></section>
-<section class="desktop-card"><h2>Инвентаризация станций площадки</h2>
-<button class="secondary" id="inventory-refresh" type="button">Получить снимок</button>
-<p id="inventory-status" role="status"></p><ul id="inventory-list"></ul></section>
+</details>
+<p id="message" role="status"></p>
+<section class="desktop-card" id="inventory" aria-labelledby="inventory-heading">
+  <div class="row"><h2 id="inventory-heading">Рабочие станции</h2>
+    <button class="secondary" id="inventory-refresh" type="button" disabled>Получить снимок</button>
+  </div>
+  <p id="inventory-status" role="status">Войдите в Global текущей площадки.</p>
+  <div id="inventory-tools" hidden>
+    <div id="inventory-filters" role="group" aria-label="Состояние станций"></div>
+    <div class="row">
+      <input type="search" id="inventory-search" autocomplete="off" aria-label="Поиск по имени станции" placeholder="Поиск по имени станции" maxlength="128">
+      <small id="inventory-count" aria-live="polite"></small>
+    </div>
+  </div>
+  <ul id="inventory-list" aria-label="Инвентаризация станций"></ul>
+</section>
 <details class="desktop-card"><summary data-interface-id="appearance">Оформление</summary><div id="design"></div></details>
 <footer><p>После закрытия вкладки Local продолжит работу. Чтобы вернуться, снова запустите Local на этой станции.</p>
 <button class="secondary" id="quit">Завершить работу Local</button></footer>

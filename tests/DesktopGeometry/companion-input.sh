@@ -18,8 +18,18 @@ unset MYSTICEGO_AVATAR_HANDOFF MYSTICEGO_DESKTOP_DEV_URL
 export MYSTIC_TEST_SCRATCH="$scratch" XDG_RUNTIME_DIR="$scratch/runtime" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache"
 export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=KDE
 dbus-run-session -- xvfb-run -a -f "$scratch/Xauthority" -s '-screen 0 1100x800x24 -nolisten tcp' sh -ec '
-  openbox >"$MYSTIC_TEST_SCRATCH/wm.log" 2>&1 & wm=$!
+  case ${MYSTIC_TEST_WM:-openbox} in
+    openbox) openbox >"$MYSTIC_TEST_SCRATCH/wm.log" 2>&1 & ;;
+    kwin_x11) KWIN_COMPOSE=N kwin_x11 >"$MYSTIC_TEST_SCRATCH/wm.log" 2>&1 & ;;
+    *) echo "Select openbox or kwin_x11" >&2; exit 2 ;;
+  esac
+  wm=$!
   trap "kill $wm 2>/dev/null || true" EXIT
-  sleep .5
+  for n in $(seq 1 60); do
+    kill -0 "$wm" 2>/dev/null || { cat "$MYSTIC_TEST_SCRATCH/wm.log" >&2; exit 1; }
+    if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "0x"; then break; fi
+    sleep .1
+  done
+  xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "0x" || { echo "WM did not start" >&2; exit 1; }
   timeout -k 2 90 "$1" --force-device-scale-factor="${MYSTIC_TEST_SCALE:-1}" --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader "$2"
 ' smoke "$electron" "$dir/companion-input.cjs"

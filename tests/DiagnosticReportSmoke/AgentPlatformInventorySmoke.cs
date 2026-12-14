@@ -44,6 +44,12 @@ internal static class AgentPlatformInventorySmoke
             if (registry.Observation(audit.Id)?.Inventory!=null) throw new Exception("Audit inventory accepted");
             registry.CheckIn(agent.Id, sample with { Inventory = inventory with { Platform = "private label" } });
             if (registry.Observation(agent.Id)?.Inventory!=null) throw new Exception("Arbitrary inventory labels accepted");
+            foreach (var invalid in new[] { "1.2.preview", "secret", "2.0/other", "1.2.3.4.5", "3.4 ", new string('1', 80) })
+            {
+                registry.CheckIn(agent.Id, sample with {Inventory = inventory with {ServiceVersion = invalid}});
+                if (registry.Observation(agent.Id)?.Inventory != inventory)
+                    throw new Exception("Untrusted service version accepted or other fields lost");
+            }
             registry.CheckIn(agent.Id, sample with { Inventory = null });
             if (registry.Observation(agent.Id)?.Inventory!=null) throw new Exception("Old client inherited inventory");
             registry.CheckIn(agent.Id, sample);

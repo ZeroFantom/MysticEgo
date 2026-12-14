@@ -39,11 +39,13 @@ const canRoam = supportsRoaming(process.platform, process.env);
 const bundledPage = pathToFileURL(path.join(home,'dist','index.html')).href;
 let tray, cancelRoaming, savedBounds, ownerTimer, ownerExpires = 0, askingToRoam = false;
 let pointer, pointerTimer, previousFigureHint;
-function figureFocusHint(mode) {
+function figureWindowId() {
  // Only the main-process BrowserWindow handle is accepted. No renderer or IPC supplies the XID.
  const handle=window.getNativeWindowHandle();
- const xid=endianness()==='LE'?handle.readUInt32LE():handle.readUInt32BE();
- return execFileSync('/usr/bin/python3',['-I',path.join(home,'native','figure_focus.py'),String(xid),mode],
+ return endianness()==='LE'?handle.readUInt32LE():handle.readUInt32BE();
+}
+function figureFocusHint(mode) {
+ return execFileSync('/usr/bin/python3',['-I',path.join(home,'native','figure_focus.py'),String(figureWindowId()),mode],
    {timeout:1500,maxBuffer:1024,encoding:'utf8'}).trim();
 }
 function fromCompanion(event) {
@@ -99,7 +101,7 @@ ipcMain.handle('avatar:roaming', async (event, enabled) => {
   pointer = createRoamingPointer({window,screen,move});
   pointerTimer = setInterval(()=>pointer?.tick(),25);
   let lastStatus;
-  cancelRoaming = startRoaming({window, screen, move, paused:()=>pointer?.paused(), snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal),
+  cancelRoaming = startRoaming({window, screen, move, paused:()=>pointer?.paused(), snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal,figureWindowId()),
    onMotion:motion => window.webContents.send('avatar:roaming-motion',motion),
    onStatus:status => { if (status !== lastStatus) { lastStatus = status; tray?.setToolTip('MysticEgo · ' + status); } }});
   ownerTimer = setTimeout(stopRoaming, Math.min(ownerExpires - Date.now(), 2147483647));

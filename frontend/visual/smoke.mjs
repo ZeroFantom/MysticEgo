@@ -38,6 +38,18 @@ const contact={id:'contact-1',status:'accepted',incoming:false,person:{id:'visua
 const messages=[{id:'m1',sender:'visual-peer',recipient:'visual-user',text:'Сообщение для визуального теста',at:now},{id:'m2',sender:'visual-user',recipient:'visual-peer',text:'Ответ с длинной строкой: '+ 'MysticEgo'.repeat(12),at:now}];
 const sample=(seconds,cpuPercent,hostCpuPercent)=>({at:new Date(Date.now()+seconds*1000).toISOString(),cpuPercent,hostCpuPercent,memoryBytes:450*1048576,managedBytes:200*1048576,memoryLimitBytes:1024*1048576,rxBytesPerSecond:102400,txBytesPerSecond:20480,diskFreeBytes:40*1073741824,diskTotalBytes:80*1073741824,uptimeSeconds:1200});
 const topology=[{node:{id:'g1',kind:'global',name:'Тестовая организация Global',parentId:'root',ownerId:'other',mode:'native',enabled:true},people:12,sites:2,report:{seen:now,healthy:['global']}},{node:{id:'l1',kind:'local',name:'Тестовая площадка Local',parentId:'g1',mode:'native',enabled:true},people:4,sites:0},{node:{id:'a1',kind:'agent',name:'Рабочая станция Agent',parentId:'l1',mode:'native',enabled:false},people:0,sites:0}];
+const siteId='5a134a24-b452-432a-9338-25088693ccf2';
+const oldReport=new Date(Date.now()-3600000).toISOString();
+const organization={globalId:'fixture-organization',organizationName:'Сеть клубов «Вектор»',canManageSites:true,sites:[
+  {id:siteId,name:'Зал 1',enabled:true,registeredAgents:5,reportState:'current',lastReportAt:now,
+    agentReports:{current:1,issue:1,stale:1,missing:1,disabled:1}},
+  {id:'site-b',name:'Зал 10',enabled:true,registeredAgents:12,reportState:'current',lastReportAt:now,
+    agentReports:{current:12,issue:0,stale:0,missing:0,disabled:0}},
+  {id:'site-c',name:'Невский',enabled:true,registeredAgents:6,reportState:'stale',lastReportAt:oldReport,
+    agentReports:{current:0,issue:0,stale:6,missing:0,disabled:0}},
+  {id:'site-d',name:'Северный',enabled:false,registeredAgents:0,reportState:'disabled',lastReportAt:null,
+    agentReports:{current:0,issue:0,stale:0,missing:0,disabled:0}}
+]};
 const token='fixture.'+Buffer.from(JSON.stringify({sub:'visual-user'})).toString('base64url')+'.fixture';
 function apiResponse(path,origin){
   if(path==='/api/auth/login'||path==='/api/auth/refresh')return {accessToken:token,refreshToken:'fixture-only',user:{login:'visual-user'},expiresAt:new Date(Date.now()+3600000).toISOString()};
@@ -45,7 +57,7 @@ function apiResponse(path,origin){
     '/api/auth/presentation':{language:'ru',font:'modern'},'/api/auth/sessions/current':{active:true},
     '/api/v1/collective/me':profile,'/api/v1/collective/notifications':[],'/api/v1/collective/shard/quests':[],
     '/api/v1/collective/contacts':[contact],'/api/v1/collective/messages/visual-peer':messages,
-    '/api/v1/managed/organization/sites':{organizationName:'Организация тестового Global',sites:[{id:'site-a',name:'Площадка тестового Global',enabled:true,registeredAgents:3,lastReportAt:null}]},
+    '/api/v1/managed/organization/sites':organization,
     '/api/v1/managed/context':{rootId:'root',rootName:'Оркестр',orchestraUrl:origin,authUrl:origin,developer:false,owner:false,actor:'visual-user',lan:false},
     '/api/v1/public/desktop-downloads':Object.fromEntries(['audit','agent','local'].flatMap(app=>['windows','linux'].map(os=>[app+'-'+os,{tag:'v1.0.0-test',url:'https://github.com/ZeroFantom/MysticEgo/releases/download/test/'+app+(os==='windows'?'.exe':'.run'),format:os==='windows'?'exe':'run',fileName:app+(os==='windows'?'.exe':'.run')}]))),
     '/api/v1/managed/topology':topology,'/api/v1/managed/development-team':{owner:false},
@@ -142,6 +154,86 @@ async function capture(page,label){
 async function noHorizontalOverflow(page){
   const layout=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
   assert(layout.scroll<=layout.width+2,'horizontal document overflow: '+JSON.stringify(layout));
+}
+async function checkSiteReports(page,origin,prefix){
+  const sites='**/api/v1/managed/organization/sites';
+  const stations=sites+'/*/stations';
+  const calls=[];
+  const inventory={platform:'linux',architecture:'x64',logicalProcessors:8,serviceVersion:'3.2.55'};
+  const snapshots=['current','issue','stale','missing','disabled'].map((reportState,index)=>({
+    id:'station-'+index,name:['PC1','PC10','PC13','PC14','PC15'][index],reportState,enabled:reportState!=='disabled',
+    inventory:index===0?inventory:index===1?{...inventory,serviceVersion:null}:{...inventory,serviceVersion:'9.9.9'},
+    lastReportAt:index===2?oldReport:index<2?now:null
+  }));
+  let overview=organization,deny=false,wrongSite=false;
+  await page.route(sites,route=>deny?route.fulfill({status:403,json:{}}):route.fulfill({json:overview}));
+  await page.route(stations,route=>{
+    calls.push(new URL(route.request().url()).pathname);
+    return route.fulfill({json:{siteId:wrongSite?'wrong':siteId,stations:snapshots}});
+  });
+  const card=name=>page.locator('.global-site-card').filter({has:page.getByText(name,{exact:true})});
+  const show=page.getByRole('button',{name:'Показать станции'});
+  const refresh=()=>page.locator('.dashboard-hero button').click();
+  try {
+    await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+    const sitesSearch=page.getByRole('searchbox',{name:'Поиск по названию площадки'});
+    await sitesSearch.fill(' зАЛ 1 ');
+    assert.equal(await page.locator('.global-site-card').count(),2);
+    const filter=page.getByRole('button',{name:/Требуют внимания/});
+    await filter.click();
+    assert.equal(await page.locator('.global-site-card').count(),1);
+    await visible(card('Зал 1'));
+    await filter.click();
+    await sitesSearch.clear();
+    await card('Северный').locator('summary').click();
+    assert.equal(await page.locator('.global-site-inventory').count(),0);
+    await card('Зал 1').locator('summary').click();
+    assert.deepEqual(await card('Зал 1').locator('dd').allTextContents(),['1','1','1','1','1']);
+    assert.deepEqual(calls,[]);
+    await show.click();
+    const pcs=page.getByRole('list',{name:'Станции Agent'});
+    await visible(pcs);
+    assert.deepEqual(calls,['/api/v1/managed/organization/sites/'+siteId+'/stations']);
+    const station=name=>pcs.getByRole('listitem').filter({has:page.getByText(name,{exact:true})});
+    assert.match(await station('PC1').innerText(),/3\.2\.55/);
+    assert.match(await station('PC10').innerText(),/Версия службы —/);
+    assert.doesNotMatch(await pcs.innerText(),/9\.9\.9/);
+    const pcSearch=page.getByRole('searchbox',{name:'Поиск по имени станции'});
+    await pcSearch.fill('pc10');
+    assert.equal(await pcs.getByRole('listitem').count(),1);
+    await visible(station('PC10'));
+    await pcSearch.clear();
+    await noHorizontalOverflow(page);
+    await capture(page,prefix+'-site-inventory');
+    await card('Зал 1').locator('summary').click();
+    await pcs.waitFor({state:'detached'});
+    wrongSite=true;
+    await card('Зал 1').locator('summary').click();
+    await show.click();
+    await visible(page.getByText(/Инвентарь недоступен/));
+    assert.equal(await pcs.count(),0);
+
+    overview={...organization,canManageSites:false};
+    await refresh();
+    await card('Зал 1').locator('summary').click();
+    await visible(card('Зал 1').locator('dl'));
+    assert.equal(await page.locator('.global-site-inventory').count(),0);
+    assert.equal(calls.length,2);
+    overview={organizationName:'Старый Global',sites:[{id:siteId,name:'Старая площадка',enabled:true,registeredAgents:3,lastReportAt:null}]};
+    await refresh();
+    await card('Старая площадка').locator('summary').click();
+    await visible(page.getByText('Статус неизвестен',{exact:true}));
+    await visible(page.getByText('Сводка по отчётам Agent недоступна.'));
+    assert.equal(await page.locator('.global-site-bar').count(),0);
+    deny=true;
+    await refresh();
+    await visible(page.getByText(/Площадки недоступны/));
+    assert.equal(await page.locator('.global-site-card').count(),0);
+    assert.doesNotMatch(await page.locator('.dashboard-hero').innerText(),/Старый Global/);
+  } finally {
+    await page.unroute(sites);
+    await page.unroute(stations);
+  }
 }
 const browser=await chromium.launch({headless:true});
 try{
@@ -466,9 +558,10 @@ async function assertModalCentered(locator,viewport){
               if(role==='audit'){await visible(page.getByRole('link',{name:'Открыть игровой профиль',exact:true}));await visible(page.getByRole('link',{name:'Открыть коллектив',exact:true}));await visible(page.getByRole('link',{name:'Открыть VRM Studio',exact:true}));}
               if(['orchestra','local'].includes(role))await visible(page.locator('.dashboard-network .network-card').first());
               if(role==='global'){
-                await visible(page.getByRole('heading',{name:'Организация тестового Global'}));
-                await visible(page.getByRole('rowheader',{name:'Площадка тестового Global'}));
-                await visible(page.getByRole('cell',{name:'Нет отчёта'}));
+                await visible(page.getByRole('heading',{name:organization.organizationName}));
+                await visible(page.getByText('Зал 1',{exact:true}));
+                await visible(page.getByText('Отчёт устарел',{exact:true}));
+                assert.equal(await page.locator('.global-site-card time').last().getAttribute('datetime'),oldReport);
               }
               if(role==='orchestra')await visible(page.locator('.dashboard-monitor-grid .chart-gap-bridge').first());
               for(const [theme,style] of combinations){
@@ -480,6 +573,7 @@ async function assertModalCentered(locator,viewport){
                 await capture(page,prefix+'-overview-'+theme+'-'+style);
               }
             });
+            if(role==='global')await check(page,prefix+'-site-reports',()=>checkSiteReports(page,origin,prefix));
             if(role==='orchestra')for(const [route,selector] of [['profile','.profile-hero'],['nodes','.network-card'],['diagnostics','.chart-line'],['collective','.chat-thread']])await check(page,prefix+'-'+route,async()=>{
               await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});await visible(page.locator(selector).first());
               if(route==='profile'){

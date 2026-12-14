@@ -1,3 +1,4 @@
+import {downloadNames} from './download-check.mjs';
 import {createPersonalChat} from './personal-chat.mjs';
 import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
@@ -81,6 +82,7 @@ function parseProfile(entry){
     ||!/^[0-9a-f-]{36}$/i.test(credentials[0]?.identityId)||!links||links.mode!=='native')
     throw Error('Конфигурация должна содержать одну нативную роль.');
   for(const field of ['authUrl','orchestraUrl','publicUrl'])address(links[field],links.allowLanHttp===true);
+  if(credentials[0].kind==='agent')entry.downloadNames=downloadNames(entry.downloadNames);
   return entry;
 }
 async function readProfile(file){
@@ -266,6 +268,8 @@ async function followClub(){
       throw Error('Ответ площадки относится к другой конфигурации.');
     if(address(entry.endpoints.localUrl,assignment.allowLanHttp===true)!==local||closing)
       throw Error('Local вернул профиль с другим адресом.');
+    // Local attaches optional advisory names. Never copy the invitation code to the station profile.
+    entry.downloadNames=assignment.downloadNames;
     const file=path.join(home,'station.json');await storeProfile(entry,file);profile=entry;profileFile=file;
     assignment=undefined;
     await fs.rm(path.join(home,'club-assignment.json'),{force:true}).catch(()=>{});
@@ -284,6 +288,7 @@ function parseInvitation(text){
   const url=new URL(address(kit.localUrl,kit.allowLanHttp===true));
   if(url.protocol==='http:'&&!/^(?:10[.]|192[.]168[.]|172[.](?:1[6-9]|2[0-9]|3[01])[.])/.test(url.hostname))
     throw Error('Для HTTP укажите частный IPv4 Local. Для DNS-имени используйте HTTPS.');
+  kit.downloadNames=downloadNames(kit.downloadNames);
   return kit;
 }
 let savingInvitation=false;
@@ -500,6 +505,7 @@ async function open(){
     if(actor&&Date.now()-lastTopology>18000){lastTopology=Date.now();void topology().catch(()=>{})}
     const [online,personalOnline]=await Promise.all([health(),personalProfile?health(current(personalProfile)):false]);
     return {releaseHighlights:highlights.get(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,beacon,clubAvailable,
+      downloadNames:isAgent&&actor&&online&&clubAvailable?profile?.downloadNames:null,
       actor:actor?.login,accountGeneration,team:actor?teamStatus:null,globals:playerGlobals.map(({id,name})=>({id,name})),central:current()?.central||assignment?.orchestraUrl||lastConnection.central,
       lan:profile?.endpoints.allowLanHttp===true||assignment?.allowLanHttp===true||lastConnection.lan,platform:process.platform,logs:[...logs]};
   });

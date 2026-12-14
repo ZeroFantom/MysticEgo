@@ -14,7 +14,14 @@ public sealed class OrganizationSitesController(ManagedNetwork network, ParentAu
     /// <summary>Возвращает только сводку прямых Local организации и число их зарегистрированных Agent.</summary>
     [HttpGet, RequireCurrentAccount, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ApiCapability("managed.organization.sites.read", "Просмотреть площадки текущей организации", "global")]
-    public async Task<IActionResult> Get(CancellationToken ct)
+    public Task<IActionResult> Get(CancellationToken ct) => Read(null, ct);
+
+    /// <summary>Возвращает владельцу инвентарь одной активной площадки своей организации.</summary>
+    [HttpGet("{siteId:guid}/stations"), RequireCurrentAccount, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ApiCapability("managed.organization.stations.read", "Инвентарь площадки владельца", "global")]
+    public Task<IActionResult> Stations(Guid siteId, CancellationToken ct) => Read(siteId, ct);
+
+    private async Task<IActionResult> Read(Guid? siteId, CancellationToken ct)
     {
         if (LiveAccountBoundary.Decide(User, true, false) != LiveAccountBoundary.Decision.Validate ||
             !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty)
@@ -30,7 +37,9 @@ public sealed class OrganizationSitesController(ManagedNetwork network, ParentAu
             Request.Headers.Authorization.ToString(), ct);
         if (session == LiveSessionResult.Unavailable) return StatusCode(503);
         if (session != LiveSessionResult.Active) return Unauthorized();
-        var result = network.OrganizationSites(globalId, actor);
+        object? result = siteId is Guid id
+            ? network.OrganizationStations(globalId, actor, id)
+            : network.OrganizationSites(globalId, actor);
         return result is null ? Forbid() : Ok(result);
     }
 }

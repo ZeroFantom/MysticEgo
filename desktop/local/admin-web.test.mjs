@@ -29,14 +29,14 @@ async function fixture(t){
 test('Local serves only the browser assets and rejects rebinding',async t=>{
   const {origin}=await fixture(t);
   assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
-  for(const name of ['/local/','/local/view.js','/local/local.css','/control/effects.js','/control/style.css']){
+  for(const name of ['/local/','/local/view.js','/local/inventory-view.mjs','/local/local.css','/control/effects.js','/control/style.css']){
     const response=await fetch(origin+name);
     assert.equal(response.status,200);
     assert.equal(response.headers.get('cache-control'),'no-store');
     assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/);
     assert.doesNotMatch(await response.text(),/window\.local\b|window-frame|desktopFrame/);
   }
-  for(const name of ['/local/main.mjs','/site.json','/local/preload.cjs','/control/center.mjs','/api/status'])
+  for(const name of ['/local/main.mjs','/local/site-inventory.mjs','/local/inventory-smoke.mjs','/site.json','/local/preload.cjs','/control/center.mjs','/api/status'])
     assert.equal((await fetch(origin+name)).status,404);
   const badHost=await new Promise((resolve,reject)=>request(origin+'/local/',{headers:{host:'foreign.invalid'}},r=>{r.resume();resolve(r.statusCode)}).on('error',reject).end());
   assert.equal(badHost,403);

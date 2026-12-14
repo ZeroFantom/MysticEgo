@@ -47,7 +47,9 @@ async function run() {
   });
   Object.assign(process.env, {MYSTICEGO_PERSONAL_AUTH:auth, MYSTICEGO_PERSONAL_COMPANION:'1',
     MYSTICEGO_COMPANION_OWNER:'owner', MYSTICEGO_DESKTOP_SCOPE:'audit', MYSTICEGO_DESKTOP_AUTH_URL:api, MYSTICEGO_DESKTOP_API_URL:api});
-  let menu;
+  let menu, tip = '';
+  const setTip = Tray.prototype.setToolTip;
+  Tray.prototype.setToolTip = function(value) { tip=value; return setTip.call(this,value); };
   const setMenu = Tray.prototype.setContextMenu;
   Tray.prototype.setContextMenu = function(value) { menu=value; return setMenu.call(this,value); };
   let silhouette = [];
@@ -75,15 +77,32 @@ async function run() {
   const original = win.getBounds();
   await js(`window.testCanvas=document.querySelector('canvas');${walk}.click()`);
   await until(() => menu && js("!!document.querySelector('[data-surface=figure]')"), 'Figure mode did not start');
-  // Keep the other app windowed. Openbox can stack a fullscreen client
-  // above all floating windows, including an always-on-top Companion.
   const {width,height} = require('electron').screen.getPrimaryDisplay().workArea;
   const bg = new BrowserWindow({width:width-5,height:height-5,x:0,y:0,frame:false,webPreferences:{sandbox:true}});
   await bg.loadURL('data:text/html,<button style="position:fixed;inset:0">Fixture</button><script>window.count=0;document.onclick=()=>count++</script>');
   bg.show(); bg.focus(); await wait(500);
+  // Openbox gives the active fullscreen client priority over ABOVE.
+  // A covered figure should wait, without stealing focus or moving unseen.
+  const backgroundId=bg.getNativeWindowHandle().readUInt32LE();
+  const activeId=()=>Number(execFileSync('xprop',['-root','_NET_ACTIVE_WINDOW'],{encoding:'utf8'}).trim().split(' ').at(-1));
+  const torsoSpan=()=>silhouette.find(r=>r.y>80 && r.y<160 && r.width>12);
+  await until(torsoSpan, 'No silhouette before fullscreen');
+  const body=torsoSpan();
+  bg.setFullScreen(true);
+  await until(()=>tip.includes('Фигура за активным окном'), 'Fullscreen did not pause the covered figure');
+  const parked=win.getBounds();
+  await mouse([parked.x+body.x+Math.floor(body.width/2),parked.y+body.y].join(','),'down','up');
+  await until(async()=>await bg.webContents.executeJavaScript('count')===1, 'Covered figure intercepted the foreground click');
+  await bg.webContents.executeJavaScript('count=0');
+  await mouse('8,8');
+  await wait(450);
+  assert.deepEqual(win.getBounds(),parked);
+  assert.equal(activeId(),backgroundId);
+  bg.setFullScreen(false);
+  await until(()=>tip.includes('Прогулка'), 'Figure did not resume after fullscreen');
   // Move directly from transparent space to a visible point and press within
   // a single gesture. No waiting for a hover response or a renderer GPU probe.
-  await until(()=>silhouette.some(r=>r.y>80 && r.y<160 && r.width>12), 'Missing visible body');
+  await until(torsoSpan, 'Missing visible body');
   const corner=win.getBounds();
   await mouse([corner.x+3,corner.y+3].join(','),'down','up');
   await until(async () => (await bg.webContents.executeJavaScript('count')) === 1, 'Transparent corner intercepted the click');
@@ -100,8 +119,7 @@ async function run() {
   const end=win.getBounds();
   assert.ok(Math.abs(end.x-start.x-dx)<26 && Math.abs(end.y-start.y-dy)<26, 'Mesh drag did not move the native window: '+JSON.stringify({start,end,dx,dy,grab}));
   assert.equal(await bg.webContents.executeJavaScript('count'),1);
-  const active=execFileSync('xprop',['-root','_NET_ACTIVE_WINDOW'],{encoding:'utf8'}).trim().split(' ').at(-1);
-  assert.equal(Number(active),bg.getNativeWindowHandle().readUInt32LE(), 'The figure took focus from the active application');
+  assert.equal(activeId(),backgroundId, 'The figure took focus from the active application');
   await mouse('8,8'); await wait(300);
   assert.ok(Math.abs(win.getBounds().x-end.x)<90, 'Released figure followed the pointer');
   menu.items.find(item=>item.label==='Остановить прогулку').click();
@@ -114,6 +132,6 @@ async function run() {
   }
   assert.deepEqual(silhouette,[]);
   assert.ok(await js("window.testCanvas===document.querySelector('canvas') && document.querySelector('.mystic-avatar-stage').dataset.phase==='ready'"));
-  console.log('Passed native input, focus, mesh drag, release, tray stop and VRM continuity');
+  console.log('Passed fullscreen pause/resume, native input, focus, mesh drag, release, tray stop and VRM continuity');
 }
 run().then(()=>app.exit(0)).catch(error=>{console.error(error);app.exit(1);});

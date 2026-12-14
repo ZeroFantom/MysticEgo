@@ -297,6 +297,7 @@ internal sealed class LabHost(Dictionary<string,string> flags)
         string? lastNotice = null;
         var updates = activeRole == "agent" && endpoints is not null ? new AgentStationUpdates(data, endpoints) : null;
         AgentPlatformInventory? inventory = null;
+        string? runningAgentVersion = null;
         if (activeRole == "agent" && endpoints?.Mode == "native")
         {
             var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" :
@@ -342,7 +343,8 @@ internal sealed class LabHost(Dictionary<string,string> flags)
                     synced = true;
                 }
                 using var req=new HttpRequestMessage(HttpMethod.Post,Central("orchestra")+"/api/v1/stations/check-in"){
-                    Content=JsonContent.Create(new StationReport(healthy,error,link,machine,inventory))};
+                    Content=JsonContent.Create(new StationReport(healthy,error,link,machine,
+                        inventory is null ? null : inventory with { ServiceVersion = healthy.Contains("agent") ? runningAgentVersion : null }))};
                 req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
                 using var result=await http.SendAsync(req,Ct);
                 result.EnsureSuccessStatusCode();
@@ -403,9 +405,10 @@ internal sealed class LabHost(Dictionary<string,string> flags)
                                 }
                             }
                             if(c.Kind is "local" or "agent") settings["Avatar__UpstreamUrl"]=Upstream(c.Kind=="local"?"global":"local");
+                            if (c.Kind == "agent") runningAgentVersion = null;
                             var installed = update ?? updates?.Active;
                             if (installed is not null) settings["AgentUpdates__CurrentVersion"] = installed.Version;
-                            else if (c.Kind == "agent") settings["AgentUpdates__CurrentVersion"] = "0.8.0";
+                            else if (c.Kind == "agent") settings["AgentUpdates__CurrentVersion"] = AgentStationUpdates.Bundled.ToString();
                             try
                             {
                                 await Start(c.Kind, settings, installed?.Folder);
@@ -419,10 +422,12 @@ internal sealed class LabHost(Dictionary<string,string> flags)
                             {
                                 updates!.Rejected(update);
                                 var previous = updates.Active;
-                                settings["AgentUpdates__CurrentVersion"] = previous?.Version ?? "0.8.0";
+                                settings["AgentUpdates__CurrentVersion"] = previous?.Version ?? AgentStationUpdates.Bundled.ToString();
                                 await Start(c.Kind, settings, previous?.Folder);
                                 Console.Error.WriteLine("Новый Agent не запустился. Восстановлена прежняя версия.");
                             }
+                            // Report only the service actually started, including a successful rollback.
+                            if (c.Kind == "agent") runningAgentVersion = settings["AgentUpdates__CurrentVersion"];
                         }
                         if(await Healthy(c.Kind,c.IdentityId.ToString()))working.Add(c.Kind);
                     }
@@ -556,7 +561,7 @@ internal sealed class LabHost(Dictionary<string,string> flags)
         env["ASPNETCORE_URLS"]=Bind(role);env["ASPNETCORE_CONTENTROOT"]=dir;
         if(role is "agent" or "audit")
             env["MYSTICEGO_LAB_WEB_PANELS"]=!joining && (acceptance || flags.ContainsKey("lab")) && string.IsNullOrWhiteSpace(centerHost) ? "1" : "0";
-        if(role!="auth")env["ASPNETCORE_WEBROOT"]=Path.Combine(root,"runtime","app","web",role);
+        if(role!="auth" && !(joining && role is "agent" or "audit"))env["ASPNETCORE_WEBROOT"]=Path.Combine(root,"runtime","app","web",role);
         env["Authorization__Jwt__PublicKeyPath"]=PublicKey;
         env["Node__DataPath"]=Path.Combine(dir,"node.db");env["Node__AuthUrl"]=Central("auth");
         env["Node__PublicUrl"]=Local(role);
