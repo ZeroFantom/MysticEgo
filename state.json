@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797248107
+      "last_seen": 1797248111
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -782,6 +782,22 @@
       "summary": "Исправления из отчёта 7697080405 находятся в df18d29. Повторная приёмка на новом SHA в fleet-df18d29.",
       "task": "desktop-web-984d1a4",
       "time": 1797248107
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "context": "Порядок повторной проверки и условия в https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7697407559 . Новый SHA. Панели, HTTPS, заголовки KWin, периферия и восстановление VRM после fullscreen. Только изолированная проверка без затрат.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "df18d29c9ef7492d9989a477bb0040a964abb6d7",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "fleet-df18d29",
+      "time": 1797248111
     }
   ],
   "schema": 1,
@@ -915,6 +931,32 @@
       "resume_state": "FIX_REQUIRED",
       "sha": "984d1a47e22afda1a3b91ee6c3d0253cc104b9f0",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "fleet-df18d29": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "Порядок повторной проверки и условия в https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7697407559 . Новый SHA. Панели, HTTPS, заголовки KWin, периферия и восстановление VRM после fullscreen. Только изолированная проверка без затрат.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "df18d29c9ef7492d9989a477bb0040a964abb6d7",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
