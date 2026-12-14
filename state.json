@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797246717
+      "last_seen": 1797247335
     }
   },
   "log": [
@@ -758,6 +758,17 @@
       "status": "LOCAL_TESTING",
       "task": "desktop-web-984d1a4",
       "time": 1797246717
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "984d1a47e22afda1a3b91ee6c3d0253cc104b9f0",
+      "lease": 77,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7697080405",
+      "status": "FIX_REQUIRED",
+      "summary": "Firefox и мастер Local прошли локальные сценарии, оконные кнопки доступны. Agent публикует неверный заголовок KWin, VRM не захватывается поверх fullscreen. HTTPS-диалог и организация не проверены.",
+      "task": "desktop-web-984d1a4",
+      "time": 1797247335
     }
   ],
   "schema": 1,
@@ -878,12 +889,7 @@
       "context": "Orchestra и Global в браузере. Local на станции администратора через браузер. Проверить AuditDesktop, AgentDesktop, CloudDesk и VRM на Plasma. При доступности Windows повторить. Без затрат. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7677118791",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797248472,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 77
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -895,7 +901,7 @@
       ],
       "resume_state": null,
       "sha": "984d1a47e22afda1a3b91ee6c3d0253cc104b9f0",
-      "status": "LOCAL_TESTING",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
