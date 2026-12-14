@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797248100
+      "last_seen": 1797248107
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -774,6 +774,14 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797248100
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Исправления из отчёта 7697080405 находятся в df18d29. Повторная приёмка на новом SHA в fleet-df18d29.",
+      "task": "desktop-web-984d1a4",
+      "time": 1797248107
     }
   ],
   "schema": 1,
@@ -904,9 +912,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "FIX_REQUIRED",
       "sha": "984d1a47e22afda1a3b91ee6c3d0253cc104b9f0",
-      "status": "FIX_REQUIRED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
