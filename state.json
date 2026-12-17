@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797499325
+      "last_seen": 1797499332
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -903,6 +903,23 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797499325
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-offline-speech",
+      "budget": 3600,
+      "context": "Доработка PR #340. См. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801285638 . После замера Astra и версии 4d283f8 сравни шесть связок на исходной модели при Яндекс Музыке, паузах и возобновлении. Проверь четыре кнопки Audit, при наличии eSpeak NG его локальное воспроизведение. Отдельный отчёт с точным SHA. Только с согласованным доступом к интерфейсу. Без привязки карт и затрат.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-dance-37b9705",
+      "time": 1797499332
     }
   ],
   "schema": 1,
@@ -930,6 +947,32 @@
       "resume_state": "READY",
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-dance-37b9705": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-offline-speech",
+      "budget": 3600,
+      "context": "Доработка PR #340. См. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801285638 . После замера Astra и версии 4d283f8 сравни шесть связок на исходной модели при Яндекс Музыке, паузах и возобновлении. Проверь четыре кнопки Audit, при наличии eSpeak NG его локальное воспроизведение. Отдельный отчёт с точным SHA. Только с согласованным доступом к интерфейсу. Без привязки карт и затрат.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
