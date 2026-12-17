@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797501423
+      "last_seen": 1797501428
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1169,6 +1169,23 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797501423
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-dance-steps",
+      "budget": 28800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/343 . Выразительность шагов, темп и энергия, снижение скольжения и сравнение поз. Без включения микрофона.",
+      "kind": "change",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-dance",
+      "resources": [
+        "audit/steps"
+      ],
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "target": "MYSTICEGO-CLOUD",
+      "task": "audit-dance-steps-343",
+      "time": 1797501428
     }
   ],
   "schema": 1,
@@ -1291,6 +1308,32 @@
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
       "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-dance-steps-343": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-dance-steps",
+      "budget": 28800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/343 . Выразительность шагов, темп и энергия, снижение скольжения и сравнение поз. Без включения микрофона.",
+      "depends": [],
+      "kind": "change",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-dance",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/steps"
+      ],
+      "resume_state": null,
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "status": "READY",
+      "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
     "audit-device-catalog-341": {
