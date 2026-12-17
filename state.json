@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797509370
+      "last_seen": 1797509377
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1896,6 +1896,13 @@
       "target": "MYSTICEGO-CLOUD",
       "task": "audit-station-design",
       "time": 1797509370
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "audit-station-design",
+      "time": 1797509377,
+      "ttl": 3600
     }
   ],
   "schema": 1,
@@ -2193,26 +2200,31 @@
     "audit-station-design": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "work/audit-station-design",
       "budget": 14400,
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7805367961 . AuditDesktop. Отдельная индикация Orchestra и локального узла, единое окно, управление VRM и устройствами, чаты на ПК и в облаке, раскладки и 125%.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1797512977,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "READY",
+        "token": 203
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-station",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 3600,
       "resources": [
         "audit/station"
       ],
       "resume_state": null,
       "sha": "865ee79b5633a46664f3b9b6928af49f9cae9d00",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
