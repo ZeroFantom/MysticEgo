@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797514019
+      "last_seen": 1797514029
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2105,6 +2105,15 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-lab-6287f84",
       "time": 1797514019
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/339",
+      "status": "BLOCKED",
+      "summary": "Версия 8beb1cb заменена задачей audit-lab-6287f84 с проверенным звуком, переходом аудио → видео → аудио и исправлением HTTP 405. Старая сборка не принята.",
+      "task": "audit-session-calls-8beb1cb",
+      "time": 1797514029
     }
   ],
   "schema": 1,
@@ -2472,9 +2481,9 @@
       "resources": [
         "audit/station"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "8beb1cb517768c447e257cba0ccc250fb2a4392c",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
