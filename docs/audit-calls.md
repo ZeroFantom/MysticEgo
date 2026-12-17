@@ -4,6 +4,12 @@ Optional `AuditCalls__Enabled=true` enables a single-process one-to-one call sig
 
 Routes: /api/v1/collective/calls GET and POST, /{id}/accept, /{id}/signal, /{id}/end. Existing Collective gateway routes Audit requests centrally. Do not expose these through AI/MCP.
 
+## Joining and cancellation
+
+After acceptance, either person can explicitly enable their microphone or camera first. Only the caller produces the offer. The recipient waits for it before sending an answer. The UI distinguishes waiting for permission (30 seconds), waiting for the other person (60 seconds), connecting (30 seconds) and a broken connection (15 seconds). The End button releases local tracks even while a permission dialog is open. If the browser grants access afterwards, the client stops those tracks immediately. A browser prompt may remain visible until dismissed by the user.
+
+Run `node frontend/visual/audit-calls.mjs` with frontend and Playwright dependencies installed. The default check verifies two Chromium peers with synthetic microphones and cameras and simulated signaling. On a restricted machine, `AUDIT_CALLS_NO_UDP=1` checks the missing-route failure instead of playback. Keep the full playback check in CI. Neither mode certifies physical devices or TURN.
+
 ## Own TURN relay
 
 With `AuditCalls__Turn__Mode=relay`, the shared Audit UI obtains ICE configuration via POST /api/v1/collective/calls/{id}/ice, only after acceptance and rechecking account/contact membership. It uses iceTransportPolicy=relay and does not fall back to direct on failure. Default mode remains direct for compatibility with local tests. Change mode only after draining active calls. Configuration: `AuditCalls__Turn__Urls` comma-separated fixed endpoints (e.g. turn:relay.example.invalid:3478?transport=udp,turns:relay.example.invalid:5349?transport=tcp), `AuditCalls__Turn__Secret` random secret of at least 32 characters. Configure coturn use-auth-secret/static-auth-secret with the same value via protected config; never commit it. Use TLS and a valid certificate for turns, explicit relay port range, per-user and total quotas, restrict peer destinations including loopback, private and metadata networks, firewall and traffic monitoring. See https://github.com/coturn/coturn/blob/master/README.turnserver.
