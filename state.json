@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505130
+      "last_seen": 1797505137
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1652,6 +1652,16 @@
       "summary": "В первую очередь проверь реальные LM Studio и VRM, мимику, жесты и кнопки в личном AuditDesktop, прогулку X11 и телефон. Задание https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803624597 применить на новом SHA 24e0e4c.",
       "task": "audit-vrm-replies-eea6ee2",
       "time": 1797505130
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "24e0e4cd977d1b6a016496d7e5693009a0c8acc0",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/348",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "В первую очередь проверь реальные LM Studio и VRM, мимику, жесты и кнопки в личном AuditDesktop, прогулку X11 и телефон. Задание https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803624597 применить на новом SHA 24e0e4c.",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797505137
     }
   ],
   "schema": 1,
@@ -1947,7 +1957,7 @@
       ],
       "resume_state": null,
       "sha": "24e0e4cd977d1b6a016496d7e5693009a0c8acc0",
-      "status": "REVIEW_REQUIRED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
