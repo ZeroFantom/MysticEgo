@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797498548
+      "last_seen": 1797498555
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -808,6 +808,14 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797498548
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Заменено двумя актуальными заданиями на 4d283f8. См. комментарий 7800962322 в #326.",
+      "task": "fleet-df18d29",
+      "time": 1797498555
     }
   ],
   "schema": 1,
@@ -964,9 +972,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "df18d29c9ef7492d9989a477bb0040a964abb6d7",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
