@@ -2,7 +2,9 @@ import {useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
-import {VRMLoaderPlugin, VRMUtils, type VRM} from '@pixiv/three-vrm';
+import {VRMLoaderPlugin, VRMUtils, type VRM,type VRMHumanBoneName} from '@pixiv/three-vrm';
+import {contactTime,detailBones,gestureDurations,reachWeight,type Facing,type Gesture,type Proportions} from './avatarGestures';
+import {avatarFace,avatarPointer} from './avatarInteraction';
 import type {FaceMotion} from './faceTracking';
 import {avatarClip,type ClipAsset} from './AvatarClips';
 import type {AvatarAppearance} from './PersonalAvatar';
@@ -11,17 +13,18 @@ import {danceStyle,createDanceClock,type DancePace,type DanceStyle} from './danc
 import {defaultLeg,samplePose,seatOffset,transitionWeight,type PoseBone} from './avatarPose';
 
 export type AvatarMood='neutral'|'happy'|'sad'|'angry'|'surprised';
-export type AvatarMotion='idle'|'wave'|'nod'|'dance'|'talk'|'sit'|'walk'|'lean'|'perch'|'bump'|'listen';
+export type AvatarMotion='idle'|'wave'|'nod'|'dance'|'talk'|'sit'|'walk'|'lean'|'perch'|'bump'|'listen'|Gesture;
 export type Viseme='aa'|'ih'|'ou'|'ee'|'oh';
-export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,viseme='aa',beat=0,pace,gaze,animations,intensity=1,appearance,play=0,initialPhase=0,onPlayback,onReady,onRigBound}:
+export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,viseme='aa',beat=0,pace,gaze,animations,intensity=1,appearance,play=0,initialPhase=0,onPlayback,onReady,onRigBound,onInteract,facing=1,onFingertip}:
   {url?:string;mime?:string;motion?:AvatarMotion;mood?:AvatarMood;speech?:number;viseme?:Viseme;beat?:number;pace?:DancePace;gaze?:FaceMotion;
-    animations?:Partial<Record<AvatarMotion,ClipAsset>>;intensity?:number;appearance?:AvatarAppearance;play?:number;initialPhase?:number;onPlayback?:(motion:AvatarMotion,seconds:number)=>void;onReady?:()=>void;onRigBound?:(tracks:number)=>void}){
+    facing?:Facing;onFingertip?:(x:number,y:number,contact:boolean)=>void;
+    animations?:Partial<Record<AvatarMotion,ClipAsset>>;intensity?:number;appearance?:AvatarAppearance;play?:number;initialPhase?:number;onPlayback?:(motion:AvatarMotion,seconds:number)=>void;onReady?:()=>void;onRigBound?:(tracks:number)=>void;onInteract?:()=>void}){
  const mount=useRef<HTMLDivElement>(null);
  const [notice,setNotice]=useState('');
  const [phase,setPhase]=useState('waiting');
  const [imported,setImported]=useState(false);
- const state=useRef({motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound});
- useEffect(()=>{state.current={motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound}},[motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound]);
+ const state=useRef({motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip});
+ useEffect(()=>{state.current={motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip}},[motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip]);
  useEffect(()=>{
   const host=mount.current;if(!host)return;
   setNotice('');
@@ -43,23 +46,48 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
   const clips=new Map<AvatarMotion,THREE.AnimationAction>();
   const trackedBones=new WeakMap<THREE.AnimationAction,Set<string>>();
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
-  const bones=new Map<PoseBone,{node:THREE.Object3D,rest:THREE.Quaternion,from:THREE.Quaternion}>();
+  const bones=new Map<VRMHumanBoneName,{node:THREE.Object3D,rest:THREE.Quaternion,from:THREE.Quaternion}>();
   const movement=new THREE.Quaternion(),pose=new THREE.Euler();
   const previousPosition=new THREE.Vector3(),previousRotation=new THREE.Quaternion();
   let axis=1,leg=defaultLeg,seat=-.2,elapsed=0,beatLevel=0;
   let lastReduced=reducedMotion.matches;
-  const mouth={aa:0,ih:0,ou:0,ee:0,oh:0};
+  let rig:Proportions|undefined,contacted=false,startedAt=0;
+  let lastFacing:Facing|undefined;
+  const tip=new THREE.Vector3(),base=new THREE.Vector3(),target=new THREE.Vector3();
+  function fingertip(model:VRM,side:Facing){
+   const bone=(part:'IndexDistal'|'IndexIntermediate'|'Hand'|'LowerArm')=>
+    model.humanoid.getNormalizedBoneNode(((side===1?'left':'right')+part) as VRMHumanBoneName);
+   const distal=bone('IndexDistal'),middle=bone('IndexIntermediate');
+   const complete=distal&&middle;
+   const end=complete?distal:bone('Hand'),start=complete?middle:bone('LowerArm');
+   if(!end||!start)return false;
+   end.getWorldPosition(tip);start.getWorldPosition(base);
+   tip.addScaledVector(base.subVectors(tip,base),complete?.85:.22);
+   return tip.toArray().every(Number.isFinite);
+  }
+  let face:ReturnType<typeof avatarFace>|undefined;
+  const releasePointer=avatarPointer(renderer.domElement,camera,()=>subject,()=>state.current.onInteract);
   function loadBones(model:VRM){
+   if(model.expressionManager)face=avatarFace(model.expressionManager);
    // rotateVRM0 turns the scene around Y. Its local X and Z axes are reversed.
    axis=model.meta.metaVersion==='0'?-1:1;
    const sample=samplePose({motion:'idle',seconds:0,beat:0,strength:0});
-   for(const name of Object.keys(sample.joints) as PoseBone[]){
+   for(const name of [...Object.keys(sample.joints) as PoseBone[],...detailBones]){
     const node=model.humanoid.getNormalizedBoneNode(name);
     if(node)bones.set(name,{node,rest:node.quaternion.clone(),from:node.quaternion.clone()});
    }
-   const point=(name:PoseBone|'hips')=>model.humanoid.getNormalizedBoneNode(name)?.getWorldPosition(new THREE.Vector3());
+   const point=(name:VRMHumanBoneName)=>model.humanoid.getNormalizedBoneNode(name)?.getWorldPosition(new THREE.Vector3());
    const hips=point('hips'),hip=point('leftUpperLeg'),knee=point('leftLowerLeg'),ankle=point('leftFoot');
    if(hips)seat=seatOffset(hips.y);
+   const spine=point('spine'),shoulder=point('leftUpperArm'),elbow=point('leftLowerArm'),wrist=point('leftHand');
+   if(hips&&hip&&spine&&shoulder&&elbow&&wrist){
+    const upperArm=shoulder.distanceTo(elbow),forearm=elbow.distanceTo(wrist);
+    const torso=shoulder.y-spine.y;
+    if(upperArm>.04&&forearm>.04&&torso>.04)rig={
+     hipHeight:hip.y,pelvisOffset:hips.y-hip.y,spineOffset:spine.y-hips.y,torso,
+     upperArm,forearm,shoulderHeight:shoulder.y,reach:upperArm+forearm+forearm*.52
+    };
+   }
    if(hip&&knee&&ankle){
     const thigh=hip.distanceTo(knee),shin=knee.distanceTo(ankle);
     const rightHip=point('rightUpperLeg');
@@ -132,16 +160,25 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    // A new play ID can transfer the same motion onto an already mounted VRM.
    // Ordinary motion changes (speech, a collision) only pause the ongoing dance.
    const incoming=lastMotion===undefined||s.play!==lastPlay;
+   const aiming=s.motion==='point'||s.motion==='press';
+   const aligned=aiming||s.motion==='crawl';
+   const procedural=Object.hasOwn(gestureDurations,s.motion);
+   if(incoming||s.motion!==lastMotion||s.facing!==lastFacing){
+    startedAt=now;contacted=false;lastFacing=s.facing;
+   }
    if(incoming){
     t=Number.isFinite(s.initialPhase)?THREE.MathUtils.clamp(s.initialPhase,0,3600):0;
     if(s.motion==='dance'){danceTime=t;phrase=-1}
    }else if(s.motion!==lastMotion)t=0;
    t+=dt*(s.appearance?.speed??1);
-   const center=.84+(s.appearance?.vertical??0);
-   camera.position.set(0,center,3.45*Math.max(1,.72/camera.aspect)/(s.appearance?.zoom??1));camera.lookAt(0,center,0);
+   const wallTime=Math.max(0,(now-startedAt)/1000);
+   // These gestures expire on wall-clock timers, even on a slow GPU.
+   if(procedural)t=wallTime*(aiming?1:s.appearance?.speed??1);
+   const center=.84+(aligned?0:s.appearance?.vertical??0);
+   camera.position.set(0,center,3.45*Math.max(1,.72/camera.aspect)/(aligned?1:s.appearance?.zoom??1));camera.lookAt(0,center,0);
    light.intensity=2.2*(s.appearance?.light??1);directional.intensity=2*(s.appearance?.light??1);
    const reduced=reducedMotion.matches;
-   const desired=reduced?undefined:clips.get(s.motion);
+   const desired=reduced||procedural?undefined:clips.get(s.motion);
    if(desired!==currentClip||s.play!==lastPlay||s.motion!==lastMotion||lastReduced!==reduced){
     elapsed=lastMotion===undefined||reduced?Infinity:0;
     previousPosition.copy(pivot.position);
@@ -165,7 +202,7 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
      if(duration>0)currentClip.time=s.motion==='wave'||s.motion==='bump'?Math.min(t,duration):t%duration;
     }
    }
-   const blend=Number.isFinite(elapsed)?transitionWeight(elapsed,s.motion):1;
+   const blend=Number.isFinite(elapsed)?transitionWeight(procedural?wallTime:elapsed,s.motion):1;
    elapsed+=dt;
    const bass=Number.isFinite(s.beat)?THREE.MathUtils.clamp(s.beat,0,1):0;
    beatLevel+=(bass-beatLevel)*(1-Math.exp(-dt*(bass>beatLevel?30:8)));
@@ -175,42 +212,59 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
     const next=Math.floor(danceTime/4);
     if(next!==phrase){phrase=next;style=danceStyle(s.pace)}
    }
-   const poseTime=dancing?danceTime:t;
-   const {root,joints}=samplePose({motion:s.motion,seconds:poseTime,strength:reduced?0:s.intensity,
-    beat:beatLevel,style,leg,seat,gaze:s.gaze?.facePresent?s.gaze:undefined});
+   if(aiming&&(reduced||document.hidden||s.intensity<=0))contacted=true;
+   const touch=aiming&&!contacted&&t>=contactTime&&t<(s.motion==='point'?gestureDurations.point:gestureDurations.press)/1000;
+   const poseTime=touch?contactTime:dancing?danceTime:t;
+   const {root,joints,detail}=samplePose({motion:s.motion,seconds:poseTime,strength:reduced?0:s.intensity,
+    beat:beatLevel,style,leg,seat,rig,facing:s.facing,gaze:s.gaze?.facePresent?s.gaze:undefined});
    pivot.position.set(root.x,root.y,root.z).lerp(previousPosition,1-blend);
-   pose.set(0,THREE.MathUtils.degToRad(s.appearance?.yaw??0)+root.yaw,root.roll);
+   pose.set(0,THREE.MathUtils.degToRad(aligned?0:s.appearance?.yaw??0)+root.yaw,root.roll);
    pivot.quaternion.setFromEuler(pose).slerp(previousRotation,1-blend);
    if(vrm){
     if(currentClip)mixer?.update(dt*(s.appearance?.speed??1));
     const controlled=currentClip&&trackedBones.get(currentClip);
     for(const [name,bone] of bones){
      if(controlled?.has(bone.node.name))continue;
-     const [x,y,z]=joints[name];
+     const [x,y,z]=joints[name as PoseBone]??detail?.[name]??[0,0,0];
      pose.set(x*axis,y,z*axis);
      movement.setFromEuler(pose);
      bone.node.quaternion.copy(bone.rest).multiply(movement).slerp(bone.from,1-blend);
     }
-    const face=vrm.expressionManager;
-    if(face){
-     for(const key of ['happy','sad','angry','surprised'])face.setValue(key,key===s.mood?0.75:0);
-     for(const vowel of ['aa','ih','ou','ee','oh'] as const){
-      const target=vowel===s.viseme?Math.max(0,Math.min(1,s.speech)):0;
-      const response=1-Math.exp(-dt*(target>mouth[vowel]?23:15));
-      mouth[vowel]+=(target-mouth[vowel])*response;
-      face.setValue(vowel,mouth[vowel]);
-     }
-     face.setValue('blink',!reduced&&Math.sin(t*1.7)>0.985?1:0);
-    }
+    face?.(s.mood,s.viseme,s.speech,Math.sin(t*1.7)>.985,reduced,dt);
     vrm.update(dt);
    }
+   // Align the actual hand projection for the current skeleton, camera and viewport.
+   // The renderer only reports a contact. It cannot issue clicks or authorize an action.
+   const tracking=aiming&&!reduced&&s.intensity>0&&vrm&&fingertip(vrm,s.facing);
+   if(tracking){
+    camera.updateMatrixWorld();
+    target.copy(tip).project(camera);
+    target.set(.64*s.facing,.14,target.z).unproject(camera).sub(tip);
+    const progress=reachWeight(s.motion==='press',poseTime);
+    const push=s.motion==='press'?THREE.MathUtils.smoothstep(poseTime,.54,contactTime)*
+      (1-THREE.MathUtils.smoothstep(poseTime,.82,1.04)):1;
+    target.x-=s.facing*.095*(1-push);
+    pivot.position.addScaledVector(target,progress);
+    tip.addScaledVector(target,progress).project(camera);
+   }
    renderer.render(scene,camera);
+   if(tracking){
+    if(touch)contacted=true;
+    s.onFingertip?.((1+tip.x)*host.clientWidth/2,(1-tip.y)*host.clientHeight/2,touch);
+   }
    if(subject){s.onPlayback?.(s.motion,poseTime);if(!readyReported){readyReported=true;s.onReady?.()}}
    frame=requestAnimationFrame(tick);
   };tick();
-  return ()=>{dead=true;cancelAnimationFrame(frame);ro.disconnect();mixer?.stopAllAction();VRMUtils.deepDispose(pivot);renderer.dispose();renderer.domElement.remove();};
+  return ()=>{dead=true;releasePointer();vrm?.expressionManager?.resetValues();cancelAnimationFrame(frame);ro.disconnect();mixer?.stopAllAction();VRMUtils.deepDispose(pivot);renderer.dispose();renderer.domElement.remove();};
  },[url,mime,animations]);
- return <div className="mystic-avatar-stage" data-phase={phase} data-motion-source={imported?'import':'built-in'} aria-label="Трёхмерный ассистент">
+ return <div className="mystic-avatar-stage" data-phase={phase} data-motion-source={imported?'import':'built-in'} data-motion={motion} data-mood={mood} data-viseme={speech>0?viseme:''}
+  role={onInteract?'button':undefined} tabIndex={onInteract?0:undefined}
+  aria-label={onInteract?'Поприветствовать персонажа':'Трёхмерный ассистент'}
+  onKeyDown={event=>{
+   if(onInteract&&phase==='ready'&&!event.repeat&&(event.key==='Enter'||event.key===' ')){
+    event.preventDefault();onInteract();
+   }
+  }}>
    <div ref={mount} className="avatar-canvas-host"/>
    {(notice||phase!=='ready')&&<span className="avatar-stage-notice" role="status">{notice||(phase==='loading'?'Загружаем 3D-модель…':'Готовим сцену…')}</span>}
   </div>;

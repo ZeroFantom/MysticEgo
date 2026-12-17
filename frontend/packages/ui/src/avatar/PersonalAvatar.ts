@@ -1,9 +1,11 @@
 import {useEffect,useState} from 'react';
 import {useApp,useRemote} from '../app/context';
 import type {AvatarMotion} from './AvatarStage';
+import type {Gesture} from './avatarGestures';
 import type {ClipAsset} from './AvatarClips';
 
-export const motions:Record<AvatarMotion,string>={idle:'Ожидание',walk:'Прогулка',wave:'Приветствие',nod:'Кивок',dance:'Танец',talk:'Разговор',
+// Only server-supported clip slots may be saved or imported. Procedural gestures are local.
+export const motions:Record<Exclude<AvatarMotion,Gesture>,string>&Partial<Record<Gesture,string>>={idle:'Ожидание',walk:'Прогулка',wave:'Приветствие',nod:'Кивок',dance:'Танец',talk:'Разговор',
   sit:'Сесть',lean:'Опереться',perch:'Сесть на край',bump:'Столкновение с краем',listen:'Слушать'};
 export const styles={calm:'Спокойный',lively:'Живой',focused:'Собранный'};
 export type MotionStyle=keyof typeof styles;

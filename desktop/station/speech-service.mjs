@@ -64,10 +64,11 @@ async function renderAudio(settings,message,signal,request){
   return {mime:mime==='audio/mpeg'?mime:'audio/wav',bytes:Uint8Array.from(bytes)};
 }
 
-export function createSpeechService({env,account,session=()=>null,confirmCloud,request=fetch,offline}){
+export function createSpeechService({env,account,session=()=>null,confirmCloud,request=fetch,offline,onReset}){
   const providers={local:provider(env,'local'),cloud:provider(env,'cloud')};
   let active,reply,inflight,version=0;
   function reset(){
+    onReset?.();
     version++;
     active=reply=null;
     inflight?.abort();inflight=null;
@@ -82,6 +83,10 @@ export function createSpeechService({env,account,session=()=>null,confirmCloud,r
   async function enable(kind,generation,language){
     assertAccount(generation);
     reset();
+    if(kind==='system'){
+      active={generation,settings:{system:true}};
+      return true;
+    }
     if(kind==='espeak'){
       if(typeof language!=='string'||!offline?.available(language))return false;
       active={generation,settings:{offlineLanguage:language}};
@@ -102,7 +107,8 @@ export function createSpeechService({env,account,session=()=>null,confirmCloud,r
     if(permission&&permission===active&&permission.generation===generation&&account()===generation&&
       messages?.[1]?.role==='assistant'&&typeof messages[1].text==='string'){
       const input=messages[1].text.trim();
-      if(input&&permission.settings.package){
+      if(input&&permission.settings.system)reply={length:input.length};
+      else if(input&&permission.settings.package){
         // Keep only the chat-issued identifier and length. Orchestra resolves
         // the current owner's latest reply and deduplicates charges by ID.
         const id=messages[1].id;
@@ -123,6 +129,7 @@ export function createSpeechService({env,account,session=()=>null,confirmCloud,r
     try{
       let settings=permission.settings;
       if(message.length>(settings.package?2000:4096))return {error:'too-long'};
+      if(settings.system)return {system:true};
       if(settings.package){
         const auth=session();
         if(packageOrigin(auth)!==settings.origin||!auth?.token||!(auth.expiration>Date.now()))throw invalid();

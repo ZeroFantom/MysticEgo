@@ -1,5 +1,16 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
+ onAuditAvatar:handler=>{
+  const listen=(_event,frame)=>handler(frame);
+  ipcRenderer.on('avatar:audit',listen);
+  ipcRenderer.send('avatar:audit-ready',true);
+  return ()=>{
+   ipcRenderer.removeListener('avatar:audit',listen);
+   ipcRenderer.send('avatar:audit-ready',false);
+  };
+ },
+ fingertip:(motion,x,y)=>ipcRenderer.send('avatar:fingertip',motion,x,y),
+ reacting:value=>ipcRenderer.send('avatar:reacting',value===true),
  monitor:action=>ipcRenderer.invoke('avatar:monitor',action),
  onMonitorMoved:handler=>{
   const listen=()=>handler();
@@ -15,7 +26,7 @@ contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
  roaming:value=>ipcRenderer.invoke('avatar:roaming',value===true),
  roamingDrag:(value,u,v)=>ipcRenderer.invoke('avatar:roaming-drag',value===true,u,v),
  onRoamingMotion:handler=>{
-  const listen=(_event,motion)=>handler(motion);
+  const listen=(_event,motion,direction)=>handler(motion,direction===-1?-1:1);
   ipcRenderer.on('avatar:roaming-motion',listen);
   return ()=>ipcRenderer.removeListener('avatar:roaming-motion',listen);
  },

@@ -1,3 +1,5 @@
+import {createAssistantLaunch} from './assistant-launch.mjs';
+import {buttonPosition,createSpeechAvatar} from './speech-avatar.mjs';
 import {downloadNames} from './download-check.mjs';
 import {createHearing} from './local-hearing.mjs';
 import {createSpeechService} from './speech-service.mjs';
@@ -61,7 +63,11 @@ async function refreshTeam(force=false){
 }
 let tray,quitRequested=false,agentPaused=false;
 let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+const avatar=createSpeechAvatar({account:()=>!isAgent&&!closing&&actor?.expiration>Date.now()&&
+  personalProfile?.endpoints.ownerLogin===actor.login&&personalProfile.endpoints.orchestraUrl===actor.central
+    ?accountGeneration:null});
 const speechOutput=isAgent?null:createSpeechService({
+  onReset:avatar.endVoice,
   offline:createEspeak(),
   env:process.env,account:()=>actor&&!closing?accountGeneration:null,session:()=>actor,
   confirmCloud:async(origin,kind)=>{
@@ -191,7 +197,7 @@ async function userSession(input){
     body:JSON.stringify({login,password})});
   stopHearing();
   duplicateSearch.cancel();
-  speechOutput?.reset();accountGeneration++;
+  avatar.detach();speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
   if(!isAgent)await topology().catch(()=>{});
   teamStatus=null;teamChecked=0;
@@ -433,28 +439,39 @@ const duplicateSearch = createDuplicateSearch({
   }
 });
 async function approveAvatarGrant(auth,generation){
-  const state=await grantStatus(auth,'avatar-desktop');
+  return approveLocalFeature(auth,generation,'avatar-desktop');
+}
+async function approveLocalFeature(auth,generation,scope){
+  const state=await grantStatus(auth,scope);
+  if(generation!==accountGeneration||closing)return false;
+  const launch=scope==='desktop-control';
+  if(launch&&!state.enabled)return false;
   if(!state.enabled)throw Error('Enable desktop avatar in Account Security and accept current documents first.');
   if(state.allowed)return true;
-  const answer=await dialog.showMessageBox(window,{type:'question',title:'MysticEgo · VRM',
+  const answer=await dialog.showMessageBox(window,launch?{
+    type:'question',title:'Audit · Управление на этом ПК',
+    message:'Разрешить управление рабочим столом для этого аккаунта на этом ПК?',
+    detail:'Разрешение сохраняется до отзыва в разделе безопасности аккаунта. Каждый запуск приложения потребует отдельного подтверждения.',
+    buttons:['Отмена','Разрешить на этом ПК'],defaultId:0,cancelId:0,noLink:true
+  }:{type:'question',title:'MysticEgo · VRM',
     message:'Allow this account to move the avatar onto this desktop?',
     detail:'This device approval is remembered for this account. You can revoke it in Account Security. It does not grant keyboard, mouse, screen capture or administrator access.',
     buttons:['Cancel','Allow on this device'],defaultId:0,cancelId:0});
   if(answer.response!==1||closing||generation!==accountGeneration)return false;
   const grantId=randomUUID(),policyVersion=state.consent.permissionPolicyVersion;
-  const response=await accountSecurityRequest(auth,'device-grants/approve',{deviceId:state.identity.deviceId,scope:'avatar-desktop',grantId,policyVersion});
+  const response=await accountSecurityRequest(auth,'device-grants/approve',{deviceId:state.identity.deviceId,scope,grantId,policyVersion});
   if(!response.ok||generation!==accountGeneration)return false;
   await fs.mkdir(path.dirname(state.identity.file),{recursive:true,mode:0o700});
   const tmp=state.identity.file+'.'+randomUUID()+'.tmp';
   try{await fs.writeFile(tmp,JSON.stringify({grantId,policyVersion}),{mode:0o600,flag:'wx'});await fs.rename(tmp,state.identity.file)}
   finally{await fs.rm(tmp,{force:true}).catch(()=>{})}
-  return (await grantStatus(auth,'avatar-desktop')).allowed;
+  return (await grantStatus(auth,scope)).allowed;
 }
 async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
   stopHearing();
   duplicateSearch.cancel();
-  speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
+  avatar.detach();speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
   if(recording)recording.child.stdin.end('\n');
   if(companion)companion.child.kill();companionGrant=null;
   await stopRunner(personalRunner);
@@ -599,7 +616,7 @@ async function open(){
   window.on('close',async event=>{
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
-    event.preventDefault();stopHearing();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
+    event.preventDefault();stopHearing();avatar.detach();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -635,7 +652,7 @@ async function open(){
   handle('logout',async()=>{
     stopHearing();
     duplicateSearch.cancel();
-    speechOutput?.reset();accountGeneration++;
+    avatar.detach();speechOutput?.reset();accountGeneration++;
     const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -658,17 +675,51 @@ async function open(){
   handle('stop',async()=>{await authorized();if(isAgent)agentPaused=true;return stop()});
   handle('home',activateHome);
   if(!isAgent){
-    const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
+    const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json,prepareReply:avatar.prepareReply});
     handle('hearing-start',hearing.start);
     handle('hearing-stop',stopHearing);
     handle('hearing-segment',hearing.hear);
+    let commandEpoch=0,locked=false;
+    powerMonitor.on('lock-screen',()=>{locked=true;avatar.stop()});
+    powerMonitor.on('unlock-screen',()=>{locked=false});
+    const ownerActive=g=>!closing&&!locked&&actor?.expiration>Date.now()&&actor?.central?.startsWith('https://')&&
+      g===accountGeneration&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized();
+    const canAim=g=>ownerActive(g)&&window.isFocused()&&!window.isFullScreen();
+    handle('assistant-current',canAim);
+    for(const event of ['lock-screen','suspend'])powerMonitor.on(event,()=>{commandEpoch++});
+    for(const event of ['render-process-gone','did-start-loading'])window.webContents.on(event,()=>{commandEpoch++});
+    const launchApp=createAssistantLaunch({
+      epoch:()=>commandEpoch,apps:()=>features.apps,
+      active:ownerActive,
+      authorize:async(g,first)=>{
+        const auth=await authorized();
+        if(!ownerActive(g)||!(await accountSecurityRequest(auth,'sessions/current')).ok||!ownerActive(g))return false;
+        return first?approveLocalFeature(auth,g,'desktop-control'):(await grantStatus(auth,'desktop-control')).allowed;
+      },
+      confirm:async(alias,file)=>(await dialog.showMessageBox(window,{
+        type:'question',title:'Audit · Команда помощника',message:'Запустить «'+alias+'» на этом компьютере?',
+        detail:file,buttons:['Отмена','Запустить'],defaultId:0,cancelId:0,noLink:true
+      })).response===1
+    });
+    handle('assistant-launch',launchApp);
     handle('chat-history',chat.history);
     handle('chat-send',(text,generation)=>speechOutput.send(chat.send,text,generation));
     handle('tts-options',speechOutput.options);
     handle('tts-enable',speechOutput.enable);
     handle('tts-disable',speechOutput.disable);
-    handle('tts-speak',speechOutput.speak);
-    handle('chat-clear',chat.clear);
+    handle('tts-speak',generation=>avatar.speak(speechOutput,generation));
+    handle('tts-frame',avatar.frame);
+    handle('avatar-command',(g,motion,mood,point)=>{
+      if(!ownerActive(g))return {ok:false};
+      if(point===undefined)return avatar.command(g,motion,mood);
+      if(!canAim(g))return {ok:false};
+      const target=buttonPosition(point,window.getContentBounds(),window.webContents.getZoomFactor());
+      return target?avatar.command(g,motion,mood,target):{ok:false};
+    });
+    handle('chat-clear',generation=>{
+      if(generation===accountGeneration)avatar.stop();
+      return chat.clear(generation);
+    });
     handle('cloud-voice',createCloudVoice({
       isAgent,authorized,json,generation:()=>!closing&&actor?accountGeneration:null,
       confirm:options=>dialog.showMessageBox(window,options),
@@ -677,6 +728,7 @@ async function open(){
   }
   handle('audit-stop',async()=>{
     await authorized();
+    avatar.stop();
     return stopRunner(personalRunner);
   });
   handle('team-apply',async()=>{
@@ -716,11 +768,13 @@ async function open(){
     const personalOwner=!isAgent&&role==='audit'&&auth&&personalProfile?.endpoints.ownerLogin===auth.login&&
       personalProfile.endpoints.orchestraUrl===auth.central;
     companion=launch(process.execPath,[path.join(root,'desktop')],root,log,{
+      MYSTICEGO_AUDIT_BRIDGE:personalOwner?'1':'0',
       MYSTICEGO_PERSONAL_COMPANION:personalOwner?'1':'0', MYSTICEGO_COMPANION_OWNER:personalOwner?auth.login:'',
       MYSTICEGO_PERSONAL_AUTH:personalOwner?auth.central:'',
       MYSTICEGO_DOTNET:dotnet,MYSTICEGO_DESKTOP_API_URL:node.url,MYSTICEGO_DESKTOP_AUTH_URL:node.url,MYSTICEGO_DESKTOP_SCOPE:node.kind
     });
-    companion.done.catch(error=>log(error.message)).finally(()=>{companion=null});
+    if(personalOwner)avatar.attach(companion.child,generation);
+    companion.done.catch(error=>log(error.message)).finally(()=>{avatar.detach();companion=null});
   });
   handle('app',async(name,remove)=>{
     await authorized();

@@ -121,3 +121,60 @@ test('support remains planted at high intensity on short and long symmetric rigs
   assert.ok(m.peaks.every(pair=>pair.every(lift=>lift>.15 && lift<.32)));
  }
 });
+
+test('crawl plants a knee and the opposite hand using fitted limb lengths and a sideways body',()=>{
+ for(const rig of [
+  {hipHeight:.82,pelvisOffset:.04,spineOffset:.08,torso:.32,upperArm:.24,forearm:.23,shoulderHeight:1.26,reach:.59},
+  {hipHeight:.75,pelvisOffset:.05,spineOffset:.12,torso:.30,upperArm:.22,forearm:.21,shoulderHeight:1.22,reach:.55}
+ ]){
+  for(let i=0;i<60;i++){
+   const seconds=1.36*i/60;
+   const {root,joints:j,detail}=sample('crawl',seconds,{rig});
+   const pelvis=detail.hips[0],torso=pelvis+j.spine[0];
+   assert.ok(root.yaw>1.1&&root.y<-.31);
+   assert.ok(torso>1&&torso<2);
+   const hipY=rig.hipHeight+root.y+rig.pelvisOffset*(1-Math.cos(pelvis));
+   const shoulderY=hipY+(rig.pelvisOffset+rig.spineOffset)*Math.cos(pelvis)+rig.torso*Math.cos(torso);
+   for(const side of ['left','right']){
+    const sign=side==='left'?1:-1;
+    const thigh=j[side+'UpperLeg'];
+    const kneeY=hipY-defaultLeg.thigh*Math.cos(pelvis+thigh[0])*Math.cos(thigh[2]);
+    const pitch=torso+j[side+'UpperArm'][0];
+    const wristY=shoulderY-rig.upperArm*Math.cos(pitch)-rig.forearm*Math.cos(pitch+sign*j[side+'LowerArm'][1]);
+    assert.ok(kneeY>=.056-1e-6&&wristY>=.055-1e-6);
+    if((i<=30)===(sign===1))near(kneeY,.056);
+    else near(wristY,.055);
+    if(i===15&&sign===1)assert.ok(wristY>.12);
+    if(i===45&&sign===1)assert.ok(kneeY>.08);
+   }
+   const reverse=sample('crawl',seconds,{rig,facing:-1});
+   near(root.yaw,-reverse.root.yaw);near(root.x,-reverse.root.x);
+  }
+ }
+});
+
+test('press reaches once and withdraws, point holds, each side curls only its remaining fingers',()=>{
+ for(const facing of [-1,1]){
+  const side=facing===1?'left':'right';
+  const contact=sample('press',.74,{facing}),aim=sample('point',.74,{facing});
+  assert.deepEqual(contact,aim);
+  assert.ok(Math.abs(contact.detail[side+'MiddleProximal'][2])>1);
+  assert.equal(contact.detail[side+'IndexProximal'],undefined);
+  near(sample('press',1.45,{facing}).root.x,0);
+  near(sample('press',3,{facing}).root.x,0);
+  near(sample('point',2,{facing}).root.x,aim.root.x);
+ }
+});
+
+test('gesture poses stay finite, distinguishable and static when animation is disabled',()=>{
+ const gestures=['crawl','point','press','think','celebrate','shrug','stretch'];
+ const arms=new Set();
+ for(const motion of gestures){
+  const pose=sample(motion,.4);
+  arms.add(JSON.stringify([pose.joints.leftUpperArm,pose.joints.rightUpperArm]));
+  assert.ok(Object.values(pose.joints).flat().every(Number.isFinite));
+  assert.deepEqual(sample(motion,0,{strength:0}),sample('idle',0,{strength:0}));
+  assert.deepEqual(sample(motion,1,{strength:0}),sample('idle',0,{strength:0}));
+ }
+ assert.equal(arms.size,gestures.length);
+});

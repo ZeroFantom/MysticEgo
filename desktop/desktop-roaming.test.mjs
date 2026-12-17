@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {companionLoginOrigin, chooseDestination, monitorBounds, monitorSession, roamingSession, startRoaming, stepTowards, supportsRoaming} from './desktop-roaming.mjs';
+import {companionLoginOrigin, chooseDestination, monitorBounds, monitorSession, placeFingertip, roamingSession, startRoaming, stepTowards, supportsRoaming} from './desktop-roaming.mjs';
 
 const local = {XDG_SESSION_TYPE:'x11', DISPLAY:':1', XDG_CURRENT_DESKTOP:'KDE', MYSTICEGO_PERSONAL_COMPANION:'1', MYSTICEGO_DESKTOP_SCOPE:'audit'};
 test('only a manually launched personal Audit on local Plasma X11 can enable the mode', () => {
@@ -53,7 +53,7 @@ test('personal Audit signs into its verified station origin while station and ha
     assert.throws(()=>companionLoginOrigin({...env,MYSTICEGO_PERSONAL_AUTH:bad},true));
 });
 
-function patrol({start = -1060, bottom = 40, data, pause = () => false} = {}) {
+function patrol({start = -1060, bottom = 40, data, pause = () => false, capturePage, fingertip} = {}) {
   const box = {x:start, y:340, width:120, height:180};
   const work = {x:-1100, y:20, width:1000, height:600};
   const display = {id:2, scaleFactor:1.25, workArea:work, bounds:{x:-1100,y:0,width:1000,height:620+bottom}};
@@ -64,12 +64,12 @@ function patrol({start = -1060, bottom = 40, data, pause = () => false} = {}) {
     elements:[{x:-850,y:475,width:120,height:40,role:'button'}]
   };
   const session = roamingSession({
-    window:{getBounds:()=>({...box}),isDestroyed:()=>false},
+    window:{getBounds:()=>({...box}),isDestroyed:()=>false,webContents:{capturePage}},fingertip,
     screen:{getDisplayMatching:()=>display,screenToDipPoint:({x,y})=>({x:x/1.25,y:y/1.25})},
     now:()=>time,paused:pause,
     snapshot:()=>geometry,
     move:(x,y)=>{box.x=x;box.y=y;positions.push({x,y});},
-    onMotion:motion=>events.push({motion,time,x:box.x,y:box.y}),onStatus:()=>{}
+    onMotion:(motion,direction)=>events.push({motion,direction,time,x:box.x,y:box.y}),onStatus:()=>{}
   });
   async function advance(until, limit=400) {
     for(let i=0;i<limit;i++){
@@ -267,4 +267,103 @@ test('an empty AT-SPI result only seats at hip height, not when the canvas botto
   assert.ok(Math.abs(box.y+box.height-224)<=1);
   assert.equal(events.filter(e=>e.motion==='perch').length,1);
   session.stop();
+});
+
+// Physical X11 coordinates become a 500 DIP window from -760 to -260.
+// This leaves a 120 DIP gap above the lower panel for a 180 DIP canvas.
+const lowWindow={status:'partial',reason:'accessibility',windows:[{x:-950,y:50,width:625,height:575}]};
+function ownSurface(top=84) {
+  const width=120,height=180;
+  const pixels=Buffer.alloc(width*height*4);
+  for(let y=top;y<165;y++)for(let x=14;x<105;x++)pixels[(y*width+x)*4+3]=255;
+  return {getSize:()=>({width,height}),toBitmap:()=>pixels};
+}
+
+test('crawl settles beside the frame, traverses the gap in each direction and stands outside',async()=>{
+  for(const start of [-1060,-226]){
+    let reads=0;
+    const {advance,events,box,positions,session}=patrol({data:lowWindow,start,capturePage:()=>{reads++;return ownSurface();}});
+    await advance(()=>events.at(-1)?.motion==='crawl');
+    const entering=events.at(-1),first=positions.length;
+    const direction=start===-1060?1:-1;
+    assert.equal(entering.direction,direction);
+    assert.ok(entering.x+box.width<=-760||entering.x>=-260);
+    await advance(()=>events.at(-1)?.motion==='taskbar');
+    assert.equal(reads,1);
+    assert.equal(events.at(-2).motion,'crawl');
+    assert.ok(positions.length-first>60);
+    assert.ok(positions.slice(first).every(({x,y})=>y===440&&x>=-1100&&x+box.width<=-100));
+    assert.ok(direction===1?box.x>=-260:box.x+box.width<=-760);
+    session.stop();
+  }
+});
+
+test('a narrow gap, unavailable surface or overly tall avatar cannot slip through the window',async()=>{
+  const narrow={...lowWindow,windows:[{...lowWindow.windows[0],height:630}]};
+  for(const [data,image] of [[lowWindow,ownSurface(30)],[lowWindow,null],[narrow,ownSurface()]]){
+    const {advance,events,positions,session}=patrol({data,capturePage:()=>image});
+    await advance(()=>events.at(-1)?.motion==='taskbar');
+    assert.ok(positions.every(p=>p.x+84<=-760));
+    if(data===narrow)assert.ok(!events.some(e=>e.motion==='crawl'));
+    session.stop();
+  }
+});
+
+test('losing consent during a pending own-surface read cancels the crossing',async()=>{
+  let complete;
+  const {advance,session,events,positions}=patrol({data:lowWindow,capturePage:()=>new Promise(resolve=>{complete=resolve;})});
+  await advance(()=>events.at(-1)?.motion==='crawl');
+  const count=positions.length;
+  // Advance the fake clock without awaiting the unresolved capture.
+  const pending=advance(()=>Boolean(complete));
+  for(let i=0;i<100&&!complete;i++)await Promise.resolve();
+  assert.ok(complete);
+  session.stop();
+  complete(ownSurface());
+  await pending;
+  assert.equal(positions.length,count);
+  assert.equal(events.at(-1).motion,'crawl');
+});
+
+const accessible={status:'ok',windows:[{x:-950,y:50,width:625,height:625}],
+  elements:[{role:'button',x:-800,y:400,width:100,height:40}]};
+
+test('point visually aligns a measured fingertip on a scaled control, without a press',async()=>{
+  for(const start of [-1060,-226]){
+    const direction=start===-1060?1:-1;
+    const tip={x:direction===1?90:30,y:85};
+    let contact=false;
+    const {advance,session,box,events}=patrol({start,data:accessible,fingertip:()=>contact?tip:null});
+    await advance(()=>events.at(-1)?.motion==='point');
+    assert.equal(events.at(-1).direction,direction);
+    assert.ok(events.some(e=>e.motion==='walk'&&e.direction===direction));
+    contact=true;
+    await advance(()=>Math.abs(box.x+tip.x+600)<=1&&Math.abs(box.y+tip.y-336)<=1);
+    assert.equal(events.at(-1).motion,'point');
+    await advance(()=>events.at(-1)?.motion==='idle');
+    assert.equal(events.filter(e=>e.motion==='point').length,1);
+    assert.ok(events.every(e=>e.motion!=='press'));
+    session.stop();
+  }
+});
+
+test('a removed control or partial accessibility snapshot cancels the approach before pointing',async()=>{
+  for(const data of [{...accessible,status:'partial'},{...accessible,elements:[]}]){
+    const {advance,change,events,session}=patrol({data:accessible});
+    await advance(()=>events.at(-1)?.motion==='walk');
+    change(data);
+    await advance(()=>events.some(e=>e.motion==='taskbar'||e.motion==='idle'));
+    assert.ok(!events.some(e=>e.motion==='point'||e.motion==='press'));
+    session.stop();
+  }
+});
+
+test('fingertip placement never pushes the canvas off-screen or accepts malformed telemetry',()=>{
+  const aim={x:-345,y:190};
+  assert.deepEqual(placeFingertip(bounds,area,aim,{x:135,y:90,facing:1}),{x:-480,y:100,facing:1});
+  assert.equal(placeFingertip(bounds,area,{...aim,y:21}),null);
+  for(const tip of [{x:180,y:50,facing:-1},{x:0,y:NaN,facing:1},{x:20,y:80,facing:0}]){
+    assert.equal(placeFingertip(bounds,area,aim,tip),null);
+  }
+  assert.equal(placeFingertip(bounds,{...area,width:150},aim),null);
 });

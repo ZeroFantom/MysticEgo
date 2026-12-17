@@ -1,3 +1,4 @@
+import {followSpeech,followUtterance} from './speech-analyser.mjs';
 // Only the live personal conversation emits audit-reply. History, login and
 // opening the controls never start synthesis or select a remote provider.
 export function mountSpeechOutput(api,t){
@@ -37,12 +38,13 @@ export function mountSpeechOutput(api,t){
     clearTimeout(current.timer);
     if(current.utterance)synth.cancel();
     if(current.audio)current.audio.pause();
+    current.stopMotion?.();
     if(current.url)URL.revokeObjectURL(current.url);
     speaking(false);
   }
   function disable(message=''){
     epoch++;
-    if((pending||enabled)&&mode.value!=='system')void api['tts-disable'](owner).catch(()=>{});
+    if(pending||enabled)void api['tts-disable'](owner).catch(()=>{});
     enabled=pending=false;
     stop();
     status.textContent=t(message);
@@ -83,7 +85,7 @@ export function mountSpeechOutput(api,t){
     pending=true;
     controls();
     try{
-      const allowed=mode.value==='system'?!!localVoice():mode.value==='espeak'
+      const allowed=mode.value==='system'?!!localVoice()&&await api['tts-enable']('system',owner):mode.value==='espeak'
         ?await api['tts-enable']('espeak',owner,languageCode())
         :await api['tts-enable'](mode.value,owner);
       if(ticket!==epoch||!ready())return;
@@ -109,33 +111,43 @@ export function mountSpeechOutput(api,t){
     speaking(true);
     status.textContent=t('Озвучиваю ответ…');
     try{
-      if(mode.value==='system'){
-        const voice=localVoice();
-        if(!voice){failed();return}
-        if(detail.text.length>4096){disable('Ответ слишком длинный для озвучивания.');return}
-        const utterance=current.utterance=new SpeechSynthesisUtterance(detail.text);
-        utterance.voice=voice;
-        utterance.lang=voice.lang;
-        utterance.onend=done;
-        utterance.onerror=failed;
-        synth.speak(utterance);
-        return;
-      }
       // Main chooses the fresh response. No text, key or URL crosses this IPC request.
       const data=await api['tts-speak'](owner);
       if(playback!==current)return;
       if(data.error==='package-empty'){disable('Нет единиц озвучивания. Пакеты доступны в разделе «Учётная запись».');return}
       if(data.error==='package-disabled'){disable('Озвучивание Orchestra недоступно.');return}
       if(data.error==='too-long'){disable('Ответ слишком длинный для озвучивания.');return}
+      if(mode.value==='system'){
+        if(data.system!==true){failed();return}
+        const voice=localVoice();
+        if(!voice){failed();return}
+        if(detail.text.length>4096){disable('Ответ слишком длинный для озвучивания.');return}
+        const utterance=current.utterance=new SpeechSynthesisUtterance(detail.text);
+        utterance.voice=voice;
+        utterance.lang=voice.lang;
+        if(Number.isSafeInteger(data.playbackTicket)){
+          const generation=owner,ticket=data.playbackTicket;
+          current.stopMotion=followUtterance(utterance,(level,shape)=>api['tts-frame'](generation,ticket,level,shape));
+        }
+        utterance.onend=done;
+        utterance.onerror=failed;
+        synth.speak(utterance);
+        return;
+      }
       current.url=URL.createObjectURL(new Blob([data.bytes],{type:data.mime}));
       const audio=current.audio=new Audio(current.url);
       audio.onended=done;
       audio.onerror=failed;
       await audio.play();
+      if(playback===current&&Number.isSafeInteger(data.playbackTicket)){
+        const generation=owner,ticket=data.playbackTicket;
+        current.stopMotion=followSpeech(audio,(level,shape)=>api['tts-frame'](generation,ticket,level,shape));
+      }
     }catch{failed()}
   });
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
   window.addEventListener('pagehide',reset);
+  window.addEventListener('audit-speech-stop',()=>disable());
   return {
     visible(value){visible=value;if(!visible)reset()},
     bind(generation){
