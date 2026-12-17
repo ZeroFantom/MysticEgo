@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797501428
+      "last_seen": 1797501432
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1186,6 +1186,13 @@
       "target": "MYSTICEGO-CLOUD",
       "task": "audit-dance-steps-343",
       "time": 1797501428
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "audit-dance-steps-343",
+      "time": 1797501432,
+      "ttl": 3600
     }
   ],
   "schema": 1,
@@ -1313,26 +1320,31 @@
     "audit-dance-steps-343": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "work/audit-dance-steps",
       "budget": 28800,
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/343 . Выразительность шагов, темп и энергия, снижение скольжения и сравнение поз. Без включения микрофона.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1797505032,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "READY",
+        "token": 126
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-dance",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 3600,
       "resources": [
         "audit/steps"
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
