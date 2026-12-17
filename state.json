@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505085
+      "last_seen": 1797505093
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1627,6 +1627,15 @@
       "task": "audit-vrm-replies-eea6ee2",
       "time": 1797505085,
       "ttl": 3600
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 176,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "summary": "Визуальная проверка выявила нестабильность пружин VRM при пропуске кадров. Уточняю позы, обработку закрытого окна и настройку ограничения движения.",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797505093
     }
   ],
   "schema": 1,
@@ -1927,7 +1936,7 @@
       ],
       "resume_state": null,
       "sha": "7790b4d78dbf449e09476eef0cab5a24fe347045",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
