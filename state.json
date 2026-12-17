@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505076
+      "last_seen": 1797505080
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1610,6 +1610,16 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797505076
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "7790b4d78dbf449e09476eef0cab5a24fe347045",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/348",
+      "status": "FIX_REQUIRED",
+      "summary": "Визуальная проверка выявила нестабильность пружин VRM при пропуске кадров. Уточняю позы, обработку закрытого окна и настройку ограничения движения.",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797505080
     }
   ],
   "schema": 1,
@@ -1905,7 +1915,7 @@
       ],
       "resume_state": null,
       "sha": "7790b4d78dbf449e09476eef0cab5a24fe347045",
-      "status": "REVIEW_REQUIRED",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
