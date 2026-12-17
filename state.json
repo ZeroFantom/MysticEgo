@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797499435
+      "last_seen": 1797499550
     }
   },
   "log": [
@@ -935,6 +935,15 @@
       "op": "claim",
       "task": "orchestra-lab-4d283f8",
       "time": 1797499435
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 97,
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Loopback EPERM, archive unavailable locally. #326 comment 7801383400.",
+      "task": "orchestra-lab-4d283f8",
+      "time": 1797499550
     }
   ],
   "schema": 1,
@@ -1245,12 +1254,7 @@
       "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Изолированный HTTPS-пакет Auth, Orchestra, восстановление, роли и инвентарь. Только имитация оплаты. Без платежей и production.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797499735,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
-        "token": 97
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1260,9 +1264,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "ASSIGNED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
