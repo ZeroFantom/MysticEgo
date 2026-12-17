@@ -96,6 +96,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
   }
   async function send(event?:FormEvent){
     event?.preventDefault();
+    if(!status)return;
     const message=text.trim();if(!message||busy||clearing||status?.service.ready===false)return;
     if(localHandoff&&/^(?:пожалуйста[ ,]+)?(?:выйди из браузера|выйди на рабочий стол|пройдись по рабочему столу|погуляй по рабочему столу|перейди на рабочий стол|сядь на панель задач)[.! ]*$/iu.test(message)){
       setText('');await transfer(/панель задач/iu.test(message)?'perch':'walk');return;
@@ -171,7 +172,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
         onChange={event=>setText(event.target.value)} onKeyDown={event=>{
           if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();void send()}
         }}/>
-      <button className="btn" type="submit" aria-label="Отправить ассистенту" disabled={busy||clearing||!text.trim()||status?.service.ready===false}><Send size={17}/></button>
+      <button className="btn" type="submit" aria-label="Отправить ассистенту" disabled={busy||clearing||!text.trim()||status?.service.ready!==true}><Send size={17}/></button>
     </form>
   </div>;
 }

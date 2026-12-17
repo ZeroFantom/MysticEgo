@@ -13,7 +13,8 @@ import {Panel,ErrorBanner} from '../components/primitives';
 import {ModelWorkers} from './ModelWorkers';
 import './assistant-workspace.css';
 
-import {AssistantChat,type AssistantStatus,type Character} from '../avatar/AssistantChat';
+import {useAssistantStatus} from '../avatar/useAssistantStatus';
+import {AssistantChat,type Character} from '../avatar/AssistantChat';
 
 const actions:Record<string,{path:string;label:string}>={
   overview:{path:'/',label:'Обзор'},nodes:{path:'/nodes',label:'Узлы сети'},
@@ -82,7 +83,7 @@ export function AssistantPage(){
   ];
   const requested=params.get('tab');
   const active=tabs.some(tab=>tab.id===requested)?requested:'chat';
-  const status=useRemote(()=>api.request<AssistantStatus>('/assistant/workbench'),[api],15000);
+  const status=useAssistantStatus();
   const [description,setDescription]=useState('');
   const [draft,setDraft]=useState<Character|null>(null);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');

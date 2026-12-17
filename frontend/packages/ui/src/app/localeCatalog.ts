@@ -866,6 +866,22 @@ export const catalog:Record<string,readonly [string,string,string,string?]>={
     "正在检查权限…",
     "접근 권한 확인 중…"
   ],
+  "Кабинет автора": ["Creator Hub","创作者中心","크리에이터 센터"],
+  "Сервер входа пока не отвечает. Повторим проверку автоматически.": [
+    "The sign-in server isn’t responding. We’ll retry automatically.",
+    "登录服务器暂时无响应。我们将自动重试。",
+    "로그인 서버가 응답하지 않습니다. 자동으로 다시 시도합니다."
+  ],
+  "Не удалось восстановить вход за две минуты. Повторите проверку, когда сервер будет доступен.": [
+    "Sign-in could not be restored within two minutes. Retry when the server is available.",
+    "两分钟内未能恢复登录。请在服务器可用后重试。",
+    "2분 안에 로그인을 복원하지 못했습니다. 서버가 준비되면 다시 시도하세요."
+  ],
+  "В другой вкладке сменился аккаунт. Войдите заново.": [
+    "The account changed in another tab. Sign in again.",
+    "其他标签页中已切换账号。请重新登录。",
+    "다른 탭에서 계정이 변경되었습니다. 다시 로그인하세요."
+  ],
   "Восстановление входа": [
     "Restoring sign-in",
     "恢复登录",
