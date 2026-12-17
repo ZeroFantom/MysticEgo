@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505144
+      "last_seen": 1797505151
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1673,6 +1673,16 @@
       "summary": "Новая версия #347. Визуальный эффект выделен отдельно от ответа драйвера по факту испытания владельца. Проверить чтение после согласия, отзыв и недопущение конкуренции. Без повторной записи до согласования управления прошивкой с владельцем.",
       "task": "audit-device-catalog-341",
       "time": 1797505144
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "0dcc653414e0ac05773fce2ab3aca0d22cd55278",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/347",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "Новая версия #347. Визуальный эффект выделен отдельно от ответа драйвера по факту испытания владельца. Проверить чтение после согласия, отзыв и недопущение конкуренции. Без повторной записи до согласования управления прошивкой с владельцем.",
+      "task": "audit-device-catalog-341",
+      "time": 1797505151
     }
   ],
   "schema": 1,
@@ -1830,7 +1840,7 @@
       ],
       "resume_state": null,
       "sha": "0dcc653414e0ac05773fce2ab3aca0d22cd55278",
-      "status": "REVIEW_REQUIRED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
