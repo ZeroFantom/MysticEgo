@@ -32,7 +32,7 @@ declare global {
   monitor:(action:MonitorAction)=>Promise<boolean>;onMonitorMoved:(handler:()=>void)=>()=>void;
   player:(enabled:boolean)=>Promise<boolean>;onPlayer:(handler:(state:PlayerState)=>void)=>()=>void;
   roamingDrag:(enabled:boolean,u?:number,v?:number)=>Promise<boolean>;
-  roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'walk'|'perch'|'bump'|'taskbar')=>void)=>()=>void;
+  roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'idle'|'walk'|'perch'|'bump'|'taskbar')=>void)=>()=>void;
   handoffReady:()=>Promise<boolean>;
   login:(login:string,password:string)=>Promise<string>;
   request:(options:{api:string;path:string;token?:string;guest?:string;method?:string;body?:string})=>Promise<Reply>;

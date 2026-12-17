@@ -231,7 +231,8 @@ export function roamingSession({window, screen, snapshot, onMotion, onStatus, mo
       }
       if (at(target)) {
         if (!perchUntil) perchUntil = time + (target.kind==='seat'||target.kind==='taskbar' ? 3500 : 1800);
-        animate(target.kind==='taskbar'?'taskbar':'perch');
+        // A window or control destination aligns the canvas bottom, not the hips.
+        animate(target.kind==='taskbar'?'taskbar':target.kind==='seat'?'perch':'idle');
         if (time >= perchUntil) { index++; replan(true); }
       } else {
         perchUntil = 0;
