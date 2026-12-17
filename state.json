@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797504670
+      "last_seen": 1797504911
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1558,6 +1558,11 @@
       "summary": "#347. Исправлена проверка имени NTFS и разрешения на конкретном ПК для peripherals и vendor-updates. Проверено 31 тестом, нужна физическая проверка.",
       "task": "audit-device-catalog-341",
       "time": 1797504670
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797504911
     }
   ],
   "schema": 1,
