@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797510342
+      "last_seen": 1797510348
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1964,6 +1964,17 @@
       "summary": "Актуализирую тесты регистрации IPC и совместимость двух правил CI.",
       "task": "audit-station-design",
       "time": 1797510342
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 210,
+      "new_sha": "315f799d29268ebbc957b13c38525949243382f2",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/353",
+      "status": "REVIEW_REQUIRED",
+      "summary": "Локально проверены дополнительные 18 тестов рамок и обновлений, совместимость с #350. Исходный код приложений сохранён.",
+      "task": "audit-station-design",
+      "time": 1797510348
     }
   ],
   "schema": 1,
@@ -2268,12 +2279,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7805367961 . AuditDesktop. Отдельная индикация Orchestra и локального узла, единое окно, управление VRM и устройствами, чаты на ПК и в облаке, раскладки и 125%.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797512135,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "FIX_REQUIRED",
-        "token": 210
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -2284,8 +2290,8 @@
         "audit/station"
       ],
       "resume_state": null,
-      "sha": "a9c6bcc7bc449a9627c5e1f4c6e9307ee7ebd75d",
-      "status": "IN_PROGRESS",
+      "sha": "315f799d29268ebbc957b13c38525949243382f2",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
