@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797502145
+      "last_seen": 1797502372
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1350,6 +1350,16 @@
       "summary": "Фаза исправлена в #345. Повторять на #346 с новой хореографией. Не проверять снова на 37b9705.",
       "task": "audit-dance-37b9705",
       "time": 1797502145
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "0b3371b7a9c3423fe1ca15af8cbd94d6f936f18f",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802459057",
+      "status": "BLOCKED",
+      "summary": "Архивная версия предшествует работающему захвату и паузе под полным окном. Повтор выполнять только на кандидате audit-dance-steps-343 (eea6ee2). Приёмку старой версии не засчитывать.",
+      "task": "owner-figure-drag-0b3371b",
+      "time": 1797502372
     }
   ],
   "schema": 1,
@@ -1833,9 +1843,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "FIX_REQUIRED",
       "sha": "0b3371b7a9c3423fe1ca15af8cbd94d6f936f18f",
-      "status": "FIX_REQUIRED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
