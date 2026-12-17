@@ -20,6 +20,7 @@ if(args.Length!=0)
     return;
 }
 
+await AccountAdmissionSmoke.Run();
 await AuthLocalWriterFenceSmoke.Run();
 await AuthMigrationPreflightSmoke.Run();
 await AuthPrivateSnapshotSmoke.Run();
