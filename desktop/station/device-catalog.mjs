@@ -14,6 +14,7 @@ const outcome=reason=>({ok:reason==='ok',reason});
 export function createDeviceCatalog({probe,packages,ratbag,active,authorize,confirm,platform=process.platform}){
   let salt=randomBytes(32),job=null,operation=null,epoch=0;
   const grants=new Map();
+  const g502=d=>platform==='linux'&&identifier(d)==='046d:c08b';
   const key=(...parts)=>createHmac('sha256',salt).update(JSON.stringify(parts)).digest('hex').slice(0,32);
   const grantKey=(d,pkg)=>key('model',identifier(d),d.revision,pkg);
   const connected=(d,index)=>key('usb',identifier(d),d.revision,d.instance,index);
@@ -43,6 +44,9 @@ export function createDeviceCatalog({probe,packages,ratbag,active,authorize,conf
       rows.push({d,view});
       if(!options.length)continue;
       if(counts.get(id)>1){view.reason='ambiguous';continue}
+      // Solaar can own HID++ LEDs independently of ratbagd's profile.
+      // A process name is a reason to pause, not evidence of LED ownership.
+      if(g502(d)&&state.running.includes('solaar')){view.reason='solaar';continue}
       const running=options.filter(p=>state.running.includes(p));
       const installed=options.filter(p=>state.installed.includes(p));
       const candidate=running[0]??installed[0]??options.find(p=>state.canInstall.includes(p));
@@ -100,6 +104,16 @@ export function createDeviceCatalog({probe,packages,ratbag,active,authorize,conf
       const checked=await find();
       if(!current()||!allowed(checked,kind,args)||view.provider!==checked.view.provider)return outcome('changed');
       if(!await verified())return outcome('blocked');
+      const controllerAvailable=async()=>{
+        if(!g502(d))return current();
+        if(!current())return false;
+        const state=await packages.inspect();
+        if(!current()||state.running.includes('solaar')||state.running.includes('openrgb'))return false;
+        if(kind==='install')return state.canInstall.includes(view.install)&&
+          !state.running.includes('ratbagd')&&!state.running.includes('piper');
+        return (kind==='apply'?state.running:state.installed).includes('ratbagd');
+      };
+      if(!await controllerAvailable())return outcome('changed');
       let ok;
       if(kind==='install'){
         // Keep watching the exact connection while an OS installer is awaiting approval.
@@ -117,13 +131,13 @@ export function createDeviceCatalog({probe,packages,ratbag,active,authorize,conf
         if(!await verified())return outcome('blocked');
         const after=await find();
         if(!current()||!after||after.view.install||after.view.provider!==view.provider||
-            ['conflict','ambiguous','unsupported'].includes(after.view.reason))return outcome('changed');
+            ['solaar','conflict','ambiguous','unsupported'].includes(after.view.reason))return outcome('changed');
         if(args.automatic&&!grant){
           const k=grantKey(d,view.install);
           grants.set(k,{key:k,permit,label:view.label+' · '+d.revision,provider:view.provider,last:view.key});
         }
       }else if(kind==='activate')ok=await ratbag.activate();
-      else ok=await ratbag.apply(checked.d,args.zone,args.color);
+      else ok=await ratbag.apply(checked.d,args.zone,args.color,controllerAvailable);
       return outcome(!current()?'changed':ok?'ok':'failed');
     }catch{return outcome(current()?'failed':'changed')}
     finally{job=null;operation=null}

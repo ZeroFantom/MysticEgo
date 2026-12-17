@@ -145,6 +145,12 @@ export function createRatbag({platform=process.platform,run=busctl,instance=usbI
         valid();
         if(seen.size>=64&&!seen.has(key))throw new Error();
         seen.set(key,{token:current.token,entries});
+        // Only a clean read can reconcile an accepted, slow Commit. Discard
+        // stale snapshots permanently, even if another tool later sets the same RGB.
+        for(const [id,saved] of snapshots){
+          if(id.startsWith(key+':')&&(saved.token!==current.token||
+            !entries.some(item=>same(saved.applied,item))))snapshots.delete(id);
+        }
         return entries.map(item=>{
           const saved=snapshots.get(key+':'+item.zone);
           return {zone:item.zone,name:'Светодиод '+(item.zone+1),mode:modes[item.mode],
@@ -166,7 +172,12 @@ export function createRatbag({platform=process.platform,run=busctl,instance=usbI
       const desired=restore?saved.original:{zone,mode:on,rgb:[...Buffer.from(color.slice(1),'hex')],allowed:before.allowed};
       if(same(desired,before))return true;
 
-      const guard=async()=>{check(await instance(key)===usb);valid()};
+      const guard=async()=>{
+        valid();
+        check(await change.canWrite());
+        check(await instance(key)===usb);
+        valid();
+      };
       async function set(field,type,...values){
         await guard();
         await send('set-property',owner,path,service+'.Led',field,type,...values.map(String));
@@ -176,18 +187,26 @@ export function createRatbag({platform=process.platform,run=busctl,instance=usbI
       const staged=await locate();
       check(staged.token===current.token&&staged.dirty&&same(await led(path),desired));
       await guard();
-      const [result]=await send('call',owner,current.path,service+'.Device','Commit');
-      check(result?.type==='u'&&same(result.data,[0]));
-      // Commit returns before the driver finishes. Poll only reads, never repeat the write.
+      valid();
+      const [result]=await run(['call',owner,current.path,service+'.Device','Commit']);
+      check(generation===epoch&&result?.type==='u'&&same(result.data,[0]));
+      // Save the original as soon as the driver accepts the request, even
+      // if the reply crossed our deadline. Recovery still needs a clean,
+      // matching profile and LED. Never retry a write on a read timeout.
+      const original=undo?saved.original:before;
+      if(!restore&&!same(original,desired))snapshots.set(snapshotKey,{token:current.token,original,applied:desired});
+      valid();
       for(let attempt=0;attempt<5;attempt++){
         await delay(50);
         const after=await locate();
         check(after.token===current.token);
         if(after.dirty)continue;
-        check(same(await led(path),desired));
+        if(!same(await led(path),desired)){
+          snapshots.delete(snapshotKey);
+          return false;
+        }
         await guard();
-        if(restore)snapshots.delete(snapshotKey);
-        else snapshots.set(snapshotKey,{token:current.token,original:undo?saved.original:before,applied:desired});
+        if(restore||same(original,desired))snapshots.delete(snapshotKey);
         selection.entries=selection.entries.map(item=>item.zone===zone?desired:item);
         return true;
       }
@@ -201,10 +220,10 @@ export function createRatbag({platform=process.platform,run=busctl,instance=usbI
   return {
     activate,
     inspect:device=>operation(device),
-    async apply(device,zone,color){
+    async apply(device,zone,color,canWrite=()=>true){
       if(!Number.isInteger(zone)||zone<0||zone>=16||typeof color!=='string'||
          (color!=='restore'&&!/^#[\da-f]{6}$/i.test(color)))return false;
-      return operation(device,{zone,color});
+      return operation(device,{zone,color,canWrite});
     },
     clear
   };
