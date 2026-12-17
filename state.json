@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797517200
+      "last_seen": 1797517243
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2152,6 +2152,26 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797517200
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/339 После P0 audit-window-e2bf423. Заменяет audit-lab-8982c57 с сохранением проверок. Использовать отдельные каталоги, не трогать свои правки UI, действующий VPS, звонковые флаги, не создавать серверы. #339 f7fe8651cf278cb4eb11a8240b3569c27b3439d8 сервер https://github.com/ZeroFantom/MysticEgo/actions/runs/50072425417/artifacts/17125077676 и исходники Android. #359 ccb8cb65f2a9fc521394510b086e3ae9d0952720 AuditDesktop https://github.com/ZeroFantom/MysticEgo/actions/runs/50073161580/artifacts/17126840678. Сверить SHA-256 по PR и SHA256SUMS, SOURCE_SHA. Только отдельный тестовый HTTPS с пустым state (схема v2, перед обновлением нужен снимок), закрытыми 5443/5500, по ops/server-preview/README.md. Для обмена станции включить MYSTICEGO_PREVIEW_AUDIT_STATIONS=1 на изолированном экземпляре, проверить обмен, конфигурацию, первое подтверждение и health, затем отключить. Вход, отмена, восстановление, русский, 1366→390, отдельно node frontend/visual/audit-calls.mjs (синтетика аудио→видео→аудио). В mobile/android на #339 собрать gradle -PmysticegoDebugHost=ИМЯ_ТЕСТОВОГО_ДОМЕНА :app:testDebugUnitTest :app:assembleDebug под свой доверенный HTTPS. Владелец и два принятых контакта с одинаковым именем. После первого снимка новое сообщение именно от второго. На переднем плане тихо. Свернуть живой Audit с разрешением, проверить время, ровно одну нейтральную карточку, повтор, открытие, сеть, выход, блокировку, отзыв, запрет и выключатель ПК. На KDE отличить PID Electron, на Android проверить активную карточку MysticEgoAuditNotices. Отдельно простой и остановка (push вне процесса пока нет). При недоступности изолированной среды или устройства отметить блокировку именно этапа, продолжить остальные. Итоги по SHA в #326 без персональных данных, домена, IP, токенов, содержимого и дампов. Разделить синтетику и физический тест.",
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-session-calls",
+      "resources": [
+        "audit/station",
+        "lab/preview",
+        "audit/notices"
+      ],
+      "sha": "f7fe8651cf278cb4eb11a8240b3569c27b3439d8",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-notices-f7fe865",
+      "time": 1797517243
     }
   ],
   "schema": 1,
@@ -2471,6 +2491,34 @@
       "resume_state": "READY",
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-notices-f7fe865": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/339 После P0 audit-window-e2bf423. Заменяет audit-lab-8982c57 с сохранением проверок. Использовать отдельные каталоги, не трогать свои правки UI, действующий VPS, звонковые флаги, не создавать серверы. #339 f7fe8651cf278cb4eb11a8240b3569c27b3439d8 сервер https://github.com/ZeroFantom/MysticEgo/actions/runs/50072425417/artifacts/17125077676 и исходники Android. #359 ccb8cb65f2a9fc521394510b086e3ae9d0952720 AuditDesktop https://github.com/ZeroFantom/MysticEgo/actions/runs/50073161580/artifacts/17126840678. Сверить SHA-256 по PR и SHA256SUMS, SOURCE_SHA. Только отдельный тестовый HTTPS с пустым state (схема v2, перед обновлением нужен снимок), закрытыми 5443/5500, по ops/server-preview/README.md. Для обмена станции включить MYSTICEGO_PREVIEW_AUDIT_STATIONS=1 на изолированном экземпляре, проверить обмен, конфигурацию, первое подтверждение и health, затем отключить. Вход, отмена, восстановление, русский, 1366→390, отдельно node frontend/visual/audit-calls.mjs (синтетика аудио→видео→аудио). В mobile/android на #339 собрать gradle -PmysticegoDebugHost=ИМЯ_ТЕСТОВОГО_ДОМЕНА :app:testDebugUnitTest :app:assembleDebug под свой доверенный HTTPS. Владелец и два принятых контакта с одинаковым именем. После первого снимка новое сообщение именно от второго. На переднем плане тихо. Свернуть живой Audit с разрешением, проверить время, ровно одну нейтральную карточку, повтор, открытие, сеть, выход, блокировку, отзыв, запрет и выключатель ПК. На KDE отличить PID Electron, на Android проверить активную карточку MysticEgoAuditNotices. Отдельно простой и остановка (push вне процесса пока нет). При недоступности изолированной среды или устройства отметить блокировку именно этапа, продолжить остальные. Итоги по SHA в #326 без персональных данных, домена, IP, токенов, содержимого и дампов. Разделить синтетику и физический тест.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-session-calls",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/station",
+        "lab/preview",
+        "audit/notices"
+      ],
+      "resume_state": null,
+      "sha": "f7fe8651cf278cb4eb11a8240b3569c27b3439d8",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
