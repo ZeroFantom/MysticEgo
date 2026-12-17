@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797501247
+      "last_seen": 1797501254
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1131,6 +1131,23 @@
       "target": "MYSTICEGO-CLOUD",
       "task": "audit-device-catalog-341",
       "time": 1797501247
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-avatar-transfer",
+      "budget": 28800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/342 . Перейти на другой монитор, в браузер или на телефон и вернуться. Проверить идентичность модели, фазу, первый отрисованный кадр, истечение, ограничения доверенного сеанса и возврат при ошибке.",
+      "kind": "change",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-avatar-transfer",
+      "resources": [
+        "audit/handoff"
+      ],
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "target": "MYSTICEGO-CLOUD",
+      "task": "audit-avatar-transfer-342",
+      "time": 1797501254
     }
   ],
   "schema": 1,
@@ -1159,6 +1176,32 @@
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
       "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-avatar-transfer-342": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-avatar-transfer",
+      "budget": 28800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/342 . Перейти на другой монитор, в браузер или на телефон и вернуться. Проверить идентичность модели, фазу, первый отрисованный кадр, истечение, ограничения доверенного сеанса и возврат при ошибке.",
+      "depends": [],
+      "kind": "change",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-avatar-transfer",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/handoff"
+      ],
+      "resume_state": null,
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "status": "READY",
+      "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
     "audit-bootstrap-341": {
