@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797500491
+      "last_seen": 1797500989
     }
   },
   "log": [
@@ -1056,6 +1056,14 @@
       "summary": "Проверяю установщик, голос, ресурсы, диагностику и готовность на старте. Отдельная ветка от #340.",
       "task": "audit-bootstrap-341",
       "time": 1797500829
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 108,
+      "op": "transition",
+      "status": "LOCAL_TESTING",
+      "task": "orchestra-lab-4d283f8",
+      "time": 1797500989
     }
   ],
   "schema": 1,
@@ -1401,7 +1409,7 @@
       "lease": {
         "expires": 1797501691,
         "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
+        "retry_state": "LOCAL_TEST_REQUIRED",
         "token": 108
       },
       "max_attempts": 3,
@@ -1415,7 +1423,7 @@
       ],
       "resume_state": null,
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "ASSIGNED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
