@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797500822
+      "last_seen": 1797500829
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1047,6 +1047,15 @@
       "task": "audit-bootstrap-341",
       "time": 1797500822,
       "ttl": 3600
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 111,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "summary": "Проверяю установщик, голос, ресурсы, диагностику и готовность на старте. Отдельная ветка от #340.",
+      "task": "audit-bootstrap-341",
+      "time": 1797500829
     }
   ],
   "schema": 1,
@@ -1105,7 +1114,7 @@
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
