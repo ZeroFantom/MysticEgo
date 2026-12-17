@@ -64,7 +64,7 @@ async function renderAudio(settings,message,signal,request){
   return {mime:mime==='audio/mpeg'?mime:'audio/wav',bytes:Uint8Array.from(bytes)};
 }
 
-export function createSpeechService({env,account,session=()=>null,confirmCloud,request=fetch}){
+export function createSpeechService({env,account,session=()=>null,confirmCloud,request=fetch,offline}){
   const providers={local:provider(env,'local'),cloud:provider(env,'cloud')};
   let active,reply,inflight,version=0;
   function reset(){
@@ -77,11 +77,16 @@ export function createSpeechService({env,account,session=()=>null,confirmCloud,r
   }
   function options(generation){
     assertAccount(generation);
-    return {orchestra:packageOrigin(session()),local:!!providers.local,cloud:providers.cloud?.origin??null};
+    return {espeak:!!offline?.available(),orchestra:packageOrigin(session()),local:!!providers.local,cloud:providers.cloud?.origin??null};
   }
-  async function enable(kind,generation){
+  async function enable(kind,generation,language){
     assertAccount(generation);
     reset();
+    if(kind==='espeak'){
+      if(typeof language!=='string'||!offline?.available(language))return false;
+      active={generation,settings:{offlineLanguage:language}};
+      return true;
+    }
     if(!['local','cloud','orchestra'].includes(kind))return false;
     const ticket=version,settings=kind==='orchestra'?{package:true,origin:packageOrigin(session())}:providers[kind];
     if(!settings?.origin)return false;
@@ -123,7 +128,9 @@ export function createSpeechService({env,account,session=()=>null,confirmCloud,r
         if(packageOrigin(auth)!==settings.origin||!auth?.token||!(auth.expiration>Date.now()))throw invalid();
         settings={...settings,key:auth.token,url:settings.origin+'/api/v1/audit/cloud/speech'};
       }
-      const data=await renderAudio(settings,message,signal,request);
+      const data=settings.offlineLanguage
+        ?await offline.speak(message.text,settings.offlineLanguage,signal)
+        :await renderAudio(settings,message,signal,request);
       if(permission!==active||signal.aborted||account()!==generation)throw invalid();
       return data;
     }catch{throw invalid()}

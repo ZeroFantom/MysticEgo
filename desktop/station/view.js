@@ -39,6 +39,18 @@ for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen)
 for(const button of document.querySelectorAll('[data-open-screen]')){
   button.onclick=()=>showScreen(button.dataset.openScreen);
 }
+// Shortcuts only navigate. The session controls inside the conversation remain opt-in.
+for(const button of $('audit-quick').querySelectorAll('[data-audit-target]')){
+  button.onclick=()=>{
+    if($('audit-quick').hidden||$('screen-overview').hidden)return;
+    showScreen('chat',false);
+    const target=$(button.dataset.auditTarget);
+    if($('screen-chat').hidden||target.hidden)return;
+    if(target.tagName==='DETAILS')target.open=true;
+    (target.querySelector('summary')||target).focus({preventScroll:true});
+    target.scrollIntoView({block:'center'});
+  };
+}
 let initialized=false,centralEdited=false,register=false;
 let documents=null;
 let documentRequest=0;
@@ -110,8 +122,8 @@ async function refresh(){
   $('screen-title').textContent=screens.find(item=>item.hasAttribute('aria-current')).lastElementChild.textContent;
   $('device-card').hidden=!state.isAgent;
   $('register').hidden=state.isAgent;
-  $('personal-assistant').hidden=state.isAgent||!authorized;
-  $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent||!authorized;
+  $('audit-quick').hidden=$('audit-stop').hidden=!authorized||state.isAgent!==false;
+  $('home').hidden=!canChat||state.personalOnline;
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';

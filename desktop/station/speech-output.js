@@ -8,8 +8,9 @@ export function mountSpeechOutput(api,t){
   let owner=null,visible=false,config={},enabled=false,pending=false,epoch=0;
   let playback=null;
   const ready=()=>visible&&owner!==null&&panel.open&&!document.hidden;
+  const languageCode=()=>(document.documentElement.lang||navigator.language).split('-')[0].toLowerCase();
   function localVoice(){
-    const language=(document.documentElement.lang||navigator.language).split('-')[0];
+    const language=languageCode();
     const voices=synth?.getVoices().filter(v=>v.localService===true)??[];
     return voices.find(v=>v.lang.split('-')[0]===language)??voices.find(v=>v.default)??voices[0];
   }
@@ -18,6 +19,7 @@ export function mountSpeechOutput(api,t){
     const voice=ready()&&localVoice();
     const hints={
       system:voice?t('Голос на этом ПК')+' · '+voice.name+' ('+voice.lang+')':t('Локальный голос не найден. Установите голос в настройках системы или выберите другой источник.'),
+      espeak:'eSpeak NG · '+t('Голос на этом ПК')+' · '+languageCode().toUpperCase(),
       local:t('Только локальный сервер на этом ПК.'),
       orchestra:t('Один ответ расходует одну единицу пакета.')+' '+(config.orchestra||''),
       cloud:t('Текст новых ответов будет передан провайдеру. Возможна плата.')+' '+(config.cloud||'')
@@ -61,7 +63,10 @@ export function mountSpeechOutput(api,t){
       const data=await api['tts-options'](owner);
       if(ticket!==epoch||!ready())return;
       config=data||{};
-      if(!localVoice()&&config.local)mode.value='local';
+      if(!localVoice()){
+        if(config.espeak)mode.value='espeak';
+        else if(config.local)mode.value='local';
+      }
       controls();
     }catch{if(ticket===epoch)status.textContent=t('Параметры серверов недоступны.')}
   };
@@ -78,7 +83,9 @@ export function mountSpeechOutput(api,t){
     pending=true;
     controls();
     try{
-      const allowed=mode.value==='system'?!!localVoice():await api['tts-enable'](mode.value,owner);
+      const allowed=mode.value==='system'?!!localVoice():mode.value==='espeak'
+        ?await api['tts-enable']('espeak',owner,languageCode())
+        :await api['tts-enable'](mode.value,owner);
       if(ticket!==epoch||!ready())return;
       pending=false;
       enabled=allowed===true;

@@ -48,6 +48,46 @@ async function openStation(isAgent, width) {
   return page;
 }
 
+async function checkAuditShortcuts() {
+  const page=await openStation(false,1100);
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.goto(origin+'/station/index.html');
+  const quick=page.locator('#audit-quick');
+  await quick.waitFor();
+  assert.equal(await quick.locator('button').count(),4);
+  const languages=[['en','Microphone'],['zh-CN','麦克风'],['ko','마이크'],['ru','Микрофон']];
+  for(const [language,label] of languages){
+    await page.locator('#presentation-controls select').first().evaluate((el,value)=>{
+      el.value=value;
+      el.dispatchEvent(new Event('change'));
+    },language);
+    assert.equal(await quick.locator('#quick-hearing strong').innerText(),label);
+    await page.waitForFunction(()=>document.querySelector('#screen-title').textContent===
+      document.querySelector('.station-nav [aria-current] span:last-child').textContent);
+    for(const width of [395,680,1100]){
+      await page.setViewportSize({width,height:800});
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      assert(await quick.evaluate(el=>[el,...el.children].every(item=>item.scrollWidth<=item.clientWidth)));
+      if(process.env.STATION_SHOTS)await page.screenshot({
+        path:process.env.STATION_SHOTS+'/audit-actions-'+language+'-'+width+'.png',fullPage:true,animations:'disabled'
+      });
+    }
+  }
+  for(const [action,target] of [['quick-hearing','hearing-panel'],['quick-voice','voice-output']]){
+    await page.locator('#'+action).click();
+    assert(await page.locator('#'+target).evaluate(el=>el.open&&document.activeElement===el.querySelector('summary')));
+    await page.locator('.station-nav [data-screen=overview]').click();
+  }
+  await page.locator('#personal-assistant').click();
+  assert(await page.locator('#chat-input').evaluate(el=>el===document.activeElement));
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([name])=>!['chat-history','tts-options'].includes(name))),[]);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit shortcuts, focus, no automatic capture or speech, four languages and three widths');
+}
+
 async function checkHearing(){
   const page=await openStation(false,395);
   page.setDefaultTimeout(7500);
@@ -91,6 +131,7 @@ async function checkHearing(){
   assert(await page.locator('.window-frame').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.locator('.station-nav [data-screen=overview]').click();
   assert(await stop.isVisible());
+  assert(await page.locator('#quick-hearing .mic-on').isVisible());
   await page.waitForFunction(()=>window.testReply);
   assert.deepEqual(await page.evaluate(()=>window.testReply),{generation:1,text:'Reply'});
   assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='chat-send')),[['chat-send','Как дела?',1]]);
@@ -101,6 +142,7 @@ async function checkHearing(){
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('audit-speaking',{detail:false})));
   await page.waitForFunction(()=>window.testTrack.enabled);
   await stop.click();
+  assert(await page.locator('#quick-hearing .mic-off').isVisible());
   assert.equal(await page.evaluate(()=>window.testTrack.readyState),'ended');
   await page.evaluate(()=>window.audioTest.close());
   await page.locator('#personal-assistant').click();
@@ -193,6 +235,7 @@ async function checkPeripherals(page,nav){
 }
 
 try {
+  await checkAuditShortcuts();
   await checkHearing();
   await checkSpeechOutput();
   for (const isAgent of [false, true]) {
@@ -219,6 +262,7 @@ try {
         assert(await page.locator('#downloads-card').isHidden());
         assert(await page.locator('#start').isDisabled());
         assert(await page.locator('#personal-assistant').isHidden());
+        assert(await page.locator('#audit-quick').isHidden());
         assert(await nav('chat').isHidden());
         await page.evaluate(() => Object.assign(window.fixture, {
           node: {id:'site-pc1',name: 'Station', kind: 'agent', url: 'https://local.test'},
@@ -313,6 +357,7 @@ try {
       assert.equal(await page.locator('#peripheral-pad [data-received]').count(),0);
       assert.equal(await nav('overview').getAttribute('aria-current'), 'page');
       assert(await page.locator('#audit-companion').isHidden());
+      assert(await page.locator('#audit-quick').isHidden());
       assert(await nav('chat').isHidden());
       assert.equal(await page.locator('#chat-input').inputValue(), '');
       assert.equal(await page.locator('#chat-history article').count(), 0);
