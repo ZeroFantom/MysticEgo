@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797503061
+      "last_seen": 1797503271
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1401,6 +1401,24 @@
       "summary": "На базе #344 проверяю локальное обнаружение подключённых устройств AuditDesktop, выбор совместимого ПО и управляемую установку. Без доступа стороннего Agent к ПК пользователя.",
       "task": "audit-device-catalog-341",
       "time": 1797503061
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 10800,
+      "context": "Обязательно прочитай https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802944806 . Проверка доступности выделенного стенда в CloudDesk. Внешний HTTPS с телефона только если доступен безопасный маршрут и подтверждены лимит и условия удаления. Не публикуй адреса, баланс, фрагменты URL или токены.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "server-https",
+      "resources": [
+        "local/kubuntu",
+        "lab/timeweb"
+      ],
+      "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "orchestra-lab-timeweb-9d4b415",
+      "time": 1797503271
     }
   ],
   "schema": 1,
@@ -1868,6 +1886,33 @@
         "summary": "Clean package and TLS PASS, smoke and --desktop on Python 3.14.4",
         "time": 1797502062
       }
+    },
+    "orchestra-lab-timeweb-9d4b415": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 10800,
+      "context": "Обязательно прочитай https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802944806 . Проверка доступности выделенного стенда в CloudDesk. Внешний HTTPS с телефона только если доступен безопасный маршрут и подтверждены лимит и условия удаления. Не публикуй адреса, баланс, фрагменты URL или токены.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "server-https",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu",
+        "lab/timeweb"
+      ],
+      "resume_state": null,
+      "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
     },
     "owner-figure-drag-0b3371b": {
       "attempts": {
