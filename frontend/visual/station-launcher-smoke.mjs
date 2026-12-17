@@ -8,7 +8,7 @@ const types = {'.mjs':'text/javascript','.html': 'text/html', '.js': 'text/javas
 const origin = 'http://station.test';
 const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
 
-async function openStation(isAgent, width) {
+async function openStation(isAgent, width, actor='Owner',catalog) {
   const page = await browser.newPage({viewport: {width, height: 800}});
   await page.route(origin + '/**', async route => {
     const path = new URL(route.request().url()).pathname.slice(1);
@@ -17,17 +17,44 @@ async function openStation(isAgent, width) {
     }
     await route.fulfill({contentType: types[extname(path)], body: await readFile(new URL(path, desktop))});
   });
-  await page.addInitScript(agent => {
+  await page.addInitScript(({agent,actor,catalog}) => {
     window.fixture = {
-      isAgent: agent, actor: 'Owner', node: null, platform: 'linux', clubAvailable: false,
+      isAgent: agent, actor, node: null, platform: 'linux', clubAvailable: false,
       online: false, running: false, personalOnline: !agent, personalRunning: !agent,
       central: 'https://orchestra.test', accountGeneration: 1, globals: [], logs: [], features: {apps: {}}
     };
+    window.deviceReads=[];
+    window.deviceCalls=[];
+    window.deviceData=catalog??{platform:'linux',devices:[]};
     window.calls = [];
     window.station = new Proxy({}, {get: (_, method) => async (...args) => {
       if (method === 'snapshot') return window.fixture;
       if(method==='assistant-current')return !agent&&!!window.fixture.actor&&args[0]===window.fixture.accountGeneration&&window.allowAim!==false;
       if(method==='avatar-command'&&args.length===4)window.aimStart=performance.now();
+      if(method==='devices-list'){
+        window.deviceReads.push(...args);
+        if(window.deviceFailure)throw Error('SECRET');
+        const data=structuredClone(window.deviceData);
+        if(window.deferDevices){
+          window.deferDevices=false;
+          await new Promise(resolve=>window.releaseDevices=resolve);
+        }
+        return data;
+      }
+      if(['devices-apply','devices-activate','devices-install','devices-revoke'].includes(method)){
+        window.deviceCalls.push([method,...args]);
+        if(window.deferAction){
+          window.deferAction=false;
+          await new Promise(resolve=>window.releaseAction=resolve);
+        }
+        return window.deviceResult??{ok:true,reason:'ok'};
+      }
+      if (method === 'audit-environment') {
+        window.environmentChecks=(window.environmentChecks??0)+1;
+        if(window.failCheck)throw Error('/home/private/SECRET');
+        return window.environment??{runtime:'found',avatar:'found',model:'found',graphics:'wayland',
+          playback:'noPlayer',voice:'missing',hearing:'unavailable'};
+      }
       if (method === 'presentation') return {language: 'en', theme: 'dark', interfaceStyle: 'simplified'};
       if(method==='hearing-segment'){
         const [owner,bytes]=args;
@@ -49,8 +76,204 @@ async function openStation(isAgent, width) {
       ];
       if (method === 'chat-clear') return [];
     }});
-  }, isAgent);
+  }, {agent:isAgent,actor,catalog});
   return page;
+}
+
+async function checkDeviceTools(){
+  const mouse={key:'mouse-one',label:'Logitech G502 SE HERO',revision:'2701',reason:'ready',provider:'libratbag',
+    alternatives:['OpenRGB'],install:null,zones:[
+      {zone:0,name:'Светодиод 1',mode:'on',color:'#20CBAD',canRestore:false},
+      {zone:1,name:'Светодиод 2',mode:'breathing',color:'#7d64ff',canRestore:true}
+    ]};
+  const missing={key:'mouse-two',label:'Logitech G502 HERO',revision:'2521',reason:'missing',
+    provider:'libratbag',alternatives:[],install:'ratbagd',zones:[]};
+  const page=await openStation(false,1100,'Owner',{platform:'linux',devices:[mouse,missing]});
+  await page.clock.install();
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.goto(origin+'/station/index.html');
+  await page.locator('#tools-shortcut').click();
+  const panel=page.locator('#device-tools'),item=id=>page.locator('#devices-'+id);
+  const update=async patch=>{
+    await page.evaluate(value=>Object.assign(window.deviceData,value),patch);
+    await item('refresh').click();
+    await page.waitForSelector('#devices-refresh[aria-busy=false]');
+  };
+  await item('lighting').waitFor();
+  assert.equal(await item('hex').inputValue(),'#20CBAD');
+  assert(await item('restore').isDisabled());
+  assert.deepEqual(await page.evaluate(()=>window.deviceCalls),[]);
+  assert.deepEqual(await page.evaluate(()=>window.deviceReads),[1]);
+  await item('zone').selectOption('1');
+  for(const [language,label] of [['zh-CN','应用颜色'],['ko','색상 적용'],['ru','Применить цвет'],['en','Apply color']]){
+    await page.locator('#presentation-controls select').first().evaluate((el,value)=>{
+      el.value=value;
+      el.dispatchEvent(new Event('change'));
+    },language);
+    assert.equal(await item('apply').innerText(),label);
+    await page.waitForFunction(()=>document.querySelector('#screen-title').textContent===
+      document.querySelector('.station-nav [aria-current] span:last-child').textContent);
+
+    for(const width of [395,680,1100]){
+      await page.setViewportSize({width,height:800});
+      assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth&&el.offsetWidth===el.parentElement.clientWidth));
+      assert(await page.locator('#workspace').evaluate(el=>el.scrollWidth<=el.clientWidth));
+      assert(await item('lighting').evaluate(el=>el.scrollWidth<=el.clientWidth));
+      if(language==='ru'&&process.env.DEVICE_SHOTS){
+        await page.screenshot({path:process.env.DEVICE_SHOTS+'/audit-devices-'+width+'.png',animations:'disabled'});
+      }
+    }
+  }
+  assert.equal(await item('zone').inputValue(),'1');
+  await item('hex').fill('#ZZ1234');
+  assert(await item('apply').isDisabled());
+  await item('hex').fill('#abc123');
+  const before=await page.evaluate(()=>window.deviceReads.length);
+  await page.evaluate(()=>{window.deviceData.devices.reverse()});
+  await page.clock.fastForward(13000);
+  await page.waitForFunction(count=>window.deviceReads.length>count,before);
+  assert(await item('hex').evaluate(el=>el===document.activeElement));
+  assert.equal(await item('hex').inputValue(),'#abc123');
+  assert.equal(await item('list').inputValue(),mouse.key);
+  assert.equal(await item('zone').inputValue(),'1');
+  const reads=await page.evaluate(()=>window.deviceReads.length);
+  await page.clock.fastForward(5000);
+  assert.equal(await page.evaluate(()=>window.deviceReads.length),reads);
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{value:true,configurable:true})});
+  await page.clock.fastForward(20000);
+  assert.equal(await page.evaluate(()=>window.deviceReads.length),reads);
+  await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});
+  await item('apply').click();
+  assert.match(await item('result').innerText(),/driver confirmed|Драйвер подтвердил/i);
+  await item('restore').click();
+  assert.match(await item('result').innerText(),/driver reports|Драйвер подтвердил/i);
+  await item('swatches').locator('button').last().click();
+  assert.equal(await item('hex').inputValue(),'#FF548C');
+  await item('list').selectOption(missing.key);
+  assert(await item('lighting').isHidden());
+  assert(await item('automatic').isVisible());
+  assert(!await item('automatic').isChecked());
+  await item('install').click();
+  await item('automatic').check();
+  await update({});
+  assert(await item('automatic').isChecked());
+  await item('install').click();
+  assert(!await item('automatic').isChecked());
+  await update({devices:[{...missing,activate:true,install:null,reason:'unavailable'}]});
+  assert(await item('install').isHidden());
+  await item('activate').click();
+  await update({platform:'win32',devices:[{...missing,install:'ghub',activate:true}]});
+  assert(await item('automatic').isHidden());
+  assert(await item('activate').isHidden());
+  assert.match(await item('install').innerText(),/Logitech G HUB/);
+  await update({platform:'linux',devices:[{...missing,revision:''}]});
+  assert(await item('automatic').isHidden());
+  await update({devices:[{...missing,reason:'conflict',install:'UNKNOWN-PACKAGE'}]});
+  assert(await item('install').isHidden());
+  assert.match(await item('reason').innerText(),/Another app/);
+  await update({devices:[mouse]});
+  assert.equal(await item('list').inputValue(),'');
+  assert(await item('lighting').isHidden());
+  await item('list').selectOption(mouse.key);
+  await page.evaluate(()=>{window.deviceFailure=true});
+  await update({});
+  assert(await item('apply').isDisabled());
+  assert.doesNotMatch(await panel.innerText(),/SECRET/);
+  await page.evaluate(()=>{window.deviceFailure=false;window.deviceResult={ok:false,reason:'cancelled'}});
+  await update({});
+  await item('apply').click();
+  assert.match(await item('result').innerText(),/cancelled/);
+  await page.evaluate(()=>{window.deviceResult=null});
+  await update({devices:[],automatic:[{key:'permit',label:mouse.label,provider:'ratbagd'}]});
+  assert(await item('body').isHidden());
+  assert.match(await item('info').innerText(),/No supported/);
+  const revoke=item('grants').getByRole('button',{name:/G502 SE HERO/});
+  await revoke.focus();
+  await page.evaluate(()=>{
+    window.deviceData.automatic.unshift({key:'permit-alt',label:'Different mouse',provider:'Piper'});
+  });
+  await page.clock.fastForward(13000);
+  assert(await revoke.evaluate(el=>el===document.activeElement));
+  await revoke.click();
+  assert.deepEqual(await page.evaluate(()=>window.deviceCalls),[
+    ['devices-apply',1,{key:mouse.key,zone:1,color:'#ABC123'}],
+    ['devices-apply',1,{key:mouse.key,zone:1,color:'restore'}],
+    ['devices-install',1,{key:missing.key,packageId:'ratbagd',automatic:false}],
+    ['devices-install',1,{key:missing.key,packageId:'ratbagd',automatic:true}],
+    ['devices-activate',1,missing.key],
+    ['devices-apply',1,{key:mouse.key,zone:0,color:'#20CBAD'}],
+    ['devices-revoke',1,'permit']
+  ]);
+  await update({reason:'permissions',automatic:[]});
+  assert.match(await item('info').innerText(),/access denied/);
+  await update({devices:[mouse],reason:null});
+  await item('list').selectOption(mouse.key);
+  await page.evaluate(()=>{window.deferDevices=true});
+  await item('refresh').click();
+  await page.waitForFunction(()=>typeof window.releaseDevices==='function');
+  await page.evaluate(()=>{
+    window.deviceData={platform:'linux',devices:[]};
+    Object.assign(window.fixture,{actor:'Another',accountGeneration:2});
+  });
+  await page.clock.fastForward(2000);
+  await page.waitForFunction(()=>window.deviceReads.includes(2));
+  await page.evaluate(()=>window.releaseDevices());
+  assert.equal(await item('list').locator('option').count(),0);
+  assert.equal(await item('grants').locator('li').count(),0);
+  assert.doesNotMatch(await panel.innerText(),/Logitech|SECRET/);
+  await update({devices:[mouse]});
+  await page.evaluate(()=>{window.deferAction=true});
+  await item('apply').click();
+  assert(await item('apply').isDisabled());
+  await page.evaluate(()=>{
+    window.deviceData={platform:'linux',devices:[]};
+    Object.assign(window.fixture,{actor:'Third',accountGeneration:3});
+  });
+  await page.clock.fastForward(2000);
+  await page.waitForFunction(()=>window.deviceReads.includes(3));
+  await page.evaluate(()=>window.releaseAction());
+  assert.equal(await item('result').textContent(),'');
+  assert.equal(await item('list').locator('option').count(),0);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit device controls, scope, reconnect, visibility, owner change, permissions and localization');
+}
+
+async function checkAuditEnvironment(){
+  const page=await openStation(false,1100,null);
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.goto(origin+'/station/index.html');
+  const panel=page.locator('#audit-environment');
+  await panel.locator('summary').click();
+  await panel.getByText('Some features need setup').waitFor();
+  assert.equal(await panel.locator('dt').count(),7);
+  assert.match(await panel.innerText(),/Wayland/);
+  assert.match(await panel.innerText(),/MPRIS/);
+  assert.equal(await page.evaluate(()=>window.environmentChecks),1);
+  assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+  assert.deepEqual(await page.evaluate(()=>window.deviceReads),[]);
+  const retry=panel.locator('#environment-retry');
+  await page.evaluate(()=>{window.failCheck=true});
+  await retry.click();
+  await panel.getByText('Check incomplete').waitFor();
+  assert.doesNotMatch(await panel.innerText(),/SECRET|Wayland/);
+  assert(await page.locator('#audit-sign-in').isEnabled());
+  await page.evaluate(()=>{
+    window.failCheck=false;
+    window.environment={runtime:'found',avatar:'found',model:'found',graphics:'plasma',playback:'mpris',
+      voice:'found',hearing:'ready',privatePath:'SECRET'};
+  });
+  await retry.click();
+  await panel.getByText('Components detected').waitFor();
+  assert.equal(await page.evaluate(()=>window.environmentChecks),3);
+  assert.doesNotMatch(await panel.innerText(),/SECRET/);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit local checks before login, failure recovery, no automatic capture');
 }
 
 async function checkAuditShortcuts() {
@@ -62,6 +285,8 @@ async function checkAuditShortcuts() {
   const quick=page.locator('#audit-quick');
   await quick.waitFor();
   assert.equal(await quick.locator('button').count(),4);
+  const panel=page.locator('#audit-environment');
+  await panel.locator('summary').click();
   const languages=[['en','Microphone'],['zh-CN','麦克风'],['ko','마이크'],['ru','Микрофон']];
   for(const [language,label] of languages){
     await page.locator('#presentation-controls select').first().evaluate((el,value)=>{
@@ -71,10 +296,18 @@ async function checkAuditShortcuts() {
     assert.equal(await quick.locator('#quick-hearing strong').innerText(),label);
     await page.waitForFunction(()=>document.querySelector('#screen-title').textContent===
       document.querySelector('.station-nav [aria-current] span:last-child').textContent);
+    assert.equal(await panel.locator('#environment-retry').innerText(),{en:'Check again',ru:'Проверить ещё раз',ko:'다시 확인','zh-CN':'重新检查'}[language]);
     for(const width of [395,680,1100]){
       await page.setViewportSize({width,height:800});
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert(await quick.evaluate(el=>[el,...el.children].every(item=>item.scrollWidth<=item.clientWidth)));
+      assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      if(language==='ru'&&process.env.ENVIRONMENT_SHOTS){
+        const bottom=await panel.evaluate(el=>Math.ceil(el.getBoundingClientRect().bottom+40));
+        await page.setViewportSize({width,height:bottom});
+        await page.screenshot({path:process.env.ENVIRONMENT_SHOTS+'/audit-environment-'+width+'.png',animations:'disabled'});
+        await page.setViewportSize({width,height:800});
+      }
       if(process.env.STATION_SHOTS)await page.screenshot({
         path:process.env.STATION_SHOTS+'/audit-actions-'+language+'-'+width+'.png',fullPage:true,animations:'disabled'
       });
@@ -445,6 +678,8 @@ async function checkPeripherals(page,nav){
 try {
   await checkButtonGuide();
   await checkAssistantCommands();
+  await checkDeviceTools();
+  await checkAuditEnvironment();
   await checkAuditShortcuts();
   await checkHearing();
   await checkSpeechOutput();
@@ -459,6 +694,9 @@ try {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const nav = screen => page.locator('.station-nav [data-screen="' + screen + '"]');
       if (isAgent) {
+        assert(await page.locator('#audit-environment').isHidden());
+        assert.deepEqual(await page.evaluate(()=>window.deviceReads),[]);
+        assert.equal(await page.evaluate(()=>window.environmentChecks??0),0);
         assert(await page.locator('#join-form').isVisible());
         assert.equal(await page.locator('#check-profile').innerText(),'Unassigned');
         assert.equal(await page.locator('#check-account').innerText(),'Signed in');
@@ -545,6 +783,7 @@ try {
       assert(await page.locator('#design').isVisible());
       await nav('tools').click();
       assert.equal(await page.locator('#personal-diagnostics').isVisible(), !isAgent);
+      assert.equal(await page.locator('#device-tools').isVisible(), !isAgent);
       assert.equal(await page.title(),(isAgent?'AgentDesktop':'AuditDesktop')+' · MysticEgo');
       assert.equal(await page.locator('#downloads-card').isVisible(),isAgent);
       if(isAgent){

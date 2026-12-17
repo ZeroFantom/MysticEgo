@@ -84,6 +84,14 @@
     <button type="button" data-open-screen="account"><span class="shortcut-icon" aria-hidden="true">◎</span><strong>Учётная запись</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
     <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true">≋</span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
   </div>
+  <details id="audit-environment" hidden>
+    <summary><strong>Возможности этого ПК</strong> <span id="environment-state" role="status"></span></summary>
+    <dl id="environment-results"></dl>
+    <div class="environment-actions">
+      <small>Проверка не включает микрофон и не читает названия треков.</small>
+      <button type="button" class="secondary" id="environment-retry">Проверить ещё раз</button>
+    </div>
+  </details>
 </div>
 <div id="screen-chat" class="station-screen" hidden>
   <section class="desktop-card conversation">
@@ -201,6 +209,54 @@
 </section>
 </div>
 <div id="screen-tools" class="station-screen" hidden>
+<section class="desktop-card" id="device-tools" aria-labelledby="devices-title" hidden>
+  <div class="row">
+    <h2 id="devices-title">Устройства и подсветка</h2>
+    <button id="devices-refresh" class="secondary" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4"/></svg>
+      Обновить
+    </button>
+  </div>
+  <p id="devices-info" role="status"></p>
+  <div id="devices-body" hidden>
+    <div class="device-summary">
+      <label>Устройство<select id="devices-list"></select></label>
+      <dl>
+        <div><dt>Ревизия</dt><dd id="devices-revision"></dd></div>
+        <div><dt>Интеграция</dt><dd id="devices-provider"></dd></div>
+        <div><dt>Другие варианты</dt><dd id="devices-options"></dd></div>
+      </dl>
+      <p id="devices-reason" role="status"></p>
+      <label id="devices-permit" class="checkbox" hidden><input type="checkbox" id="devices-automatic">Разрешить повторную установку при подключении до выхода из аккаунта</label>
+      <button id="devices-activate" type="button" class="secondary" hidden>Подключить ratbagd</button>
+      <button id="devices-install" type="button" hidden><span>Установить</span> <span></span></button>
+    </div>
+    <div id="devices-lighting" hidden>
+      <label>Зона подсветки<select id="devices-zone"></select></label>
+      <p id="devices-mode"></p>
+      <div class="device-colors">
+        <input id="devices-picker" type="color" aria-label="Выбрать цвет" value="#7d64ff">
+        <input id="devices-hex" type="text" spellcheck="false" aria-label="Цвет в формате HEX" maxlength="7" value="#7D64FF" autocomplete="off">
+        <div id="devices-swatches" role="group" aria-label="Готовые цвета">
+          <button type="button" data-color="#7D64FF" aria-label="Фиолетовый"></button>
+          <button type="button" data-color="#20CBAD" aria-label="Бирюзовый"></button>
+          <button type="button" data-color="#FFBA4D" aria-label="Янтарный"></button>
+          <button type="button" data-color="#FF548C" aria-label="Розовый"></button>
+        </div>
+      </div>
+      <p id="devices-invalid" hidden>Введите цвет в формате #RRGGBB.</p>
+      <div class="actions">
+        <button id="devices-apply" type="button">Применить цвет</button>
+        <button id="devices-restore" type="button" class="secondary">Вернуть режим</button>
+      </div>
+    </div>
+  </div>
+  <div id="devices-access" hidden>
+    <h3>Разрешения до выхода из аккаунта</h3>
+    <ul id="devices-grants"></ul>
+  </div>
+  <p id="devices-result" role="status" aria-atomic="true"></p>
+</section>
 <section class="desktop-card" id="peripherals" aria-labelledby="peripheral-title" hidden>
   <div class="row">
     <h2 id="peripheral-title">Мышь и клавиатура</h2>

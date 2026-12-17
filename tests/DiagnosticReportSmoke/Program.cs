@@ -5,6 +5,7 @@ using System.Xml.Linq;
 using MysticEgo.Api.Orchestra;
 using MysticEgo.Distributed;
 
+await OpenRgbSmoke.Run();
 void Check(bool result,string message){if(!result)throw new Exception(message);}
 var time=DateTimeOffset.Parse("2026-01-01T00:00:00+00:00");
 DiagnosticReport.Table[] data = [

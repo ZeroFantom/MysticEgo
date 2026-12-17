@@ -1,8 +1,14 @@
 import {createAssistantLaunch} from './assistant-launch.mjs';
 import {buttonPosition,createSpeechAvatar} from './speech-avatar.mjs';
+import {createDevicePermissions} from './device-permissions.mjs';
+import {createDeviceCatalog} from './device-catalog.mjs';
+import {createDevicePackages} from './device-packages.mjs';
+import {probeUsb} from './device-probe.mjs';
+import {createRatbag} from './ratbag-led.mjs';
 import {downloadNames} from './download-check.mjs';
 import {createHearing} from './local-hearing.mjs';
 import {createSpeechService} from './speech-service.mjs';
+import {createEnvironmentCheck} from './audit-environment.mjs';
 import {createEspeak} from './speech-espeak.mjs';
 import {createCloudVoice} from './cloud-voice.mjs';
 import {createPersonalChat} from './personal-chat.mjs';
@@ -63,12 +69,42 @@ async function refreshTeam(force=false){
 }
 let tray,quitRequested=false,agentPaused=false;
 let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+let screenLocked=false;
+const devices=isAgent?null:createDeviceCatalog({
+  probe:probeUsb,packages:createDevicePackages(),ratbag:createRatbag(),
+  active:g=>!closing&&!screenLocked&&actor?.central?.startsWith('https://')&&g===accountGeneration&&
+    window&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized(),
+  authorize:createDevicePermissions({
+    authorized,request:accountSecurityRequest,identity:peripheralIdentity,
+    confirm:async scopes=>{
+      const permissions=[];
+      if(scopes.includes('peripherals'))permissions.push('Управлять периферией, запускать службу ratbagd и изменять подсветку.');
+      if(scopes.includes('vendor-updates'))permissions.push('Устанавливать приложения для совместимых устройств через системный менеджер пакетов.');
+      return (await dialog.showMessageBox(window,{type:'question',title:'Audit · Доступ на этом компьютере',
+        message:'Разрешить Audit эти действия в вашей учётной записи?',
+        detail:permissions.join('\n')+'\n\nРазрешение сохранится на этом ПК. Отозвать его можно в разделе «Безопасность аккаунта». Действие с выбранным устройством вы подтвердите отдельно.',
+        buttons:['Отмена','Разрешить на этом ПК'],defaultId:0,cancelId:0,noLink:true})).response===1;
+    }
+  }),
+  confirm:async({kind,view,args})=>{
+    const label=view.label+(view.revision?' · '+view.revision:'');
+    const action=kind==='install'?'Установить '+view.provider:
+      kind==='activate'?'Запустить службу ratbagd':
+      (args.color==='restore'?'Восстановить подсветку':'Установить цвет '+args.color)+' · светодиод '+(args.zone+1);
+    const detail=kind==='install'?'Установка через системный менеджер пакетов. Права и условия лицензии подтверждаете вы.'+
+      (args.automatic?' При повторном подключении этой модели и ревизии в текущем сеансе разрешена повторная установка этого пакета без запроса Audit. Разрешение можно отозвать.':''):
+      kind==='activate'?'Служба обнаружит совместимые устройства.':'Изменение может сохраниться в памяти устройства.';
+    return (await dialog.showMessageBox(window,{type:'question',title:'Audit · '+label,message:action+'?',detail,
+      buttons:['Отмена','Подтвердить'],defaultId:0,cancelId:0})).response===1;
+  }
+});
+const offline=isAgent?null:createEspeak();
 const avatar=createSpeechAvatar({account:()=>!isAgent&&!closing&&actor?.expiration>Date.now()&&
   personalProfile?.endpoints.ownerLogin===actor.login&&personalProfile.endpoints.orchestraUrl===actor.central
     ?accountGeneration:null});
 const speechOutput=isAgent?null:createSpeechService({
   onReset:avatar.endVoice,
-  offline:createEspeak(),
+  offline,
   env:process.env,account:()=>actor&&!closing?accountGeneration:null,session:()=>actor,
   confirmCloud:async(origin,kind)=>{
     const choice=await dialog.showMessageBox(window,{
@@ -197,7 +233,7 @@ async function userSession(input){
     body:JSON.stringify({login,password})});
   stopHearing();
   duplicateSearch.cancel();
-  avatar.detach();speechOutput?.reset();accountGeneration++;
+  avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
   if(!isAgent)await topology().catch(()=>{});
   teamStatus=null;teamChecked=0;
@@ -344,6 +380,18 @@ async function localGrantIdentity(auth,scope){
   const key=createHash('sha256').update(JSON.stringify([auth.central,auth.id,deviceId,scope])).digest('hex');
   return {deviceId,scope,file:path.join(dataRoot,'device-grants',key+'.json')};
 }
+// Avoid launching the fingerprint helper for every scope on every USB scan.
+// Auth refresh/relogin replaces the account object. The grant file, server
+// record and policy are always read again, never cached with this path.
+const peripheralIdentities=new WeakMap();
+function peripheralIdentity(auth,scope){
+  if(!peripheralIdentities.has(auth))peripheralIdentities.set(auth,new Map());
+  const paths=peripheralIdentities.get(auth);
+  if(!paths.has(scope)){
+    paths.set(scope,localGrantIdentity(auth,scope).catch(error=>{paths.delete(scope);throw error}));
+  }
+  return paths.get(scope);
+}
 async function accountSecurityRequest(auth,route,body){
   return fetch(auth.central+'/api/auth/'+route,{
     method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+auth.token,...(body===undefined?{}:{'Content-Type':'application/json'})},
@@ -471,7 +519,7 @@ async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
   stopHearing();
   duplicateSearch.cancel();
-  avatar.detach();speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
+  avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
   if(recording)recording.child.stdin.end('\n');
   if(companion)companion.child.kill();companionGrant=null;
   await stopRunner(personalRunner);
@@ -487,6 +535,10 @@ async function checkAccountSecurity(){
     if(generation!==accountGeneration)return;
     if(!response.ok)stopHearing();
     if(response.status===401||response.status===403){await clearRevokedAccount(generation);return;}
+    if(devices?.active&&generation===accountGeneration){
+      if(!response.ok)devices.clear();
+      else await devices.recheck(generation);
+    }
     if(duplicateSearch.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&
         generation===accountGeneration)duplicateSearch.cancel();
     if(companionGrant&&companion&&(!response.ok||!(await grantStatus(auth,companionGrant)).allowed)){companion.child.kill();companionGrant=null;}
@@ -494,6 +546,7 @@ async function checkAccountSecurity(){
     if(generation===accountGeneration){
       stopHearing();
       duplicateSearch.cancel();
+      devices?.clear();
       if(companionGrant&&companion){companion.child.kill();companionGrant=null;}
     }
   }
@@ -594,6 +647,11 @@ async function open(){
     const minimize=()=>{if(!hearing.inBackground)stopHearing()};
     window.on('minimize',minimize);
     window.on('hide',minimize);
+    powerMonitor.on('lock-screen',()=>{screenLocked=true;devices.clear();avatar.stop()});
+    powerMonitor.on('unlock-screen',()=>{screenLocked=false});
+    powerMonitor.on('suspend',()=>devices.clear());
+    window.webContents.on('render-process-gone',()=>devices.clear());
+    window.webContents.on('did-start-loading',()=>devices.clear());
     powerMonitor.on('lock-screen',stopHearing);
     powerMonitor.on('suspend',stopHearing);
     window.webContents.on('render-process-gone',stopHearing);
@@ -616,7 +674,7 @@ async function open(){
   window.on('close',async event=>{
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
-    event.preventDefault();stopHearing();avatar.detach();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
+    event.preventDefault();stopHearing();avatar.detach();devices?.clear();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -652,7 +710,7 @@ async function open(){
   handle('logout',async()=>{
     stopHearing();
     duplicateSearch.cancel();
-    avatar.detach();speechOutput?.reset();accountGeneration++;
+    avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;
     const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -676,13 +734,13 @@ async function open(){
   handle('home',activateHome);
   if(!isAgent){
     const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json,prepareReply:avatar.prepareReply});
+    for(const action of ['list','install','activate','apply','revoke'])handle('devices-'+action,devices[action]);
+    handle('audit-environment',createEnvironmentCheck({root,dotnet,installer,offline}));
     handle('hearing-start',hearing.start);
     handle('hearing-stop',stopHearing);
     handle('hearing-segment',hearing.hear);
-    let commandEpoch=0,locked=false;
-    powerMonitor.on('lock-screen',()=>{locked=true;avatar.stop()});
-    powerMonitor.on('unlock-screen',()=>{locked=false});
-    const ownerActive=g=>!closing&&!locked&&actor?.expiration>Date.now()&&actor?.central?.startsWith('https://')&&
+    let commandEpoch=0;
+    const ownerActive=g=>!closing&&!screenLocked&&actor?.expiration>Date.now()&&actor?.central?.startsWith('https://')&&
       g===accountGeneration&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized();
     const canAim=g=>ownerActive(g)&&window.isFocused()&&!window.isFullScreen();
     handle('assistant-current',canAim);
