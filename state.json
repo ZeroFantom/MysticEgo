@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797502057
+      "last_seen": 1797502062
     }
   },
   "log": [
@@ -1267,6 +1267,17 @@
       "status": "LOCAL_TESTING",
       "task": "orchestra-lab-9d4b415",
       "time": 1797502057
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
+      "lease": 134,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802432619",
+      "status": "VALIDATED",
+      "summary": "Clean package and TLS PASS, smoke and --desktop on Python 3.14.4",
+      "task": "orchestra-lab-9d4b415",
+      "time": 1797502062
     }
   ],
   "schema": 1,
@@ -1718,12 +1729,7 @@
       "context": "Прочитай https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802012092 . Чистый архив 17102246544, проверка SHA, TLS и --desktop без изменения пакета. Замещает недействительный пакет 4d283f8.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797503095,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 134
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1735,9 +1741,15 @@
       ],
       "resume_state": null,
       "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
-      "status": "LOCAL_TESTING",
+      "status": "VALIDATED",
       "target": "MYSTICEGO-LOCAL",
-      "validation": null
+      "validation": {
+        "actor": "MYSTICEGO-LOCAL",
+        "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802432619",
+        "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
+        "summary": "Clean package and TLS PASS, smoke and --desktop on Python 3.14.4",
+        "time": 1797502062
+      }
     },
     "owner-figure-drag-0b3371b": {
       "attempts": {
