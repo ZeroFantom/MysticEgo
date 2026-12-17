@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797502052
+      "last_seen": 1797502089
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1278,6 +1278,17 @@
       "summary": "Clean package and TLS PASS, smoke and --desktop on Python 3.14.4",
       "task": "orchestra-lab-9d4b415",
       "time": 1797502062
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 111,
+      "new_sha": "3180ae01f33e6c5015264101ad56a897829216a3",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/344",
+      "status": "REVIEW_REQUIRED",
+      "summary": "Архив 17102808730. Пройдены установка Ubuntu и Windows, проверка повреждений, диагностика ПК и имитация OpenRGB. Запросить отдельный чистый профиль Kubuntu, не трогать текущую установку.",
+      "task": "audit-bootstrap-341",
+      "time": 1797502089
     }
   ],
   "schema": 1,
@@ -1344,12 +1355,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Подготовка окружения Audit при установке, обновлении и запуске. Автопроверка и восстановление, без отключения sandbox и потери профиля. Передать отдельную сборку на приёмку.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797504422,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "READY",
-        "token": 111
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1361,8 +1367,8 @@
         "desktop/distribution"
       ],
       "resume_state": null,
-      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "IN_PROGRESS",
+      "sha": "3180ae01f33e6c5015264101ad56a897829216a3",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
