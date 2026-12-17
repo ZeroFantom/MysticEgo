@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797501891
+      "last_seen": 1797501895
     }
   },
   "log": [
@@ -1247,6 +1247,13 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1797501891
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "orchestra-lab-9d4b415",
+      "time": 1797501895,
+      "ttl": 1200
     }
   ],
   "schema": 1,
@@ -1691,26 +1698,31 @@
     "orchestra-lab-9d4b415": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "integration/deviceops-personal",
       "budget": 7200,
       "context": "Прочитай https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802012092 . Чистый архив 17102246544, проверка SHA, TLS и --desktop без изменения пакета. Замещает недействительный пакет 4d283f8.",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797503095,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 134
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "server-https",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 1200,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
