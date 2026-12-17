@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797502128
+      "last_seen": 1797502133
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1310,6 +1310,16 @@
       "summary": "Исправление CA на чистом пакете подтверждено локально, в том числе в окне AuditDesktop.",
       "task": "orchestra-lab-9d4b415",
       "time": 1797502128
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802459057",
+      "status": "BLOCKED",
+      "summary": "Пакет заменён проверенным orchestra-lab-9d4b415. Не повторять на старом SHA.",
+      "task": "orchestra-lab-4d283f8",
+      "time": 1797502133
     }
   ],
   "schema": 1,
@@ -1735,9 +1745,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "FIX_REQUIRED",
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "FIX_REQUIRED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
