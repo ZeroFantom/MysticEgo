@@ -28,11 +28,33 @@
 
 <div id="screen-overview" class="station-screen">
   <section id="audit-hero" class="audit-hero" hidden>
-    <img class="hero-traveller" src="ether-chibi-traveller-read.webp" alt="">
-    <div class="hero-copy"><h2>Личный ассистент</h2><p>Продолжайте один разговор на ПК и телефоне с вашей учётной записью Audit.</p>
-      <div class="actions"><button type="button" id="personal-assistant" data-open-screen="chat" hidden>Открыть ассистента</button><button type="button" data-open-screen="account" id="audit-sign-in">Войти в аккаунт</button><button type="button" class="secondary" id="audit-companion" aria-describedby="avatar-hint" hidden disabled>Аватар на рабочем столе</button></div>
-      <p id="avatar-hint" hidden>Для аватара запустите личный Audit на этом ПК.</p>
-      <button class="plain" id="home" hidden>Открыть личный Audit</button>
+    <div class="hero-stage">
+      <img class="hero-traveller" src="ether-chibi-traveller-read.webp" alt="">
+      <div class="hero-copy">
+        <h2>Личный ассистент</h2>
+        <p>Один диалог на компьютере и телефоне.</p>
+        <button type="button" data-open-screen="account" id="audit-sign-in">Войти в аккаунт</button>
+        <p id="avatar-hint" hidden>Для аватара запустите личный Audit на этом ПК.</p>
+        <button type="button" class="secondary" id="home" hidden>Открыть личный Audit</button>
+      </div>
+    </div>
+    <div id="audit-quick" role="group" aria-label="Быстрые действия" hidden>
+      <button type="button" id="personal-assistant" data-audit-target="chat-input" aria-controls="screen-chat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H8a5 5 0 0 0-5 5v5a5 5 0 0 0 3 4.6V22l5-4h5a5 5 0 0 0 5-5v-2M7 10h5m-5 4h3"/><path d="M18 1.5c.6 3.2 1.4 4 4.5 4.5-3.1.5-3.9 1.3-4.5 4.5-.6-3.2-1.4-4-4.5-4.5 3.1-.5 3.9-1.3 4.5-4.5Z"/></svg>
+        <strong>ИИ</strong><small>Открыть диалог</small>
+      </button>
+      <button type="button" id="quick-hearing" data-audit-target="hearing-panel" aria-controls="hearing-panel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M4.5 11a7.5 7.5 0 0 0 15 0M12 18.5V22m-4 0h8M8 7h3m-3 3h3"/></svg>
+        <strong>Микрофон</strong><small aria-live="polite"><span class="mic-off">Выключен</span><span class="mic-on">Включён</span></small>
+      </button>
+      <button type="button" id="quick-voice" data-audit-target="voice-output" aria-controls="voice-output">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4"/></svg>
+        <strong>Голос</strong><small>Озвучка ответов</small>
+      </button>
+      <button type="button" id="audit-companion" aria-describedby="avatar-hint" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 2.5 4 9 7a14 14 0 0 1 6 0l6.5-3-.5 7c3.5 13-21.5 13-18 0Z"/><path d="M7.5 12v1.5m9-1.5v1.5m-6 2c1 1 2 1 3 0M12 6c-2-2 0-4 2-4"/></svg>
+        <strong>Персонаж</strong><small>На рабочий стол</small>
+      </button>
     </div>
   </section>
   <section id="device-card" class="station-node" hidden>
@@ -89,6 +111,7 @@
         <label>Источник голоса
           <select id="voice-mode">
             <option value="system">Голос на этом ПК</option>
+            <option value="espeak" disabled>eSpeak NG</option>
             <option value="local" disabled>Локальный сервер</option>
             <option value="orchestra" disabled>Пакет Orchestra</option>
             <option value="cloud" disabled>Мой облачный сервис</option>

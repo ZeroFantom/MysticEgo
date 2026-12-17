@@ -1,6 +1,7 @@
 import {downloadNames} from './download-check.mjs';
 import {createHearing} from './local-hearing.mjs';
 import {createSpeechService} from './speech-service.mjs';
+import {createEspeak} from './speech-espeak.mjs';
 import {createCloudVoice} from './cloud-voice.mjs';
 import {createPersonalChat} from './personal-chat.mjs';
 import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
@@ -61,6 +62,7 @@ async function refreshTeam(force=false){
 let tray,quitRequested=false,agentPaused=false;
 let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
 const speechOutput=isAgent?null:createSpeechService({
+  offline:createEspeak(),
   env:process.env,account:()=>actor&&!closing?accountGeneration:null,session:()=>actor,
   confirmCloud:async(origin,kind)=>{
     const choice=await dialog.showMessageBox(window,{

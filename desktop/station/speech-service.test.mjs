@@ -56,7 +56,7 @@ test('rejects invalid endpoints and generations without contacting any provider'
       ...env,MYSTICEGO_AUDIT_TTS_CLOUD_URL:endpoint+'/v1/audio/speech',
       MYSTICEGO_AUDIT_TTS_LOCAL_URL:'http://lan.test/v1/audio/speech'
     },session:()=>({...user,central:'http://orchestra.test'})});
-    assert.deepEqual(service.options(4),{local:false,cloud:null,orchestra:null});
+    assert.deepEqual(service.options(4),{espeak:false,local:false,cloud:null,orchestra:null});
     for(const mode of ['local','cloud','orchestra','constructor'])assert.equal(await service.enable(mode,4),false);
     assert.throws(()=>service.options(3));
     await assert.rejects(service.enable('orchestra',3));
@@ -88,7 +88,7 @@ test('separates package and external credentials and never accepts arbitrary des
     request:async(url,init)=>{calls.push({url,...init});return packet()},
     confirmCloud:async(origin,mode)=>{approvals.push([origin,mode]);return true}
   });
-  assert.deepEqual(service.options(4),{local:false,cloud:'https://voice.test',orchestra:'https://orchestra.test'});
+  assert.deepEqual(service.options(4),{espeak:false,local:false,cloud:'https://voice.test',orchestra:'https://orchestra.test'});
   for(const mode of ['orchestra','cloud']){
     assert(await service.enable(mode,4));
     await respond(service);

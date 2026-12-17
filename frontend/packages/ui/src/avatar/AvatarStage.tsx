@@ -117,6 +117,9 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    if(size.lengthSq()>0){const scale=1.6/Math.max(size.y,size.x*.68,.01);root.scale.multiplyScalar(scale);root.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale)}
   }
   let frame=0,t=0,previous=performance.now(),lastPlay=-1,lastMotion:AvatarMotion|undefined;
+  // Pause the choreography during speech, collisions and playback pauses.
+  // Restarts should not repeatedly replay the opening step.
+  let danceTime=0;
   let readyReported=false;
   const tick=(now=performance.now())=>{if(dead)return;const s=state.current;
    const dt=Math.min((now-previous)/1000,.05);previous=now;
@@ -155,7 +158,9 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    elapsed+=dt;
    const bass=Number.isFinite(s.beat)?THREE.MathUtils.clamp(s.beat,0,1):0;
    beatLevel+=(bass-beatLevel)*(1-Math.exp(-dt*(bass>beatLevel?30:8)));
-   const {root,joints}=samplePose({motion:s.motion,seconds:t,strength:reduced?0:s.intensity,
+   const dancing=s.motion==='dance'&&!currentClip&&!reduced;
+   if(dancing) danceTime+=dt*(s.appearance?.speed??1);
+   const {root,joints}=samplePose({motion:s.motion,seconds:dancing?danceTime:t,strength:reduced?0:s.intensity,
     beat:beatLevel,leg,seat,gaze:s.gaze?.facePresent?s.gaze:undefined});
    pivot.position.set(root.x,root.y,root.z).lerp(previousPosition,1-blend);
    pose.set(0,THREE.MathUtils.degToRad(s.appearance?.yaw??0)+root.yaw,root.roll);

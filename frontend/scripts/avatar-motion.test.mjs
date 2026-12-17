@@ -19,6 +19,11 @@ for(const motion of motions)test('VRMA binary structure: '+motion,async()=>{
  assert.ok(animation.channels.length>0);
  const time=json.accessors[0],timeOffset=bin+json.bufferViews[time.bufferView].byteOffset;
  assert.equal(view.getFloat32(timeOffset,true),0);
+ if(motion==='dance'){
+  assert.equal(animation.channels.length,12);
+  assert.equal(time.count,577);
+  assert.ok(Math.abs(view.getFloat32(timeOffset+4*(time.count-1),true)-24/1.25)<.00001);
+ }
  for(let i=1;i<time.count;i++)assert.ok(view.getFloat32(timeOffset+i*4,true)>view.getFloat32(timeOffset+(i-1)*4,true));
  for(const channel of animation.channels){
   const sampler=animation.samplers[channel.sampler],input=json.accessors[sampler.input],output=json.accessors[sampler.output];
@@ -26,6 +31,10 @@ for(const motion of motions)test('VRMA binary structure: '+motion,async()=>{
   assert.equal(output.type,'VEC4');
   assert.ok(json.nodes[channel.target.node]);
   const offset=bin+json.bufferViews[output.bufferView].byteOffset;
+  if(motion==='dance')for(let j=0;j<4;j++){
+   const a=view.getFloat32(offset+4*j,true), b=view.getFloat32(offset+16*(output.count-1)+4*j,true);
+   assert.ok(Math.abs(a-b)<.00001);
+  }
   for(let i=0;i<output.count;i++){
    const q=Array.from({length:4},(_,j)=>view.getFloat32(offset+16*i+4*j,true));
    assert.ok(Math.abs(Math.hypot(...q)-1)<.00001);
