@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797500479
+      "last_seen": 1797500491
     }
   },
   "log": [
@@ -1010,6 +1010,13 @@
       "summary": "Live VRM and MPRIS confirmed #326 7801770962. No isolated Android origin, roaming and device acceptance incomplete.",
       "task": "audit-live-4d283f8",
       "time": 1797500479
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "orchestra-lab-4d283f8",
+      "time": 1797500491,
+      "ttl": 1200
     }
   ],
   "schema": 1,
@@ -1313,26 +1320,31 @@
     "orchestra-lab-4d283f8": {
       "attempts": {
         "local": 0,
-        "work": 1
+        "work": 2
       },
       "branch": "integration/deviceops-personal",
       "budget": 7200,
       "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Изолированный HTTPS-пакет Auth, Orchestra, восстановление, роли и инвентарь. Только имитация оплаты. Без платежей и production.",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797501691,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 108
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "server-https",
       "require_local": true,
-      "reserved_seconds": 300,
+      "reserved_seconds": 1500,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
