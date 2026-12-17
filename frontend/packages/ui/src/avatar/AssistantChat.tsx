@@ -97,7 +97,8 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
   }
   async function send(event?:FormEvent){
     event?.preventDefault();
-    const message=text.trim();if(!message||busy||clearing||status?.service.ready!==true)return;
+    if(!status)return;
+    const message=text.trim();if(!message||busy||clearing||status?.service.ready===false)return;
     if(localHandoff&&/^(?:пожалуйста[ ,]+)?(?:выйди из браузера|выйди на рабочий стол|пройдись по рабочему столу|погуляй по рабочему столу|перейди на рабочий стол|сядь на панель задач)[.! ]*$/iu.test(message)){
       setText('');await transfer(/панель задач/iu.test(message)?'perch':'walk');return;
     }
