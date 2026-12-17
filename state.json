@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797504662
+      "last_seen": 1797504670
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1547,6 +1547,17 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797504662
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 164,
+      "new_sha": "836e0b112697ed1681b2af7973811c5442f69bd4",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/347",
+      "status": "REVIEW_REQUIRED",
+      "summary": "#347. Исправлена проверка имени NTFS и разрешения на конкретном ПК для peripherals и vendor-updates. Проверено 31 тестом, нужна физическая проверка.",
+      "task": "audit-device-catalog-341",
+      "time": 1797504670
     }
   ],
   "schema": 1,
@@ -1692,12 +1703,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Проверка точной модели и возможностей. G HUB, MSI Center, OpenRGB, нативные аналоги Linux. Без конкурирующих контроллеров. Только проверенные источники после согласия, с подтверждением результата и возвратом.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797508205,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "FIX_REQUIRED",
-        "token": 164
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1708,8 +1714,8 @@
         "audit/devices"
       ],
       "resume_state": null,
-      "sha": "d389bce9dfb62d425d3cb85dba5c8c536630daa7",
-      "status": "IN_PROGRESS",
+      "sha": "836e0b112697ed1681b2af7973811c5442f69bd4",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
