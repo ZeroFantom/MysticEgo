@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797513430
+      "last_seen": 1797513435
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2068,6 +2068,24 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797513430
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "development/clients",
+      "budget": 5400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/337 — отдельный worktree. Сначала изолированные frontend/visual/session-restore.mjs и audit-calls.mjs на локальном Chromium с тестовыми медиа. При наличии тестового окружения проверить обновление вкладок /audit-portal/assistant и /avatars, русский язык, отмену и повтор при недоступном Auth, сужение 1366 → 390. Затем на двух тестовых аккаунтах с добровольным согласием проверить взаимный звук и видео, завершение во время запроса разрешения, остановку камеры и отсутствие UUID. Физические тесты отдельно от синтетических. Оставить звонки выключенными на VPS, не публиковать частные коммиты и данные, без новых серверов. Результат и блокеры в #326.",
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-session-calls",
+      "resources": [
+        "audit/station"
+      ],
+      "sha": "8beb1cb517768c447e257cba0ccc250fb2a4392c",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-session-calls-8beb1cb",
+      "time": 1797513435
     }
   ],
   "schema": 1,
@@ -2385,6 +2403,32 @@
       "resume_state": "READY",
       "sha": "bed73cced1d0ff38823d5f18c6e86de963dc4c7e",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-session-calls-8beb1cb": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "development/clients",
+      "budget": 5400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/337 — отдельный worktree. Сначала изолированные frontend/visual/session-restore.mjs и audit-calls.mjs на локальном Chromium с тестовыми медиа. При наличии тестового окружения проверить обновление вкладок /audit-portal/assistant и /avatars, русский язык, отмену и повтор при недоступном Auth, сужение 1366 → 390. Затем на двух тестовых аккаунтах с добровольным согласием проверить взаимный звук и видео, завершение во время запроса разрешения, остановку камеры и отсутствие UUID. Физические тесты отдельно от синтетических. Оставить звонки выключенными на VPS, не публиковать частные коммиты и данные, без новых серверов. Результат и блокеры в #326.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-session-calls",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/station"
+      ],
+      "resume_state": null,
+      "sha": "8beb1cb517768c447e257cba0ccc250fb2a4392c",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
