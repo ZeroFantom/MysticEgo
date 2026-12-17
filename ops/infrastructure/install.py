@@ -31,7 +31,9 @@ def say(text):
     print(text, flush=True)
 
 
-def run(*args, **options):
+def run(*args, quiet=False, **options):
+    if quiet:
+        options.update(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(args, check=True, **options)
 
 
@@ -75,23 +77,23 @@ def ensure_lm_home():
     return uid
 
 
-def system_packages(*packages):
-    run("apt-get", "update")
+def system_packages(*packages, quiet=False):
+    run("apt-get", "update", quiet=quiet)
     run("apt-get", "install", "-y", "--no-install-recommends", *packages,
-        env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"})
+        env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"}, quiet=quiet)
 
 
-def docker():
+def docker(*, quiet=False):
     if not shutil.which("docker"):
         say("Устанавливаем Docker из репозитория Ubuntu")
-        system_packages("docker.io", "docker-compose-v2")
+        system_packages("docker.io", "docker-compose-v2", quiet=quiet)
     elif subprocess.run(("docker", "compose", "version"), stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL).returncode:
         say("Устанавливаем Docker Compose v2")
-        system_packages("docker-compose-v2")
-    run("systemctl", "enable", "--now", "docker.service")
-    run("docker", "compose", "version")
-    run("docker", "info", stdout=subprocess.DEVNULL)
+        system_packages("docker-compose-v2", quiet=quiet)
+    run("systemctl", "enable", "--now", "docker.service", quiet=quiet)
+    run("docker", "compose", "version", quiet=quiet)
+    run("docker", "info", stdout=subprocess.DEVNULL, quiet=quiet)
 
 
 class DirectRequest(urllib.request.HTTPRedirectHandler):
@@ -337,9 +339,50 @@ def private_ip(value):
     return ip
 
 
+POSTGRES_IMAGE = "postgres:17-bookworm"
+
+
+def postgres_image():
+    # Keep Compose's missing-only policy, but never trust a bare, locally assigned tag.
+    def official():
+        result = subprocess.run(("docker", "image", "inspect", "--format",
+                                 "{{range .RepoDigests}}{{println .}}{{end}}", POSTGRES_IMAGE),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+        return result.returncode == 0 and any(
+            re.fullmatch(rb"(?:(?:docker\.io/)?library/)?postgres@sha256:[0-9a-f]{64}", digest)
+            for digest in result.stdout.splitlines())
+
+    if official():
+        return
+    for attempt in range(2):
+        try:
+            result = subprocess.run(("docker", "pull", POSTGRES_IMAGE), timeout=180,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except subprocess.TimeoutExpired as error:
+            detail = (error.output or b"").lower() + b" timeout"
+        else:
+            if not result.returncode:
+                if not official():
+                    raise ValueError("Не подтверждён источник образа PostgreSQL после загрузки.")
+                return
+            # Registry errors can contain credentials. Only expose fixed messages.
+            detail = result.stdout.lower()
+        if re.search(rb"too ?many ?requests|pull rate limit|(?:^|http(?:/[\d.]+)? +|status(?: code)?[: ]+|: )429\b", detail):
+            raise ValueError("Docker Hub ограничил загрузку образа PostgreSQL (429). Повторите после сброса лимита.")
+        if not re.search(rb"timeout|timed out|deadline exceeded|dial tcp|no such host|temporary failure|"
+                         rb"network is unreachable|connection (reset|refused)|unexpected eof", detail):
+            raise ValueError("Не удалось загрузить образ PostgreSQL. Проверьте конфигурацию Docker и доступ к реестру.")
+        if attempt == 0:
+            time.sleep(3)
+    raise ValueError("Docker Hub недоступен по сети после двух попыток. Проверьте DNS и соединение.")
+
+
 def postgres(data):
-    bind = private_ip(data.get("bind") or "127.0.0.1")
-    network = ipaddress.IPv4Network(data.get("cidr") or "127.0.0.1/32", strict=True)
+    try:
+        bind = private_ip(data.get("bind") or "127.0.0.1")
+        network = ipaddress.IPv4Network(data.get("cidr") or "127.0.0.1/32", strict=True)
+    except (TypeError, ValueError):
+        raise ValueError("Неверная сетевая конфигурация PostgreSQL. Проверьте частный IPv4 и CIDR.") from None
     if bind.is_loopback and network != ipaddress.IPv4Network("127.0.0.1/32"):
         raise ValueError("Для localhost допустим CIDR 127.0.0.1/32.")
     if not bind.is_loopback and (network.prefixlen < 24 or not any(network.subnet_of(net) for net in RFC1918)):
@@ -359,6 +402,9 @@ def postgres(data):
     passwords = directory / "credentials.json"
     if passwords.exists():
         values = json.loads(passwords.read_text())
+        if not isinstance(values, dict) or not all(isinstance(values.get(role), str) and HEX.fullmatch(values[role])
+                                                   for role in (*SERVICES, "admin")):
+            raise ValueError("Файл учётных данных PostgreSQL повреждён.")
         if data.get("secret") and data["secret"] != values["auth"]:
             raise ValueError("Для существующей базы укажите прежний ключ Auth или оставьте поле пустым.")
     else:
@@ -368,12 +414,15 @@ def postgres(data):
         atomic(passwords, json.dumps(values))
     atomic(config, json.dumps(network_config))
     if method == "docker":
-        docker()
+        try:
+            docker(quiet=True)
+        except (OSError, subprocess.SubprocessError):
+            raise ValueError("Не удалось подготовить Docker и Compose для PostgreSQL.") from None
         atomic(directory / "admin", values["admin"], 0o400, owner=999)
     atomic(directory / "pg_hba.conf", f"local all postgres peer\nlocal all all reject\nhost all all {network} scram-sha-256\n", 0o644)
     if method == "docker":
         compose = {"name": "mysticego-postgres", "services": {"db": {
-            "image": "postgres:17-bookworm", "network_mode": "host", "restart": "unless-stopped",
+            "image": POSTGRES_IMAGE, "network_mode": "host", "restart": "unless-stopped",
             "environment": {"POSTGRES_PASSWORD_FILE": "/run/mysticego-password"},
             "command": ["postgres", "-p", "55432", "-c", f"listen_addresses={bind}", "-c",
                         "hba_file=/etc/mysticego-pg_hba.conf"],
@@ -381,24 +430,36 @@ def postgres(data):
                         "./pg_hba.conf:/etc/mysticego-pg_hba.conf:ro"]}}, "volumes": {"data": {}}}
         atomic(directory / "compose.json", json.dumps(compose))
         command = ("docker", "compose", "-f", str(directory / "compose.json"))
-        run(*command, "up", "-d")
-        for _ in range(30):
-            if subprocess.run((*command, "exec", "-T", "--user", "postgres", "db", "pg_isready",
-                               "-h", str(bind), "-p", "55432"), stdout=subprocess.DEVNULL).returncode == 0:
-                break
-            time.sleep(2)
-        else:
-            raise ValueError("PostgreSQL не запустился. Проверьте журнал контейнера.")
+        try:
+            run(*command, "config", "--quiet", timeout=30, quiet=True)
+            postgres_image()
+        except (OSError, subprocess.SubprocessError):
+            raise ValueError("Проверьте конфигурацию Docker Compose и хранилище образов PostgreSQL.") from None
+        try:
+            run(*command, "up", "-d", "--pull", "never", timeout=90, quiet=True)
+            for _ in range(30):
+                if subprocess.run((*command, "exec", "-T", "--user", "postgres", "db", "pg_isready",
+                                   "-h", str(bind), "-p", "55432"), timeout=8,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                    break
+                time.sleep(2)
+            else:
+                raise ValueError("PostgreSQL не прошёл проверку готовности. Проверьте журнал контейнера.")
+        except (OSError, subprocess.SubprocessError):
+            raise ValueError("Не удалось запустить контейнер PostgreSQL. Проверьте журнал Docker.") from None
         sql_command = (*command, "exec", "-T", "--user", "postgres", "db", "psql", "-p", "55432", "-d", "postgres", "-v", "ON_ERROR_STOP=1")
     else:
-        system_packages("postgresql-16", "postgresql-client-16")
+        system_packages("postgresql-16", "postgresql-client-16", quiet=True)
         cluster = Path("/etc/postgresql/16/mysticego")
         if not cluster.exists():
-            run("pg_createcluster", "16", "mysticego", "--port=55432", "--start-conf=auto")
+            run("pg_createcluster", "16", "mysticego", "--port=55432", "--start-conf=auto", quiet=True)
         atomic(cluster / "pg_hba.conf", (directory / "pg_hba.conf").read_text(), 0o640, owner=pwd.getpwnam("postgres").pw_uid)
         atomic(cluster / "conf.d/mysticego.conf", "port = 55432\nlisten_addresses = '" + str(bind) + "'\npassword_encryption = 'scram-sha-256'\n", 0o644)
-        run("systemctl", "enable", "postgresql.service")
-        run("pg_ctlcluster", "16", "mysticego", "restart")
+        try:
+            run("systemctl", "enable", "postgresql.service", quiet=True)
+            run("pg_ctlcluster", "16", "mysticego", "restart", quiet=True)
+        except (OSError, subprocess.SubprocessError):
+            raise ValueError("Не удалось запустить службу PostgreSQL. Проверьте журнал кластера.") from None
         sql_command = ("runuser", "-u", "postgres", "--", "psql", "-h", "/var/run/postgresql", "-p", "55432", "-d", "postgres", "-v", "ON_ERROR_STOP=1")
     setup = []
     for role in SERVICES:
