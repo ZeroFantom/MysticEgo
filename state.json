@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797511877
+      "last_seen": 1797511888
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2054,6 +2054,15 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-window-e2bf423",
       "time": 1797511877
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/358",
+      "status": "BLOCKED",
+      "summary": "Чтобы не устанавливать два клиента подряд, #358 включает все изменения bed73cc и исправляет повторный запуск. Передано в audit-window-e2bf423. Самостоятельная локальная приёмка bed73cc не засчитана.",
+      "task": "audit-profile-bed73cc",
+      "time": 1797511888
     }
   ],
   "schema": 1,
@@ -2368,9 +2377,9 @@
       "resources": [
         "audit/station"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "bed73cced1d0ff38823d5f18c6e86de963dc4c7e",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
