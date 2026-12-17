@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797502137
+      "last_seen": 1797502141
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1330,6 +1330,16 @@
       "summary": "Сначала чистая установка и восстановление .run из архива 17102808730. Порядок и контрольные суммы в #326, комментарий 7802459057.",
       "task": "audit-bootstrap-341",
       "time": 1797502137
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "eea6ee2ff37120fa904d11a96ff69df7708704dd",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802459057",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "После проверки установки выполнить #346 вместе с фазой и проверкой мониторов из #345, см. #326 комментарий 7802459057.",
+      "task": "audit-dance-steps-343",
+      "time": 1797502141
     }
   ],
   "schema": 1,
@@ -1461,7 +1471,7 @@
       ],
       "resume_state": null,
       "sha": "eea6ee2ff37120fa904d11a96ff69df7708704dd",
-      "status": "REVIEW_REQUIRED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
