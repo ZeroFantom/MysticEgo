@@ -390,6 +390,7 @@ async function checkButtonGuide(){
   await cancel(()=>{document.querySelector('[data-screen=tools]').style.transform='translateX(12px)'});
   await page.evaluate(()=>{document.querySelector('[data-screen=tools]').style.transform=''});
   await cancel(()=>{window.dispatchEvent(new Event('blur'))});
+  await cancel(()=>{window.dispatchEvent(new Event('resize'))});
   await cancel(()=>{document.querySelector('[data-screen=tools]').setAttribute('aria-disabled','true')});
   await page.evaluate(()=>{document.querySelector('[data-screen=tools]').removeAttribute('aria-disabled')});
   await aim('Нажми кнопку оформление','appearance');
@@ -398,7 +399,14 @@ async function checkButtonGuide(){
   assert(await page.locator('#screen-account').isVisible());
   assert.equal(await page.evaluate(()=>window.navigation.length),1);
   await nav('chat').click();
+  // setViewportSize can resolve before Chromium delivers resize. Wait for the
+  // event and a layout frame before arming a gesture that cancels on resize.
+  await page.evaluate(()=>{
+    window.compactNavigationReady=false;
+    window.addEventListener('resize',()=>requestAnimationFrame(()=>{window.compactNavigationReady=true}),{once:true});
+  });
   await page.setViewportSize({width:395,height:800});
+  await page.waitForFunction(()=>window.compactNavigationReady&&innerWidth===395);
   await aim('Нажми кнопку оформление','appearance');
   await page.locator('#screen-appearance').waitFor();
   assert.equal(await page.evaluate(()=>window.navigation.length),2);
