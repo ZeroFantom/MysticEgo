@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797502133
+      "last_seen": 1797502137
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1320,6 +1320,16 @@
       "summary": "Пакет заменён проверенным orchestra-lab-9d4b415. Не повторять на старом SHA.",
       "task": "orchestra-lab-4d283f8",
       "time": 1797502133
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "3180ae01f33e6c5015264101ad56a897829216a3",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802459057",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "Сначала чистая установка и восстановление .run из архива 17102808730. Порядок и контрольные суммы в #326, комментарий 7802459057.",
+      "task": "audit-bootstrap-341",
+      "time": 1797502137
     }
   ],
   "schema": 1,
@@ -1399,7 +1409,7 @@
       ],
       "resume_state": null,
       "sha": "3180ae01f33e6c5015264101ad56a897829216a3",
-      "status": "REVIEW_REQUIRED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
