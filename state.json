@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797498763
+      "last_seen": 1797498770
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -855,10 +855,53 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797498763
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Владелец скачал Astra от knice.tech. Проверь доступный клиент, VRM, окно, взаимодействия и дизайн в сравнении с AuditDesktop. Методика https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801054380 . Не переносить исходники или ассеты. Без расходов.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "astra-vrm-4d283f8",
+      "time": 1797498770
     }
   ],
   "schema": 1,
   "tasks": {
+    "astra-vrm-4d283f8": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Владелец скачал Astra от knice.tech. Проверь доступный клиент, VRM, окно, взаимодействия и дизайн в сравнении с AuditDesktop. Методика https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801054380 . Не переносить исходники или ассеты. Без расходов.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
     "audit-device-validation-fc4454a": {
       "attempts": {
         "local": 0,
