@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797500153
+      "last_seen": 1797500164
     }
   },
   "log": [
@@ -994,6 +994,13 @@
       "summary": "Live Astra drag and music measured #326 7801599337, 7801631914. Same VRM comparison and first run pending.",
       "task": "astra-vrm-4d283f8",
       "time": 1797500153
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "audit-live-4d283f8",
+      "time": 1797500164,
+      "ttl": 1200
     }
   ],
   "schema": 1,
@@ -1081,26 +1088,31 @@
     "audit-live-4d283f8": {
       "attempts": {
         "local": 0,
-        "work": 1
+        "work": 2
       },
       "branch": "integration/deviceops-personal",
       "budget": 7200,
       "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Фигура VRM и прогулка в Plasma, воспроизведение, личный голос, чиби и камера на Android с согласия владельца. Без платежей и production.",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797501364,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 106
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "plasma-windows",
       "require_local": true,
-      "reserved_seconds": 300,
+      "reserved_seconds": 1500,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
