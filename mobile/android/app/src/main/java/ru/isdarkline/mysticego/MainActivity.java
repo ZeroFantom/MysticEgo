@@ -39,6 +39,7 @@ import com.google.zxing.integration.android.IntentResult;
 public final class MainActivity extends ComponentActivity {
     private WebView web;
     private ChibiOverlay chibi;
+    private AuditMessageNotices auditNotices;
     private RiftWifi rift;
     private static final int RIFT_PERMISSION=312;
     private TextView workspaceTitle;
@@ -154,7 +155,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void showWorkspace() {
         getSystemService(android.app.NotificationManager.class).createNotificationChannel(
-            new android.app.NotificationChannel("messages","Сообщения MysticEgo",android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            new android.app.NotificationChannel(AuditMessageNotices.CHANNEL,"Сообщения MysticEgo",android.app.NotificationManager.IMPORTANCE_DEFAULT));
         PhoneBook.refresh(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -231,6 +232,7 @@ public final class MainActivity extends ComponentActivity {
         settings.setUserAgentString(settings.getUserAgentString() + " MysticEgoAndroid/1 MysticChibi/1 MysticModel/" + safeModel());
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        auditNotices = new AuditMessageNotices(this, web, () -> workspace);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
@@ -250,6 +252,7 @@ public final class MainActivity extends ComponentActivity {
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 chibi.close();
+                auditNotices.reset();
                 cancelDocument();
                 // Defense in depth for navigation paths not seen by shouldOverrideUrlLoading.
                 if (!MobileRoutes.trustedPage(url)) {
@@ -600,13 +603,15 @@ public final class MainActivity extends ComponentActivity {
     }
 
 
-    @Override protected void onPause(){if(rift!=null)rift.stop();super.onPause();}
     @Override protected void onStart() {
         super.onStart();
+        if(auditNotices!=null)auditNotices.setStopped(false);
         if(chibi!=null)chibi.returnToApp();
     }
+    @Override protected void onPause(){if(rift!=null)rift.stop();super.onPause();}
     @Override protected void onStop() {
         if(chibi!=null)chibi.leaveApp();
+        if(auditNotices!=null)auditNotices.setStopped(true);
         if(localActionDialog!=null)localActionDialog.dismiss();
         denyMediaPermission();
         if(web!=null)CookieManager.getInstance().flush();
@@ -615,6 +620,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onDestroy() {
         if(chibi!=null)chibi.close();
+        if(auditNotices!=null)auditNotices.reset();
         cancelDocument();
         if(rift!=null)rift.stop();
         denyMediaPermission();
