@@ -94,6 +94,8 @@ def identity(root, action, body, token=None):
     # The device lifecycle API exists only on the private TLS origin of this package.
     ca, = (root / "data").glob("tls.*/ca.crt")
     context = ssl.create_default_context(cafile=str(ca))
+    # Exercise the Python 3.13+ default even when CI uses an older interpreter.
+    context.verify_flags |= ssl.VERIFY_X509_STRICT
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
                                          urllib.request.HTTPSHandler(context=context))
     headers = {"Content-Type": "application/json"}

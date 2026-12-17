@@ -29,11 +29,21 @@ if [[ ! -e "$state/jwt.pem" ]]; then
 fi
 openssl pkey -in "$state/jwt.pem" -pubout -out "$tls/jwt.pub" 2>/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -subj '/CN=MysticEgo lab CA' -days 2 \
+    -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
+    -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+    -addext 'subjectKeyIdentifier=hash' \
     -keyout "$tls/ca.key" -out "$tls/ca.crt" 2>/dev/null
 openssl req -new -newkey rsa:2048 -nodes -subj '/CN=localhost' -keyout "$tls/auth.key" -out "$tls/auth.csr" 2>/dev/null
-printf '%s\n' 'subjectAltName=IP:127.0.0.1,DNS:localhost' 'extendedKeyUsage=serverAuth' 'basicConstraints=CA:FALSE' > "$tls/ext"
+printf '%s\n' 'subjectAltName=IP:127.0.0.1,DNS:localhost' 'extendedKeyUsage=serverAuth' \
+    'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' \
+    'subjectKeyIdentifier=hash' 'authorityKeyIdentifier=keyid:always' > "$tls/ext"
 openssl x509 -req -in "$tls/auth.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial \
     -days 2 -extfile "$tls/ext" -out "$tls/auth.crt" 2>/dev/null
+# Keep the issuer private to this process tree. Fail before starting either service
+# if a strict client cannot validate the generated chain and both loopback names.
+openssl verify -x509_strict -purpose sslserver -CAfile "$tls/ca.crt" -verify_ip 127.0.0.1 "$tls/auth.crt" >/dev/null
+openssl verify -x509_strict -purpose sslserver -CAfile "$tls/ca.crt" -verify_hostname localhost "$tls/auth.crt" >/dev/null
+rm -f -- "$tls/ca.key"
 cat /etc/ssl/certs/ca-certificates.crt "$tls/ca.crt" > "$tls/trust.pem"
 if [[ ! -e "$state/node-id" ]]; then cat /proc/sys/kernel/random/uuid > "$state/node-id"; fi
 export Authorization__Jwt__PublicKeyPath="$tls/jwt.pub" Authorization__Jwt__EnableKeyRing=true
