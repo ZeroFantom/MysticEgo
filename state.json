@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797510387
+      "last_seen": 1797510391
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1990,6 +1990,15 @@
       "summary": "Приёмка на ПК. #353 — в одном окне переключить общий чат и локальную LM Studio, сверить независимые статусы, закрытие голосового доступа, движения, ввод на 125% и выбор зоны G502. Синтетический аккаунт, без платных операций. Сценарий в #326 7805788963, обновлённый SHA 7805873847.",
       "task": "audit-station-design",
       "time": 1797510387
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7805836009",
+      "status": "BLOCKED",
+      "summary": "LOCAL проверил эквивалентное исправление 786592a с 8062051 на WebView 114 на том же временном VPS. Не считать верификацией d48fe0f. Повторный платный запуск не нужен. Следующий полный пакет в #353.",
+      "task": "orchestra-webview-d48fe0f",
+      "time": 1797510391
     }
   ],
   "schema": 1,
@@ -2688,9 +2697,9 @@
         "local/kubuntu",
         "lab/timeweb"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "d48fe0fe8f1a8159c0ca0589d8de6193b8ac6605",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
