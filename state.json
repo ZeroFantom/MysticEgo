@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505123
+      "last_seen": 1797505130
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1641,6 +1641,17 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797505123
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 176,
+      "new_sha": "24e0e4cd977d1b6a016496d7e5693009a0c8acc0",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/348",
+      "status": "REVIEW_REQUIRED",
+      "summary": "В первую очередь проверь реальные LM Studio и VRM, мимику, жесты и кнопки в личном AuditDesktop, прогулку X11 и телефон. Задание https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803624597 применить на новом SHA 24e0e4c.",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797505130
     }
   ],
   "schema": 1,
@@ -1923,12 +1934,7 @@
       "context": "Один личный помощник Audit для ПК и телефона. Жесты, эмоции, липсинк и доступные команды при общении с LM Studio.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797508685,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "FIX_REQUIRED",
-        "token": 176
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1940,8 +1946,8 @@
         "assistant/animation"
       ],
       "resume_state": null,
-      "sha": "7790b4d78dbf449e09476eef0cab5a24fe347045",
-      "status": "IN_PROGRESS",
+      "sha": "24e0e4cd977d1b6a016496d7e5693009a0c8acc0",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
