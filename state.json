@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797501001
+      "last_seen": 1797501742
     }
   },
   "log": [
@@ -1218,6 +1218,14 @@
       "summary": "Кандидат #345. Сохранение фазы wave → dance(7) → dance(13) на том же canvas, возврат после речи. Мониторы под Xvfb. Нужен отдельный повтор на Android с этим SHA.",
       "task": "audit-avatar-transfer-342",
       "time": 1797501629
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 116,
+      "op": "transition",
+      "status": "LOCAL_TESTING",
+      "task": "audit-dance-37b9705",
+      "time": 1797501742
     }
   ],
   "schema": 1,
@@ -1319,7 +1327,7 @@
       "lease": {
         "expires": 1797502201,
         "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
+        "retry_state": "LOCAL_TEST_REQUIRED",
         "token": 116
       },
       "max_attempts": 3,
@@ -1333,7 +1341,7 @@
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "ASSIGNED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
