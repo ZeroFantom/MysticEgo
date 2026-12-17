@@ -139,7 +139,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
     </div>
     {visible&&!onDesktop&&<div className="assistant-scene" ref={scene}>
       <AvatarStage key={importedAvatar?'handoff-'+avatarTransferVersion:'default'} url={media.model?.url} mime={media.model?.mime} motion={moving} mood={expression?inferVisualMood(expression):importedAvatar?.mood??'neutral'} initialPhase={importedAvatar?.phaseSeconds??0} play={importedAvatar?1:0} onPlayback={(motion,seconds)=>{playback.current={motion,seconds};reportFrame(motion)}}
-        speech={view.animateReplies?voice.speech:0} viseme={voice.viseme} beat={music.beat} animations={media.clips}
+        speech={view.animateReplies?voice.speech:0} viseme={voice.viseme} beat={music.beat} pace={{rhythm:music.rhythm}} animations={media.clips}
         appearance={view} intensity={intensityByStyle[selection?.motionStyle??'calm']}/>
       <div className="assistant-scene-tools"><Link to="/avatars" className="btn secondary tiny">Студия VRM</Link>
         <button type="button" className="btn secondary tiny" onClick={()=>{

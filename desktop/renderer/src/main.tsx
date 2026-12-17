@@ -65,6 +65,8 @@ function Overlay(){
  const [model,setModel]=useState<{url?:string;mime:string}>({mime:'.vrm'});
  const [animations,setAnimations]=useState<Partial<Record<AvatarMotion,ClipAsset>>>({});
  const [persona,setPersona]=useState<Persona>({});
+ const [manualBpm,setManualBpm]=useState(0);
+ const [danceStyle,setDanceStyle]=useState<'auto'|'calm'|'balanced'|'lively'>('auto');
  const [motionStyle,setMotionStyle]=useState('calm');
  const [appearance,setAppearance]=useState<AvatarAppearance>();
  const [error,setError]=useState(''),[windows,setWindows]=useState<SystemWindow[]>([]),[anchor,setAnchor]=useState('');
@@ -212,7 +214,7 @@ function Overlay(){
   setWalking(false);setAnchor('');setMotion('perch');void service?.taskbar();
  }
  async function listen(source:'mic'|'shared'){
-  try{if(watchSupported){await service?.player(false);setPlayer('off')}await music.start(source);setMotion(persona.music==='listen'?'listen':'dance')}
+  try{if(watchSupported){await service?.player(false);setPlayer('off')}if(await music.start(source))setMotion(persona.music==='listen'?'listen':'dance')}
   catch(error){setError(String(error))}
  }
  function stop(){
@@ -241,7 +243,7 @@ function Overlay(){
    <button title="Закрыть" onClick={()=>void service?.close()}>×</button>
   </div>}
   <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??reaction} mood={answer?inferVisualMood(answer):handoffMood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady} speech={voice.speech} viseme={voice.viseme}
-   beat={music.beat} gaze={face.motion} animations={animations} appearance={appearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
+   beat={music.beat} pace={{rhythm:music.rhythm,bpm:manualBpm,style:danceStyle==='auto'?undefined:danceStyle}} gaze={face.motion} animations={animations} appearance={appearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
   {!roaming&&settings&&<section className="settings">
    {localVrm.controls}
    {canRoam&&token&&!guest&&<button disabled={!figureReady} onClick={()=>void roam()}>Гулять по элементам окон</button>}
@@ -250,6 +252,23 @@ function Overlay(){
      onClick={()=>void togglePlayer()}>♫ {player==='playing'||player==='paused'?'Отключить реакцию':'Реагировать на плеер'}</button>
     <small role="status">{player==='playing'?'Играет медиа':player==='paused'?'Жду плеер':player==='unavailable'?'Плеер недоступен':'Без микрофона'}</small>
    </div>}
+   <details className="overlay-appearance" data-dance-controls>
+    <summary>Танец и ритм</summary>
+    <small>Плеер сообщает о воспроизведении и паузе. Автооценка ритма доступна только при включённом звуке с микрофона или вкладки.</small>
+    <label>Темп
+     <select value={manualBpm?'manual':'auto'} onChange={e=>setManualBpm(e.target.value==='manual'?110:0)}>
+      <option value="auto">Авто при доступе к звуку</option><option value="manual">Задать вручную</option>
+     </select>
+    </label>
+    {manualBpm>0?<label>{manualBpm} уд/мин<input type="range" min="50" max="200" value={manualBpm} onChange={e=>setManualBpm(Number(e.target.value))}/></label>
+     :<small>{music.rhythm&&music.rhythm.confidence>=.6?'Оценка темпа · '+Math.round(music.rhythm.bpm)+' уд/мин':'Базовый темп до уверенного определения ритма'}</small>}
+    <label>Характер следующей связки
+     <select value={danceStyle} onChange={e=>setDanceStyle(e.target.value as typeof danceStyle)}>
+      <option value="auto">Авто</option><option value="calm">Плавно</option>
+      <option value="balanced">Умеренно</option><option value="lively">Энергично</option>
+     </select>
+    </label>
+   </details>
    <details className="overlay-appearance"><summary>Оформление</summary><label>Тема<select value={look.theme} onChange={e=>setLook(v=>({...v,theme:e.target.value as OverlayLook['theme']}))}><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Системная</option></select></label><label>Стиль<select value={look.interfaceStyle} onChange={e=>setLook(v=>({...v,interfaceStyle:e.target.value as OverlayLook['interfaceStyle']}))}><option value="simplified">Упрощённый</option><option value="immersive">Насыщенный</option></select></label><label>Анимации<select value={look.uiMotion} onChange={e=>setLook(v=>({...v,uiMotion:e.target.value as OverlayLook['uiMotion']}))}><option value="normal">Обычные</option><option value="low">Минимальные</option><option value="off">Выкл.</option></select></label><label>Переход<select value={look.transition} onChange={e=>setLook(v=>({...v,transition:e.target.value as OverlayLook['transition']}))}><option value="flow">Мягкий</option><option value="fade">Растворение</option><option value="slide">Скольжение</option><option value="scale">Масштаб</option></select></label></details>
    {!token&&!guest?<><label>Логин<input value={login} onChange={event=>setLogin(event.target.value)} autoComplete="username"/></label>
    <label>Пароль<input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="current-password"/></label>

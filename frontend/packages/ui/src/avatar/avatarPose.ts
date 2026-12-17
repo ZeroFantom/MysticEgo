@@ -1,3 +1,4 @@
+import type {DanceStyle} from './danceClock';
 import type {AvatarMotion} from './AvatarStage';
 
 type Angles = [number, number, number];
@@ -40,7 +41,11 @@ function step(stride: number, sweep: number, drop: number, leg: LegLengths, stre
 export const danceLoopSeconds=24;
 const moves = ['step', 'twist', 'reach', 'knees', 'wave', 'box'] as const;
 type DanceMove = typeof moves[number];
-const order = [0, 1, 2, 3, 4, 5, 1, 4, 3, 0, 5, 2, 4, 0, 3, 5, 2, 1];
+const phraseOrder = {
+  balanced:[0,1,2,3,4,5,1,4,3,0,5,2,4,0,3,5,2,1],
+  calm:[4,1,2,0,4,2,1,4,0,2,1,5],
+  lively:[3,0,5,2,3,1,5,3,0,1,5,4],
+};
 
 // Distances are fractions of the fitted leg. A four-step figure opens each
 // foot outward in turn, holds that contact, then closes in the same order.
@@ -100,7 +105,8 @@ function danceLegs(leg:LegLengths, root:{x:number;y:number;z:number;yaw:number},
   return {leftUpperLeg,leftLowerLeg,leftFoot,rightUpperLeg,rightLowerLeg,rightFoot};
 }
 
-function dancePose(t: number, power: number, beat: number, leg: LegLengths, loop: boolean, gaze?: {x:number;y:number}) {
+function dancePose(t: number, power: number, beat: number, leg: LegLengths, loop: boolean, style:DanceStyle, gaze?: {x:number;y:number}) {
+  const order=phraseOrder[style];
   const count = t * 2;
   const phrase = Math.floor(count / 8);
   const local = count % 8;
@@ -202,6 +208,7 @@ export type PoseInput = {
   strength: number;
   beat: number;
   loopDance?:boolean;
+  style?:DanceStyle;
   leg?: LegLengths;
   seat?: number;
   gaze?: {x: number; y: number};
@@ -209,12 +216,12 @@ export type PoseInput = {
 
 // Radians in a +Z-facing normalized humanoid. The renderer converts the
 // rotations to the VRM version's axes before applying them to its rest pose.
-export function samplePose({motion, seconds, strength, beat, loopDance=false, leg = defaultLeg, seat = -.2, gaze}: PoseInput) {
+export function samplePose({motion, seconds, strength, beat, loopDance=false, style='balanced', leg = defaultLeg, seat = -.2, gaze}: PoseInput) {
   const t = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   const power = Number.isFinite(strength) ? clamp(strength, 0, 1.3) : 0;
   const active = power > 0;
   const walk = active && motion === 'walk';
-  if (active && motion === 'dance') return dancePose(t, power, beat, leg, loopDance, gaze);
+  if (active && motion === 'dance') return dancePose(t, power, beat, leg, loopDance, style, gaze);
   const seated = motion === 'sit' || motion === 'perch' || motion === 'listen';
   const lean = active && motion === 'lean';
   const contact = motion === 'bump' && t < .74 ? power * Math.sin(Math.PI * t / .74) : 0;
