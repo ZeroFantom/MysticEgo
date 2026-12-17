@@ -8,7 +8,7 @@ Routes: /api/v1/collective/calls GET and POST, /{id}/accept, /{id}/signal, /{id}
 
 After acceptance, either person can explicitly enable their microphone or camera first. Only the caller produces the offer. The recipient waits for it before sending an answer. The UI distinguishes waiting for permission (30 seconds), waiting for the other person (60 seconds), connecting (30 seconds) and a broken connection (15 seconds). The End button releases local tracks even while a permission dialog is open. If the browser grants access afterwards, the client stops those tracks immediately. A browser prompt may remain visible until dismissed by the user.
 
-Run `node frontend/visual/audit-calls.mjs` with frontend and Playwright dependencies installed. The default check verifies two Chromium peers with synthetic microphones and cameras and simulated signaling. On a restricted machine, `AUDIT_CALLS_NO_UDP=1` checks the missing-route failure instead of playback. Keep the full playback check in CI. Neither mode certifies physical devices or TURN.
+Run `node frontend/visual/audit-calls.mjs` with frontend and Playwright dependencies installed. The default check keeps the same two Chromium pages open through an audio call, a video call and another audio call with synthetic microphones and cameras and simulated signaling. It checks remote playback, increasing audio sample counts, decoded video frames and track shutdown after each call. If autoplay is blocked, the call shows a manual playback button. On a restricted machine, `AUDIT_CALLS_NO_UDP=1` checks the missing-route failure instead of playback. Keep the full playback check in CI. Neither mode certifies physical devices or TURN.
 
 ## Own TURN relay
 

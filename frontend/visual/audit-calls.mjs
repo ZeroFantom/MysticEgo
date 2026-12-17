@@ -45,6 +45,11 @@ async function open(fixture,incoming,permission='accept'){
   localStorage.setItem('mysticego.guest.presentation',JSON.stringify({language:'ru'}));
   const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   window.captured=[];
+  window.peers=[];
+  const Peer=window.RTCPeerConnection;
+  window.RTCPeerConnection=class extends Peer {
+   constructor(options){super(options);window.peers.push(this)}
+  };
   navigator.mediaDevices.getUserMedia=async constraints=>{
    if(permission==='hold')await new Promise(resolve=>{window.allow=resolve});
    if(permission==='deny')throw new DOMException('secret error','NotAllowedError');
@@ -59,16 +64,23 @@ async function open(fixture,incoming,permission='accept'){
   if(url.pathname==='/app.js')return route.fulfill({contentType:'text/javascript',body:js});
   const path=url.pathname.slice('/api/v1/collective/'.length);
   if(path==='contacts')return route.fulfill({json:[{status:'accepted',person:{id:peer,displayName:peer,nickname:'Тестовый контакт'}}]});
+  if(path==='calls'&&req.method()==='POST'&&fixture.ended&&!incoming){
+   const {kind,peer:recipient}=req.postDataJSON();
+   assert.equal(recipient,peer);
+   Object.assign(fixture,{id:crypto.randomUUID(),kind,phase:'ringing',ended:false,offer:null,answer:null});
+   return route.fulfill({status:204});
+  }
+  const id=fixture.id??'active';
   if(path==='calls')return route.fulfill({json:{enabled:true,call:fixture.ended?null:{
-   peer,incoming,id:'active',kind:fixture.kind??'video',phase:fixture.phase??'accepted',remoteSdp:incoming?fixture.offer:fixture.answer
+   peer,incoming,id,kind:fixture.kind??'video',phase:fixture.phase??'accepted',remoteSdp:incoming?fixture.offer:fixture.answer
   }}});
-  if(path==='calls/active/accept'&&incoming)fixture.phase='accepted';
-  else if(path==='calls/active/ice')return route.fulfill({json:fixture.ice??direct});
-  else if(path==='calls/active/signal'){
+  if(path==='calls/'+id+'/accept'&&incoming)fixture.phase='accepted';
+  else if(path==='calls/'+id+'/ice')return route.fulfill({json:fixture.ice??direct});
+  else if(path==='calls/'+id+'/signal'){
    const {type,sdp}=req.postDataJSON();
    if(fixture.ended||type!==(incoming?'answer':'offer')||fixture[type])errors.push('invalid or duplicate signal');
    fixture[type]=sdp;
-  }else if(path==='calls/active/end')fixture.ended=true;
+  }else if(path==='calls/'+id+'/end')fixture.ended=true;
   else return route.fulfill({status:404});
   return route.fulfill({status:204});
  });
@@ -101,28 +113,54 @@ try{
    console.log('PASS direct connection unavailable for',incoming?'recipient':'caller');
   }
   console.log('SKIP network playback in explicit no-UDP mode');
- }else for(const kind of ['video','audio']){
-  const call={kind,phase:'ringing'};
+ }else{
+  const call={ended:true};
   const a=await open(call,false),b=await open(call,true);
-  await button(b,'Принять').click();
-  for(const p of [a,b]){await connect(p).waitFor();assert.equal(await p.evaluate(()=>window.captured.length),0)}
-  // Both media approval orders must work, including the receiver before the first offer.
-  const [first,second]=kind==='video'?[b,a]:[a,b];
-  await connect(first).click();
-  await first.getByText(/Ждём, пока собеседник/).waitFor();
-  await connect(second).click();
-  for(const p of [a,b]){
-   await p.getByText('На связи',{exact:true}).waitFor();
-   await p.waitForFunction(video=>{
-    const remote=document.querySelector('video[controls]');
-    return remote&&!remote.paused&&remote.currentTime>0&&remote.srcObject.getAudioTracks().some(t=>t.readyState==='live'&&!t.muted)&&
-      (video?remote.videoWidth>0:!remote.srcObject.getVideoTracks().length);
-   },kind==='video');
+  for(const kind of ['audio','video','audio']){
+   await Promise.all([idle(a),idle(b)]);
+   await button(a,kind==='video'?'Видео':'Позвонить').click();
+   await button(b,'Принять').click();
+   for(const p of [a,b]){
+    await connect(p).waitFor();
+    assert.equal(await p.evaluate(()=>window.captured.some(t=>t.readyState==='live')),false);
+   }
+   const [first,second]=kind==='video'?[b,a]:[a,b];
+   await connect(first).click();
+   await first.getByText(/Ждём, пока собеседник/).waitFor();
+   await connect(second).click();
+   for(const p of [a,b]){
+    await p.getByText('На связи',{exact:true}).waitFor();
+    const mediaState=async video=>{
+     const player=document.querySelector(video?'video[controls]':'audio[controls]');
+     const stream=player?.srcObject;
+     const pc=window.peers.at(-1);
+     if(!player||!stream||!pc)return {ready:false,player:!!player,stream:!!stream};
+     const inbound=[...(await pc.getStats()).values()].filter(r=>r.type==='inbound-rtp');
+     const audio=inbound.find(r=>r.kind==='audio');
+     const decoded=inbound.find(r=>r.kind==='video')?.framesDecoded??0;
+     const samples=audio?.totalSamplesReceived??0;
+     const playing=!player.paused&&!player.muted&&player.readyState>=2;
+     const track=stream.getAudioTracks().some(t=>t.readyState==='live'&&!t.muted);
+     const picture=video?player.videoWidth>0&&player.currentTime>0&&decoded>0:!stream.getVideoTracks().length;
+     return {ready:playing&&track&&picture&&samples>0,playing,track,samples,decoded,picture,time:player.currentTime};
+    };
+    let state,baseline,deadline=Date.now()+13000;
+    do{
+     state=await p.evaluate(mediaState,kind==='video');
+     if(state.ready){
+      if(baseline!==undefined&&state.samples>baseline)break;
+      baseline=state.samples;
+     }
+     await new Promise(resolve=>setTimeout(resolve,150));
+    }while(Date.now()<deadline);
+    console.log(kind,p===a?'caller':'recipient',state);
+    assert.ok(state.ready&&state.samples>baseline,'remote player must run and keep receiving decoded media');
+   }
+   await end(a).click();
+   await Promise.all([idle(a),idle(b),stopped(a),stopped(b)]);
+   console.log('PASS',kind,'two-way playback and teardown in the same session');
   }
-  await end(a).click();
-  await Promise.all([idle(a),idle(b),stopped(a),stopped(b)]);
   await a.close();await b.close();
-  console.log('PASS',kind,'two-way playback and teardown');
  }
  for(const reason of ['end','timeout','account']){
   const fixture={},page=await open(fixture,true,'hold');

@@ -18,7 +18,8 @@ export function AuditCalls(){
  const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts'),[api,preferenceScope],15000,true);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[connection,setConnection]=useState<Phase>('idle'),[muted,setMuted]=useState(false),[cameraOff,setCameraOff]=useState(false);
  const [sharing,setSharing]=useState(false),[shareBusy,setShareBusy]=useState(false);
- const localEl=useRef<HTMLVideoElement>(null),remoteEl=useRef<HTMLVideoElement>(null);
+ const localEl=useRef<HTMLVideoElement>(null),remoteEl=useRef<HTMLMediaElement|null>(null);
+ const [needsPlay,setNeedsPlay]=useState(false);
  const active=useRef<MediaSession|null>(null),attempt=useRef<AbortController|null>(null),commandId=useRef(0);
  const call=status.value?.call??null;
  const ready=!!status.value?.enabled&&!status.error;
@@ -33,7 +34,7 @@ export function AuditCalls(){
   if(remoteEl.current)remoteEl.current.srcObject=null;
  }
  function reset(){
-  cleanup();setConnection('idle');setMuted(false);setCameraOff(false);setSharing(false);setShareBusy(false);
+  cleanup();setNeedsPlay(false);setConnection('idle');setMuted(false);setCameraOff(false);setSharing(false);setShareBusy(false);
  }
  useEffect(()=>{
   setBusy(false);setError('');
@@ -126,6 +127,18 @@ export function AuditCalls(){
   await api.request(root+'/'+id+'/signal',{method:'POST',signal,body:JSON.stringify(description)});
   if(!signal.aborted)status.reload();
  }
+ async function startPlayback(m:MediaSession){
+  const element=remoteEl.current;
+  if(!element||active.current!==m)return;
+  // Attaching an empty MediaStream can leave audio-only calls at HAVE_NOTHING.
+  if(element.srcObject!==m.remote)element.srcObject=m.remote;
+  try{
+   await element.play();
+   if(active.current===m)setNeedsPlay(false);
+  }catch{
+   if(active.current===m&&element.paused)setNeedsPlay(true);
+  }
+ }
  async function join(){
   if(busy||!ready||!call||call.phase!=='accepted'||attempt.current)return;
   const controller=new AbortController(),{signal}=controller;
@@ -146,10 +159,11 @@ export function AuditCalls(){
    const pc=new RTCPeerConnection({iceServers:ice.iceServers,iceTransportPolicy:ice.iceTransportPolicy});
    const remote=new MediaStream(),m={pc,stream,remote,exchanging:false};
    active.current=m;
-   if(localEl.current)localEl.current.srcObject=stream;
-   if(remoteEl.current)remoteEl.current.srcObject=remote;
+   if(localEl.current&&call.kind==='video')localEl.current.srcObject=stream;
    pc.ontrack=event=>{
-    if(active.current===m&&!remote.getTracks().some(track=>track.id===event.track.id))remote.addTrack(event.track);
+    if(active.current!==m||remote.getTracks().some(track=>track.id===event.track.id))return;
+    remote.addTrack(event.track);
+    if(remote.getTracks().length===1)void startPlayback(m);
    };
    pc.onconnectionstatechange=()=>{
     if(active.current!==m)return;
@@ -193,7 +207,13 @@ export function AuditCalls(){
     {call.incoming&&call.phase==='ringing'&&<button className="btn" disabled={busy} onClick={()=>void command('/'+call.id+'/accept')}>Принять</button>}
     {call.phase==='accepted'&&<>
      {connection==='idle'&&<button className="btn" disabled={busy} onClick={()=>void join()}>Подключить {devices}</button>}
-     <div className="two-col" style={{display:active.current?undefined:'none'}}><video aria-label="Ваше видео" ref={localEl} autoPlay playsInline muted style={{display:call.kind==='video'?undefined:'none',width:'100%',maxHeight:220}}/><video aria-label="Собеседник" ref={remoteEl} autoPlay playsInline controls style={{width:'100%',maxHeight:220}}/></div>
+     <div className={call.kind==='video'?'two-col':'stack'} hidden={!active.current}>
+      {call.kind==='video'?<>
+       <video aria-label="Ваше видео" ref={localEl} autoPlay playsInline muted style={{width:'100%',maxHeight:220}}/>
+       <video aria-label="Собеседник" ref={el=>{remoteEl.current=el}} autoPlay playsInline controls style={{width:'100%',maxHeight:220}}/>
+      </>:<audio aria-label="Собеседник" ref={el=>{remoteEl.current=el}} autoPlay controls style={{width:'100%'}}/>}
+     </div>
+     {needsPlay&&active.current&&<button className="btn" onClick={()=>{if(active.current)void startPlayback(active.current)}}>Включить звук собеседника</button>}
      {active.current&&<><button className="btn secondary" onClick={()=>{const next=!muted;active.current?.stream.getAudioTracks().forEach(t=>t.enabled=!next);setMuted(next)}}>{muted?'Включить микрофон':'Выключить микрофон'}</button>
      {call.kind==='video'&&<><button className="btn secondary" disabled={sharing||shareBusy} onClick={()=>{const next=!cameraOff;active.current?.stream.getVideoTracks().forEach(t=>t.enabled=!next);setCameraOff(next)}}>{cameraOff?'Включить камеру':'Выключить камеру'}</button>
      {sharing?<div role="status" className="stack"><strong>Демонстрация экрана активна</strong><button className="btn" disabled={shareBusy} onClick={()=>{const m=active.current;if(m)void stopShare(m)}}>Остановить демонстрацию</button></div>:<><button className="btn secondary" disabled={shareBusy||connection!=='connected'||!navigator.mediaDevices?.getDisplayMedia} onClick={()=>void startShare()}>Поделиться экраном</button><p className="footnote">Выберите окно или экран в системном диалоге. Звук экрана не передаётся, камера после завершения остаётся выключенной. Если браузер не поддерживает захват, кнопка недоступна.</p></>}</>}</>}
