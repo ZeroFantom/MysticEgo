@@ -12,7 +12,7 @@ const identifier=d=>d.vid+':'+d.pid;
 const outcome=reason=>({ok:reason==='ok',reason});
 
 export function createDeviceCatalog({probe,packages,ratbag,active,authorize,confirm,platform=process.platform}){
-  let salt=randomBytes(32),job=null,epoch=0;
+  let salt=randomBytes(32),job=null,operation=null,epoch=0;
   const grants=new Map();
   const key=(...parts)=>createHmac('sha256',salt).update(JSON.stringify(parts)).digest('hex').slice(0,32);
   const grantKey=(d,pkg)=>key('model',identifier(d),d.revision,pkg);
@@ -85,16 +85,21 @@ export function createDeviceCatalog({probe,packages,ratbag,active,authorize,conf
     const current=()=>valid(g,e)&&!controller.signal.aborted&&(!grant||grants.get(grant.key)===grant);
     const find=async()=>(await scan(g,e)).find(x=>x.view.key===args.key);
     try{
-      if(!current()||typeof args?.key!=='string'||!await authorize(g)||!current())return outcome('blocked');
+      if(!current()||typeof args?.key!=='string'||!await authorize(g,'list',{current})||!current())return outcome('blocked');
       const row=await find();
       if(!current()||!allowed(row,kind,args))return outcome(row?'blocked':'changed');
       const {view,d}=row;
+      const permit=await authorize(g,kind,{current,interactive:!grant});
+      if(!current()||!permit||grant&&grant.permit!==permit)return outcome('blocked');
+      operation={kind,permit};
+      const verified=async()=>current()&&await authorize(g,kind,{current})===permit&&current();
       if(grant){
         if(grantKey(d,view.install)!==grant.key)return outcome('blocked');
       }else if(!await confirm({kind,view,args}))return outcome('cancelled');
-      if(!current()||!await authorize(g)||!current())return outcome('blocked');
+      if(!await verified())return outcome('blocked');
       const checked=await find();
       if(!current()||!allowed(checked,kind,args)||view.provider!==checked.view.provider)return outcome('changed');
+      if(!await verified())return outcome('blocked');
       let ok;
       if(kind==='install'){
         // Keep watching the exact connection while an OS installer is awaiting approval.
@@ -109,24 +114,49 @@ export function createDeviceCatalog({probe,packages,ratbag,active,authorize,conf
         },1500);
         try{ok=await packages.install(view.install,{signal:controller.signal})}finally{clearInterval(watch)}
         if(!ok||!current())return outcome(current()?'failed':'changed');
+        if(!await verified())return outcome('blocked');
         const after=await find();
         if(!current()||!after||after.view.install||after.view.provider!==view.provider||
             ['conflict','ambiguous','unsupported'].includes(after.view.reason))return outcome('changed');
         if(args.automatic&&!grant){
           const k=grantKey(d,view.install);
-          grants.set(k,{key:k,label:view.label+' · '+d.revision,provider:view.provider,last:view.key});
+          grants.set(k,{key:k,permit,label:view.label+' · '+d.revision,provider:view.provider,last:view.key});
         }
       }else if(kind==='activate')ok=await ratbag.activate();
       else ok=await ratbag.apply(checked.d,args.zone,args.color);
       return outcome(!current()?'changed':ok?'ok':'failed');
     }catch{return outcome(current()?'failed':'changed')}
-    finally{job=null}
+    finally{job=null;operation=null}
+  }
+  async function recheck(g){
+    const e=epoch,selected=operation;
+    const current=()=>valid(g,e);
+    if(!current())return;
+    if(selected){
+      const permit=await authorize(g,selected.kind,{current});
+      if(current()&&operation===selected&&permit!==selected.permit){clear();return}
+    }
+    const previous=[...grants.values()];
+    if(!previous.length||!current())return;
+    const permit=await authorize(g,'install',{current});
+    if(!current())return;
+    for(const grant of previous){
+      if(grants.get(grant.key)===grant&&grant.permit!==permit)grants.delete(grant.key);
+    }
   }
   async function list(g){
     const e=epoch;
     const denied={platform,devices:[],automatic:[],reason:'permissions'};
     if(!valid(g,e))return denied;
     try{
+      const current=()=>valid(g,e);
+      const read=await authorize(g,'list',{current});
+      if(!read||!current()){
+        if(current())clear();
+        return denied;
+      }
+      if(grants.size&&!job)await recheck(g);
+      if(!current())return denied;
       let rows=await scan(g,e);
       if(!valid(g,e))return denied;
       if(!job)for(const {d,view} of rows){
@@ -140,12 +170,12 @@ export function createDeviceCatalog({probe,packages,ratbag,active,authorize,conf
         rows=await scan(g,e);
         break;
       }
-      if(!valid(g,e))return denied;
+      if(!current()||await authorize(g,'list',{current})!==read||!current())return denied;
       return {platform,devices:rows.map(r=>r.view).sort((a,b)=>Number(a.reason==='unsupported')-Number(b.reason==='unsupported')),
         automatic:[...grants.values()].map(({key,label,provider})=>({key,label,provider}))};
     }catch{return denied}
   }
-  return {list,clear,get active(){return !!job||grants.size>0},
+  return {list,clear,recheck,get active(){return !!job||grants.size>0},
     apply:(g,args)=>execute(g,'apply',args),install:(g,args)=>execute(g,'install',args),
     activate:(g,key)=>execute(g,'activate',{key}),
     revoke(g,k){

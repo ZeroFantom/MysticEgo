@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDeviceCatalog} from './device-catalog.mjs';
+import {createDevicePermissions} from './device-permissions.mjs';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 
 const mouse={vid:'046d',pid:'c08b',name:'Logitech G502 SE HERO',revision:'2701',instance:'1:4'};
 const keyboard={vid:'0db0',pid:'0b30',name:'USB',revision:'1456',instance:'1:5'};
@@ -125,4 +129,130 @@ test('no concurrent installs and no surviving grants after lock while the OS wai
   api.clear();
   assert.equal((await pending).reason,'changed');
   assert.equal((await api.list(id)).automatic.length,0);
+});
+
+async function permissionFixture(t){
+  const root=await mkdtemp(join(tmpdir(),'audit-device-grants-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const auth={central:'https://test.invalid',id:'11111111-1111-4111-8111-111111111111'};
+  const deviceId='22222222-2222-4222-8222-222222222222';
+  const file=scope=>join(root,scope+'.json');
+  const data={session:true,allow:true,approval:true,active:true,dialogs:[],posts:[],scans:0};
+  const consent={accepted:true,permissionPolicyVersion:'1',enabledScopes:['peripherals','vendor-updates'],
+    terms:{version:'1'},privacy:{version:'1'},license:{version:'1'},grants:[]};
+  const authorize=createDevicePermissions({
+    authorized:async()=>auth,
+    identity:async(_,scope)=>({deviceId,scope,file:file(scope)}),
+    confirm:async scopes=>{data.dialogs.push(scopes);data.during?.();return data.allow},
+    request:async(_,route,body)=>{
+      if(route==='sessions/current')return {ok:data.session};
+      if(route==='consents')return {ok:true,json:async()=>structuredClone(consent)};
+      if(route!=='device-grants/approve')throw Error('unexpected route');
+      data.posts.push(body);
+      if(!data.approval)return {ok:false,status:503};
+      consent.grants=consent.grants.filter(g=>g.scope!==body.scope);
+      consent.grants.push(body);
+      return {ok:true};
+    }
+  });
+  const request=(kind,interactive=false)=>authorize(id,kind,{current:()=>data.active,interactive});
+  return {data,consent,request,authorize,file};
+}
+
+test('discovery checks session, documents and peripherals before probing, without a grant prompt',async t=>{
+  const {data,consent,authorize}=await permissionFixture(t);
+  const {api}=fixture({authorize,probe:async()=>{data.scans++;return [mouse]}});
+  data.session=false;
+  assert.equal((await api.list(id)).reason,'permissions');
+  data.session=true;
+  consent.accepted=false;
+  assert.equal((await api.list(id)).reason,'permissions');
+  consent.accepted=true;
+  consent.enabledScopes=['desktop-control','vendor-updates'];
+  assert.equal((await api.list(id)).reason,'permissions');
+  assert.equal(data.scans,0);
+  consent.enabledScopes=['peripherals'];
+  const result=await api.list(id);
+  assert.equal(result.devices.length,1);
+  assert.equal((await api.install(id,{key:result.devices[0].key,packageId:'ratbagd',automatic:false})).reason,'blocked');
+  assert.deepEqual(data.dialogs,[]);
+  assert.deepEqual(data.posts,[]);
+});
+
+test('first write approves only peripherals. Installation also requires matching vendor grants',async t=>{
+  const {data,request,file,consent}=await permissionFixture(t);
+  assert.equal(await request('activate'),null);
+  const stamp=await request('activate',true);
+  assert.ok(stamp);
+  assert.equal(await request('apply'),stamp);
+  assert.equal(await request('install'),null);
+  assert.ok(await request('install',true));
+  assert.deepEqual(data.dialogs,[['peripherals'],['vendor-updates']]);
+  assert.equal(data.posts.length,2);
+  const [hardware,vendor]=data.posts;
+  assert.deepEqual(JSON.parse(await readFile(file('peripherals'),'utf8')),{grantId:hardware.grantId,policyVersion:'1'});
+  assert.deepEqual(Object.keys(hardware).sort(),['deviceId','grantId','policyVersion','scope']);
+  await rm(file('vendor-updates'));
+  assert.equal(await request('install'),null);
+  assert.equal(await request('apply'),stamp);
+  consent.grants=[vendor];
+  assert.equal(await request('apply'),null);
+  assert.equal(data.dialogs.length,2);
+});
+
+test('no local approval on guarded Auth rejection, user denial or policy change while dialog is open',async t=>{
+  for(const change of ['policy','allow','session','approval','scope','active','documents']){
+    const {data,request,file,consent}=await permissionFixture(t);
+    data.during=()=>{
+      if(change==='policy')consent.permissionPolicyVersion='2';
+      else if(change==='scope')consent.enabledScopes=['peripherals'];
+      else if(change==='documents')consent.terms.version='2';
+      else data[change]=false;
+    };
+    assert.equal(await request('install',true),null);
+    assert.equal(data.posts.length,change==='approval'?1:0);
+    await assert.rejects(readFile(file('peripherals')),{code:'ENOENT'});
+  }
+});
+
+test('replacement of both local and remote grants during confirmation blocks this operation',async t=>{
+  const {authorize,consent,file}=await permissionFixture(t);
+  const {api,events,first}=fixture({authorize,confirm:async()=>{
+    const row=consent.grants[0];
+    row.grantId='33333333-3333-4333-8333-333333333333';
+    await writeFile(file(row.scope),JSON.stringify({grantId:row.grantId,policyVersion:'1'}));
+    return true;
+  }});
+  const result=await api.install(id,{key:(await first()).key,packageId:'ratbagd',automatic:false});
+  assert.equal(result.reason,'blocked');
+  assert.deepEqual(events,[]);
+});
+
+test('revoked vendor approval cancels silent reconnect with no new OS or application prompt',async t=>{
+  const access=await permissionFixture(t);
+  const {api,data,events,first}=fixture({authorize:access.authorize});
+  assert.ok((await api.install(id,{key:(await first()).key,packageId:'ratbagd',automatic:true})).ok);
+  assert.deepEqual(access.data.dialogs,[['peripherals','vendor-updates']]);
+  access.consent.grants=access.consent.grants.filter(g=>g.scope!=='vendor-updates');
+  data.installed=[];data.usb=[{...mouse,instance:'1:9'}];
+  assert.deepEqual((await api.list(id)).automatic,[]);
+  assert.deepEqual(events,['confirm:install','install:ratbagd']);
+  assert.equal(access.data.dialogs.length,1);
+  assert.equal(access.data.posts.length,2);
+});
+
+test('background checks abort a pending OS installation on loss of this PC grant',async t=>{
+  const access=await permissionFixture(t);
+  let entered;
+  const waiting=new Promise(resolve=>{entered=resolve});
+  const {api,first}=fixture({authorize:access.authorize,
+    packages:{inspect:()=>({installed:[],running:[],canInstall:['ratbagd']}),
+      install:(_,opts)=>new Promise(resolve=>{opts.signal.onabort=()=>resolve(false);entered()})}});
+  const pending=api.install(id,{key:(await first()).key,packageId:'ratbagd',automatic:true});
+  await waiting;
+  await rm(access.file('peripherals'));
+  await api.recheck(id);
+  assert.equal((await pending).reason,'changed');
+  assert.equal(api.active,false);
+  assert.equal(access.data.dialogs.length,1);
 });

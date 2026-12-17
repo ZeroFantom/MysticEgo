@@ -1,3 +1,4 @@
+import {createDevicePermissions} from './device-permissions.mjs';
 import {createDeviceCatalog} from './device-catalog.mjs';
 import {createDevicePackages} from './device-packages.mjs';
 import {probeUsb} from './device-probe.mjs';
@@ -71,11 +72,18 @@ const devices=isAgent?null:createDeviceCatalog({
   probe:probeUsb,packages:createDevicePackages(),ratbag:createRatbag(),
   active:g=>!closing&&!screenLocked&&actor?.central?.startsWith('https://')&&g===accountGeneration&&
     window&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized(),
-  authorize:async g=>{
-    const auth=await authorized();
-    return g===accountGeneration&&(await accountSecurityRequest(auth,'sessions/current')).ok&&
-      (await grantStatus(auth,'desktop-control')).enabled&&g===accountGeneration;
-  },
+  authorize:createDevicePermissions({
+    authorized,request:accountSecurityRequest,identity:peripheralIdentity,
+    confirm:async scopes=>{
+      const permissions=[];
+      if(scopes.includes('peripherals'))permissions.push('Управлять периферией, запускать службу ratbagd и изменять подсветку.');
+      if(scopes.includes('vendor-updates'))permissions.push('Устанавливать приложения для совместимых устройств через системный менеджер пакетов.');
+      return (await dialog.showMessageBox(window,{type:'question',title:'Audit · Доступ на этом компьютере',
+        message:'Разрешить Audit эти действия в вашей учётной записи?',
+        detail:permissions.join('\n')+'\n\nРазрешение сохранится на этом ПК. Отозвать его можно в разделе «Безопасность аккаунта». Действие с выбранным устройством вы подтвердите отдельно.',
+        buttons:['Отмена','Разрешить на этом ПК'],defaultId:0,cancelId:0,noLink:true})).response===1;
+    }
+  }),
   confirm:async({kind,view,args})=>{
     const label=view.label+(view.revision?' · '+view.revision:'');
     const action=kind==='install'?'Установить '+view.provider:
@@ -366,6 +374,18 @@ async function localGrantIdentity(auth,scope){
   const key=createHash('sha256').update(JSON.stringify([auth.central,auth.id,deviceId,scope])).digest('hex');
   return {deviceId,scope,file:path.join(dataRoot,'device-grants',key+'.json')};
 }
+// Avoid launching the fingerprint helper for every scope on every USB scan.
+// Auth refresh/relogin replaces the account object. The grant file, server
+// record and policy are always read again, never cached with this path.
+const peripheralIdentities=new WeakMap();
+function peripheralIdentity(auth,scope){
+  if(!peripheralIdentities.has(auth))peripheralIdentities.set(auth,new Map());
+  const paths=peripheralIdentities.get(auth);
+  if(!paths.has(scope)){
+    paths.set(scope,localGrantIdentity(auth,scope).catch(error=>{paths.delete(scope);throw error}));
+  }
+  return paths.get(scope);
+}
 async function accountSecurityRequest(auth,route,body){
   return fetch(auth.central+'/api/auth/'+route,{
     method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+auth.token,...(body===undefined?{}:{'Content-Type':'application/json'})},
@@ -498,7 +518,10 @@ async function checkAccountSecurity(){
     if(generation!==accountGeneration)return;
     if(!response.ok)stopHearing();
     if(response.status===401||response.status===403){await clearRevokedAccount(generation);return;}
-    if(devices?.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&generation===accountGeneration)devices.clear();
+    if(devices?.active&&generation===accountGeneration){
+      if(!response.ok)devices.clear();
+      else await devices.recheck(generation);
+    }
     if(duplicateSearch.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&
         generation===accountGeneration)duplicateSearch.cancel();
     if(companionGrant&&companion&&(!response.ok||!(await grantStatus(auth,companionGrant)).allowed)){companion.child.kill();companionGrant=null;}
