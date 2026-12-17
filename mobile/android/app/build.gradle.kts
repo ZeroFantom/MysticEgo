@@ -17,11 +17,9 @@ val passkeyCert = providers.gradleProperty("mysticegoPasskeyCertificateSha256").
 require(passkeyCert == null || Regex("^[A-F0-9]{64}$").matches(passkeyCert)) {
     "Passkey certificate must be an uppercase SHA-256 fingerprint without separators"
 }
-val miniVrm = providers.gradleProperty("mysticegoMiniVrm").orNull == "true"
 val canonicalHost = "orchestra.isdarkline.ru"
 val labHost = providers.gradleProperty("mysticegoDebugHost").orNull
 val dnsLabel = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
-require(!miniVrm || labHost == null) { "Offline Mini VRM and hosted lab are distinct previews" }
 if (labHost != null) {
     val labels = labHost.split('.')
     require(labHost.length <= 253 && labels.size >= 2 && labels.all { dnsLabel.matches(it) }
@@ -46,18 +44,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    if (miniVrm) {
-        sourceSets.getByName("debug") {
-            manifest.srcFile("src/mini/AndroidManifest.xml")
-            java.srcDir("src/mini/java")
-            assets.srcDir("build/generated/miniAssets")
-        }
-        sourceSets.maybeCreate("testDebug").java.srcDir("src/miniTest/java")
-    }
     buildTypes {
         debug {
-            applicationIdSuffix = if (miniVrm) ".debug.minivrm" else ".debug"
-            versionNameSuffix = if (miniVrm) "-mini-debug" else "-debug"
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
             if (labHost != null) {
                 val digest = MessageDigest.getInstance("SHA-256").digest(labHost.toByteArray(Charsets.US_ASCII))
                 val hostId = digest.take(16).joinToString("") { "%02x".format(it) }

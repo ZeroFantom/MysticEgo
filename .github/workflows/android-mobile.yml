@@ -86,6 +86,32 @@ jobs:
         run: |
           set -euo pipefail
           python3 prepare_pinned_pr_cache.py --from-github "$GITHUB_REPOSITORY" "$RUNNER_TEMP"
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/android-mini-vrm' && github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          node-version: '24'
+      - name: Build a separate offline Mini VRM debug app and check its actual capabilities
+        id: mini
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/android-mini-vrm' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+          npm --prefix frontend/visual install --ignore-scripts --no-audit --no-package-lock
+          npm --prefix frontend/visual exec -- playwright install --with-deps chromium
+          bash mobile/android/mini-preview.sh "$RUNNER_TEMP/mini"
+          cat "$RUNNER_TEMP/mini/"{SOURCE_SHA,SHA256SUMS} >> "$GITHUB_STEP_SUMMARY"
+      - name: Offline Mini APK with digest and manifest
+        if: steps.mini.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MysticEgo-Mini-Android-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/mini/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
       - name: Build preview and test routes
         env:
           LAB_HOST: ${{ inputs.lab_host }}
@@ -139,32 +165,6 @@ jobs:
           python3 gradle_retry.py :app:testDebugUnitTest :app:testReleaseUnitTest
           grep -F '"android-lab.example.test"' app/build/generated/source/buildConfig/debug/ru/isdarkline/mysticego/BuildConfig.java
           grep -F '"orchestra.isdarkline.ru"' app/build/generated/source/buildConfig/release/ru/isdarkline/mysticego/BuildConfig.java
-      - uses: actions/setup-node@v4
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/android-mini-vrm' && github.event.pull_request.head.repo.full_name == github.repository
-        with:
-          node-version: '24'
-      - name: Build a separate offline Mini VRM debug app and check its actual capabilities
-        id: mini
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/android-mini-vrm' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
-          npm --prefix frontend/visual install --ignore-scripts --no-audit --no-package-lock
-          npm --prefix frontend/visual exec -- playwright install --with-deps chromium
-          bash mobile/android/mini-preview.sh "$RUNNER_TEMP/mini"
-          cat "$RUNNER_TEMP/mini/"{SOURCE_SHA,SHA256SUMS} >> "$GITHUB_STEP_SUMMARY"
-      - name: Offline Mini APK with digest and manifest
-        if: steps.mini.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: MysticEgo-Mini-Android-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/mini/
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 7
       - name: Record Android dependency paths for review
         id: dependency-paths
         if: hashFiles('mobile/android/gradle/verification-metadata.xml') != ''
