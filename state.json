@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797506929
+      "last_seen": 1797506936
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1778,6 +1778,15 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-g502-0b3ced5",
       "time": 1797506929
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/347",
+      "status": "BLOCKED",
+      "summary": "Проверять обновлённый SHA в задаче audit-g502-0b3ced5. Старое основание не использовать для приёмки новой версии.",
+      "task": "audit-device-catalog-341",
+      "time": 1797506936
     }
   ],
   "schema": 1,
@@ -1965,9 +1974,9 @@
       "resources": [
         "audit/devices"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0dcc653414e0ac05773fce2ab3aca0d22cd55278",
-      "status": "LOCAL_TEST_REQUIRED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
