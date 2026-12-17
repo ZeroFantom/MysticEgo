@@ -56,6 +56,7 @@ windows=MysticEgo-AuditDesktop-win-x64.exe
   test "$(cat "$app/SOURCE_SHA")" = "$SOURCE_SHA"
   (cd "$app" && sha256sum --strict -c .launch.sha256)
   cmp "$app/desktop/station/main.mjs" desktop/station/main.mjs
+  cmp "$app/desktop/station/message-notices.mjs" desktop/station/message-notices.mjs
   cmp "$app/desktop/dist/index.html" desktop/dist/index.html
   grep -Fxq "Exec=/usr/bin/env -C \"$app\" ./launch.sh" "$XDG_DATA_HOME/applications/org.mysticego.AuditDesktop.desktop"
 )

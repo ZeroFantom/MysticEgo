@@ -4,6 +4,7 @@ on:
     paths:
       - 'desktop/**'
       - 'tests/DesktopGeometry/window-frame.cjs'
+      - 'tests/DesktopGeometry/audit-notification.*'
       - 'services/Api.Local/Controllers/ClubDeploymentController.cs'
       - 'tools/MysticEgo.CloudDesk/desktop/**'
       - 'ops/desktop-releases/**'
@@ -65,7 +66,7 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 3
         run: |
-          sudo apt-get install -y --no-install-recommends openbox xvfb xauth
+          sudo apt-get install -y --no-install-recommends openbox xvfb xauth python3-gi
           # Permit the Electron test binary to create its own user namespace on Noble.
           # Keep the renderer sandbox and the runner's system-wide policy enabled.
           if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
@@ -84,3 +85,7 @@ jobs:
             sleep 1
             desktop/node_modules/electron/dist/electron --disable-setuid-sandbox --force-device-scale-factor=1.25 tests/DesktopGeometry/window-frame.cjs
           '
+      - name: Confirm one native Audit notice from the correct Electron process
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        run: xvfb-run -a /usr/bin/python3 tests/DesktopGeometry/audit-notification.py
