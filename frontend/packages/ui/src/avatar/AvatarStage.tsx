@@ -61,7 +61,9 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    if(hips)seat=seatOffset(hips.y);
    if(hip&&knee&&ankle){
     const thigh=hip.distanceTo(knee),shin=knee.distanceTo(ankle);
-    if(thigh>.04&&shin>.04&&thigh+shin<1.6)leg={thigh,shin};
+    const rightHip=point('rightUpperLeg');
+    const hipWidth=rightHip?hip.distanceTo(rightHip):undefined;
+    if(thigh>.04&&shin>.04&&thigh+shin<1.6)leg={thigh,shin,hipWidth};
    }
   }
   const resize=()=>{if(!host.isConnected)return;const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false)};
