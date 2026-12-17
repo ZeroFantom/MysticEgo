@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797509363
+      "last_seen": 1797509370
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1878,6 +1878,24 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797509363
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-station-design",
+      "budget": 14400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7805367961 . AuditDesktop. Отдельная индикация Orchestra и локального узла, единое окно, управление VRM и устройствами, чаты на ПК и в облаке, раскладки и 125%.",
+      "kind": "change",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-station",
+      "require_local": true,
+      "resources": [
+        "audit/station"
+      ],
+      "sha": "865ee79b5633a46664f3b9b6928af49f9cae9d00",
+      "target": "MYSTICEGO-CLOUD",
+      "task": "audit-station-design",
+      "time": 1797509370
     }
   ],
   "schema": 1,
@@ -2170,6 +2188,32 @@
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
       "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-station-design": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-station-design",
+      "budget": 14400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7805367961 . AuditDesktop. Отдельная индикация Orchestra и локального узла, единое окно, управление VRM и устройствами, чаты на ПК и в облаке, раскладки и 125%.",
+      "depends": [],
+      "kind": "change",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-station",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/station"
+      ],
+      "resume_state": null,
+      "sha": "865ee79b5633a46664f3b9b6928af49f9cae9d00",
+      "status": "READY",
+      "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
     "audit-vrm-645cf0d": {
