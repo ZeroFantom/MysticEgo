@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797503271
+      "last_seen": 1797503336
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1419,6 +1419,14 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "orchestra-lab-timeweb-9d4b415",
       "time": 1797503271
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "При реальном первом старте без тестовой конфигурации обнаружен 503 managed/home/connect. Отложить аренду до сборки с настройкой служебной идентичности.",
+      "task": "orchestra-lab-timeweb-9d4b415",
+      "time": 1797503336
     }
   ],
   "schema": 1,
@@ -1908,9 +1916,9 @@
         "local/kubuntu",
         "lab/timeweb"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
