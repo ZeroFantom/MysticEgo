@@ -46,7 +46,7 @@ const bundledPage = pathToFileURL(path.join(home,'dist','index.html')).href;
 let tray, cancelRoaming, savedBounds, ownerTimer, ownerExpires = 0, askingToRoam = false;
 let pointer, pointerTimer, previousFigureHint;
 const canWatchPlayer=personalSession(process.platform,process.env);
-let reacting=false,auditReady=false,pendingGesture;
+let reacting=false,auditReady=false,allowApproach=false,pendingGesture;
 let privateLaunch=true,loginRevision=0,bridgeTimer;
 let approach,dragging=false,covered=false,roamingTip,roamingMotion='off';
 const acceptsStation=()=>privateLaunch||ownerExpires>Date.now();
@@ -70,6 +70,7 @@ function resetStage(){
  finishApproach();
  reacting=false;
  auditReady=false;
+ allowApproach=false;
  pendingGesture=undefined;
 }
 function auditFrame(event) {
@@ -107,7 +108,7 @@ function finishApproach(restore=true){
 // Only the owning station can supply a screen-space target. The companion
 // moves its own window, never synthesizes a click, and never forwards the target.
 function approachButton(motion,target){
- if(!canApproach()||pointer?.paused())return;
+ if(!allowApproach||!canApproach()||pointer?.paused())return;
  const origin=window.getBounds(),display=screen.getDisplayMatching(origin);
  const end=placeFingertip(origin,display.workArea,target);
  if(!end)return;
@@ -178,10 +179,11 @@ if(canWatchPlayer&&process.env.MYSTICEGO_AUDIT_BRIDGE==='1'&&process.connected){
   }else return;
   if(auditReady&&window?.webContents.getURL()===bundledPage)window.webContents.send('avatar:audit',event);
  }
- function stage(event,value) {
+ function stage(event,value,movable) {
   if(!auditFrame(event))return;
   auditReady=value===true&&acceptsStation();
-  if(!auditReady)finishApproach();
+  allowApproach=auditReady&&movable===true;
+  if(!allowApproach)finishApproach();
   if(auditReady&&pendingGesture&&performance.now()<pendingGesture.expires)receive(pendingGesture.event);
   pendingGesture=undefined;
  }
@@ -338,7 +340,8 @@ ipcMain.handle('avatar:roaming', async (event, enabled) => {
     roamingTip=undefined;roamingMotion=motion;
     window.webContents.send('avatar:roaming-motion',motion,direction===-1?-1:1);
    },
-   onStatus:status => { covered=status.startsWith('Фигура за активным окном'); if (status !== lastStatus) { lastStatus = status; tray?.setToolTip('MysticEgo · ' + status); } }});
+   onCoverage:value=>{covered=value},
+   onStatus:status => { if (status !== lastStatus) { lastStatus = status; tray?.setToolTip('MysticEgo · ' + status); } }});
   ownerTimer = setTimeout(stopRoaming, Math.min(ownerExpires - Date.now(), 2147483647));
   return true;
  } catch (error) {

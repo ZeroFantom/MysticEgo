@@ -182,7 +182,7 @@ export function readGeometry(script, signal, figureId) {
 
 // Only the main process receives the snapshot. The renderer receives animation names.
 export function roamingSession({window, screen, snapshot, onMotion, onStatus, move,
-  paused = () => false, fingertip = () => null, now = Date.now}) {
+  paused = () => false, fingertip = () => null, onCoverage, now = Date.now}) {
   const controller = new AbortController();
   let covered = false, busy = false, nextRead = 0, index = 0, perchUntil = 0;
   let blocked = false, resumeAfter = 0;
@@ -235,6 +235,7 @@ export function roamingSession({window, screen, snapshot, onMotion, onStatus, mo
         // mask catches up as a fullscreen foreground window is dismissed.
         if (covered && data?.reason !== 'covered') resumeAfter = now() + 700;
         covered = data?.reason === 'covered';
+        onCoverage?.(covered);
         if (covered) {
           replan();
           nextRead = now() + 1200;

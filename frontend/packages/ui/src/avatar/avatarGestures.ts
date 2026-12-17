@@ -8,7 +8,7 @@ export const crawlPeriod=1.36;
 export type Facing=-1|1;
 export type Proportions={
  hipHeight:number;pelvisOffset:number;spineOffset:number;torso:number;
- upperArm:number;forearm:number;shoulderHeight:number;reach:number;
+ upperArm:number;forearm:number;shoulderHeight:number;shoulderWidth?:number;reach:number;
 };
 const defaults:Proportions={hipHeight:.82,pelvisOffset:.04,spineOffset:.08,torso:.32,upperArm:.24,forearm:.23,shoulderHeight:1.26,reach:.59};
 const halfPi=Math.PI/2;
@@ -112,11 +112,15 @@ export function gesturePose(pose:BodyPose,kind:Gesture,t:number,power:number,leg
   root.yaw=-.27;
   j.spine=[.085,-.075,.035];
   j.head=[.12+.05*wave,.22,-.12];
-  j.rightUpperArm=[-.45,0,1.61];
-  j.rightLowerArm=[0,2.38,-.24];
-  detail.rightHand=[0,.24,-.08];
-  j.leftUpperArm=[-.24,0,-1.47];
-  j.leftLowerArm=[0,-.93,-1.38];
+  j.rightUpperArm=[-.49,0,1.63];
+  j.rightLowerArm=[0,2.59,.48];
+  detail.rightHand=[0,.08,-.05];
+  for(const finger of fingers){
+   detail['right'+finger+'Proximal' as VRMHumanBoneName]=[0,0,.81];
+   detail['right'+finger+'Intermediate' as VRMHumanBoneName]=[0,0,1.04];
+  }
+  j.leftUpperArm=[-.68,0,-1.54];
+  j.leftLowerArm=[0,-1.74,-1.37];
  }else if(kind==='celebrate'){
   const spring=(.5-.5*Math.cos(t*7.3))*amount;
   root.y=.085*spring;
@@ -141,8 +145,14 @@ export function gesturePose(pose:BodyPose,kind:Gesture,t:number,power:number,leg
   const sway=.20*Math.sin(t*1.85)*amount;
   j.spine=[-.075,0,sway];
   j.head=[-.12,0,-.32*sway];
-  j.leftUpperArm=[0,0,1.34];j.rightUpperArm=[0,0,-1.34];
-  j.leftLowerArm=[0,-.08,.93];j.rightLowerArm=[0,.08,-.93];
-  detail.leftHand=[0,-.26,.68];detail.rightHand=[0,.26,-.68];
+  // Aim the palms just outside the midline, accounting for long forearms and fingers.
+  const elevation=1.34;
+  const elbowX=(rig.shoulderWidth??.28)/2+rig.upperArm*Math.cos(elevation);
+  const reach=Math.max(rig.forearm,rig.reach-rig.upperArm);
+  const clearance=Math.max(.052,rig.forearm*.24);
+  const bend=clip(acos((clearance-elbowX)/reach)-elevation,0,.94);
+  j.leftUpperArm=[0,0,elevation];j.rightUpperArm=[0,0,-elevation];
+  j.leftLowerArm=[0,-.08,bend];j.rightLowerArm=[0,.08,-bend];
+  detail.leftHand=[0,-.16,-.05];detail.rightHand=[0,.16,.05];
  }
 }

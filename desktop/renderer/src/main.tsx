@@ -32,7 +32,7 @@ type Reply={ok:boolean;status:number;data:Uint8Array};
 declare global {
  interface Window{mysticDesktop?:{
   context:()=>Promise<{api:string;scope:Service;canRoam:boolean;canWatchPlayer:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
-  onAuditAvatar:(handler:(frame:StationFrame)=>void)=>()=>void;
+  onAuditAvatar:(handler:(frame:StationFrame)=>void,movable:boolean)=>()=>void;
   fingertip:(motion:'point'|'press',x:number,y:number)=>void;
   reacting:(active:boolean)=>void;
   monitor:(action:MonitorAction)=>Promise<boolean>;onMonitorMoved:(handler:()=>void)=>()=>void;
@@ -90,11 +90,12 @@ function Overlay(){
  const stageReadyForAudit=personal&&!!stageUrl&&readyUrl===stageUrl&&profileToken===token&&!handoff;
  const onTap=stageReadyForAudit&&look.uiMotion!=='off'?voice.tap:undefined;
  useRoamingDrag(roaming,service,onTap);
+ const movable=look.uiMotion==='normal'&&persona.moveDesktop!==false;
  useEffect(()=>{
   if(!stageReadyForAudit)return;
-  const close=service?.onAuditAvatar?.(station.receive);
+  const close=service?.onAuditAvatar?.(station.receive,movable);
   return ()=>{close?.();station.reset()};
- },[stageReadyForAudit,station,owner]);
+ },[stageReadyForAudit,station,owner,movable]);
  const mouth=stationMouth??voice;
  const thinking=personal&&busy&&look.uiMotion!=='off';
  const reacting=personal&&motion!=='bump'&&(!!voice.motion||mouth.speaking||thinking);

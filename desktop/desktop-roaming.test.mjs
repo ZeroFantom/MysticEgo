@@ -53,7 +53,7 @@ test('personal Audit signs into its verified station origin while station and ha
     assert.throws(()=>companionLoginOrigin({...env,MYSTICEGO_PERSONAL_AUTH:bad},true));
 });
 
-function patrol({start = -1060, bottom = 40, data, pause = () => false, capturePage, fingertip} = {}) {
+function patrol({start = -1060, bottom = 40, data, pause = () => false, capturePage, fingertip, onCoverage} = {}) {
   const box = {x:start, y:340, width:120, height:180};
   const work = {x:-1100, y:20, width:1000, height:600};
   const display = {id:2, scaleFactor:1.25, workArea:work, bounds:{x:-1100,y:0,width:1000,height:620+bottom}};
@@ -66,7 +66,7 @@ function patrol({start = -1060, bottom = 40, data, pause = () => false, captureP
   const session = roamingSession({
     window:{getBounds:()=>({...box}),isDestroyed:()=>false,webContents:{capturePage}},fingertip,
     screen:{getDisplayMatching:()=>display,screenToDipPoint:({x,y})=>({x:x/1.25,y:y/1.25})},
-    now:()=>time,paused:pause,
+    now:()=>time,paused:pause,onCoverage,
     snapshot:()=>geometry,
     move:(x,y)=>{box.x=x;box.y=y;positions.push({x,y});},
     onMotion:(motion,direction)=>events.push({motion,direction,time,x:box.x,y:box.y}),onStatus:()=>{}
@@ -112,8 +112,8 @@ test('a side panel, hidden panel or display boundary is not reported as a lower 
 });
 
 test('a grab interrupts recoil and a covered figure remains stationary until visible',async()=>{
-  let paused=false;
-  const {advance,events,box,session,positions,change}=patrol({pause:()=>paused});
+  let paused=false,covered;
+  const {advance,events,box,session,positions,change}=patrol({pause:()=>paused,onCoverage:value=>{covered=value}});
   await advance(()=>events.at(-1)?.motion==='bump');
   paused=true;
   const count=positions.length;
@@ -123,8 +123,10 @@ test('a grab interrupts recoil and a covered figure remains stationary until vis
   change({status:'partial',reason:'covered'});
   await advance(()=>events.at(-1)?.motion==='perch');
   assert.equal(positions.length,count);
+  assert.equal(covered,true);
   change({status:'partial',windows:[]});
   await advance(()=>positions.length>count);
+  assert.equal(covered,false);
   assert.equal(events.at(-1).motion,'walk');
   assert.ok(box.x>-880&&box.y>100);
   session.stop();

@@ -52,7 +52,6 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
   let axis=1,leg=defaultLeg,seat=-.2,elapsed=0,beatLevel=0;
   let lastReduced=reducedMotion.matches;
   let rig:Proportions|undefined,contacted=false,startedAt=0;
-  let lastFacing:Facing|undefined;
   const tip=new THREE.Vector3(),base=new THREE.Vector3(),target=new THREE.Vector3();
   function fingertip(model:VRM,side:Facing){
    const bone=(part:'IndexDistal'|'IndexIntermediate'|'Hand'|'LowerArm')=>
@@ -83,9 +82,12 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    if(hips&&hip&&spine&&shoulder&&elbow&&wrist){
     const upperArm=shoulder.distanceTo(elbow),forearm=elbow.distanceTo(wrist);
     const torso=shoulder.y-spine.y;
+    const opposite=point('rightUpperArm');
+    const shoulderWidth=opposite?shoulder.distanceTo(opposite):undefined;
+    const handLength=fingertip(model,1)?Math.min(forearm,tip.distanceTo(wrist)):forearm*.52;
     if(upperArm>.04&&forearm>.04&&torso>.04)rig={
      hipHeight:hip.y,pelvisOffset:hips.y-hip.y,spineOffset:spine.y-hips.y,torso,
-     upperArm,forearm,shoulderHeight:shoulder.y,reach:upperArm+forearm+forearm*.52
+     upperArm,forearm,shoulderWidth,shoulderHeight:shoulder.y,reach:upperArm+forearm+handLength
     };
    }
    if(hip&&knee&&ankle){
@@ -155,7 +157,7 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
   let style:DanceStyle='balanced';
   let readyReported=false;
   const tick=(now=performance.now())=>{if(dead)return;const s=state.current;
-   const dt=Math.min((now-previous)/1000,.05);previous=now;
+   const gap=(now-previous)/1000,dt=Math.max(0,Math.min(gap,.05));previous=now;
    if(!subject){frame=requestAnimationFrame(tick);return;}
    // A new play ID can transfer the same motion onto an already mounted VRM.
    // Ordinary motion changes (speech, a collision) only pause the ongoing dance.
@@ -163,8 +165,8 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    const aiming=s.motion==='point'||s.motion==='press';
    const aligned=aiming||s.motion==='crawl';
    const procedural=Object.hasOwn(gestureDurations,s.motion);
-   if(incoming||s.motion!==lastMotion||s.facing!==lastFacing){
-    startedAt=now;contacted=false;lastFacing=s.facing;
+   if(incoming||s.motion!==lastMotion){
+    startedAt=now;contacted=false;
    }
    if(incoming){
     t=Number.isFinite(s.initialPhase)?THREE.MathUtils.clamp(s.initialPhase,0,3600):0;
@@ -232,6 +234,9 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
     }
     face?.(s.mood,s.viseme,s.speech,Math.sin(t*1.7)>.985,reduced,dt);
     vrm.update(dt);
+    // A long gap is a pose discontinuity. Never feed an old hair/cloth velocity
+    // into the new pose after tab suspension or a stalled renderer.
+    if(gap>.13)vrm.springBoneManager?.reset();
    }
    // Align the actual hand projection for the current skeleton, camera and viewport.
    // The renderer only reports a contact. It cannot issue clicks or authorize an action.

@@ -1,10 +1,14 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
- onAuditAvatar:handler=>{
+ onAuditAvatar:(handler,movable)=>{
   const listen=(_event,frame)=>handler(frame);
   ipcRenderer.on('avatar:audit',listen);
-  ipcRenderer.send('avatar:audit-ready',true);
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const ready=()=>ipcRenderer.send('avatar:audit-ready',true,movable===true&&!reduced.matches);
+  reduced.addEventListener('change',ready);
+  ready();
   return ()=>{
+   reduced.removeEventListener('change',ready);
    ipcRenderer.removeListener('avatar:audit',listen);
    ipcRenderer.send('avatar:audit-ready',false);
   };

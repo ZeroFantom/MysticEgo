@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {stationPlayback} from './renderer/src/stationPlayback.ts';
-
 import {placeFingertip} from './desktop-roaming.mjs';
 
 const gesture={type:'audit-avatar',motion:'wave',mood:'happy'};
@@ -36,14 +35,15 @@ test('station gestures are visual only and speech ends without cancelling the po
  assert.equal(stops.length,1);
 });
 
-test('one lip watchdog per active station reaction, replacement and cancellation clear it',t=>{
+test('a gesture during speech preserves the mouth frame until a stop or watchdog timeout',t=>{
  const {receive,cues,mouth,timers}=fixture(t);
  receive(gesture);receive(lip);receive(lip);
  assert.equal(timers.size,1);
  timers.values().next().value();
  assert.equal(mouth.at(-1),null);
  receive(lip);receive({...gesture,motion:'nod'});
- assert.equal(timers.size,0);
+ assert.equal(timers.size,1);
+ assert.equal(mouth.at(-1).viseme,'ee');
  assert.deepEqual(cues.at(-1),{motion:'nod',mood:'happy'});
  receive(lip);receive(end);
  assert.equal(timers.size,0);

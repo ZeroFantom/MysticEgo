@@ -178,3 +178,16 @@ test('gesture poses stay finite, distinguishable and static when animation is di
  }
  assert.equal(arms.size,gestures.length);
 });
+
+test('stretch keeps the fingers on their own side even with long arms and narrow shoulders',()=>{
+ for(const shoulderWidth of [.15,.26,.4])for(const forearm of [.17,.23,.34]){
+  const rig={upperArm:.24,forearm,reach:.24+forearm*1.6,shoulderWidth};
+  const {joints,detail}=sample('stretch',.75,{rig});
+  for(const side of ['left','right']){
+   const arm=joints[side+'UpperArm'][2],elbow=arm+joints[side+'LowerArm'][2];
+   const palm=elbow+detail[side+'Hand'][2];
+   const fingerX=shoulderWidth/2+rig.upperArm*Math.cos(arm)+forearm*Math.cos(elbow)+forearm*.6*Math.cos(palm);
+   assert.ok(fingerX>.05);
+  }
+ }
+});

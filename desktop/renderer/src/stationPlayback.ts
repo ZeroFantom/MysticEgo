@@ -28,8 +28,9 @@ export function stationPlayback(
   }
   function receive(frame:StationFrame){
     if(frame.type==='audit-avatar'){
-      silence();
-      stop();
+      // A new gesture may arrive mid-sentence. The station signals speech
+      // completion separately and keeps sending visemes until then.
+      if(!active)stop();
       active=true;
       face?.(frame.facing);
       react({motion:frame.motion,mood:frame.mood});
