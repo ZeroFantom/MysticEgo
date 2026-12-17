@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797507474
+      "last_seen": 1797507481
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1831,6 +1831,15 @@
       "summary": "Проверены отдельный APK, декларация только SYSTEM_ALERT_WINDOW, все SHA и три файла сцены в архиве. 18 проверок Android/JVM, 76 Node, 7 пакетов ME1 из Electron прошли проверку Java. Установщики для обеих ОС проверены в CI.",
       "task": "android-mini-vrm-342",
       "time": 1797507474
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804677924",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "Локальный прогон #342 по инструкции #326. MysticEgo-Mini-debug.apk. sha256 25c5014342c90c13d7e43760aebf38e8f3c6b4a6aa2b132f3b93a348b8338106. Нужна проверка после сворачивания, ×, блокировки и ручного переноса в обе стороны на отдельном пакете.",
+      "task": "android-mini-vrm-342",
+      "time": 1797507481
     }
   ],
   "schema": 1,
@@ -1858,7 +1867,7 @@
       ],
       "resume_state": null,
       "sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
-      "status": "REVIEW_REQUIRED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
