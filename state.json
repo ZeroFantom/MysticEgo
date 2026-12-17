@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797511426
+      "last_seen": 1797511437
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2004,6 +2004,24 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797511426
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-profile-station",
+      "budget": 10800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/356 . По замечанию владельца проверить этот SHA вместо отдельного прогона 315f799. Изолированный профиль, Kubuntu 100/125%, общая и локальная LM Studio, сводка ПК и скрытие профиля при потере связи, выбор VRM, масштаб, сброс, инструменты. Снимки в docs/design/desktop-audit-agent.md. Без новых VPS и личных данных в отчёте.",
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-station",
+      "resources": [
+        "audit/station"
+      ],
+      "sha": "bed73cced1d0ff38823d5f18c6e86de963dc4c7e",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-profile-bed73cc",
+      "time": 1797511437
     }
   ],
   "schema": 1,
@@ -2295,6 +2313,32 @@
       "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-profile-bed73cc": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-profile-station",
+      "budget": 10800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/356 . По замечанию владельца проверить этот SHA вместо отдельного прогона 315f799. Изолированный профиль, Kubuntu 100/125%, общая и локальная LM Studio, сводка ПК и скрытие профиля при потере связи, выбор VRM, масштаб, сброс, инструменты. Снимки в docs/design/desktop-audit-agent.md. Без новых VPS и личных данных в отчёте.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-station",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/station"
+      ],
+      "resume_state": null,
+      "sha": "bed73cced1d0ff38823d5f18c6e86de963dc4c7e",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
