@@ -9,7 +9,7 @@ import {createServer} from 'node:https';
 import {request} from 'node:http';
 import {chromium,devices} from 'playwright';
 
-const {account,messages}=JSON.parse(readFileSync(0,'utf8'));
+const {account,messages,notices}=JSON.parse(readFileSync(0,'utf8'));
 const scratch=mkdtempSync(join(tmpdir(),'audit-mobile-'));
 const origin='https://preview.invalid';
 const refresh='/api/auth/browser/refresh';
@@ -51,6 +51,13 @@ try {
     if(message.type()==='error' && /AbortSignal|TypeError|ReferenceError|Unhandled/.test(message.text())){
       scriptErrors.push('JavaScript console error');
     }
+  });
+  await page.addInitScript(()=>{
+    window.noticeKeys=[];
+    window.MysticEgoAuditNotices={postMessage:key=>{if(key!=='reset')window.noticeKeys.push(key)}};
+    // Accelerate polling only for this isolated portal.
+    const schedule=window.setTimeout.bind(window);
+    window.setTimeout=(fn,ms,...args)=>schedule(fn,ms===10000?1200:ms,...args);
   });
   let interrupted=0, disconnect=false;
   await context.route('**/*',route=>{
@@ -104,6 +111,27 @@ try {
   }));
   assert.deepEqual(scriptErrors,[]);
   console.log('Audit mobile browser: HTTPS login, interrupted refresh, automatic recovery and history passed.');
+
+  // The actual package issues both sessions and stores two accepted contacts.
+  // The only simulated surface here is Android's native message listener.
+  const feed='/api/v1/collective/notifications';
+  const baseline=await result(feed);
+  assert.equal(baseline.status(),200);
+  assert.ok((await baseline.json()).some(row=>row.kind==='message'&&row.senderId&&row.messageId));
+  await page.evaluate(()=>Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'}));
+  const sent=await fetch('http://127.0.0.1:5500/api/v1/collective/messages/'+encodeURIComponent(notices.recipient),{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+notices.accessToken},
+    body:JSON.stringify({text:'second contact fixture'})
+  });
+  assert.equal(sent.status,200);
+  const {id,sender}=await sent.json();
+  await page.waitForFunction(()=>window.noticeKeys.length>0);
+  const repeated=await result(feed);
+  assert.ok((await repeated.json()).some(row=>row.senderId===sender&&row.messageId===id));
+  assert.ok(await page.evaluate(expected=>window.noticeKeys.length===1&&window.noticeKeys[0]===expected,'message:'+id));
+  await page.evaluate(()=>{delete document.visibilityState});
+  console.log('Packaged Audit: second contact reached the hidden Android bridge once without message content.');
 
   // A fresh top-level document in the same tab keeps the real sessionStorage marker.
   // Remove both APIs before the packaged entry point runs, as on older Android WebViews.

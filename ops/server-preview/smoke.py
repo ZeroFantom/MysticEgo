@@ -1,4 +1,4 @@
-"""Exercise the assembled Linux package over loopback, with two disposable Audit accounts."""
+"""Exercise the assembled Linux package over loopback, with disposable Audit accounts."""
 import bootstrap as lab
 import uuid
 import contextlib
@@ -125,6 +125,26 @@ def exercise_personal_profiles(owner, other):
     first, repeated, second = home(owner), home(owner), home(other)
     assert first == repeated and first != second
     return first, second
+
+
+def prepare_message_notices(owner, first, second, revoked):
+    # Prove the link on the packaged API before testing browser delivery.
+    api = "/api/v1/collective/"
+    feed = api + "notifications"
+    call("GET", feed, 401, token=revoked)
+    recipient = call("GET", api + "me", token=owner)["game"]["id"]
+    for contact in (first, second):
+        invite = call("POST", api + "contacts", token=contact, body={"id": recipient})
+        call("POST", api + "contacts/" + invite["id"] + "/accept", token=owner)
+    sent = call("POST", api + "messages/" + recipient, token=first, body={"text": "first contact fixture"})
+    rows = call("GET", feed, token=owner)
+    row, = [item for item in rows if item.get("messageId") == sent["id"]]
+    assert row["senderId"] == sent["sender"] and row["recipient"] == recipient and not row["read"]
+    assert all(item["id"] != row["id"] for item in call("GET", feed, token=second))
+    call("POST", feed + "/" + row["id"] + "/read", 404, token=second)
+    print("Packaged message feed, contact identity, revoked session and foreign read refusal passed.", flush=True)
+    # Only the test driver (never the portal) receives the second account's credential.
+    return dict(recipient=recipient, accessToken=second)
 
 
 def exercise_sites(root, admin, owner, other, revoked_session):
@@ -340,7 +360,7 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
         assert b"<html" in call("GET", "/audit-portal/assistant").lower()
         assert b"synthetic" in call("GET", "/preview-privacy.txt").lower()
         accounts, credentials = [], []
-        for _ in range(2):
+        for _ in range(3 if browser else 2):
             account = {"login": "test-" + secrets.token_hex(5), "password": secrets.token_urlsafe(32) + "Aa1!"}
             call("POST", "/api/auth/audit/register", 201, account | {
                 "nickname": "Preview fixture", "termsVersion": docs["terms"]["version"],
@@ -349,7 +369,7 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
             accounts.append(account)
             credentials.append(call("POST", "/api/auth/login", body=account))
 
-        desktop, other = credentials
+        desktop, other = credentials[:2]
         second = call("POST", "/api/auth/login", body=accounts[0])
         for session in (desktop, second, other):
             assert call("GET", history, token=session["accessToken"]) == []
@@ -397,14 +417,16 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
         exercise_sites(root, admin, refreshed["accessToken"], other["accessToken"], desktop["accessToken"])
         print("Packaged Auth, Orchestra, Audit Portal, account isolation, restart, refresh and revocation passed.", flush=True)
         if browser:
+            notices = prepare_message_notices(refreshed["accessToken"], other["accessToken"],
+                                              credentials[2]["accessToken"], desktop["accessToken"])
             subprocess.run(["node", pathlib.Path(__file__).resolve().parents[2] / "frontend/visual/audit-reconnect.mjs"],
-                           input=json.dumps(dict(account=accounts[0], messages=MESSAGES)), text=True, check=True, timeout=100)
+                           input=json.dumps(dict(account=accounts[0], messages=MESSAGES, notices=notices)), text=True, check=True, timeout=100)
             synchronized = call("GET", history, token=refreshed["accessToken"])
             assert synchronized[:2] == transcript
             assert [item["text"] for item in synchronized] == MESSAGES
             assert call("GET", history, token=other["accessToken"]) == []
             if desktop_ui:
-                desktop_window(root, accounts)
+                desktop_window(root, accounts[:2])
             desktop_chat(refreshed["accessToken"], clear=True)
             assert call("GET", history, token=refreshed["accessToken"]) == []
             print("Assistant history synchronized in both directions using a deterministic model fixture.")
