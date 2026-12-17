@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797501622
+      "last_seen": 1797501629
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1207,6 +1207,17 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797501622
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 122,
+      "new_sha": "2086423363d6a2b77fcb91ab98a2919dedea7e2d",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/345",
+      "status": "REVIEW_REQUIRED",
+      "summary": "Кандидат #345. Сохранение фазы wave → dance(7) → dance(13) на том же canvas, возврат после речи. Мониторы под Xvfb. Нужен отдельный повтор на Android с этим SHA.",
+      "task": "audit-avatar-transfer-342",
+      "time": 1797501629
     }
   ],
   "schema": 1,
@@ -1247,12 +1258,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/342 . Перейти на другой монитор, в браузер или на телефон и вернуться. Проверить идентичность модели, фазу, первый отрисованный кадр, истечение, ограничения доверенного сеанса и возврат при ошибке.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797504876,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "READY",
-        "token": 122
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1263,8 +1269,8 @@
         "audit/handoff"
       ],
       "resume_state": null,
-      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "IN_PROGRESS",
+      "sha": "2086423363d6a2b77fcb91ab98a2919dedea7e2d",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
