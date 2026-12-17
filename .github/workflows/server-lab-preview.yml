@@ -1,7 +1,7 @@
 name: Orchestra and Auth lab preview
 on:
   pull_request:
-    branches: [development/clients, integration/deviceops-personal]
+    branches: [development/clients, integration/deviceops-personal, integration/audit-companion-lab]
 permissions:
   contents: read
 
@@ -12,7 +12,9 @@ jobs:
       ((github.event.pull_request.base.ref == 'development/clients' &&
         github.event.pull_request.head.ref == 'integration/deviceops-personal') ||
        (github.event.pull_request.base.ref == 'integration/deviceops-personal' &&
-        github.event.pull_request.head.ref == 'integration/audit-companion-lab'))
+        github.event.pull_request.head.ref == 'integration/audit-companion-lab') ||
+       (github.event.pull_request.base.ref == 'integration/audit-companion-lab' &&
+        github.event.pull_request.head.ref == 'work/audit-station-design'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
