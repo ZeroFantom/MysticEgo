@@ -1,3 +1,4 @@
+import {claimStation} from './single-instance.mjs';
 import {createVrmSettings} from './vrm-settings.mjs';
 import {createAssistantLaunch} from './assistant-launch.mjs';
 import {buttonPosition,createSpeechAvatar} from './speech-avatar.mjs';
@@ -936,7 +937,7 @@ async function open(){
   handle('mcp-menu',()=>{menu?.popup({window})});
   void followClub();
 }
-if(!app.requestSingleInstanceLock())app.quit();
+if(!claimStation(app,product))app.quit();
 else{
   app.on('second-instance',showStation);
   app.on('before-quit',()=>{quitRequested=true});
