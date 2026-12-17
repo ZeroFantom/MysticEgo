@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {build} from 'vite';
 import {chromium} from 'playwright';
+import {auditNotices} from './audit-notices.mjs';
 
 const path=relative=>fileURLToPath(new URL('../'+relative,import.meta.url));
 const {output}=await build({
@@ -19,6 +20,7 @@ const files=new Map(output.map(asset=>['/'+asset.fileName,asset.code??asset.sour
 const origin='https://restore.invalid',key='mysticego.session.v1.audit.portal';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 try{
+ await auditNotices(browser,files,origin,key);
  const context=await browser.newContext({viewport:{width:1366,height:820}});
  const requests=[],errors=[];
  let login='owner',status=200,modelReady=false;

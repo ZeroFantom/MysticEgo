@@ -4,6 +4,7 @@ import {InfrastructureBilling} from '../pages/InfrastructureBilling';
 import {StudioRegistry} from '../pages/StudioRegistry';
 import {DeviceActions} from './DeviceActions';
 import {browserKind} from './browserPolicy';
+import {androidNoticeHost,messageNotices} from './auditMessageNotices';
 import './mobile-immersive.css';
 import {InterfaceControl} from './InterfaceControl';
 import './panel-surface.css';
@@ -185,8 +186,18 @@ function AccountMenu({logout}:{logout:()=>void}){
 
 type Notification={id:string;text:string;read:boolean;at:string};
 function NotificationsFloat(){
-  const {api}=useApp();
-  const data=useRemote(()=>api.request<Notification[]>('/collective/notifications'),[api],10000,true);
+  const {api,mode,portal,personal}=useApp();
+  const owner=personal?.game?.id;
+  const monitor=useMemo(()=>mode==='audit'&&portal&&browserKind()==='android'
+    ?messageNotices(owner,androidNoticeHost(api.baseUrl)):undefined,[api,mode,portal,owner]);
+  const data=useRemote(()=>api.request<Notification[]>('/collective/notifications',
+    {cache:'no-store',redirect:'error'}),[api],10000,true,!!monitor);
+  useEffect(()=>()=>monitor?.reset(),[monitor]);
+  useEffect(()=>{
+    // useRemote clears the snapshot on 401/403. A temporary outage preserves it.
+    if(data.value===null){if(data.error)monitor?.reset();return;}
+    monitor?.snapshot(data.value,document.visibilityState==='hidden');
+  },[monitor,data.value,data.error]);
   const [problem,setProblem]=useState('');
   const pending=useServerUpdate()?.pending;
   useNotice(problem?('Уведомления: '+problem):(!pending&&data.error?'Уведомления: '+data.error:''));
