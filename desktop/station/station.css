@@ -46,8 +46,8 @@ main.station-main { width:100%;max-width:1320px;min-width:0;padding:30px clamp(2
 .station-bar h1 { font-size:clamp(1.35rem,2.3vw,1.85rem);letter-spacing:-.04em;line-height:1.12;margin:0 }
 .station-bar h1:focus:not(:focus-visible) { outline:none }
 #state { display:flex;gap:8px;align-items:center;color:var(--muted);font-size:.78rem }
-#state::before,.node-enrollment .status::before { content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor }
-#state.online::before,.node-enrollment .status.online::before { color:var(--alt) }
+#state::before { content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor }
+#state.online::before { color:var(--alt) }
 .station-main .desktop-card,.station-node,.audit-hero {
   border:1px solid var(--station-rule);border-radius:16px;
   padding:clamp(18px,2.8vw,32px);margin-bottom:14px;color:var(--ink);min-width:0;
@@ -118,9 +118,21 @@ main.station-main { width:100%;max-width:1320px;min-width:0;padding:30px clamp(2
 .local-available .node-link { color:var(--station-accent) }
 .local-available .node-link i { border-top-style:solid }
 .node-enrollment { padding:clamp(19px,2.8vw,32px);border-top:1px solid var(--station-rule) }
-.node-enrollment .row { margin-bottom:12px }
-.node-enrollment h3 { margin:0 }
-.node-enrollment .status { display:flex;gap:7px;align-items:center;color:var(--muted) }
+.station-checks {
+  margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 12px;
+  padding-bottom:21px;border-bottom:1px solid var(--station-rule);overflow-wrap:anywhere;
+}
+.station-checks dt {color:var(--muted);font-size:.8rem;margin-bottom:6px}
+.station-checks dd {margin:0;display:flex;align-items:center;gap:7px;font-size:.92rem;font-weight:600}
+.station-checks dd::before {content:"";flex:none;width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted)}
+.station-checks dd[data-level="ok"]::before {background:var(--station-accent);border-color:transparent}
+.station-checks dd[data-level="attention"]::before {background:#e8a345;border-color:transparent}
+#agent-step {font-size:.93rem;line-height:1.5;margin:18px 0 15px;overflow-wrap:anywhere}
+@media(max-width:900px){.station-checks {grid-template-columns:repeat(2,minmax(0,1fr))}}
+#device-card .node-summary>div:first-child {min-width:0}
+#device-card .node-summary {min-height:0;padding:clamp(20px,3vw,34px)}
+#device-card .node-summary p {max-width:48ch;font-size:.87rem;color:var(--muted);margin:10px 0 0}
+#device-card .actions:has(>button:only-child[hidden]) {display:none}
 #join-form textarea { width:100%;resize:vertical;padding:10px;background:var(--input);color:var(--ink);border:1px solid var(--border);border-radius:8px;font:inherit }
 .node-enrollment form { margin-bottom:14px }
 .node-enrollment form>button { background:var(--station-accent);border-color:var(--station-accent) }
@@ -237,3 +249,37 @@ main.station-main { width:100%;max-width:1320px;min-width:0;padding:30px clamp(2
 #downloads-count { font-size:.88rem }
 #downloads-list { max-height:12rem;overflow:auto;padding-inline-start:1.2rem;line-height:1.7 }
 #downloads-list:empty,#downloads-status:empty { display:none }
+
+#hearing-panel { border-block:1px solid var(--station-rule);padding:11px 0;overflow-wrap:anywhere }
+#hearing-panel summary { cursor:pointer;font-weight:600 }
+#hearing-panel .actions { margin-top:10px }
+#hearing-panel p,#hearing-state { color:var(--muted);line-height:1.55 }
+#hearing-stop { display:flex;align-items:center;gap:6px;max-height:30px;min-height:28px;padding:4px 9px;
+  background:#96304c;color:#fff;border:1px solid #feafbc;font-size:12px;flex-shrink:0 }
+#hearing-stop::before { content:"";width:7px;height:7px;border-radius:50%;background:currentColor }
+@media(max-width:600px){
+  body[data-hearing] .window-brand strong,body[data-hearing] .window-brand .brand-name { display:none }
+}
+@media(max-width:370px){
+  body[data-hearing] .window-brand { display:none }
+}
+#voice-output { overflow-wrap:anywhere }
+#voice-output summary { font-weight:600;cursor:pointer }
+#voice-output .actions { margin-top:12px;align-items:end;flex-wrap:wrap }
+#voice-output label { min-width:0;max-width:100%;display:grid;gap:6px }
+#voice-output select { min-width:0;width:100% }
+#voice-info { margin:8px 0 }
+
+#cloud-voice { overflow-wrap:anywhere }
+#cloud-voice .row { flex-wrap:wrap;gap:12px }
+#cloud-voice h2 { margin:0 }
+#cloud-voice p { margin:12px 0 0;color:var(--muted);font-size:.87rem;line-height:1.55 }
+#cloud-voice dl {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:14px;
+  padding:15px 16px;margin:16px 0 0;background:var(--body);border-radius:12px;
+}
+#cloud-voice dt { font-size:.8rem;color:var(--muted) }
+#cloud-voice dd { margin:4px 0 0;font-weight:600;font-variant-numeric:tabular-nums }
+#cloud-voice #cloud-voice-note { color:var(--ink) }
+#cloud-voice .actions:has(button:not([hidden])) { margin-top:16px }
+#cloud-voice p:empty,#cloud-voice .actions:not(:has(button:not([hidden]))) { display:none }

@@ -1,8 +1,11 @@
 import {downloadNames} from './download-check.mjs';
+import {createHearing} from './local-hearing.mjs';
+import {createSpeechService} from './speech-service.mjs';
+import {createCloudVoice} from './cloud-voice.mjs';
 import {createPersonalChat} from './personal-chat.mjs';
 import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
-import {app,BrowserWindow,screen,dialog,ipcMain,Menu,shell,Tray} from 'electron';
+import {app,BrowserWindow,screen,dialog,ipcMain,Menu,nativeImage,Notification,powerMonitor,shell,Tray} from 'electron';
 import pairing from '../browser-pairing.cjs';
 import updater from '../desktop-updates.cjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -57,8 +60,24 @@ async function refreshTeam(force=false){
 }
 let tray,quitRequested=false,agentPaused=false;
 let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+const speechOutput=isAgent?null:createSpeechService({
+  env:process.env,account:()=>actor&&!closing?accountGeneration:null,session:()=>actor,
+  confirmCloud:async(origin,kind)=>{
+    const choice=await dialog.showMessageBox(window,{
+      type:'question',title:'AuditDesktop · Озвучивание',
+      message:'Озвучивать новые ответы через '+origin+'?',
+      detail:'Текст каждого нового ответа будет отправлен для озвучивания до отключения или выхода из диалога. '+
+        (kind==='orchestra'?'Один ответ расходует одну единицу пакета Orchestra.':'Провайдер может взимать плату.'),
+      buttons:['Отмена','Включить'],defaultId:0,cancelId:0
+    });
+    return choice.response===1;
+  }
+});
+// Keep provider credentials out of child processes.
+delete process.env.MYSTICEGO_AUDIT_TTS_CLOUD_KEY;
+delete process.env.MYSTICEGO_AUDIT_TTS_LOCAL_KEY;
 let personalProfile, personalFile, personalRunner, openingAudit;
-let beacon='',clubAvailable=false,playerGlobals=[],features={allow:true,processes:'notepad, mspaint, calc',apps:{}};
+let beacon='',clubAvailable=false,clubSource=null,playerGlobals=[],features={allow:true,processes:'notepad, mspaint, calc',apps:{}};
 
 function log(line){logs.push(new Date().toLocaleTimeString('ru-RU')+'  '+String(line).slice(0,1200));if(logs.length>150)logs.shift()}
 function current(entry=profile){
@@ -168,8 +187,9 @@ async function userSession(input){
   }
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
+  stopHearing();
   duplicateSearch.cancel();
-  accountGeneration++;
+  speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
   if(!isAgent)await topology().catch(()=>{});
   teamStatus=null;teamChecked=0;
@@ -251,8 +271,10 @@ async function followClub(){
     if(current()?.kind==='agent'){
       if(!agentPaused&&!runner&&!await health())await start({},true);
       try{
-        const status=await json(current().url+'/api/v1/guest/availability',{signal:AbortSignal.timeout(2000)});
-        clubAvailable=status.available===true;
+        // The Agent can spend up to two seconds on each parent, Local first.
+        const status=await json(current().url+'/api/v1/guest/availability',{signal:AbortSignal.timeout(5000)});
+        clubAvailable=status.available===true&&status.localId===profile.endpoints.localId&&status.globalId===profile.endpoints.globalId;
+        clubSource=clubAvailable&&['local','global'].includes(status.source)?status.source:null;
         beacon=clubAvailable?'Подключён к клубу':'Local или Global временно недоступен';
       }catch{clubAvailable=false;beacon=agentPaused?'Agent приостановлен':runner?'Запускает Agent':'Ожидает клубную сеть'}
       return;
@@ -261,7 +283,7 @@ async function followClub(){
     const local=address(assignment.localUrl,assignment.allowLanHttp===true);
     const info=await json(local+'/api/v1/public/club',{signal:AbortSignal.timeout(2000)});
     if(info.localId!==assignment.localId||info.globalId!==assignment.globalId)throw Error('Адрес отвечает за другую площадку.');
-    beacon='Обнаружен Local · '+info.name;
+    beacon='Обнаружен Local';
     const entry=parseProfile(await json(local+'/api/v1/public/club/enroll',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({invitationId:assignment.invitationId,code:assignment.code,machine:await fingerprint(),name:os.hostname()})}));
     if(entry.credentials[0].kind!=='agent'||entry.endpoints.localId!==assignment.localId||entry.endpoints.globalId!==assignment.globalId)
@@ -274,7 +296,7 @@ async function followClub(){
     assignment=undefined;
     await fs.rm(path.join(home,'club-assignment.json'),{force:true}).catch(()=>{});
     await start({},true);log('Agent зарегистрирован · '+info.name);
-  }catch(error){clubAvailable=false;beacon='Local: '+error.message;}
+  }catch{clubAvailable=false;beacon='Проверьте подключение к клубу';}
   finally{discovering=false;tray?.setToolTip((product+' · '+(beacon||'Ожидает подключения')).slice(0,120))}
 }
 function parseInvitation(text){
@@ -331,6 +353,66 @@ async function grantStatus(auth,scope){
   const allowed=!!saved&&consent.grants?.some(g=>g.deviceId===identity.deviceId&&g.scope===scope&&g.grantId===saved.grantId&&g.policyVersion===consent.permissionPolicyVersion&&saved.policyVersion===g.policyVersion);
   return {identity,consent,allowed,enabled:true};
 }
+// A separate tray lives for exactly one microphone session. The Agent tray and
+// the station's ordinary close/quit behavior must remain independent.
+function createMicIndicator(){
+  const contents=window.webContents;
+  let icon,notice,timer;
+  function active(){return !!icon&&!icon.isDestroyed()&&!contents.isDestroyed()}
+  function close(){
+    clearInterval(timer);
+    if(!contents.isDestroyed())contents.setBackgroundThrottling(true);
+    notice?.close();
+    if(icon&&!icon.isDestroyed())icon.destroy();
+  }
+  try{
+    // White stop square in a red disc, at twice the usual panel resolution.
+    const pixels=Buffer.alloc(32*32*4);
+    for(let i=0;i<32*32;i++){
+      const x=Math.abs(i%32-15.5),y=Math.abs(Math.floor(i/32)-15.5);
+      if(x*x+y*y<=240)pixels.writeUInt32LE(x<6&&y<6?0xffffffff:0xffdc2545,i*4);
+    }
+    const image=nativeImage.createFromBitmap(pixels,{width:32,height:32});
+    icon=new Tray(image);
+    icon.setToolTip('AuditDesktop · Микрофон включён');
+    icon.setContextMenu(Menu.buildFromTemplate([
+      {label:'Отключить микрофон',click:stopHearing},
+      {label:'Открыть AuditDesktop',click:showStation}
+    ]));
+    icon.on('click',stopHearing);
+    if(!active()||!Notification.isSupported())throw Error();
+    notice=new Notification({title:'AuditDesktop · Микрофон включён',
+      body:'Распознавание продолжится при сворачивании. Нажмите здесь или на красный значок в трее, чтобы остановить.',icon:image});
+    notice.on('click',stopHearing);
+    notice.on('failed',()=>{if(active())stopHearing()});
+    notice.show();
+    contents.setBackgroundThrottling(false);
+    timer=setInterval(()=>{if(!active()||powerMonitor.getSystemIdleState(1)==='locked')stopHearing()},1500);
+    return {active,close};
+  }catch{close();return null}
+}
+const hearing=createHearing({
+  indicator:createMicIndicator,
+  allowed:generation=>!isAgent&&!closing&&actor?.central?.startsWith('https://')&&generation===accountGeneration,
+  authorize:async generation=>{
+    const auth=await authorized();
+    return generation===accountGeneration&&(await accountSecurityRequest(auth,'sessions/current')).ok;
+  },
+  confirm:async (questions,background)=>{
+    const {response}=await dialog.showMessageBox(window,{type:'question',title:'AuditDesktop · Микрофон',
+      message:background?'Разрешить доступ к микрофону и при свёрнутом AuditDesktop?':'Включить голосовое участие до остановки или сворачивания?',
+      detail:(background?'Для остановки нажмите красный значок в трее. При блокировке компьютера микрофон отключится. ':'')+
+        'Речь распознаёт локальная служба Whisper на 127.0.0.1:1237. Убедитесь, что она ваша, и получите согласие собеседников. '+
+        (questions?'В личный чат Orchestra попадут обращения к Мистику и короткие вопросы без имени.':'В личный чат Orchestra попадут только фразы после обращения «Мистик».'),
+      buttons:['Отмена','Включить микрофон'],defaultId:0,cancelId:0});
+    return response===1;
+  }
+});
+function stopHearing(){
+  const notify=hearing.active;
+  hearing.stop();
+  if(notify&&window&&!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('station:hearing-ended');
+}
 const duplicateSearch = createDuplicateSearch({
   async authorize() {
     if (isAgent || closing || process.platform !== 'linux') throw Error('Поиск доступен в AuditDesktop на Linux.');
@@ -368,8 +450,9 @@ async function approveAvatarGrant(auth,generation){
 }
 async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
+  stopHearing();
   duplicateSearch.cancel();
-  accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
+  speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
   if(recording)recording.child.stdin.end('\n');
   if(companion)companion.child.kill();companionGrant=null;
   await stopRunner(personalRunner);
@@ -383,12 +466,14 @@ async function checkAccountSecurity(){
     const auth=await authorized();
     const response=await accountSecurityRequest(auth,'sessions/current');
     if(generation!==accountGeneration)return;
+    if(!response.ok)stopHearing();
     if(response.status===401||response.status===403){await clearRevokedAccount(generation);return;}
     if(duplicateSearch.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&
         generation===accountGeneration)duplicateSearch.cancel();
     if(companionGrant&&companion&&(!response.ok||!(await grantStatus(auth,companionGrant)).allowed)){companion.child.kill();companionGrant=null;}
   }catch{
     if(generation===accountGeneration){
+      stopHearing();
       duplicateSearch.cancel();
       if(companionGrant&&companion){companion.child.kill();companionGrant=null;}
     }
@@ -478,12 +563,31 @@ async function open(){
   if(isAgent)try{
     const kit=await fs.readFile(path.join(home,'club-assignment.json'),'utf8').catch(()=>fs.readFile(path.join(root,'club-assignment.json'),'utf8'));
     assignment=parseInvitation(kit);
-    beacon='Ищем Local · '+assignment.name;
+    beacon='Ищем Local';
   }catch(error){if(error.code!=='ENOENT')log(error.message)}
   window=new BrowserWindow({title:product+' · MysticEgo',icon:path.join(here,isAgent?'agent-icon.png':'audit-icon.png'),...frameOptions(screen,1090,795),backgroundColor:'#15131e',
     webPreferences:{preload:path.join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   installWindowFrame(window,ipcMain,launcher);
   setupAgentTray();
+  window.on('minimize',()=>speechOutput?.reset());
+  window.webContents.on('did-start-loading',()=>speechOutput?.reset());
+  if(!isAgent){
+    const minimize=()=>{if(!hearing.inBackground)stopHearing()};
+    window.on('minimize',minimize);
+    window.on('hide',minimize);
+    powerMonitor.on('lock-screen',stopHearing);
+    powerMonitor.on('suspend',stopHearing);
+    window.webContents.on('render-process-gone',stopHearing);
+    window.webContents.on('did-start-loading',stopHearing);
+    const micAllowed=(contents,permission,details)=>permission==='media'&&hearing.active&&
+      contents===window.webContents&&details.isMainFrame&&contents.getURL()===launcher;
+    window.webContents.session.setPermissionCheckHandler((contents,permission,_origin,details)=>
+      micAllowed(contents,permission,details)&&details.mediaType==='audio');
+    window.webContents.session.setPermissionRequestHandler((contents,permission,callback,details)=>{
+      const media=details.mediaTypes;
+      callback(micAllowed(contents,permission,details)&&media?.length===1&&media[0]==='audio');
+    });
+  }
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
   window.webContents.on('will-navigate',event=>event.preventDefault());
@@ -493,7 +597,7 @@ async function open(){
   window.on('close',async event=>{
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
-    event.preventDefault();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
+    event.preventDefault();stopHearing();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -504,7 +608,9 @@ async function open(){
     void refreshTeam();
     if(actor&&Date.now()-lastTopology>18000){lastTopology=Date.now();void topology().catch(()=>{})}
     const [online,personalOnline]=await Promise.all([health(),personalProfile?health(current(personalProfile)):false]);
-    return {releaseHighlights:highlights.get(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,beacon,clubAvailable,
+    return {releaseHighlights:highlights.get(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,
+      agentPaused,hasInvitation:!!assignment,invitationExpired:!!assignment&&Date.parse(assignment.validUntil)<=Date.now(),
+      clubAvailable:isAgent&&online&&clubAvailable,clubSource:isAgent&&online&&clubAvailable?clubSource:null,
       downloadNames:isAgent&&actor&&online&&clubAvailable?profile?.downloadNames:null,
       actor:actor?.login,accountGeneration,team:actor?teamStatus:null,globals:playerGlobals.map(({id,name})=>({id,name})),central:current()?.central||assignment?.orchestraUrl||lastConnection.central,
       lan:profile?.endpoints.allowLanHttp===true||assignment?.allowLanHttp===true||lastConnection.lan,platform:process.platform,logs:[...logs]};
@@ -525,8 +631,9 @@ async function open(){
   });
   handle('auth',userSession);
   handle('logout',async()=>{
+    stopHearing();
     duplicateSearch.cancel();
-    accountGeneration++;
+    speechOutput?.reset();accountGeneration++;
     const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -550,9 +657,21 @@ async function open(){
   handle('home',activateHome);
   if(!isAgent){
     const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
+    handle('hearing-start',hearing.start);
+    handle('hearing-stop',stopHearing);
+    handle('hearing-segment',hearing.hear);
     handle('chat-history',chat.history);
-    handle('chat-send',chat.send);
+    handle('chat-send',(text,generation)=>speechOutput.send(chat.send,text,generation));
+    handle('tts-options',speechOutput.options);
+    handle('tts-enable',speechOutput.enable);
+    handle('tts-disable',speechOutput.disable);
+    handle('tts-speak',speechOutput.speak);
     handle('chat-clear',chat.clear);
+    handle('cloud-voice',createCloudVoice({
+      isAgent,authorized,json,generation:()=>!closing&&actor?accountGeneration:null,
+      confirm:options=>dialog.showMessageBox(window,options),
+      openExternal:url=>shell.openExternal(url)
+    }));
   }
   handle('audit-stop',async()=>{
     await authorized();

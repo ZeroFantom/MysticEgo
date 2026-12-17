@@ -65,3 +65,8 @@ html, body, #root { overflow: clip; overscroll-behavior: none; }
 }
 .overlay-root[data-surface="figure"] canvas { pointer-events: auto; }
 .overlay-root[data-surface="figure"] :is(.avatar-stage-notice, .floating-controls, .settings) { display: none; }
+
+.player-control{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.player-control small{flex:1;min-width:76px}
+.player-control button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--overlay-text)}
+.overlay-root[data-surface="figure"][data-docked="bottom"] .mystic-avatar-stage{transform:translateY(39%)}

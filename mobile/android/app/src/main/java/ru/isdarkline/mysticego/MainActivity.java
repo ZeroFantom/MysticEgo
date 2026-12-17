@@ -38,6 +38,7 @@ import com.google.zxing.integration.android.IntentResult;
 /** Minimal Android client. Auth remains inside the trusted first-party web application. */
 public final class MainActivity extends ComponentActivity {
     private WebView web;
+    private ChibiOverlay chibi;
     private RiftWifi rift;
     private static final int RIFT_PERMISSION=312;
     private TextView workspaceTitle;
@@ -212,6 +213,7 @@ public final class MainActivity extends ComponentActivity {
         progress.setVisibility(android.view.View.INVISIBLE);
         root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         web = new WebView(this);
+        chibi = new ChibiOverlay(this, web, () -> MobileWorkspace.AUDIT.equals(workspace));
         web.setBackgroundColor(MysticUi.BACK);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = web.getSettings();
@@ -226,13 +228,18 @@ public final class MainActivity extends ComponentActivity {
         settings.setSafeBrowsingEnabled(true);
         // Disabled in normal builds; server origin and domain association remain independent gates.
         PasskeyWebView.configure(this,settings);
-        settings.setUserAgentString(settings.getUserAgentString() + " MysticEgoAndroid/1 MysticModel/" + safeModel());
+        settings.setUserAgentString(settings.getUserAgentString() + " MysticEgoAndroid/1 MysticChibi/1 MysticModel/" + safeModel());
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 String url = request.getUrl().toString();
+                String skin=ChibiPolicy.skin(url);
+                if (skin!=null) {
+                    if (view==web && request.hasGesture() && hasWindowFocus()) chibi.request(skin);
+                    return true;
+                }
                 String localAction=MobileLocalActions.resolve(url);
                 if(localAction!=null){if(request.hasGesture()&&view==web&&hasWindowFocus()&&MobileRoutes.trustedPage(view.getUrl())) confirmLocalAction(localAction);return true;}
                 if (request.hasGesture() && "mysticego://spatial".equals(url)) { openSpatialBrowser(); return true; }
@@ -242,6 +249,7 @@ public final class MainActivity extends ComponentActivity {
                 return true;
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                chibi.close();
                 cancelDocument();
                 // Defense in depth for navigation paths not seen by shouldOverrideUrlLoading.
                 if (!MobileRoutes.trustedPage(url)) {
@@ -341,6 +349,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private void openSaved(){startActivity(new Intent(this,SavedActivity.class));}
     private void showOffline(){
+        chibi.close();
         web.setVisibility(android.view.View.GONE);
         offlinePanel.setVisibility(android.view.View.VISIBLE);
     }
@@ -518,7 +527,7 @@ public final class MainActivity extends ComponentActivity {
                 case 1:web.reload();break;
                 case 2:scanQr();break;
                 case 3:chooseInference();break;
-                case 4:startActivity(new Intent(this,MobileAgentActivity.class));break;
+                case 4:chibi.close();startActivity(new Intent(this,MobileAgentActivity.class));break;
                 case 5:startActivity(new Intent(this,DarkIdentityActivity.class));break;
                 case 6:showNetwork();break;
                 case 7:chooseRift();break;
@@ -538,6 +547,7 @@ public final class MainActivity extends ComponentActivity {
             if(workspace.equals(modes[i]))labels[i]+=" · текущее";
         }
         MysticActions.show(this,"Пространство MysticEgo",labels,new String[]{"✦","◈","⌁"},details,index->{
+            chibi.close();
             if(index==2){
                 startActivity(new Intent(this, MobileWorkplaceActivity.class));
                 return;
@@ -584,13 +594,19 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if(chibi!=null)chibi.close();
         setIntent(intent);
         if(initialized()&&web!=null)openIntent(intent);
     }
 
 
     @Override protected void onPause(){if(rift!=null)rift.stop();super.onPause();}
+    @Override protected void onStart() {
+        super.onStart();
+        if(chibi!=null)chibi.returnToApp();
+    }
     @Override protected void onStop() {
+        if(chibi!=null)chibi.leaveApp();
         if(localActionDialog!=null)localActionDialog.dismiss();
         denyMediaPermission();
         if(web!=null)CookieManager.getInstance().flush();
@@ -598,6 +614,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        if(chibi!=null)chibi.close();
         cancelDocument();
         if(rift!=null)rift.stop();
         denyMediaPermission();

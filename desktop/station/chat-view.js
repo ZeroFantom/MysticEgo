@@ -1,8 +1,10 @@
+import {mountHearing} from './hearing-view.js';
 // The account generation is never reused, even if the same person signs back in.
 export function mountChat(api,t){
   const el=id=>document.getElementById('chat-'+id);
   const history=el('history'),input=el('input'),confirm=el('confirm');
   let owner=null,active=false,busy=false,messages=[],timer;
+  const hearing=mountHearing(api,t,()=>owner,text=>request('chat-send',false,text));
   function controls(){
     el('send').disabled=busy||!input.value.trim()||!confirm.hidden;
     el('clear').disabled=busy||!messages.length;
@@ -25,9 +27,9 @@ export function mountChat(api,t){
     }));
     if(pinned)history.scrollTop=history.scrollHeight;
   }
-  async function request(method,background=false){
-    if(owner===null||busy||!active)return;
-    const generation=owner,text=input.value;
+  async function request(method,background=false,spoken){
+    if(owner===null||busy||(!active&&!spoken)||(spoken&&!confirm.hidden))return;
+    const generation=owner,text=spoken??input.value;
     const sending=method==='chat-send';
     busy=true;
     controls();
@@ -37,7 +39,8 @@ export function mountChat(api,t){
       if(generation!==owner)return;
       render(sending?[...messages,...data]:data);
       if(sending){
-        if(input.value===text)input.value='';
+        if(!spoken&&input.value===text)input.value='';
+        window.dispatchEvent(new CustomEvent('audit-reply',{detail:{text:data[1].text,generation}}));
         history.scrollTop=history.scrollHeight;
       }
       if(!background)el('status').textContent='';
@@ -75,6 +78,7 @@ export function mountChat(api,t){
   }
   return {visible,bind(generation){
     if(generation===owner)return;
+    hearing.reset();
     owner=generation;
     busy=false;
     messages=[];

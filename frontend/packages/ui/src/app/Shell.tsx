@@ -72,6 +72,8 @@ import {SoftwarePage} from '../pages/Software';
 import {NotificationsPage} from '../pages/Notifications';
 import {GuestPortal} from '../pages/GuestPortal';
 import {AvatarStudio} from '../pages/AvatarStudio';
+import {WebCompanion} from '../avatar/WebCompanion';
+import {MobileCompanion} from '../avatar/MobileCompanion';
 import {AssistantCompanion} from '../avatar/AssistantCompanion';
 import {AuditSystem} from '../pages/AuditSystem';
 import {Faq} from '../pages/Faq';
@@ -157,7 +159,7 @@ function NavigationGroups({sections,pathname,onSelect}:{sections:Section[];pathn
 
 function AccountMenu({logout}:{logout:()=>void}){
   const t=useLocale();
-  const {personal,session}=useApp();
+  const {personal,session,mode,preferenceScope}=useApp();
   const {pathname}=useLocation();
   const [open,setOpen]=useState(false);
   const box=useRef<HTMLDivElement>(null);
@@ -180,6 +182,8 @@ function AccountMenu({logout}:{logout:()=>void}){
       <Link to="/profile" onClick={()=>setOpen(false)}><UserRound size={17}/>{t("Мой профиль")}</Link>
       <Link to="/player-privacy" onClick={()=>setOpen(false)}>Приватность профиля</Link>
       <Link to="/account-security" onClick={()=>setOpen(false)}>{t("Безопасность аккаунта")}</Link>
+      {browserKind()!=='android'&&['orchestra','global','local'].includes(mode)&&
+        <WebCompanion key={preferenceScope} dismissMenu={()=>setOpen(false)}/>}
       <button type="button" onClick={logout}><LogOut size={17}/>{t("Выйти")}</button>
     </div>
   </div>;
@@ -327,6 +331,7 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="*" element={<div className="empty"><p>{t("Страница не найдена")}</p><Link className="btn secondary" to="/">{t("К обзору")}</Link></div>}/>
       </Routes></AnimatedArea></main>
       {android&&<nav className="mobile-bottom-nav" aria-label={t('Главная навигация')}>{mobileNav.map(item=><NavLink key={item.to} to={item.to} end={item.to==='/'} className={({isActive})=>isActive?'active':''}><item.icon size={22} aria-hidden="true"/><span>{t(item.label)}</span></NavLink>)}</nav>}
+      {android&&mode==='audit'&&<MobileCompanion key={preferenceScope}/>}
       {!android&&(mode==='agent'||mode==='audit')&&pathname!=='/assistant'&&<AssistantCompanion/>}
     </div>
   </div>;

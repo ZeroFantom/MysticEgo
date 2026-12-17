@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Building2, ChevronDown, ListFilter, RefreshCw, Search} from 'lucide-react';
+import {Building2, ChevronDown, LayoutGrid, List, ListFilter, Monitor, RefreshCw, Search} from 'lucide-react';
 import {useApp, useRemote} from '../app/context';
 import {useLocale, usePresentation} from '../app/presentation';
 import {Panel} from '../components/primitives';
@@ -66,13 +66,45 @@ function SearchBox({label, value, change}: {label: string; value: string; change
   </label>;
 }
 
+const platformNames: Record<string,string> = {windows:'Windows', linux:'Linux', macos:'macOS'};
+const normalized = (name:string) => name.trim().toLowerCase();
+
+function StationRow({station, hall}: {station:Station; hall:boolean}) {
+  const t = useLocale();
+  const state = reportState(station);
+  const hardware = state === 'current' || state === 'issue' ? station.inventory : null;
+  const version = hardware?.serviceVersion;
+  const os = hardware && Object.hasOwn(platformNames,hardware.platform) ? platformNames[hardware.platform] : t('Другая ОС');
+  return <li data-state={state}>
+    <span>
+      <strong>{hall && <Monitor size={17} aria-hidden="true"/>}{station.name}</strong>
+      <span className="global-site-state">{t(localLabels[state])}</span>
+      <ReportTime seen={station.lastReportAt}/>
+    </span>
+    <span>
+      {hardware ? <span>{os} · {hardware.architecture}{!hall && <> · {t('Логических процессоров')} {hardware.logicalProcessors}</>}</span>
+        : !hall && <small>{t('Нет данных об оборудовании')}</small>}
+      {(!hall || hardware) && <small>{t('Версия службы')} {version && /^\d+(?:\.\d+){1,3}$/.test(version) ? version : '—'}</small>}
+    </span>
+  </li>;
+}
+
 function SiteInventory({siteId}: {siteId: string}) {
   const {api} = useApp();
   const t = useLocale();
-  const [query, setQuery] = useState('');
+  const {value:{language}} = usePresentation();
+  const [query, setQuery] = useState({text:'', pinned:new Set<string>()});
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const [hall, setHall] = useState(false);
   const inventory = useRemote(async () => {
     const data = await api.request<Inventory>(endpoint + '/' + encodeURIComponent(siteId) + '/stations', requestOptions);
     if (data?.siteId !== siteId || !Array.isArray(data.stations)) throw Error('Wrong inventory');
+    const ids = new Set<string>();
+    for (const row of data.stations) {
+      if (!row?.id || typeof row.id !== 'string' || ids.has(row.id) || typeof row.name !== 'string' ||
+          !row.name.trim() || typeof row.enabled !== 'boolean') throw Error('Invalid station');
+      ids.add(row.id);
+    }
     return data.stations;
   }, [api, siteId], 30_000);
   const stations = inventory.error ? null : inventory.value;
@@ -81,29 +113,43 @@ function SiteInventory({siteId}: {siteId: string}) {
     : 'Загружаем инвентарь…')}</p>;
   if (!stations.length) return <p role="status">{t('Нет зарегистрированных станций.')}</p>;
 
-  const needle = query.trim().toLowerCase();
-  const visible = stations.filter(({name}) => name.toLowerCase().includes(needle));
+  // Keep exact matches tied to their identity across refreshes. If PC1 leaves
+  // this site, a search for it must not suddenly show PC10 instead.
+  const search = (text:string) => {
+    const term = normalized(text);
+    const exact = term ? stations.filter(row => normalized(row.name) === term) : [];
+    setQuery({text, pinned:new Set(exact.map(row => row.id))});
+  };
+  const needle = normalized(query.text);
+  const matching = stations.filter(row => query.pinned.size ? query.pinned.has(row.id) :
+    normalized(row.name).includes(needle));
+  const attention = matching.filter(row => {
+    const state = reportState(row);
+    return state !== 'disabled' && state !== 'current';
+  });
+  const order = new Intl.Collator(language,{numeric:true,sensitivity:'base'});
+  const visible = (attentionOnly ? attention : matching).sort((a,b) => order.compare(a.name,b.name) || a.id.localeCompare(b.id));
   return <div className="global-inventory">
     <div className="global-sites-tools">
-      <SearchBox label={t('Поиск по имени станции')} value={query} change={setQuery}/>
-      <span role="status">{visible.length} / {stations.length}</span>
+      <SearchBox label={t('Поиск по имени станции')} value={query.text} change={search}/>
+      <button type="button" aria-pressed={attentionOnly} onClick={() => setAttentionOnly(!attentionOnly)}>
+        <ListFilter size={16} aria-hidden="true"/>{t('Требуют внимания')} <strong>{attention.length}</strong>
+      </button>
     </div>
-    <ul aria-label={t('Станции Agent')}>{visible.map(station => {
-      const state = reportState(station);
-      const hardware = state === 'current' || state === 'issue' ? station.inventory : null;
-      const version = hardware?.serviceVersion;
-      return <li key={station.id}>
-        <span><strong>{station.name}</strong>
-          <span className="global-site-state" data-state={state}>{t(localLabels[state])}</span>
-          <ReportTime seen={station.lastReportAt}/>
-        </span>
-        <span>
-          {hardware ? <span>{hardware.platform} · {hardware.architecture} · {t('Логических процессоров')} {hardware.logicalProcessors}</span>
-            : <small>{t('Нет данных об оборудовании')}</small>}
-          <small>{t('Версия службы')} {version && /^\d+(?:\.\d+){1,3}$/.test(version) ? version : '—'}</small>
-        </span>
-      </li>;
-    })}</ul>
+    <div className="global-sites-tools global-inventory-layout">
+      <span role="status">{t('Станции Agent')} <strong>{visible.length} / {stations.length}</strong></span>
+      <div role="group" aria-label={t('Вид станций')}>
+        <button type="button" aria-pressed={!hall} onClick={() => setHall(false)}>
+          <List size={16} aria-hidden="true"/>{t('Список')}
+        </button>
+        <button type="button" aria-pressed={hall} onClick={() => setHall(true)}>
+          <LayoutGrid size={16} aria-hidden="true"/>{t('Зал')}
+        </button>
+      </div>
+    </div>
+    {visible.length ? <ul className={hall ? 'global-station-hall' : undefined} aria-label={t('Станции Agent')}>
+      {visible.map(station => <StationRow key={station.id} station={station} hall={hall}/>)}
+    </ul> : <p>{t('По этим условиям станций нет.')}</p>}
   </div>;
 }
 

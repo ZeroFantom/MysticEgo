@@ -161,8 +161,8 @@ async function checkSiteReports(page,origin,prefix){
   const calls=[];
   const inventory={platform:'linux',architecture:'x64',logicalProcessors:8,serviceVersion:'3.2.55'};
   const snapshots=['current','issue','stale','missing','disabled'].map((reportState,index)=>({
-    id:'station-'+index,name:['PC1','PC10','PC13','PC14','PC15'][index],reportState,enabled:reportState!=='disabled',
-    inventory:index===0?inventory:index===1?{...inventory,serviceVersion:null}:{...inventory,serviceVersion:'9.9.9'},
+    id:'station-'+index,name:['PC1','PC10','PC2','PC14','PC15'][index],reportState,enabled:reportState!=='disabled',
+    inventory:index===0?inventory:index===1?{...inventory,platform:'windows',serviceVersion:null}:{...inventory,serviceVersion:'9.9.9'},
     lastReportAt:index===2?oldReport:index<2?now:null
   }));
   let overview=organization,deny=false,wrongSite=false;
@@ -199,12 +199,47 @@ async function checkSiteReports(page,origin,prefix){
     assert.match(await station('PC10').innerText(),/Версия службы —/);
     assert.doesNotMatch(await pcs.innerText(),/9\.9\.9/);
     const pcSearch=page.getByRole('searchbox',{name:'Поиск по имени станции'});
-    await pcSearch.fill('pc10');
-    assert.equal(await pcs.getByRole('listitem').count(),1);
-    await visible(station('PC10'));
+    const views=page.getByRole('group',{name:'Вид станций'});
+    const hall=views.getByRole('button',{name:'Зал',exact:true});
+    const list=views.getByRole('button',{name:'Список',exact:true});
+    const attention=card('Зал 1').getByRole('button',{name:/Требуют внимания/});
+    const names=()=>pcs.locator('li strong').allTextContents();
+    assert.deepEqual(await names(),['PC1','PC2','PC10','PC14','PC15']);
+    await pcSearch.fill(' PC1 ');
+    assert.deepEqual(await names(),['PC1']);
+    await hall.focus();
+    await hall.press('Enter');
+    assert.equal(await hall.getAttribute('aria-pressed'),'true');
+    assert.equal(await list.getAttribute('aria-pressed'),'false');
+    assert.deepEqual(await names(),['PC1']);
+    await attention.click();
+    await visible(page.getByText('По этим условиям станций нет.'));
     await pcSearch.clear();
+    assert.deepEqual(await names(),['PC2','PC10','PC14']);
+    await pcSearch.fill('pc10');
+    assert.deepEqual(await names(),['PC10']);
+    await pcSearch.clear();
+    await attention.click();
+    assert.equal(await pcs.evaluate(el=>getComputedStyle(el).display),'grid');
+    assert.match(await station('PC1').innerText(),/Linux/);
+    assert.match(await station('PC10').innerText(),/Windows/);
+    assert.doesNotMatch(await station('PC2').innerText(),/Linux|9\.9\.9/);
+    assert.deepEqual(await pcs.locator('.global-site-state').allTextContents(),
+      ['Свежий отчёт','Отчёт устарел','Нужна проверка','Нет отчёта','Отключена']);
+    assert.equal(await pcs.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    await noHorizontalOverflow(page);
+    await capture(page,prefix+'-site-hall');
+    await list.click();
+    assert.equal(await list.getAttribute('aria-pressed'),'true');
+    assert.match(await station('PC1').innerText(),/Логических процессоров 8/);
+    assert.equal(calls.length,1);
     await noHorizontalOverflow(page);
     await capture(page,prefix+'-site-inventory');
+    await page.getByRole('button',{name:'Скрыть станции'}).click();
+    snapshots[2].name='PC1';
+    await show.click();
+    await pcSearch.fill('pc1');
+    assert.deepEqual(await names(),['PC1','PC1']);
     await card('Зал 1').locator('summary').click();
     await pcs.waitFor({state:'detached'});
     wrongSite=true;
@@ -218,7 +253,7 @@ async function checkSiteReports(page,origin,prefix){
     await card('Зал 1').locator('summary').click();
     await visible(card('Зал 1').locator('dl'));
     assert.equal(await page.locator('.global-site-inventory').count(),0);
-    assert.equal(calls.length,2);
+    assert.equal(calls.length,3);
     overview={organizationName:'Старый Global',sites:[{id:siteId,name:'Старая площадка',enabled:true,registeredAgents:3,lastReportAt:null}]};
     await refresh();
     await card('Старая площадка').locator('summary').click();
@@ -668,7 +703,26 @@ async function assertModalCentered(locator,viewport){
               await noHorizontalOverflow(page);
               await last.click();
               await visible(page.locator('.chat-message').getByRole('img',{name:'Отлично!',exact:true}));
-              assert.deepEqual(sent.map(item=>item.stickerId),[catId,chibiId]);
+              await stickerButton.click();
+              await picker.getByRole('button',{name:'Ритм эфира',exact:true}).click();
+              assert.equal(await grid.getByRole('button').count(),4);
+              assert.equal(await grid.locator('svg.ether-motion').count(),4);
+              const dance=grid.getByRole('button',{name:'Танцуем!',exact:true});
+              assert.ok(await picker.locator('.sticker-pack-menu').evaluate(menu=>menu.offsetHeight<144),
+                'pack tabs should not inherit the circular send button shape');
+              const gesture=el=>getComputedStyle(el.querySelector('.em-body')).animationName;
+              assert.equal(await dance.evaluate(gesture),'none','honour reduced motion');
+              try{
+                await page.emulateMedia({reducedMotion:'no-preference'});
+                await page.waitForFunction(()=>getComputedStyle(document.querySelector('.ether-motion.em-dance .em-body'))
+                  .animationName==='ether-bop');
+                await noHorizontalOverflow(page);
+                await dance.click();
+                const delivered=page.locator('.chat-message').getByRole('img',{name:'Танцуем!',exact:true});
+                await visible(delivered);
+                assert.equal(await delivered.evaluate(gesture),'ether-bop','animate delivered stickers');
+              }finally{await page.emulateMedia({reducedMotion:'reduce'});}
+              assert.deepEqual(sent.map(item=>item.stickerId),[catId,chibiId,'71e428af-1858-4644-8c0c-228ef977ac36']);
               await noHorizontalOverflow(page);
             }finally{
               await page.unroute(profilePath);await page.unroute(messagePath);await page.unroute(stickerPath);

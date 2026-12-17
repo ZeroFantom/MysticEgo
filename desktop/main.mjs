@@ -3,6 +3,7 @@ import {execFile,execFileSync} from 'node:child_process';
 import {endianness} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
+import {personalSession, watchPlayback} from './player-status.mjs';
 import {createRoamingPointer} from './roaming-pointer.mjs';
 import {companionLoginOrigin, readGeometry, startRoaming, supportsRoaming} from './desktop-roaming.mjs';
 const home=path.dirname(fileURLToPath(import.meta.url));
@@ -32,6 +33,8 @@ function create(){
  const url=process.env.MYSTICEGO_AVATAR_HANDOFF==='1'?'':process.env.MYSTICEGO_DESKTOP_DEV_URL;
  if(url&&isLocal(url))window.loadURL(url);else window.loadFile(path.join(home,'dist','index.html'));
  window.once('closed',stopRoaming);
+ window.once('closed',stopPlayer);
+ window.webContents.on('did-start-loading',stopPlayer);
  window.webContents.on('render-process-gone',()=>window.close());
  window.once('ready-to-show',()=>{if(!handoffShown){dockTaskbar();if(process.env.MYSTICEGO_AVATAR_HANDOFF!=='1')window.show()}});
 }
@@ -39,6 +42,34 @@ const canRoam = supportsRoaming(process.platform, process.env);
 const bundledPage = pathToFileURL(path.join(home,'dist','index.html')).href;
 let tray, cancelRoaming, savedBounds, ownerTimer, ownerExpires = 0, askingToRoam = false;
 let pointer, pointerTimer, previousFigureHint;
+const canWatchPlayer=personalSession(process.platform,process.env);
+let playerPlaying=false, playerCancel, playerPending=false;
+function stopPlayer(){
+ playerCancel?.();playerCancel=undefined;playerPlaying=false;
+}
+ipcMain.handle('avatar:player',async(event,enabled)=>{
+ const trusted=()=>canWatchPlayer&&window&&!window.isDestroyed()&&event.sender===window.webContents&&
+   event.senderFrame===window.webContents.mainFrame&&window.webContents.getURL()===bundledPage;
+ if(!trusted())return false;
+ if(enabled!==true){stopPlayer();return false}
+ if(playerPending||playerCancel||!(ownerExpires>Date.now()))return false;
+ const expiry=ownerExpires;
+ const valid=()=>trusted()&&ownerExpires===expiry&&expiry>Date.now();
+ playerPending=true;
+ try{
+  const {response}=await dialog.showMessageBox(window,{type:'question',title:'Реакция на плеер',
+   message:'Реагировать на воспроизведение в системном плеере?',
+   detail:'До выхода из аккаунта ассистент проверяет только состояние воспроизведения. Видео тоже может вызвать танец. Звук и названия треков не запрашиваются.',
+   buttons:['Отмена','Включить'],defaultId:0,cancelId:0});
+  if(response!==1||!valid())return false;
+  playerCancel=watchPlayback({platform:process.platform,valid,update:state=>{
+   playerPlaying=state==='playing';
+   if(state==='off'||state==='unavailable')playerCancel=undefined;
+   if(trusted())window.webContents.send('avatar:player-status',state);
+  }});
+  return true;
+ }finally{playerPending=false}
+});
 function figureWindowId() {
  // Only the main-process BrowserWindow handle is accepted. No renderer or IPC supplies the XID.
  const handle=window.getNativeWindowHandle();
@@ -101,7 +132,7 @@ ipcMain.handle('avatar:roaming', async (event, enabled) => {
   pointer = createRoamingPointer({window,screen,move});
   pointerTimer = setInterval(()=>pointer?.tick(),25);
   let lastStatus;
-  cancelRoaming = startRoaming({window, screen, move, paused:()=>pointer?.paused(), snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal,figureWindowId()),
+  cancelRoaming = startRoaming({window, screen, move, paused:()=>pointer?.paused()||playerPlaying, snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal,figureWindowId()),
    onMotion:motion => window.webContents.send('avatar:roaming-motion',motion),
    onStatus:status => { if (status !== lastStatus) { lastStatus = status; tray?.setToolTip('MysticEgo · ' + status); } }});
   ownerTimer = setTimeout(stopRoaming, Math.min(ownerExpires - Date.now(), 2147483647));
@@ -116,13 +147,13 @@ const geoBinary=process.env.MYSTICEGO_GEOMETRY_PATH||path.join(home,'native','pu
 function geometry(){return new Promise((resolve,reject)=>{execFile(process.env.MYSTICEGO_DOTNET||geoBinary,process.env.MYSTICEGO_DOTNET?[path.join(home,'..','runtime','app','bin','MysticEgo.DesktopGeometry.dll'),'--json']:['--json'],{timeout:3500,maxBuffer:262144},(error,stdout)=>{if(error)return reject(error);try{resolve(JSON.parse(stdout))}catch(e){reject(e)}})})}
 ipcMain.handle('avatar:login',async(event,login,password)=>{
  if(event.sender!==window.webContents || event.senderFrame!==window.webContents.mainFrame)throw Error('Недопустимый источник');
- ownerExpires=0;stopRoaming();
+ ownerExpires=0;stopPlayer();stopRoaming();
  if(typeof login!=='string'||typeof password!=='string'||login.length>160||password.length>256)throw new Error('Некорректные данные входа');
  const auth=companionLoginOrigin(process.env,event.senderFrame.url===bundledPage);
  const response=await fetch(auth.replace(/\/$/,'')+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login,password}),redirect:'error',signal:AbortSignal.timeout(10000)});
  if(!response.ok)throw new Error('Ошибка входа: '+response.status);
  const result=await response.json();
- if(canRoam&&event.senderFrame?.url===bundledPage&&result.user?.login&&result.user.login===process.env.MYSTICEGO_COMPANION_OWNER)ownerExpires=Date.parse(result.expiresAt);
+ if(canWatchPlayer&&event.senderFrame?.url===bundledPage&&result.user?.login&&result.user.login===process.env.MYSTICEGO_COMPANION_OWNER)ownerExpires=Date.parse(result.expiresAt);
  return result.accessToken;
 });
 ipcMain.handle('avatar:request',async(event,params)=>{
@@ -151,6 +182,7 @@ ipcMain.handle('avatar:walk',(event,enabled)=>{
  let direction=-1;
  walkTimer=setInterval(()=>{
   if(!window||window.isDestroyed()){stopWalk();return}
+  if(playerPlaying)return;
   const {x,y,width}=window.getBounds();
   const work=screen.getDisplayMatching(window.getBounds()).workArea;
   const left=work.x+6,right=Math.max(left,work.x+work.width-width-6);
@@ -169,7 +201,7 @@ ipcMain.handle('avatar:approved-link',(event,raw)=>{
 ipcMain.handle('avatar:context',async event=>{
  if(event.sender!==window.webContents)throw Error('Недопустимый источник');
  if(!handoffShown)handoff=await handoffInput;
- return {api:configuredApi,canRoam,scope:process.env.MYSTICEGO_DESKTOP_SCOPE||'audit',handoff};
+ return {api:configuredApi,canRoam,canWatchPlayer,scope:process.env.MYSTICEGO_DESKTOP_SCOPE||'audit',handoff};
 });
 ipcMain.handle('avatar:handoff-ready',event=>{
  if(event.sender!==window.webContents||!handoff||handoffShown) return false;

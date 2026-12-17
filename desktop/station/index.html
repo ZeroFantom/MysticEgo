@@ -1,11 +1,12 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; media-src blob:">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>MysticEgo</title>
 <link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css"></head>
 <body>
 <header class="window-frame">
 <div class="window-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt="" draggable="false"><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div>
 <button type="button" class="frame-menu" id="mcp-menu">MCP</button>
+<button type="button" id="hearing-stop" hidden>Микрофон · Стоп</button>
 <div class="window-actions"></div>
 </header>
 
@@ -36,11 +37,18 @@
   </section>
   <section id="device-card" class="station-node" hidden>
     <div class="node-summary"><div><h2>Станция Agent</h2><p id="current"></p></div>
-      <div class="node-link" aria-label="Подключение к Local"><span>Agent</span><i aria-hidden="true"></i><span>Local</span></div>
+      <div class="node-link" aria-hidden="true"><span>Agent</span><i></i><span id="club-parent"></span></div>
     </div>
-    <div class="node-enrollment"><div class="row"><h3>Подключение к Local</h3><span id="agent-badge" class="status"></span></div>
+    <div class="node-enrollment">
+<dl class="station-checks">
+  <div><dt>Профиль Local</dt><dd id="check-profile"></dd></div>
+  <div><dt>Служба Agent</dt><dd id="check-service"></dd></div>
+  <div><dt>Связь с клубом</dt><dd id="check-network"></dd></div>
+  <div><dt>Учётная запись</dt><dd id="check-account"></dd></div>
+</dl>
+<p id="agent-step" role="status"></p>
 <form id="join-form" hidden><label>Приглашение из панели Local<textarea id="invitation" rows="3" maxlength="65536" required spellcheck="false" autocomplete="off"></textarea></label><button>Получить профиль по сети</button></form>
-<div class="actions"><button id="import" class="secondary">Открыть файл приглашения</button><button id="start" disabled>Запустить</button><button id="stop" disabled class="secondary">Остановить</button></div>
+<div class="actions"><button type="button" data-open-screen="account" id="agent-sign-in" hidden>Войти в аккаунт</button><button id="import" class="secondary">Открыть файл приглашения</button><button id="start" disabled>Запустить</button><button id="stop" disabled class="secondary">Остановить</button></div>
 <div class="actions"><button id="companion" disabled class="plain">Открыть аватар</button></div>
 
     </div>
@@ -58,6 +66,13 @@
       <div><h2>Личный ассистент</h2><p class="muted">Orchestra хранит этот диалог для ваших устройств Audit.</p></div>
       <button id="chat-refresh" class="secondary">Обновить</button>
     </div>
+    <details id="hearing-panel">
+      <summary>Голосовое участие</summary>
+      <p>Начните фразу со слова «Мистик». Whisper на этом ПК распознаёт речь. В чат Orchestra отправляется только запрос. По умолчанию сворачивание выключает микрофон.</p>
+      <label class="checkbox"><input type="checkbox" id="hearing-questions">Отвечать и на короткие вопросы без имени</label>
+      <label class="checkbox"><input type="checkbox" id="hearing-background">Слушать при сворачивании до отключения в трее</label>
+      <div class="actions"><button type="button" class="secondary" id="hearing-start">Включить на этот сеанс</button><small id="hearing-state" role="status"></small></div>
+    </details>
     <div id="chat-history" role="log" aria-live="polite" aria-label="Диалог" tabindex="0"></div>
     <form id="chat-form">
       <textarea id="chat-input" aria-label="Сообщение" placeholder="Напишите сообщение…" maxlength="4000" rows="2" required autocomplete="off"></textarea>
@@ -68,6 +83,22 @@
       <div class="actions"><button id="chat-cancel" class="secondary">Отмена</button><button id="chat-delete">Удалить историю</button></div>
     </div>
     <div id="chat-status" role="status" class="muted"></div>
+    <details id="voice-output" hidden>
+      <summary>Озвучивание ответов</summary>
+      <div class="actions">
+        <label>Источник голоса
+          <select id="voice-mode">
+            <option value="system">Голос на этом ПК</option>
+            <option value="local" disabled>Локальный сервер</option>
+            <option value="orchestra" disabled>Пакет Orchestra</option>
+            <option value="cloud" disabled>Мой облачный сервис</option>
+          </select>
+        </label>
+        <button id="voice-toggle" type="button" class="secondary" disabled>Включить</button>
+      </div>
+      <p class="muted" id="voice-info"></p>
+      <span role="status" id="voice-status"></span>
+    </details>
   </section>
 </div>
 
@@ -107,6 +138,28 @@
 </div>
 </section>
 
+<section class="desktop-card" id="cloud-voice" aria-labelledby="cloud-voice-title" hidden>
+  <div class="row">
+    <h2 id="cloud-voice-title">Облачная озвучка</h2>
+    <button class="secondary" type="button" id="cloud-voice-status">Обновить статус</button>
+  </div>
+  <p>Разовая оплата через Т-Банк без автосписаний. Вводите данные карты только на странице банка.</p>
+  <div id="cloud-voice-details" hidden>
+    <dl>
+      <div><dt>Остаток, ед.</dt><dd id="cloud-voice-remaining"></dd></div>
+      <div><dt>Пакет Orchestra</dt><dd id="cloud-voice-offer"></dd></div>
+      <div><dt>Т-Банк</dt><dd id="cloud-voice-card"></dd></div>
+    </dl>
+    <p>Одна единица — один успешно озвученный ответ до 2 000 символов. Пакет действует только в Orchestra.</p>
+  </div>
+  <p id="cloud-voice-note" role="status"></p>
+  <div class="actions">
+    <button type="button" id="cloud-voice-bind" hidden>Привязать карту</button>
+    <button type="button" id="cloud-voice-checkout" hidden>Оплатить один раз</button>
+    <button type="button" class="secondary" id="cloud-voice-verify" hidden>Проверить в банке</button>
+    <button type="button" class="plain" id="cloud-voice-unbind" hidden>Отвязать карту</button>
+  </div>
+</section>
 </div>
 <div id="screen-tools" class="station-screen" hidden>
 <section class="desktop-card" id="peripherals" aria-labelledby="peripheral-title" hidden>

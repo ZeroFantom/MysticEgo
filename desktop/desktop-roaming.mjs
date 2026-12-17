@@ -39,22 +39,88 @@ export function chooseDestination(snapshot, work, bounds, toDip, index) {
       y:clamp(beside, work.y, floor), kind:'element'});
   }
   if (options.length) return options[index % options.length];
-  const frame = snapshot?.windows?.[0];
-  if (frame && ['ok','partial'].includes(snapshot.status) &&
-      [frame.x, frame.y, frame.width, frame.height].every(Number.isSafeInteger) && frame.width > 0 && frame.height > 0) {
-    const top = toDip({x:frame.x, y:frame.y});
-    const bottom = toDip({x:frame.x + frame.width, y:frame.y + frame.height});
-    const leftEdge = Math.max(top.x, work.x), rightEdge = Math.min(bottom.x, work.x + work.width);
-    if (rightEdge > leftEdge && top.y < work.y + work.height && bottom.y > work.y) {
-      const edge = index % 2 ? leftEdge : rightEdge - bounds.width;
-      const y = top.y - bounds.height >= work.y ? top.y - bounds.height : bottom.y;
-      return {x:clamp(edge, work.x, right), y:clamp(y, work.y, floor), kind:'window'};
-    }
+  const frame = activeFrame(snapshot,work,toDip);
+  if (frame) {
+    const edge = index % 2 ? frame.left : frame.right - bounds.width;
+    const y = frame.top - bounds.height >= work.y ? frame.top - bounds.height : frame.bottom;
+    return {x:clamp(edge, work.x, right), y:clamp(y, work.y, floor), kind:'window'};
   }
   return {
     x:bounds.x - work.x < (right - work.x) / 2 ? Math.max(work.x, right) : work.x,
     y:Math.max(work.y, floor), kind:'desktop'
   };
+}
+
+// X11 reports physical pixels. Convert both corners before intersecting with
+// this display's logical work area, including negative multi-monitor origins.
+function activeFrame(snapshot, work, toDip) {
+  const box = snapshot?.windows?.[0];
+  if (!box || !['ok','partial'].includes(snapshot.status) ||
+      ![box.x,box.y,box.width,box.height].every(Number.isSafeInteger) || box.width <= 0 || box.height <= 0) return null;
+  const start = toDip({x:box.x,y:box.y});
+  const end = toDip({x:box.x+box.width,y:box.y+box.height});
+  const left = Math.max(work.x,Math.round(start.x)), right = Math.min(work.x+work.width,Math.round(end.x));
+  const top = Math.max(work.y,Math.round(start.y)), bottom = Math.min(work.y+work.height,Math.round(end.y));
+  return right > left && bottom > top ? {left,right,top,bottom} : null;
+}
+
+function bottomStop(display, bounds) {
+  const work = display.workArea;
+  // Only a reserved strip below the work area is a possible horizontal panel.
+  // Never occupy the strip itself or use a side panel as a seat.
+  const panel = display.bounds && display.bounds.y + display.bounds.height > work.y + work.height;
+  const range = Math.max(0,work.width-bounds.width);
+  const x = work.x + Math.round(range * (bounds.x-work.x < range/2 ? .86 : .14));
+  return {x,y:work.y+Math.max(0,work.height-bounds.height),kind:panel?'taskbar':'desktop'};
+}
+
+function windowSeat(frame, work, bounds, index) {
+  if (!frame || frame.right-frame.left < bounds.width) return null;
+  // The default seated VRM places the hips about 60% down the transparent canvas.
+  const y = frame.top - Math.round(.6*bounds.height);
+  if (y < work.y || y + bounds.height > work.y+work.height) return null;
+  const x = frame.left + Math.round((frame.right-frame.left-bounds.width) * (index%2 ? .32 : .68));
+  return {x,y,kind:'seat'};
+}
+
+function destination(data, frame, display, bounds, toDip, index) {
+  const round = Math.floor(index / 3);
+  const seat = windowSeat(frame,display.workArea,bounds,round);
+  if (index % 3 === 0 && seat) return seat;
+  if (index % 3 === 1 || !frame && !data?.elements?.length) return bottomStop(display,bounds);
+  return chooseDestination(data,display.workArea,bounds,toDip,round + (index%3===2 && !seat ? 1 : 0));
+}
+
+// A side impact is measured at the figure's torso, not the transparent
+// margin. Approaching a control inside the active window is intentional.
+// A route can have at most one recoil. After it we walk parallel to the
+// edge, then either reach the seat or stay on the accessible side.
+function collision(frame, display, bounds, next, target) {
+  if (!frame || target.kind === 'element') return null;
+  const work = display.workArea;
+  const waist = next.y + Math.round(.6*bounds.height);
+  if (waist <= frame.top || waist >= frame.bottom) return null;
+  const fromLeft = bounds.x < next.x;
+  const offset = Math.round(bounds.width * (fromLeft ? .70 : .30));
+  const edge = fromLeft ? frame.left : frame.right;
+  const direction = fromLeft ? 1 : -1;
+  if ((bounds.x+offset-edge)*direction > 0 || (next.x+offset-edge)*direction <= 0) return null;
+  const x = clamp(bounds.x - direction*Math.round(bounds.width*.24),work.x,work.x+work.width-bounds.width);
+  const floor = bottomStop(display,bounds);
+  const landing = target.kind === 'seat' || floor.y + bounds.height*.60 >= frame.bottom
+    ? target : {...floor,x};
+  return {x,landing,blocked:landing!==target};
+}
+
+// If a window reaches the panel, keep patrolling the free side instead of
+// bumping into the same wall once per trip. Recompute on geometry changes.
+function sideStop(display,bounds,frame) {
+  const work = display.workArea;
+  const left = bounds.x + bounds.width/2 < frame.left;
+  const low = left ? work.x : Math.ceil(frame.right - bounds.width*.30);
+  const high = left ? Math.floor(frame.left - bounds.width*.70) : work.x + work.width - bounds.width;
+  const x = bounds.x < (low+high)/2 ? high : low;
+  return {...bottomStop(display,bounds),x:clamp(x,work.x,work.x+work.width-bounds.width)};
 }
 
 export function stepTowards(bounds, target) {
@@ -76,58 +142,123 @@ export function readGeometry(script, signal, figureId) {
 }
 
 // Only the main process receives the snapshot. The renderer receives animation names.
-export function startRoaming({window, screen, snapshot, onMotion, onStatus, move, paused = () => false}) {
+export function roamingSession({window, screen, snapshot, onMotion, onStatus, move,
+  paused = () => false, now = Date.now}) {
   const controller = new AbortController();
-  let covered = false;
-  let target, lastDisplay, index = 0, lastMotion = '', nextRead = 0, perchUntil = 0, busy = false;
+  let covered = false, busy = false, nextRead = 0, index = 0, perchUntil = 0;
+  let blocked = false, resumeAfter = 0;
+  let target, frame, lastDisplay, reaction, lastMotion = '', pendingDrag = false;
   function animate(motion) {
     if (motion !== lastMotion) { lastMotion = motion; onMotion(motion); }
   }
+  function replan(keepFrame = false) {
+    if (!keepFrame) { frame = null; blocked = false; }
+    target = reaction = null;
+    nextRead = perchUntil = 0;
+  }
+  function status() {
+    onStatus({element:'Прогулка у элементов окна', window:'Прогулка у границы активного окна',
+      seat:'Прогулка у верхнего края окна', taskbar:'Прогулка у нижней панели',
+      desktop:'Прогулка по рабочей области'}[target.kind]);
+  }
   async function tick() {
-    if (busy || paused() || controller.signal.aborted || window.isDestroyed()) return;
+    if (controller.signal.aborted || window.isDestroyed()) return;
+    if (paused()) { pendingDrag = true; return; }
+    if (busy) return;
     busy = true;
     try {
-      const now = Date.now();
       const bounds = window.getBounds();
-      const display = screen.getDisplayMatching(bounds);
-      const work = display.workArea;
-      const workKey = [display.id, work.x, work.y, work.width, work.height].join(',');
-      if (workKey !== lastDisplay) { target = null; lastDisplay = workKey; }
-      if ((!target && !covered) || now >= nextRead) {
+      const display = screen.getDisplayMatching(bounds), work = display.workArea;
+      const workKey = [display.id, display.scaleFactor, work.x, work.y, work.width, work.height].join(',');
+      if (pendingDrag || workKey !== lastDisplay) {
+        replan(); pendingDrag = false; lastDisplay = workKey;
+      }
+      if (now() >= nextRead) {
         const data = await snapshot(controller.signal);
-        if (controller.signal.aborted || paused() || window.isDestroyed()) return;
+        if (controller.signal.aborted || window.isDestroyed()) return;
+        const current = window.getBounds();
+        if (paused() || pendingDrag || current.x !== bounds.x || current.y !== bounds.y ||
+            current.width !== bounds.width || current.height !== bounds.height) {
+          pendingDrag = true;
+          return;
+        }
+        // Keep the resting silhouette stable while the composited alpha
+        // mask catches up as a fullscreen foreground window is dismissed.
+        if (covered && data?.reason !== 'covered') resumeAfter = now() + 700;
         covered = data?.reason === 'covered';
         if (covered) {
-          target = null;
-          perchUntil = 0;
-          nextRead = Date.now() + 1200;
+          replan();
+          nextRead = now() + 1200;
           onStatus('Фигура за активным окном. Переключите окно или выйдите из полноэкранного режима');
           animate('perch');
           return;
         }
-        const selected = chooseDestination(data, work, bounds, point => screen.screenToDipPoint(point), index);
-        onStatus({element:'Прогулка у элементов окна', window:'Прогулка у границы активного окна',
-          desktop:'Прогулка по рабочей области'}[selected.kind]);
-        if (!target || selected.kind !== 'desktop' || target.kind !== 'desktop') target = selected;
-        nextRead = Date.now() + 2400;
+        const dip = point => screen.screenToDipPoint(point);
+        const updated = activeFrame(data,work,dip);
+        if ((reaction || blocked) && (!updated || !frame || updated.left!==frame.left || updated.right!==frame.right ||
+            updated.top!==frame.top || updated.bottom!==frame.bottom)) replan();
+        frame = updated;
+        if (!reaction) {
+          let selected = destination(data,frame,display,bounds,dip,index);
+          if (blocked && frame) {
+            if (selected.kind === 'seat' || selected.kind === 'element') blocked = false;
+            else selected = sideStop(display,bounds,frame);
+          }
+          // Keep the chosen side until arrival even after crossing the display midpoint.
+          if (!target || selected.kind !== target.kind || !['desktop','taskbar'].includes(selected.kind)) target = selected;
+          status();
+        }
+        nextRead = now() + 2400;
       }
-      if (covered) return;
-      if (bounds.x === target.x && bounds.y === target.y) {
-        if (target.kind !== 'desktop' && !perchUntil) perchUntil = now + 1800;
-        if (now >= perchUntil) { index++; target = null; perchUntil = 0; }
-        animate('perch');
+      if (covered || !target) return;
+      const time = now();
+      if (time < resumeAfter) return;
+      const at = point => Math.abs(bounds.x-point.x) <= 1 && Math.abs(bounds.y-point.y) <= 1;
+      const advance = point => {
+        const p = stepTowards(bounds,point);
+        move(clamp(p.x,work.x,work.x+work.width-bounds.width),clamp(p.y,work.y,work.y+work.height-bounds.height));
+      };
+      if (reaction) {
+        if (time < reaction.until) {
+          if (time >= reaction.start && Math.abs(bounds.x-reaction.x)>1) advance({x:reaction.x,y:bounds.y});
+          return;
+        }
+        if (reaction.corner) {
+          if (!at(reaction.corner)) { advance(reaction.corner); animate('walk'); return; }
+          reaction.corner = null;
+          status();
+        }
+      }
+      if (at(target)) {
+        if (!perchUntil) perchUntil = time + (target.kind==='seat'||target.kind==='taskbar' ? 3500 : 1800);
+        animate(target.kind==='taskbar'?'taskbar':'perch');
+        if (time >= perchUntil) { index++; replan(true); }
       } else {
         perchUntil = 0;
-        const p = stepTowards(bounds, target);
-        move(p.x,p.y);
+        const hit = !reaction && collision(frame,display,bounds,stepTowards(bounds,target),target);
+        if (hit) {
+          blocked = hit.blocked;
+          target = hit.landing;
+          reaction = {x:hit.x, start:time+100, until:time+620, corner:{x:hit.x,y:target.y}};
+          onStatus('Прогулка · обхожу край окна');
+          animate('bump');
+          return;
+        }
+        advance(target);
         animate('walk');
       }
     } catch {
       onStatus('Геометрия окна недоступна');
-      nextRead = Date.now() + 2400;
+      replan();
+      nextRead = now() + 2400;
     } finally { busy = false; }
   }
-  const timer = setInterval(tick, 50);
-  void tick();
-  return () => { clearInterval(timer); controller.abort(); };
+  return {tick,stop:()=>controller.abort()};
+}
+
+export function startRoaming(options) {
+  const session = roamingSession(options);
+  const timer = setInterval(session.tick,50);
+  void session.tick();
+  return () => { clearInterval(timer); session.stop(); };
 }

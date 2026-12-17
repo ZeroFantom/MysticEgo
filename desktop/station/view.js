@@ -1,5 +1,8 @@
+import {renderStation} from './agent-readiness.js';
 import {mountDownloadCheck} from './download-view.js';
 import {mountPeripheralCheck} from './peripheral-check.js';
+import {mountSpeechOutput} from './speech-output.js';
+import {mountCloudVoice} from './cloud-voice-view.js';
 import {mountChat} from './chat-view.js';
 import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate} from '../control/desktop-update-view.js';
@@ -10,6 +13,8 @@ const $=id=>document.getElementById(id);
 const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
 const chat=mountChat(api,t);
+const cloudVoice=mountCloudVoice(api,t);
+const speech=mountSpeechOutput(api,t);
 const peripherals=mountPeripheralCheck(t);
 const downloads=mountDownloadCheck(t);
 $('mcp-menu').onclick=()=>run(api['mcp-menu']);
@@ -27,6 +32,7 @@ function showScreen(name, focusHeading=true){
   $('screen-title').textContent=selected.lastElementChild.textContent;
   if(focusHeading)$('screen-title').focus();
   chat.visible(name==='chat');
+  speech.visible(name==='chat');
   if(name!=='tools'){peripherals.reset();downloads.reset()}
 }
 for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
@@ -81,6 +87,8 @@ async function refresh(){
   downloads.bind(state);
   const canChat=authorized&&!state.isAgent;
   chat.bind(canChat?state.accountGeneration:null);
+  cloudVoice.bind(authorized&&state.isAgent===false?state.accountGeneration:null);
+  speech.bind(canChat?state.accountGeneration:null);
   screens.find(item=>item.dataset.screen==='chat').hidden=!canChat;
   if(!canChat&&!$('screen-chat').hidden)showScreen('overview',false);
   await bindOwner(state.actor?JSON.stringify([state.central,state.actor]):null,state.accountGeneration);
@@ -107,12 +115,11 @@ async function refresh(){
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';
-  $('state').textContent=(state.online||state.personalOnline)?t("В сети"):state.running?t("Узел запускается"):node?t("Узел остановлен"):t("Ожидание подключения");
-  $('state').classList.toggle('online',state.isAgent?state.online:state.personalOnline);
-  $('agent-badge').classList.toggle('online',state.clubAvailable);
-  $('agent-badge').textContent=state.beacon||t(state.clubAvailable?'В сети':'Ожидание подключения');
-  $('device-card').classList.toggle('local-available',state.clubAvailable);
-  $('current').textContent=node?node.name+' · '+node.kind+' · '+node.url:t("Вставьте приглашение от Local. ПК должен находиться в сети клуба.");
+  if(state.isAgent)renderStation(state,t);
+  else{
+    $('state').textContent=t(state.personalOnline?'В сети':state.personalRunning?'Узел запускается':'Ожидание подключения');
+    $('state').classList.toggle('online',state.personalOnline);
+  }
   const global=$('global-panel');
   const tag=JSON.stringify(state.globals);
   if(global.dataset.options!==tag){
@@ -129,7 +136,8 @@ async function refresh(){
     $('orchestra').hidden=team.error||!team.owner&&team.status!=='approved';
   }
   $('join-form').hidden=!state.isAgent||!!node;
-  $('import').hidden=!state.isAgent||node?.kind==='agent';$('start').hidden=$('stop').hidden=!authorized;
+  $('import').hidden=!state.isAgent||node?.kind==='agent';$('start').hidden=$('stop').hidden=!authorized||!node;
+  $('companion').hidden=!node;
   $('start').disabled=!node||state.running||state.online;$('stop').disabled=!state.running;
   $('companion').disabled=!state.online||!['audit','agent'].includes(node?.kind)||node?.kind==='audit'&&!authorized;
   $('home').disabled=!authorized||state.personalOnline||state.personalRunning;
@@ -221,6 +229,8 @@ $('account-security').onclick=()=>run(()=>api['account-security']($('central').v
 $('logout').onclick=()=>{
   downloads.reset();
   chat.bind(null);
+  cloudVoice.bind(null);
+  speech.bind(null);
   peripherals.reset();
   $('diagnostics-result').textContent='';
   diagnosticsRequest++;

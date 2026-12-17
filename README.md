@@ -118,7 +118,8 @@ python3 scripts/project-map.py --check
 | --- | --- |
 | Оформление и локализация | [Темы](docs/appearance-system.md) · [Языки](docs/localization.md) · [Карточки ссылок](docs/panel-social-motion.md) |
 | Аккаунты и коллектив | [Управление доступом](docs/account-security.md) · [Чаты](docs/collective-chat.md) |
-| Ассистент и VRM | [Настройка ассистента](ops/panel-assistant/README.md) · [VRM и стикеры](docs/avatar-creation.md) |
+| Ассистент и VRM | [Настройка ассистента](ops/panel-assistant/README.md) · [VRM и стикеры](docs/avatar-creation.md) · [Движения, чиби и мастерская](docs/design/companion.md) |
+| AuditDesktop | [Микрофон и участие в диалоге](docs/audit-hearing.md) · [Озвучивание](docs/audit-speech-output.md) · [Покупка пакета через Т-Банк](docs/audit-cloud.md) |
 | Инфраструктура и разработка | [Capacity](docs/capacity-resilience.md) · [Development Workspace](docs/development-workspace.md) · [Дорожная карта](docs/development-roadmap.md) |
 
 [Как внести изменения](CONTRIBUTING.md) · [Студия](https://orchestra.isdarkline.ru/studio) · [Задачи](https://github.com/ZeroFantom/MysticEgo/issues)

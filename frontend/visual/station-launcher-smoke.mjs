@@ -27,7 +27,16 @@ async function openStation(isAgent, width) {
     window.station = new Proxy({}, {get: (_, method) => async (...args) => {
       if (method === 'snapshot') return window.fixture;
       if (method === 'presentation') return {language: 'en', theme: 'dark', interfaceStyle: 'simplified'};
+      if(method==='hearing-segment'){
+        const [owner,bytes]=args;
+        if(owner!==1||!(bytes instanceof Uint8Array)||bytes.length<32||bytes[0]!==0x1a)throw Error('Invalid WebM');
+        return 'Как дела?';
+      }
       window.calls.push([method, ...args]);
+      if(method==='hearing-start')return window.hearingStatus;
+      if(method==='tts-options')return {orchestra:window.fixture.central,local:true,cloud:null};
+      if(method==='tts-enable')return true;
+      if(method==='tts-speak')return window.testAudio??{error:'package-empty'};
       if (method === 'chat-history') return [{id:'0',role:'assistant',at:'2026-03-01T10:12:00Z',text:'<img src=x>'}];
       if (method === 'chat-send') return [
         {id:'1',role:'user',at:'2026-03-01T10:12:01Z',text:args[0]},
@@ -37,6 +46,92 @@ async function openStation(isAgent, width) {
     }});
   }, isAgent);
   return page;
+}
+
+async function checkHearing(){
+  const page=await openStation(false,395);
+  page.setDefaultTimeout(7500);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.goto(origin+'/station/index.html');
+  await page.locator('#personal-assistant').click();
+  await page.locator('#hearing-panel summary').click();
+  await page.locator('#chat-input').fill('keep this draft');
+  const stop=page.locator('#hearing-stop');
+  const start=page.locator('#hearing-start');
+  assert(await stop.isHidden());
+  // A local oscillator drives the real Web Audio and WebM/Opus path. No
+  // physical devices or remote services are involved.
+  await page.evaluate(()=>{
+    window.hearingStatus='unavailable';
+    window.captures=0;
+    Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async options=>{
+      if(options.video!==false)throw Error('audio only');
+      window.captures++;
+      const context=window.audioTest=new AudioContext();
+      const tone=context.createOscillator(),gain=context.createGain();
+      const target=context.createMediaStreamDestination();
+      tone.connect(gain).connect(target);
+      gain.gain.value=0.25;
+      tone.start();
+      await context.resume();
+      gain.gain.setValueAtTime(0,context.currentTime+0.9);
+      window.testTrack=target.stream.getAudioTracks()[0];
+      return target.stream;
+    }}});
+    window.addEventListener('audit-reply',event=>window.testReply=event.detail);
+  });
+  await start.click();
+  await page.locator('#hearing-state').getByText(/127\.0\.0\.1/).waitFor();
+  assert.equal(await page.evaluate(()=>window.captures),0);
+  await page.evaluate(()=>window.hearingStatus='ready');
+  await page.locator('#hearing-questions').check();
+  await start.click();
+  await stop.waitFor();
+  assert(await page.locator('.window-frame').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.locator('.station-nav [data-screen=overview]').click();
+  assert(await stop.isVisible());
+  await page.waitForFunction(()=>window.testReply);
+  assert.deepEqual(await page.evaluate(()=>window.testReply),{generation:1,text:'Reply'});
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='chat-send')),[['chat-send','Как дела?',1]]);
+  assert.equal(await page.locator('#chat-input').inputValue(),'keep this draft');
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='hearing-start').at(-1)),['hearing-start',1,true,false]);
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('audit-speaking',{detail:true})));
+  assert.equal(await page.evaluate(()=>window.testTrack.enabled),false);
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('audit-speaking',{detail:false})));
+  await page.waitForFunction(()=>window.testTrack.enabled);
+  await stop.click();
+  assert.equal(await page.evaluate(()=>window.testTrack.readyState),'ended');
+  await page.evaluate(()=>window.audioTest.close());
+  await page.locator('#personal-assistant').click();
+  await page.locator('#hearing-background').check();
+  const simulateHidden=hidden=>page.evaluate(value=>{
+    Object.defineProperty(document,'hidden',{value,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  // A missing tray must downgrade to foreground-only operation.
+  await start.click();
+  await page.waitForFunction(()=>window.testTrack.readyState==='live');
+  await simulateHidden(true);
+  await stop.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.testTrack.readyState),'ended');
+  await page.evaluate(()=>window.audioTest.close());
+  await simulateHidden(false);
+  await page.evaluate(()=>window.hearingStatus='background');
+  await start.click();
+  await page.waitForFunction(()=>window.testTrack.readyState==='live');
+  await simulateHidden(true);
+  assert.equal(await page.evaluate(()=>window.testTrack.readyState),'live');
+  await page.waitForFunction(()=>window.calls.filter(([m])=>m==='chat-send').length===2);
+  await simulateHidden(false);
+  await page.evaluate(()=>Object.assign(window.fixture,{accountGeneration:2,actor:'Other'}));
+  await stop.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.testTrack.readyState),'ended');
+  assert.equal(await page.locator('#hearing-questions').isChecked(),false);
+  assert.equal(await page.locator('#hearing-background').isChecked(),false);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit hands-free chat with synthetic WebM, stop and profile change');
 }
 
 async function checkPeripherals(page,nav){
@@ -98,6 +193,8 @@ async function checkPeripherals(page,nav){
 }
 
 try {
+  await checkHearing();
+  await checkSpeechOutput();
   for (const isAgent of [false, true]) {
     for (const width of [395, 680, 1100]) {
       const page = await openStation(isAgent, width);
@@ -110,6 +207,15 @@ try {
       const nav = screen => page.locator('.station-nav [data-screen="' + screen + '"]');
       if (isAgent) {
         assert(await page.locator('#join-form').isVisible());
+        assert.equal(await page.locator('#check-profile').innerText(),'Unassigned');
+        assert.equal(await page.locator('#check-account').innerText(),'Signed in');
+        assert.match(await page.locator('#current').innerText(),/Linux.*requires Windows/);
+        assert(await page.locator('#automation').isHidden());
+        if(width===395){
+          await page.evaluate(()=>Object.assign(window.fixture,{hasInvitation:true,invitationExpired:true}));
+          await page.locator('#check-profile').getByText('Expired').waitFor();
+          assert.match(await page.locator('#agent-step').innerText(),/new Local invitation/);
+        }
         assert(await page.locator('#downloads-card').isHidden());
         assert(await page.locator('#start').isDisabled());
         assert(await page.locator('#personal-assistant').isHidden());
@@ -117,12 +223,42 @@ try {
         await page.evaluate(() => Object.assign(window.fixture, {
           node: {id:'site-pc1',name: 'Station', kind: 'agent', url: 'https://local.test'},
           downloadNames:{cs2:['Club Name'],dota2:[]},
-          clubAvailable: true, online: true, running: true
+          clubAvailable:true,clubSource:'local',online:true,running:true,
+          beacon:'Local: diagnostic-secret /home/example/file.txt'
         }));
         await page.locator('#device-card.local-available').waitFor();
         assert(await page.locator('#join-form').isHidden());
         assert(await page.locator('#stop').isEnabled());
+        const panel=page.locator('#device-card');
+        assert.match(await page.locator('#current').innerText(),/Station.*Linux/);
+        assert.doesNotMatch(await panel.innerText(),/diagnostic-secret|local\.test|home\/example/);
+        assert.equal(await page.locator('#check-network').innerText(),'Via Local');
+        assert.equal(await page.locator('#check-service').innerText(),'Running');
+        assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+        if(width===1100){
+          await page.evaluate(()=>Object.assign(window.fixture,{clubSource:'global'}));
+          await page.locator('#check-network').getByText('Via Global').waitFor();
+          assert.match(await page.locator('#agent-step').innerText(),/Check the connection to Local/);
+          assert.equal(await page.locator('#club-parent').innerText(),'Global');
+          assert(!await panel.evaluate(el=>el.classList.contains('local-available')));
+          await page.evaluate(()=>Object.assign(window.fixture,{clubSource:null}));
+          await page.locator('#check-network').getByText('Connected').waitFor();
+          assert.equal(await page.locator('#club-parent').innerText(),'Club');
+          await page.evaluate(()=>Object.assign(window.fixture,{clubAvailable:false}));
+          await page.locator('#check-network').getByText('No response').waitFor();
+          assert.equal(await page.locator('#check-service').innerText(),'Running');
+          assert(await page.locator('#downloads-card').evaluate(el=>el.hidden));
+          await page.evaluate(()=>Object.assign(window.fixture,{online:false,agentPaused:true,running:false,clubAvailable:true,clubSource:'local'}));
+          await page.locator('#check-service').getByText('Paused').waitFor();
+          assert.equal(await page.locator('#check-network').innerText(),'Not checked');
+          assert(await page.locator('#start').isEnabled());
+          await page.evaluate(()=>Object.assign(window.fixture,{online:true,agentPaused:false,running:true,platform:'win32'}));
+          await page.locator('#check-network').getByText('Via Local').waitFor();
+          assert.match(await page.locator('#current').innerText(),/Windows.*record scenarios/);
+          assert(!await page.locator('#automation').evaluate(el=>el.hidden));
+        }
       } else {
+        assert(await page.locator('#device-card').isHidden());
         await page.locator('#personal-assistant').click();
         const log = page.locator('#chat-history');
         await log.locator('article').waitFor();
@@ -180,7 +316,10 @@ try {
       assert(await nav('chat').isHidden());
       assert.equal(await page.locator('#chat-input').inputValue(), '');
       assert.equal(await page.locator('#chat-history article').count(), 0);
-      await nav('account').click();
+      if(isAgent){
+        assert(await page.locator('#agent-sign-in').isVisible());
+        await page.locator('#agent-sign-in').click();
+      }else await nav('account').click();
       assert(await page.locator('#login-form').isVisible());
       assert.deepEqual(errors, []);
       await page.close();
@@ -189,4 +328,67 @@ try {
   }
 } finally {
   await browser.close();
+}
+
+async function checkSpeechOutput(){
+  const page=await openStation(false,395);
+  page.setDefaultTimeout(7500);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.addInitScript(()=>{
+    window.voiced=[];
+    window.gates=[];
+    const speech=Object.assign(new EventTarget(),{
+      getVoices:()=>[{name:'Remote',lang:'en',localService:false},{name:'Local',lang:'en',localService:true}],
+      speak:item=>{window.voiced.push([item.text,item.voice.name]);item.onend()},
+      cancel:()=>{}
+    });
+    Object.defineProperty(window,'speechSynthesis',{value:speech});
+    Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(text){this.text=text}}});
+    window.addEventListener('audit-speaking',event=>window.gates.push(event.detail));
+  });
+  await page.goto(origin+'/station/index.html');
+  await page.locator('#personal-assistant').click();
+  await page.locator('#voice-output summary').click();
+  const mode=page.locator('#voice-mode'),toggle=page.locator('#voice-toggle');
+  const prompt=page.locator('#chat-input');
+  await page.waitForFunction(()=>!document.querySelector('#voice-mode [value=local]').disabled);
+  assert(await page.locator('#voice-output').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  assert.equal(await mode.inputValue(),'system');
+  await toggle.click();
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('audit-reply',{detail:{text:'Stale',generation:0}})));
+  await prompt.fill('hello');
+  await prompt.press('Enter');
+  await page.waitForFunction(()=>window.voiced.length);
+  assert.deepEqual(await page.evaluate(()=>window.voiced),[['Reply','Local']]);
+  assert.deepEqual(await page.evaluate(()=>window.gates),[true,false]);
+  await toggle.click();
+  await mode.selectOption('orchestra');
+  await toggle.click();
+  await prompt.fill('second');
+  await prompt.press('Enter');
+  await page.waitForFunction(()=>window.calls.some(([m])=>m==='tts-disable'));
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m.startsWith('tts-'))),
+    [['tts-options',1],['tts-enable','orchestra',1],['tts-speak',1],['tts-disable',1]]);
+  // A short PCM silence exercises the blob playback path under the real CSP.
+  await page.evaluate(()=>{
+    const bytes=new Uint8Array(844);
+    const view=new DataView(bytes.buffer);
+    for(const [offset,label] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])bytes.set(new TextEncoder().encode(label),offset);
+    for(const [offset,value] of [[4,836],[16,16],[24,8000],[28,16000],[40,800]])view.setUint32(offset,value,true);
+    for(const [offset,value] of [[20,1],[22,1],[32,2],[34,16]])view.setUint16(offset,value,true);
+    window.testAudio={mime:'audio/wav',bytes};
+  });
+  await mode.selectOption('local');
+  await toggle.click();
+  await prompt.fill('third');
+  await prompt.press('Enter');
+  await page.waitForFunction(()=>window.gates.length===6);
+  assert.deepEqual(await page.evaluate(()=>window.gates),[true,false,true,false,true,false]);
+  assert(await mode.isDisabled());
+  await page.locator('.station-nav [data-screen=overview]').click();
+  assert.equal(await page.evaluate(()=>window.calls.filter(([m])=>m==='tts-disable').length),2);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit speech output with local-only voice, unavailable package and WAV playback');
 }

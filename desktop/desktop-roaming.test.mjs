@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {companionLoginOrigin, chooseDestination, startRoaming, stepTowards, supportsRoaming} from './desktop-roaming.mjs';
+import {companionLoginOrigin, chooseDestination, roamingSession, startRoaming, stepTowards, supportsRoaming} from './desktop-roaming.mjs';
 
 const local = {XDG_SESSION_TYPE:'x11', DISPLAY:':1', XDG_CURRENT_DESKTOP:'KDE', MYSTICEGO_PERSONAL_COMPANION:'1', MYSTICEGO_DESKTOP_SCOPE:'audit'};
 test('only a manually launched personal Audit on local Plasma X11 can enable the mode', () => {
@@ -51,4 +51,102 @@ test('personal Audit signs into its verified station origin while station and ha
   assert.equal(companionLoginOrigin(env,false),'http://127.0.0.1:5350');
   for (const bad of ['https://user@auth.example','http://auth.example','https://auth.example/other'])
     assert.throws(()=>companionLoginOrigin({...env,MYSTICEGO_PERSONAL_AUTH:bad},true));
+});
+
+function patrol({start = -1060, bottom = 40, data, pause = () => false} = {}) {
+  const box = {x:start, y:340, width:120, height:180};
+  const work = {x:-1100, y:20, width:1000, height:600};
+  const display = {id:2, scaleFactor:1.25, workArea:work, bounds:{x:-1100,y:0,width:1000,height:620+bottom}};
+  const events = [], positions = [];
+  let time = 0;
+  let geometry = data ?? {
+    status:'ok', windows:[{x:-950,y:280,width:625,height:345}],
+    elements:[{x:-850,y:475,width:120,height:40,role:'button'}]
+  };
+  const session = roamingSession({
+    window:{getBounds:()=>({...box}),isDestroyed:()=>false},
+    screen:{getDisplayMatching:()=>display,screenToDipPoint:({x,y})=>({x:x/1.25,y:y/1.25})},
+    now:()=>time,paused:pause,
+    snapshot:()=>geometry,
+    move:(x,y)=>{box.x=x;box.y=y;positions.push({x,y});},
+    onMotion:motion=>events.push({motion,time,x:box.x,y:box.y}),onStatus:()=>{}
+  });
+  async function advance(until, limit=400) {
+    for(let i=0;i<limit;i++){
+      await session.tick(); time+=50;
+      if(until())return;
+    }
+    assert.fail('Unexpected sequence '+JSON.stringify(events));
+  }
+  return {advance, box, display, events,positions,session, change:next=>{geometry=next}};
+}
+
+test('the first side contact recoils once, takes a different path, seats the hips, then visits the panel and controls',async()=>{
+  for(const start of [-1060,-226]){
+    const {advance,events,box,positions,session}=patrol({start});
+    await advance(()=>events.at(-1)?.motion==='bump');
+    const impact=events.at(-1);
+    await advance(()=>events.at(-1)?.motion==='walk');
+    const after=events.at(-1);
+    assert.ok(after.time-impact.time>=600);
+    assert.ok((after.x-impact.x)*(start===-1060?-1:1)>=24);
+    await advance(()=>events.at(-1)?.motion==='perch');
+    assert.equal(events.filter(e=>e.motion==='bump').length,1);
+    assert.ok(Math.abs((box.y+Math.round(.6*box.height))-224)<=1);
+    assert.ok(box.x>=-760&&box.x+box.width<=-260);
+    await advance(()=>events.at(-1)?.motion==='taskbar');
+    assert.ok(Math.abs(box.y+box.height-620)<=1);
+    await advance(()=>events.at(-1)?.motion==='perch');
+    assert.ok(Math.abs(box.y+box.height-380)<=1);
+    assert.ok(positions.every(({x,y})=>x>=-1100&&x+box.width<=-100&&y>=20&&y+box.height<=620));
+    session.stop();
+  }
+});
+
+test('a side panel, hidden panel or display boundary is not reported as a lower taskbar',async()=>{
+  const {advance,display,events,session}=patrol({bottom:0,data:{status:'partial',windows:[]}});
+  display.bounds.width+=50;
+  await advance(()=>events.filter(e=>e.motion==='perch').length===2);
+  assert.ok(!events.some(e=>e.motion==='taskbar'||e.motion==='bump'));
+  session.stop();
+});
+
+test('a grab interrupts recoil and a covered figure remains stationary until visible',async()=>{
+  let paused=false;
+  const {advance,events,box,session,positions,change}=patrol({pause:()=>paused});
+  await advance(()=>events.at(-1)?.motion==='bump');
+  paused=true;
+  const count=positions.length;
+  box.x=-880; box.y=100;
+  for(let i=0;i<16;i++)await session.tick();
+  paused=false;
+  change({status:'partial',reason:'covered'});
+  await advance(()=>events.at(-1)?.motion==='perch');
+  assert.equal(positions.length,count);
+  change({status:'partial',windows:[]});
+  await advance(()=>positions.length>count);
+  assert.equal(events.at(-1).motion,'walk');
+  assert.ok(box.x>-880&&box.y>100);
+  session.stop();
+});
+
+test('a panel position is re-evaluated if the display changes while seated',async()=>{
+  const {advance,display,events,box,session}=patrol({data:{status:'partial',windows:[]}});
+  await advance(()=>events.at(-1)?.motion==='taskbar');
+  display.workArea.height+=40;
+  await advance(()=>events.at(-1)?.motion==='perch');
+  assert.ok(Math.abs(box.y+box.height-660)<=1);
+  session.stop();
+});
+
+test('a window standing on the panel does not trigger a bump loop, moving it clears the blocked route', async()=>{
+  const {advance,events,box,change,session}=patrol({data:{
+    status:'partial',windows:[{x:-950,y:25,width:625,height:750}]
+  }});
+  await advance(()=>events.filter(e=>e.motion==='taskbar').length===3);
+  assert.equal(events.filter(e=>e.motion==='bump').length,1);
+  assert.ok(box.x+box.width*.7<=-760);
+  change({status:'partial',windows:[]});
+  await advance(()=>box.x>-740);
+  session.stop();
 });

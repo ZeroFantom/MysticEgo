@@ -15,13 +15,15 @@ type SystemWindow={title:string;x:number;y:number;width:number;height:number};
 type Proposal={id:string;type:string;argument:string};
 type Metadata={assetId?:string;motions?:Record<string,string>;motionStyle?:string;appearance?:AvatarAppearance};
 type Asset={id:string;extension:string};
+type PlayerState='off'|'paused'|'playing'|'unavailable';
 type Persona={voice?:boolean;moveDesktop?:boolean;music?:'auto'|'dance'|'listen';mood?:string};
 type Reply={ok:boolean;status:number;data:Uint8Array};
 declare global {
  interface Window{mysticDesktop?:{
-  context:()=>Promise<{api:string;scope:Service;canRoam:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
+  context:()=>Promise<{api:string;scope:Service;canRoam:boolean;canWatchPlayer:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
+  player:(enabled:boolean)=>Promise<boolean>;onPlayer:(handler:(state:PlayerState)=>void)=>()=>void;
   roamingDrag:(enabled:boolean,u?:number,v?:number)=>Promise<boolean>;
-  roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'walk'|'perch')=>void)=>()=>void;
+  roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'walk'|'perch'|'bump'|'taskbar')=>void)=>()=>void;
   handoffReady:()=>Promise<boolean>;
   login:(login:string,password:string)=>Promise<string>;
   request:(options:{api:string;path:string;token?:string;guest?:string;method?:string;body?:string})=>Promise<Reply>;
@@ -46,6 +48,9 @@ function Overlay(){
  const [login,setLogin]=useState(''),[password,setPassword]=useState(''),[token,setToken]=useState(''),[guest,setGuest]=useState('');
  const localVrm=useLocalSessionVrm(scope==='audit'&&token&&!guest?JSON.stringify([api,token]):null);
  const [canRoam,setCanRoam]=useState(false),[roaming,setRoaming]=useState(false);
+ const [taskbar,setTaskbar]=useState(false);
+ const [watchSupported,setWatchSupported]=useState(false),[player,setPlayer]=useState<PlayerState>('off');
+ const [requestingPlayer,setRequestingPlayer]=useState(false);
  useRoamingDrag(roaming,service);
  const [readyUrl,setReadyUrl]=useState<string>();
  const [model,setModel]=useState<{url?:string;mime:string}>({mime:'.vrm'});
@@ -60,13 +65,26 @@ function Overlay(){
  const figureReady=Boolean(stageUrl&&readyUrl===stageUrl&&(localVrm.url||profileToken===token)&&persona.moveDesktop!==false);
  const voice=useAvatarVoice(),music=useMusicBeat(),face=useFaceTracking();
 
- useEffect(()=>{void service?.context().then(value=>{setCanRoam(value.canRoam);if(value.canRoam)setSettings(false);setScope(value.scope);setApi(value.api||'http://127.0.0.1:5350');if(value.handoff){setModel({mime:'.vrm'});setToken(value.handoff.token);setHandoff({motion:value.handoff.motion,phaseSeconds:value.handoff.phaseSeconds,mood:value.handoff.mood});setHandoffMood(value.handoff.mood);setMotion(value.handoff.motion);setSettings(false)}})},[]);
+ useEffect(()=>{void service?.context().then(value=>{setCanRoam(value.canRoam);setWatchSupported(value.canWatchPlayer);if(value.canRoam)setSettings(false);setScope(value.scope);setApi(value.api||'http://127.0.0.1:5350');if(value.handoff){setModel({mime:'.vrm'});setToken(value.handoff.token);setHandoff({motion:value.handoff.motion,phaseSeconds:value.handoff.phaseSeconds,mood:value.handoff.mood});setHandoffMood(value.handoff.mood);setMotion(value.handoff.motion);setSettings(false)}})},[]);
  useEffect(()=>{
   const dispose=service?.onEdge(()=>{setMotion('bump');window.setTimeout(()=>setMotion(current=>current==='bump'?'walk':current),780)});
   return()=>dispose?.();
  },[]);
+ useEffect(()=>service?.onPlayer?.(setPlayer),[]);
+ async function togglePlayer(){
+  if(!service||requestingPlayer)return;
+  setRequestingPlayer(true);
+  try{
+   if(player==='playing'||player==='paused'){await service.player(false);setPlayer('off')}
+   else if(await service.player(true)){
+    music.stop();setPlayer(current=>current==='playing'?'playing':'paused');
+   }
+  }catch{setPlayer('unavailable')}
+  finally{setRequestingPlayer(false)}
+ }
  useEffect(()=>service?.onRoamingMotion(next=>{
-  setRoaming(next!=='off');setMotion(next==='off'?'idle':next);if(next==='off')setSettings(true);
+  setTaskbar(next==='taskbar');
+  setRoaming(next!=='off');setMotion(next==='off'?'idle':next==='taskbar'?'perch':next);if(next==='off')setSettings(true);
  }),[]);
  async function roam(){
   if(!service||!token||guest||!canRoam||!figureReady)return;
@@ -175,10 +193,12 @@ function Overlay(){
   setWalking(false);setAnchor('');setMotion('perch');void service?.taskbar();
  }
  async function listen(source:'mic'|'shared'){
-  try{await music.start(source);setMotion(persona.music==='listen'?'listen':'dance')}
+  try{if(watchSupported){await service?.player(false);setPlayer('off')}await music.start(source);setMotion(persona.music==='listen'?'listen':'dance')}
   catch(error){setError(String(error))}
  }
  function stop(){
+  if(watchSupported)void service?.player(false);
+  setPlayer('off');setAnchor('');setTaskbar(false);
   void service?.walk(false);setWalking(false);setMotion('idle');music.stop();voice.stop();
  }
  async function logout(){
@@ -186,20 +206,28 @@ function Overlay(){
   if(guest)await service?.request({api,guest,path:'/api/v1/guest/logout',method:'POST'}).catch(()=>{});
   setToken('');setGuest('');setProposals([]);setAnswer('');stop();
  }
- return <div className="overlay-root" data-surface={roaming?'figure':'controls'}>
+ const dancing=player==='playing'&&!voice.speaking&&motion!=='bump'&&!handoff;
+ const reaction:AvatarMotion=dancing?(persona.music==='listen'?'listen':'dance'):
+  motion==='talk'&&!voice.speaking?appearance?.idleMotion??'idle':motion;
+ return <div className="overlay-root" data-pose={reaction} data-docked={taskbar&&!dancing?'bottom':undefined} data-surface={roaming?'figure':'controls'}>
   {!roaming&&<div className="floating-controls">
    <button title="Настройки" onClick={()=>setSettings(value=>!value)}>⚙</button>
    <button title="На панель задач" onClick={perch}>▁</button>
    <button title="Пройтись по рабочему столу" onClick={patrol}>{walking?'◼':'↔'}</button>
-   <button title="Двигаться в такт" onClick={()=>void listen('mic')}>♫</button>
+   <button title="Двигаться в такт звуку микрофона" aria-label="Реагировать на микрофон" onClick={()=>void listen('mic')}>♫</button>
    <button title="Стоп" onClick={stop}>■</button>
    <button title="Закрыть" onClick={()=>void service?.close()}>×</button>
   </div>}
-  <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??(motion==='talk'&&!voice.speaking?appearance?.idleMotion??'idle':motion)} mood={answer?inferVisualMood(answer):handoffMood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady} speech={voice.speech} viseme={voice.viseme}
+  <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??reaction} mood={answer?inferVisualMood(answer):handoffMood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady} speech={voice.speech} viseme={voice.viseme}
    beat={music.beat} gaze={face.motion} animations={animations} appearance={appearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
   {!roaming&&settings&&<section className="settings">
    {localVrm.controls}
    {canRoam&&token&&!guest&&<button disabled={!figureReady} onClick={()=>void roam()}>Гулять по элементам окон</button>}
+   {watchSupported&&token&&!guest&&<div className="player-control">
+    <button type="button" aria-pressed={player==='playing'||player==='paused'} disabled={requestingPlayer}
+     onClick={()=>void togglePlayer()}>♫ {player==='playing'||player==='paused'?'Отключить реакцию':'Реагировать на плеер'}</button>
+    <small role="status">{player==='playing'?'Играет медиа':player==='paused'?'Жду плеер':player==='unavailable'?'Плеер недоступен':'Без микрофона'}</small>
+   </div>}
    <details className="overlay-appearance"><summary>Оформление</summary><label>Тема<select value={look.theme} onChange={e=>setLook(v=>({...v,theme:e.target.value as OverlayLook['theme']}))}><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Системная</option></select></label><label>Стиль<select value={look.interfaceStyle} onChange={e=>setLook(v=>({...v,interfaceStyle:e.target.value as OverlayLook['interfaceStyle']}))}><option value="simplified">Упрощённый</option><option value="immersive">Насыщенный</option></select></label><label>Анимации<select value={look.uiMotion} onChange={e=>setLook(v=>({...v,uiMotion:e.target.value as OverlayLook['uiMotion']}))}><option value="normal">Обычные</option><option value="low">Минимальные</option><option value="off">Выкл.</option></select></label><label>Переход<select value={look.transition} onChange={e=>setLook(v=>({...v,transition:e.target.value as OverlayLook['transition']}))}><option value="flow">Мягкий</option><option value="fade">Растворение</option><option value="slide">Скольжение</option><option value="scale">Масштаб</option></select></label></details>
    {!token&&!guest?<><label>Логин<input value={login} onChange={event=>setLogin(event.target.value)} autoComplete="username"/></label>
    <label>Пароль<input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="current-password"/></label>
