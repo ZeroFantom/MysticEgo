@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797510335
+      "last_seen": 1797510342
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1955,6 +1955,15 @@
       "task": "audit-station-design",
       "time": 1797510335,
       "ttl": 1800
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 210,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "summary": "Актуализирую тесты регистрации IPC и совместимость двух правил CI.",
+      "task": "audit-station-design",
+      "time": 1797510342
     }
   ],
   "schema": 1,
@@ -2276,7 +2285,7 @@
       ],
       "resume_state": null,
       "sha": "a9c6bcc7bc449a9627c5e1f4c6e9307ee7ebd75d",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
