@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797498555
+      "last_seen": 1797498559
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -816,6 +816,23 @@
       "summary": "Заменено двумя актуальными заданиями на 4d283f8. См. комментарий 7800962322 в #326.",
       "task": "fleet-df18d29",
       "time": 1797498555
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Фигура VRM и прогулка в Plasma, воспроизведение, личный голос, чиби и камера на Android с согласия владельца. Без платежей и production.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-live-4d283f8",
+      "time": 1797498559
     }
   ],
   "schema": 1,
@@ -845,6 +862,32 @@
       "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "fc4454a3611afa66efd85237350f2bdc86a100c8",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-live-4d283f8": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Фигура VRM и прогулка в Plasma, воспроизведение, личный голос, чиби и камера на Android с согласия владельца. Без платежей и production.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "plasma-windows",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
