@@ -1,25 +1,26 @@
 name: Audit desktop installer preview
 on:
+  push:
+    branches: [work/audit-profile-station]
   pull_request:
-    branches: [work/audit-offline-speech, integration/deviceops-personal, integration/audit-companion-lab, fix/audit-registration-language]
+    branches: [work/audit-offline-speech, integration/deviceops-personal, integration/audit-companion-lab]
 
 permissions:
   contents: read
 
 concurrency:
-  group: audit-setup-preview-${{ github.event.pull_request.number }}
+  group: audit-setup-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
-  SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   package:
     if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/work/audit-profile-station') ||
       github.event.pull_request.head.repo.full_name == github.repository &&
-      ((github.event.pull_request.base.ref == 'fix/audit-registration-language' &&
-        github.event.pull_request.head.ref == 'work/audit-profile-station') ||
-       (github.event.pull_request.base.ref == 'integration/audit-companion-lab' &&
+      ((github.event.pull_request.base.ref == 'integration/audit-companion-lab' &&
         github.event.pull_request.head.ref == 'work/audit-station-design') ||
        (github.event.pull_request.base.ref == 'work/audit-offline-speech' &&
         github.event.pull_request.head.ref == 'work/audit-setup') ||
@@ -30,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Verify the exact source and both published runtime archives
         env:

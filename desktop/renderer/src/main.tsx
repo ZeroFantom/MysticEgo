@@ -67,7 +67,10 @@ function Overlay(){
  const [taskbar,setTaskbar]=useState(false);
  const [watchSupported,setWatchSupported]=useState(false),[player,setPlayer]=useState<PlayerState>('off');
  const personalVrm=scope==='audit'&&!guest&&(token||watchSupported);
- const localVrm=useLocalSessionVrm(personalVrm?JSON.stringify([api,token]):null);
+ const vrmSession=useLocalSessionVrm(personalVrm?JSON.stringify([api,token]):null);
+ // Station can supply a private session model before the companion has its
+ // own token. The companion's standalone file picker still requires login.
+ const localVrm=token?vrmSession:{...vrmSession,controls:null};
  const [stationScale,setStationScale]=useState(100);
  useEffect(()=>{
   setStationScale(100);
@@ -345,7 +348,7 @@ function Overlay(){
    speech={mouth.speech} viseme={mouth.viseme}
    beat={music.beat} pace={{rhythm:music.rhythm,bpm:manualBpm,style:danceStyle==='auto'?undefined:danceStyle}} gaze={face.motion} animations={animations} appearance={displayAppearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
   {!roaming&&settings&&<section className="settings">
-   {token&&localVrm.controls}
+   {localVrm.controls}
    {canRoam&&token&&!guest&&<button disabled={!figureReady} onClick={()=>void roam()}>Гулять по элементам окон</button>}
    {watchSupported&&token&&!guest&&<div className="player-control">
     <button type="button" aria-pressed={player==='playing'||player==='paused'} disabled={requestingPlayer}
