@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797504605
+      "last_seen": 1797504614
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1533,6 +1533,15 @@
       "task": "audit-device-catalog-341",
       "time": 1797504605,
       "ttl": 3600
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 164,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "summary": "Исправляю переносимость и проверки активных грантов peripherals и vendor-updates.",
+      "task": "audit-device-catalog-341",
+      "time": 1797504614
     }
   ],
   "schema": 1,
@@ -1695,7 +1704,7 @@
       ],
       "resume_state": null,
       "sha": "d389bce9dfb62d425d3cb85dba5c8c536630daa7",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
