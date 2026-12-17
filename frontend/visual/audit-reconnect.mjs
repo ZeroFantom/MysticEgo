@@ -106,6 +106,23 @@ try {
   assert.deepEqual(scriptErrors,[]);
   console.log('Audit mobile browser: HTTPS login, interrupted refresh, automatic recovery and history passed.');
 
+  // Mobile chat uses its own generated model. The studio exercises the actual
+  // public VRM from the same package as the desktop browser does.
+  const [model]=await Promise.all([
+    result('/bundled/mysticego.vrm'),
+    page.locator('.assistant-scene-tools a[href="/audit-portal/avatars"]').click()
+  ]);
+  assert.equal(model.status(),200);
+  assert.equal(await model.headerValue('content-type'),'model/gltf-binary');
+  const canvas=page.locator('.avatar-preview .mystic-avatar-stage[data-phase="ready"] canvas');
+  await canvas.waitFor();
+  assert.ok(await canvas.evaluate(node=>{
+    const gl=node.getContext('webgl2');
+    return gl&&!gl.isContextLost()&&gl.drawingBufferWidth>0&&gl.drawingBufferHeight>0;
+  }));
+  assert.deepEqual(scriptErrors,[]);
+  console.log('Packaged Scout loaded into the VRM studio over HTTPS.');
+
   // A fresh top-level document in the same tab keeps the real sessionStorage marker.
   // Remove both APIs before the packaged entry point runs, as on older Android WebViews.
   await page.addInitScript(()=>{

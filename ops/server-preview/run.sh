@@ -82,6 +82,7 @@ auth_pid=$!
     cd "$state/orchestra"
     exec "${common[@]}" \
         Node__RequireLiveDeviceValidation=true Managed__RequireLiveDeviceValidation=true \
+        Avatar__BundledDirectory="$root/orchestra/wwwroot/bundled" \
         ASPNETCORE_CONTENTROOT="$root/orchestra" ASPNETCORE_WEBROOT="$root/orchestra/wwwroot" \
         ASPNETCORE_URLS='http://127.0.0.1:5500' Node__AuthUrl='https://127.0.0.1:5443' \
         Node__RequireLiveAccountSession=true Node__NodeId="$(cat "$state/node-id")" \

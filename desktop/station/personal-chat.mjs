@@ -1,5 +1,8 @@
 // The renderer only receives messages. Login credentials, the Orchestra origin
 // and HTTP response bodies containing diagnostics all stay in the main process.
+import {randomUUID} from 'node:crypto';
+import {localReply} from './local-chat.mjs';
+
 const path = '/api/v1/assistant/workbench/';
 const invalidReply = () => Error('Некорректный ответ ассистента. Обновите историю.');
 
@@ -26,14 +29,107 @@ function requestError(status, method) {
   }
 }
 
-export function createPersonalChat({authorized, isAgent, generation, json, prepareReply}) {
-  async function request(method, expected, text) {
+// Use real Orchestra traffic (topology and chat). An older request timing out
+// cannot overwrite a more recent successful response or a new owner's status.
+export function createOrchestraConnection(json,generation) {
+  let serial=0,latest=0,owner,online=null;
+  return {
+    get online(){ return generation()===owner ? online : null; },
+    async json(url,options) {
+      const expected=generation(), ticket=++serial;
+      function report(value){
+        if(expected!==generation()||ticket<latest||options?.signal?.reason?.name==='AbortError')return;
+        latest=ticket;
+        owner=expected;
+        online=value;
+      }
+      try {
+        const value=await json(url,options);
+        report(true);
+        return value;
+      } catch(error) {
+        // A missing model, a budget limit or an expired credential can produce
+        // an HTTP response even though Orchestra itself remains reachable.
+        const modelUnavailable=error?.status===503&&options?.method==='POST'&&url.endsWith(path+'chat');
+        report(modelUnavailable||Number.isInteger(error?.status)&&error.status>=400&&error.status<500);
+        throw error;
+      }
+    }
+  };
+}
+
+export function createPersonalChat({authorized,isAgent,generation,json,prepareReply,
+  sessionActive=()=>false,replyLocal=localReply,onSwitch}) {
+  let mode='online', memory=[], memoryOwner, pending=false, scope=new AbortController();
+  function cancel(){
+    scope.abort();
+    scope=new AbortController();
+    pending=false;
+  }
+  function reset(){
+    cancel();
+    memory=[];
+    memoryOwner=undefined;
+    mode='online';
+  }
+  function owner(expected){
     if (isAgent !== false) throw Error('Личный диалог доступен только в AuditDesktop.');
+    if (!Number.isSafeInteger(expected) || expected !== generation())
+      throw Error('Учётная запись изменилась. Откройте диалог снова.');
+  }
+  function requireActive(){
+    if(!sessionActive())throw Error('Сессия истекла. Войдите в AuditDesktop снова.');
+  }
+  function select(next,expected){
+    owner(expected);
+    if(!['online','offline'].includes(next))throw Error('Режим диалога изменился. Откройте диалог снова.');
+    if(next==='offline')requireActive();
+    if(next!==mode||next==='offline'&&memoryOwner!==expected){
+      cancel();
+      if(memoryOwner!==expected){
+        memory=[];
+        memoryOwner=expected;
+      }
+      mode=next;
+      onSwitch?.();
+    }
+    return mode;
+  }
+  async function request(method, expected, requested, text) {
+    const {signal}=scope;
     const check = () => {
-      if (!Number.isSafeInteger(expected) || expected !== generation())
-        throw Error('Учётная запись изменилась. Откройте диалог снова.');
+      owner(expected);
+      if(signal.aborted||requested!==mode)
+        throw Error('Режим диалога изменился. Откройте диалог снова.');
+      if(mode==='offline'){
+        if(memoryOwner!==expected)throw Error('Учётная запись изменилась. Откройте диалог снова.');
+        requireActive();
+      }
     };
     check();
+    if(mode==='offline'){
+      if(method==='GET')return memory.slice();
+      if(pending)throw requestError(409);
+      if(method==='DELETE'){
+        memory=[];
+        return [];
+      }
+      const sent={role:'user',text,id:randomUUID(),at:new Date().toISOString()};
+      const react=prepareReply?.(expected);
+      pending=true;
+      try{
+        const reply=await replyLocal({history:memory,text,check,signal:AbortSignal.any([signal,AbortSignal.timeout(150000)])});
+        check();
+        const received={role:'assistant',text:reply.text,id:randomUUID(),at:new Date().toISOString()};
+        memory=[...memory.slice(-38),sent,received];
+        react?.(reply.avatar);
+        return [sent,received];
+      }catch(error){
+        check();
+        react?.({motion:'shrug',mood:'sad'});
+        throw error;
+      }finally{if(!signal.aborted)pending=false}
+    }
     let session;
     try { session = await authorized(); }
     catch { throw Error('Сначала войдите в AuditDesktop.'); }
@@ -52,7 +148,7 @@ export function createPersonalChat({authorized, isAgent, generation, json, prepa
       method, redirect: 'error', cache: 'no-store', credentials: 'omit',
       headers: {Authorization: 'Bearer ' + session.token},
       // The service allows 145 seconds for LM inference.
-      signal: AbortSignal.timeout(sending ? 150000 : 10000)
+      signal: AbortSignal.any([signal,AbortSignal.timeout(sending ? 150000 : 10000)])
     };
     if (sending) {
       options.headers['Content-Type'] = 'application/json';
@@ -88,12 +184,13 @@ export function createPersonalChat({authorized, isAgent, generation, json, prepa
   }
 
   return {
-    history: (expected = generation()) => request('GET', expected),
-    async send(text, expected = generation()) {
+    get mode(){return mode}, select, reset, cancel,
+    history: (expected = generation(), requested='online') => request('GET', expected, requested),
+    async send(text, expected = generation(), requested='online') {
       if (typeof text !== 'string' || !text.trim() || text.length > 4000)
         throw Error('Текст должен содержать от 1 до 4000 символов.');
-      return request('POST', expected, text.trim());
+      return request('POST', expected, requested, text.trim());
     },
-    clear: (expected = generation()) => request('DELETE', expected)
+    clear: (expected = generation(), requested='online') => request('DELETE', expected, requested)
   };
 }

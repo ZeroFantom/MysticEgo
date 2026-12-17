@@ -7,7 +7,7 @@ export function mountSpeechOutput(api,t){
   const status=element('status'),info=element('info');
   const synth=window.speechSynthesis;
   let owner=null,visible=false,config={},enabled=false,pending=false,epoch=0;
-  let playback=null;
+  let playback=null,chatMode='online';
   const ready=()=>visible&&owner!==null&&panel.open&&!document.hidden;
   const languageCode=()=>(document.documentElement.lang||navigator.language).split('-')[0].toLowerCase();
   function localVoice(){
@@ -150,8 +150,9 @@ export function mountSpeechOutput(api,t){
   window.addEventListener('audit-speech-stop',()=>disable());
   return {
     visible(value){visible=value;if(!visible)reset()},
-    bind(generation){
-      if(generation===owner)return;
+    bind(generation,mode='online'){
+      if(generation===owner&&mode===chatMode)return;
+      chatMode=mode;
       reset();
       owner=generation;
       panel.hidden=owner===null;

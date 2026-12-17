@@ -6,6 +6,7 @@ import {mountPeripheralCheck} from './peripheral-check.js';
 import {mountSpeechOutput} from './speech-output.js';
 import {mountCloudVoice} from './cloud-voice-view.js';
 import {mountButtonGuide} from './assistant-buttons.mjs';
+import {mountCharacter,renderConnections} from './audit-panel.js';
 import {mountChat} from './chat-view.js';
 import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate} from '../control/desktop-update-view.js';
@@ -17,7 +18,8 @@ const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
 const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
 for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
-const chat=mountChat(api,t,showScreen,mountButtonGuide(api,screens));
+const character=mountCharacter(api,t,run);
+const chat=mountChat(api,t,showScreen,mountButtonGuide(api,screens),(generation,mode)=>speech.bind(generation,mode));
 const devices=mountDevices(api,t);
 const environment=mountEnvironment(api,t);
 const cloudVoice=mountCloudVoice(api,t);
@@ -35,19 +37,22 @@ function showScreen(name, focusHeading=true){
     if(active)item.setAttribute('aria-current','page');
     else item.removeAttribute('aria-current');
   }
+  document.body.dataset.screen=name;
+  document.querySelector('.station-main').scrollTop=0;
   $('screen-title').textContent=selected.lastElementChild.textContent;
   if(focusHeading)$('screen-title').focus();
   chat.visible(name==='chat');
   speech.visible(name==='chat');
-  if(name!=='tools'){peripherals.reset();downloads.reset()}
+  if(name!=='tools')downloads.reset();
+  if(name!==(document.body.dataset.product==='agent'?'tools':'devices'))peripherals.reset();
 }
 for(const button of document.querySelectorAll('[data-open-screen]')){
   button.onclick=()=>showScreen(button.dataset.openScreen);
 }
 // Shortcuts only navigate. The session controls inside the conversation remain opt-in.
-for(const button of $('audit-quick').querySelectorAll('[data-audit-target]')){
+for(const button of document.querySelectorAll('[data-audit-target]')){
   button.onclick=()=>{
-    if($('audit-quick').hidden||$('screen-overview').hidden)return;
+    if(button.closest('[hidden]'))return;
     showScreen('chat',false);
     const target=$(button.dataset.auditTarget);
     if($('screen-chat').hidden||target.hidden)return;
@@ -56,6 +61,7 @@ for(const button of $('audit-quick').querySelectorAll('[data-audit-target]')){
     target.scrollIntoView({block:'center'});
   };
 }
+let lastState,refreshId=0,renderedId=0;
 let initialized=false,centralEdited=false,register=false;
 let documents=null;
 let documentRequest=0;
@@ -72,7 +78,27 @@ for(const [caption,input] of [['Язык',languageSelect],['Шрифт',fontSele
  const label=document.createElement('label');label.textContent=caption;label.append(input);host.append(label);
 }
 captureStatic(document.body);
-function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);environment.render();devices.render();languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
+function applyPrefs(){
+ effects?.applyAccount(prefs);
+ applyPresentation(prefs);
+ if(lastState){
+   $('product-subtitle').textContent=t(lastState.isAgent?'Клубная рабочая станция':'Личный профиль MysticEgo');
+   if(!lastState.actor)$('rail-owner').textContent=t('Гость');
+ }
+ if(lastState&&!lastState.isAgent){
+   $('tools-shortcut').querySelector('strong').textContent=t('Устройства и подсветка');
+   $('home').textContent=t(lastState.personalRunning?'Узел запускается':'Запустить узел');
+   renderConnections(lastState,t);
+   character.bind(lastState);
+ }
+ chat.translate();
+ for(const button of screens){
+   const text=button.lastElementChild.textContent;
+   button.title=text;
+   button.setAttribute('aria-label',text);
+   if(button.hasAttribute('aria-current'))$('screen-title').textContent=text;
+ }
+ environment.render();devices.render();languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
 applyPrefs();
 async function savePref(patch){
  const generation=preferenceGeneration,expected=serverGeneration;prefs={...prefs,...patch};applyPrefs();
@@ -98,7 +124,11 @@ async function bindOwner(next,expected){
  finally{if(generation===preferenceGeneration){languageSelect.disabled=fontSelect.disabled=false;$('design').inert=false}}
 }
 async function refresh(){
+  const requestId=++refreshId;
   const state=await api.snapshot();
+  // Accept the newest response even if health checks take longer than the poll interval.
+  if(requestId<=renderedId)return;
+  renderedId=requestId;
   // Ignore a slow snapshot from before sign-out.
   if(Number.isSafeInteger(state.accountGeneration)&&state.accountGeneration<serverGeneration)return;
   renderReleaseHighlights(state.releaseHighlights,api['release-highlights-dismiss']);
@@ -107,17 +137,31 @@ async function refresh(){
   const canChat=authorized&&state.isAgent===false&&Number.isSafeInteger(state.accountGeneration);
   environment.bind(state.isAgent===false);
   devices.bind(authorized&&state.isAgent===false?state.accountGeneration:null,state.actor);
-  chat.bind(canChat?state.accountGeneration:null);
+  chat.bind(canChat?state.accountGeneration:null,state.chatMode);
   cloudVoice.bind(authorized&&state.isAgent===false?state.accountGeneration:null);
-  speech.bind(canChat?state.accountGeneration:null);
-  screens.find(item=>item.dataset.screen==='chat').hidden=!canChat;
-  if(!canChat&&!$('screen-chat').hidden)showScreen('overview',false);
-  await bindOwner(state.actor?JSON.stringify([state.central,state.actor]):null,state.accountGeneration);
-  if(state.accountGeneration!==serverGeneration)return;
+
+  for(const name of ['chat','character','devices'])screens.find(item=>item.dataset.screen===name).hidden=!canChat;
+  if(!canChat&&['chat','character','devices'].includes(document.body.dataset.screen))showScreen('overview',false);
+  const opening=canChat&&lastState?.accountGeneration!==state.accountGeneration;
+  lastState=state;
+  void bindOwner(state.actor?JSON.stringify([state.central,state.actor]):null,state.accountGeneration);
+
   document.body.dataset.product=state.isAgent?'agent':'audit';
   const product=state.isAgent?'AgentDesktop':'AuditDesktop';
   $('product-title').textContent=product;
   if(document.title!==product+' · MysticEgo')document.title=product+' · MysticEgo';
+  $('connections').hidden=state.isAgent;
+  $('state').hidden=!state.isAgent;
+  if(state.isAgent&&$('peripherals').parentElement!==$('screen-tools'))$('screen-tools').prepend($('peripherals'));
+  if(!state.isAgent){
+    $('tools-shortcut').dataset.openScreen='devices';
+    $('tools-shortcut').querySelector('strong').textContent=t('Устройства и подсветка');
+    character.bind(state);
+  }
+  if(opening||!document.body.dataset.screen){
+    if(opening)$('message').textContent='';
+    if(!opening||$('screen-chat').hidden)showScreen(canChat?'chat':'overview',false);
+  }
   $('product-subtitle').textContent=state.isAgent?t("Клубная рабочая станция"):t("Личный профиль MysticEgo");
   const icon=state.isAgent?'agent-icon.png':'audit-icon.png';
   if($('product-icon').getAttribute('src')!==icon)$('product-icon').src=icon;
@@ -131,16 +175,13 @@ async function refresh(){
   $('screen-title').textContent=screens.find(item=>item.hasAttribute('aria-current')).lastElementChild.textContent;
   $('device-card').hidden=!state.isAgent;
   $('register').hidden=state.isAgent;
-  $('audit-quick').hidden=$('audit-stop').hidden=!authorized||state.isAgent!==false;
+  $('audit-quick').hidden=!authorized||state.isAgent!==false;
   $('home').hidden=!canChat||state.personalOnline;
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';
   if(state.isAgent)renderStation(state,t);
-  else{
-    $('state').textContent=t(state.personalOnline?'В сети':state.personalRunning?'Узел запускается':'Ожидание подключения');
-    $('state').classList.toggle('online',state.personalOnline);
-  }
+  else renderConnections(state,t);
   const global=$('global-panel');
   const tag=JSON.stringify(state.globals);
   if(global.dataset.options!==tag){
@@ -162,7 +203,7 @@ async function refresh(){
   $('start').disabled=!node||state.running||state.online;$('stop').disabled=!state.running;
   $('companion').disabled=!state.online||!['audit','agent'].includes(node?.kind)||node?.kind==='audit'&&!authorized;
   $('home').disabled=!authorized||state.personalOnline||state.personalRunning;
-  $('home').textContent=state.personalOnline?t("Audit запущен"):state.personalRunning?t("Audit запускается…"):t("Запустить Audit");
+  $('home').textContent=t(state.personalRunning?'Узел запускается':'Запустить узел');
   $('audit-companion').disabled=!state.personalOnline;
   $('avatar-hint').hidden=state.isAgent||!authorized||state.personalOnline;
   $('audit-stop').disabled=!state.personalRunning;
@@ -252,6 +293,7 @@ $('logout').onclick=()=>{
   chat.bind(null);
   cloudVoice.bind(null);
   speech.bind(null);
+  character.clear();
   peripherals.reset();
   $('diagnostics-result').textContent='';
   diagnosticsRequest++;
@@ -297,18 +339,18 @@ $('duplicate-start').onclick=async()=>{
   duplicateBusy=$('duplicate-start').disabled=true;
   $('duplicate-cancel').disabled=false;
   results.replaceChildren();
-  status.textContent='Выберите папку в системном окне. Проверка начнётся после выбора.';
+  status.textContent=t('Выберите папку в системном окне. Проверка начнётся после выбора.');
   try{
     const result=await api['duplicate-scan']();
     if(generation!==serverGeneration)return;
-    if(result.status==='cancelled'){status.textContent='Поиск отменён.';return;}
-    if(result.status==='limited'){status.textContent='Достигнут лимит проверки. Выберите папку меньшего размера.';return;}
-    status.textContent=result.groups.length?'Групп совпадений: '+result.groups.length+'.':'Совпадений среди проверенных файлов нет.';
-    if(result.skipped)status.textContent+=' Пропущено объектов: '+result.skipped+'.';
-    if(result.omitted)status.textContent+=' Показана часть совпадений.';
+    if(result.status==='cancelled'){status.textContent=t('Поиск отменён.');return;}
+    if(result.status==='limited'){status.textContent=t('Достигнут лимит проверки. Выберите папку меньшего размера.');return;}
+    status.textContent=result.groups.length?t('Группы совпадений')+' · '+result.groups.length:t('Совпадений среди проверенных файлов нет.');
+    if(result.skipped)status.textContent+=' '+t('Пропущено')+' · '+result.skipped;
+    if(result.omitted)status.textContent+=' '+t('Показана часть совпадений.');
     for(const group of result.groups){
       const heading=document.createElement('h3'),list=document.createElement('ul');
-      heading.textContent=group.files.length+' файла · '+group.size.toLocaleString(prefs.language)+' Б каждый';
+      heading.textContent=t('Файлы')+' · '+group.files.length+' × '+group.size.toLocaleString(prefs.language)+' B';
       for(const file of group.files){
         const item=document.createElement('li');
         item.textContent=file;

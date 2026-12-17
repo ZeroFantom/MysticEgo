@@ -344,7 +344,6 @@ body[data-product="audit"] .shortcut-arrow { margin-inline-start:auto }
 #chat-feedback p,#chat-approval p { margin:0 }
 #chat-dismiss { font-size:1.1rem;flex:none }
 #chat-commands { min-width:0 }
-#chat-commands[open]~#chat-history { height:clamp(115px,calc(100vh - 760px),430px) }
 #chat-command-hint { margin:8px 0 12px;font-size:.84rem;line-height:1.5 }
 #chat-examples { display:flex;flex-wrap:wrap;gap:7px }
 #chat-examples button { font-weight:550;padding:7px 10px }
