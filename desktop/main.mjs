@@ -5,9 +5,9 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
 import {personalSession, watchPlayback} from './player-status.mjs';
 import {createRoamingPointer} from './roaming-pointer.mjs';
-import {companionLoginOrigin, readGeometry, startRoaming, supportsRoaming} from './desktop-roaming.mjs';
+import {companionLoginOrigin, monitorSession, readGeometry, startRoaming, supportsRoaming} from './desktop-roaming.mjs';
 const home=path.dirname(fileURLToPath(import.meta.url));
-let window,walkTimer;
+let window,walkTimer,monitors;
 let handoff = null, handoffShown = false;
 const handoffInput = process.env.MYSTICEGO_AVATAR_HANDOFF === '1' ? new Promise(resolve=>{
   let input='';
@@ -32,6 +32,7 @@ function create(){
  window.webContents.on('will-navigate',(event,url)=>{if(canRoam||process.env.MYSTICEGO_AVATAR_HANDOFF==='1'||(!url.startsWith('file:')&&!isLocal(url)))event.preventDefault()});
  const url=process.env.MYSTICEGO_AVATAR_HANDOFF==='1'?'':process.env.MYSTICEGO_DESKTOP_DEV_URL;
  if(url&&isLocal(url))window.loadURL(url);else window.loadFile(path.join(home,'dist','index.html'));
+ if(canWatchPlayer) installMonitors();
  window.once('closed',stopRoaming);
  window.once('closed',stopPlayer);
  window.webContents.on('did-start-loading',stopPlayer);
@@ -44,6 +45,47 @@ let tray, cancelRoaming, savedBounds, ownerTimer, ownerExpires = 0, askingToRoam
 let pointer, pointerTimer, previousFigureHint;
 const canWatchPlayer=personalSession(process.platform,process.env);
 let playerPlaying=false, playerCancel, playerPending=false;
+function monitorAllowed(){
+ return canWatchPlayer && ownerExpires>Date.now() && window && !window.isDestroyed() &&
+   window.isVisible() && window.webContents.getURL()===bundledPage;
+}
+function monitorMenu(items){
+ const menu=Menu.buildFromTemplate(items);
+ menu.on('menu-will-show',()=>monitors?.menu(true));
+ menu.on('menu-will-close',()=>monitors?.menu(false));
+ return menu;
+}
+function refreshTray(){
+ if(!tray)return;
+ tray.setContextMenu(monitorMenu([
+  {label:'Остановить прогулку',click:stopRoaming},
+  ...(monitors?.actions()??[]),
+  {label:'Закрыть аватар',click:()=>window.close()}
+ ]));
+}
+function installMonitors(){
+ monitors=monitorSession({window,screen,allowed:monitorAllowed,
+  getSaved:()=>savedBounds,setSaved:bounds=>{savedBounds=bounds},
+  changed:moved=>{
+   refreshTray();
+   if(moved)window.webContents.send('avatar:monitor-moved');
+  }});
+ const events=['display-added','display-removed','display-metrics-changed'];
+ for(const name of events)screen.on(name,monitors.reconnect);
+ window.webContents.on('context-menu',(event,params)=>{
+  if(!monitorAllowed()||params.isEditable)return;
+  event.preventDefault();
+  monitorMenu(monitors.actions()).popup({window});
+ });
+ window.once('closed',()=>{
+  for(const name of events)screen.off(name,monitors.reconnect);
+  monitors=null;
+ });
+}
+ipcMain.handle('avatar:monitor',(event,action)=>{
+ if(!monitorAllowed()||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)return false;
+ return monitors.request(action,items=>monitorMenu(items).popup({window}));
+});
 function stopPlayer(){
  playerCancel?.();playerCancel=undefined;playerPlaying=false;
 }
@@ -103,8 +145,9 @@ function stopRoaming() {
  savedBounds = null;
 }
 ipcMain.handle('avatar:roaming', async (event, enabled) => {
- if (!canRoam || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== bundledPage) return false;
- if (enabled !== true) { ownerExpires = 0; stopRoaming(); return false; }
+ if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== bundledPage) return false;
+ if (enabled !== true) { ownerExpires = 0; monitors?.reset(); stopRoaming(); return false; }
+ if (!canRoam) return false;
  if (!(ownerExpires > Date.now())) throw Error('Войдите в Companion с действующей учётной записью владельца AuditDesktop.');
  if (cancelRoaming || askingToRoam) return Boolean(cancelRoaming);
  askingToRoam = true;
@@ -116,10 +159,7 @@ ipcMain.handle('avatar:roaming', async (event, enabled) => {
   if (response !== 1 || window.isDestroyed() || !(ownerExpires > Date.now())) return false;
   stopWalk(); savedBounds = window.getBounds();
   tray = new Tray(path.join(home,'station','audit-icon.png'));
-  tray.setContextMenu(Menu.buildFromTemplate([
-   {label:'Остановить прогулку', click:stopRoaming},
-   {label:'Закрыть аватар', click:() => window.close()}
-  ]));
+  refreshTray();
   tray.setToolTip('MysticEgo · Прогулка');
   const area = screen.getDisplayMatching(savedBounds).workArea;
   // Keep an explicit logical size during motion. Repeated setPosition calls on
@@ -132,7 +172,7 @@ ipcMain.handle('avatar:roaming', async (event, enabled) => {
   pointer = createRoamingPointer({window,screen,move});
   pointerTimer = setInterval(()=>pointer?.tick(),25);
   let lastStatus;
-  cancelRoaming = startRoaming({window, screen, move, paused:()=>pointer?.paused()||playerPlaying, snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal,figureWindowId()),
+  cancelRoaming = startRoaming({window, screen, move, paused:()=>monitors?.paused()||pointer?.paused()||playerPlaying, snapshot:signal => readGeometry(path.join(home,'native','linux_geometry.py'),signal,figureWindowId()),
    onMotion:motion => window.webContents.send('avatar:roaming-motion',motion),
    onStatus:status => { if (status !== lastStatus) { lastStatus = status; tray?.setToolTip('MysticEgo · ' + status); } }});
   ownerTimer = setTimeout(stopRoaming, Math.min(ownerExpires - Date.now(), 2147483647));
@@ -147,7 +187,7 @@ const geoBinary=process.env.MYSTICEGO_GEOMETRY_PATH||path.join(home,'native','pu
 function geometry(){return new Promise((resolve,reject)=>{execFile(process.env.MYSTICEGO_DOTNET||geoBinary,process.env.MYSTICEGO_DOTNET?[path.join(home,'..','runtime','app','bin','MysticEgo.DesktopGeometry.dll'),'--json']:['--json'],{timeout:3500,maxBuffer:262144},(error,stdout)=>{if(error)return reject(error);try{resolve(JSON.parse(stdout))}catch(e){reject(e)}})})}
 ipcMain.handle('avatar:login',async(event,login,password)=>{
  if(event.sender!==window.webContents || event.senderFrame!==window.webContents.mainFrame)throw Error('Недопустимый источник');
- ownerExpires=0;stopPlayer();stopRoaming();
+ ownerExpires=0;monitors?.reset();stopPlayer();stopRoaming();
  if(typeof login!=='string'||typeof password!=='string'||login.length>160||password.length>256)throw new Error('Некорректные данные входа');
  const auth=companionLoginOrigin(process.env,event.senderFrame.url===bundledPage);
  const response=await fetch(auth.replace(/\/$/,'')+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login,password}),redirect:'error',signal:AbortSignal.timeout(10000)});
@@ -182,7 +222,7 @@ ipcMain.handle('avatar:walk',(event,enabled)=>{
  let direction=-1;
  walkTimer=setInterval(()=>{
   if(!window||window.isDestroyed()){stopWalk();return}
-  if(playerPlaying)return;
+  if(playerPlaying||monitors?.paused())return;
   const {x,y,width}=window.getBounds();
   const work=screen.getDisplayMatching(window.getBounds()).workArea;
   const left=work.x+6,right=Math.max(left,work.x+work.width-width-6);
@@ -219,9 +259,11 @@ ipcMain.handle('avatar:anchor',async(_event,title)=>{
  stopWalk();
  if(cancelRoaming)return false;
  if(typeof title!=='string'||title.length>160)throw new Error('Bad title');
+ const revision=monitors?.revision();
+ if(monitors?.paused())return false;
  const windows=await geometry().catch(()=>[]);
  const match=windows.find(x=>x.title===title&&x.width>100&&x.height>100);
- if(cancelRoaming||!match)return false;
+ if(cancelRoaming||!match||revision!==monitors?.revision()||monitors?.paused())return false;
  const display=screen.getDisplayMatching({x:match.x,y:match.y,width:match.width,height:match.height});
  const bounds=display.workArea;const w=window.getBounds().width,h=window.getBounds().height;
  window.setPosition(Math.max(bounds.x,Math.min(bounds.x+bounds.width-w,match.x+match.width-w)),Math.max(bounds.y,Math.min(bounds.y+bounds.height-h,match.y-h+52)));

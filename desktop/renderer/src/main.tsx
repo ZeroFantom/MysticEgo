@@ -11,6 +11,14 @@ import {useLocalSessionVrm} from './LocalSessionVrm';
 import './overlay.css';
 
 type Service='audit'|'agent';
+type MonitorAction='left'|'right'|'next'|'return'|number;
+function monitorCommand(text:string):MonitorAction|undefined{
+ const match=/^(?:перейди|переместись|вернись) на (?:другой |предыдущий )?монитор(?: (слева|справа|[1-9]\d?))?[.!]?$/i.exec(text.trim());
+ if(!match)return;
+ if(/предыдущий|вернись/i.test(match[0]))return 'return';
+ const target=match[1]?.toLowerCase();
+ return target==='слева'?'left':target==='справа'?'right':target?Number(target):'next';
+}
 type SystemWindow={title:string;x:number;y:number;width:number;height:number};
 type Proposal={id:string;type:string;argument:string};
 type Metadata={assetId?:string;motions?:Record<string,string>;motionStyle?:string;appearance?:AvatarAppearance};
@@ -21,6 +29,7 @@ type Reply={ok:boolean;status:number;data:Uint8Array};
 declare global {
  interface Window{mysticDesktop?:{
   context:()=>Promise<{api:string;scope:Service;canRoam:boolean;canWatchPlayer:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
+  monitor:(action:MonitorAction)=>Promise<boolean>;onMonitorMoved:(handler:()=>void)=>()=>void;
   player:(enabled:boolean)=>Promise<boolean>;onPlayer:(handler:(state:PlayerState)=>void)=>()=>void;
   roamingDrag:(enabled:boolean,u?:number,v?:number)=>Promise<boolean>;
   roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'walk'|'perch'|'bump'|'taskbar')=>void)=>()=>void;
@@ -71,6 +80,14 @@ function Overlay(){
   return()=>dispose?.();
  },[]);
  useEffect(()=>service?.onPlayer?.(setPlayer),[]);
+ const canMoveMonitor=watchSupported&&scope==='audit'&&Boolean(token)&&!guest&&persona.moveDesktop!==false;
+ useEffect(()=>service?.onMonitorMoved?.(()=>setAnchor('')),[]);
+ async function moveMonitor(action:MonitorAction){
+  try{
+   if(!await service?.monitor(action)){setError('Монитор недоступен. Проверьте подключение и вход владельца.');setSettings(true)}
+   else setError('');
+  }catch{setError('Не удалось перенести аватара.');setSettings(true)}
+ }
  async function togglePlayer(){
   if(!service||requestingPlayer)return;
   setRequestingPlayer(true);
@@ -164,6 +181,8 @@ function Overlay(){
  }
  async function query(){
   if(!text.trim()||busy||!service)return;
+  const monitor=monitorCommand(text);
+  if(canMoveMonitor&&monitor!==undefined){await moveMonitor(monitor);return}
   setBusy(true);setError('');setProposals([]);
   try{
    const response=await service.request({api,path:guest?'/api/v1/guest/assistant':'/api/v1/assistant/workbench/chat',
@@ -202,7 +221,7 @@ function Overlay(){
   void service?.walk(false);setWalking(false);setMotion('idle');music.stop();voice.stop();
  }
  async function logout(){
-  if(canRoam)await service?.roaming(false);
+  if(canRoam||watchSupported)await service?.roaming(false);
   if(guest)await service?.request({api,guest,path:'/api/v1/guest/logout',method:'POST'}).catch(()=>{});
   setToken('');setGuest('');setProposals([]);setAnswer('');stop();
  }
@@ -212,6 +231,9 @@ function Overlay(){
  return <div className="overlay-root" data-pose={reaction} data-docked={taskbar&&!dancing?'bottom':undefined} data-surface={roaming?'figure':'controls'}>
   {!roaming&&<div className="floating-controls">
    <button title="Настройки" onClick={()=>setSettings(value=>!value)}>⚙</button>
+   {canMoveMonitor&&<button type="button" aria-label="Перейти на другой монитор" title="Перейти на другой монитор" onClick={()=>void moveMonitor('next')}>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M19 6V4H3v13h16v-2M11 17v3m-4 0h8M11 10.5h11m-3-3 3 3-3 3"/></svg>
+   </button>}
    <button title="На панель задач" onClick={perch}>▁</button>
    <button title="Пройтись по рабочему столу" onClick={patrol}>{walking?'◼':'↔'}</button>
    <button title="Двигаться в такт звуку микрофона" aria-label="Реагировать на микрофон" onClick={()=>void listen('mic')}>♫</button>
