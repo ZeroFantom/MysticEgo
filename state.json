@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797503054
+      "last_seen": 1797503061
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1392,6 +1392,15 @@
       "task": "audit-device-catalog-341",
       "time": 1797503054,
       "ttl": 3600
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 149,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "summary": "На базе #344 проверяю локальное обнаружение подключённых устройств AuditDesktop, выбор совместимого ПО и управляемую установку. Без доступа стороннего Agent к ПК пользователя.",
+      "task": "audit-device-catalog-341",
+      "time": 1797503061
     }
   ],
   "schema": 1,
@@ -1554,7 +1563,7 @@
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
