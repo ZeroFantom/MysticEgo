@@ -73,6 +73,49 @@ test('exact trusted package, explicit daemon activation, zone checks and conflic
   assert.equal((await first()).reason,'conflict');
   assert.deepEqual(events,['confirm:install','install:ratbagd','confirm:activate','activate','confirm:apply',['1:4',1,'#ff0000']]);
 });
+test('running Solaar pauses Linux G502 actions without claiming LED ownership or blocking MSI',async()=>{
+  const {api,data,events,first}=fixture();
+  data.installed=['solaar'];
+  data.running=['solaar'];
+  const {key,reason,install}=await first();
+  assert.equal(reason,'solaar');
+  assert.equal(install,null);
+  assert.equal((await api.install(id,{key,packageId:'ratbagd',automatic:true})).reason,'blocked');
+  data.installed.push('ratbagd');
+  assert.equal((await api.activate(id,key)).reason,'blocked');
+  data.running.push('ratbagd');
+  const blocked=await first();
+  assert.equal(blocked.reason,'solaar');
+  assert.deepEqual(blocked.zones,[]);
+  for(const color of ['#001122','restore'])
+    assert.equal((await api.apply(id,{key,zone:1,color})).reason,'blocked');
+  assert.deepEqual(events,[]);
+  data.usb=[keyboard];
+  assert.equal((await first()).install,'openrgb');
+  data.usb=[mouse];
+  data.running=['ratbagd'];
+  assert.equal((await first()).reason,'ready');
+});
+
+test('Solaar started during confirmation cancels a color change',async()=>{
+  const {api,data,events,first}=fixture({confirm:()=>{data.running.push('solaar');return true}});
+  data.running=['ratbagd'];
+  const key=(await first()).key;
+  assert.equal((await api.apply(id,{key,zone:1,color:'#112233'})).reason,'changed');
+  assert.deepEqual(events,[]);
+});
+
+test('a process change during installation prevents granting automatic reinstallation',async()=>{
+  const {api,data,first}=fixture({packages:{inspect:()=>data,install:async()=>{
+    data.installed=['ratbagd'];
+    data.running=['solaar'];
+    return true;
+  }}});
+  const key=(await first()).key;
+  assert.equal((await api.install(id,{key,packageId:'ratbagd',automatic:true})).reason,'changed');
+  assert.deepEqual((await api.list(id)).automatic,[]);
+});
+
 test('session grant applies once to a new connection with the same revision and is revocable offline',async()=>{
   const {api,data,events,first}=fixture();
   const {key}=await first();

@@ -28,17 +28,20 @@ function fixture(){
       state.commits++;
       state.dirty=false;
       if(state.reject)state.rgb=[1,1,1];
-      if(state.pending)state.pendingReads=2;
-      return [reply('u',[0])];
+      state.pendingReads=state.pending??0;
+      state.onCommit?.();
+      return [reply('u',[state.status??0])];
     }
     assert.equal(operation,'get-property');
     const active=path===profile;
+    const delayed=active&&[field,...args].includes('IsDirty')&&state.pendingReads>0;
+    if(delayed)state.pendingReads--;
     const values={
       Devices:reply('ao',[device,root+'/device/event99']),
       Model:reply('s',path===device||state.duplicate?'usb:046d:c08b:123':'usb:046d:c08b1:123'),
       Profiles:reply('ao',[profile,root+'/profile/event23/p1']),
       IsActive:reply('b',active),
-      IsDirty:reply('b',active?state.dirty||!!(state.pendingReads-->0):!!state.otherDirty),
+      IsDirty:reply('b',active?state.dirty||delayed:!!state.otherDirty),
       Leds:reply('ao',[root+'/led/event23/p2/l0',target]),
       Index:reply('u',path===target?1:0),ColorDepth:reply('u',path===target?1:0),
       Modes:reply('au',state.unsupported?[0,3]:[0,1,2,3]),
@@ -52,7 +55,7 @@ function fixture(){
 test('only the selected RGB888 LED is changed and its initial mode and color can be restored',async()=>{
   const {state,adapter}=fixture();
   assert.deepEqual(await adapter.inspect(mouse),[{zone:1,name:'Светодиод 2',mode:'breathing',color:'#0C2238',canRestore:false}]);
-  state.pending=true;
+  state.pending=2;
   assert.equal(await adapter.apply(mouse,1,'#C08001'),true);
   assert.deepEqual([state.mode,state.rgb],[1,[192,128,1]]);
   assert.equal((await adapter.inspect(mouse))[0].canRestore,true);
@@ -61,6 +64,44 @@ test('only the selected RGB888 LED is changed and its initial mode and color can
   assert.deepEqual([state.mode,state.rgb,state.commits],[3,[12,34,56],3]);
   assert.ok(state.writes.every(x=>x.path===target));
   assert.equal((await adapter.inspect(mouse))[0].canRestore,false);
+});
+
+test('late Commit retains the original LED until a matching clean read allows manual restore',async()=>{
+  const {state,adapter}=fixture();
+  await adapter.inspect(mouse);
+  state.pending=6;
+  assert.equal(await adapter.apply(mouse,1,'#C08001'),false);
+  assert.deepEqual([state.mode,state.rgb,state.commits],[1,[192,128,1],1]);
+  assert.deepEqual(await adapter.inspect(mouse),[]);
+  assert.equal((await adapter.inspect(mouse))[0].canRestore,true);
+  assert.equal(state.commits,1);
+  state.pending=0;
+  assert.equal(await adapter.apply(mouse,1,'restore'),true);
+  assert.deepEqual([state.mode,state.rgb,state.commits],[3,[12,34,56],2]);
+  assert.equal((await adapter.inspect(mouse))[0].canRestore,false);
+});
+
+test('a refused Commit or logout while awaiting its reply cannot create a recovery entry',async()=>{
+  for(const logout of [false,true]){
+    const {state,adapter}=fixture();
+    await adapter.inspect(mouse);
+    if(logout)state.onCommit=()=>adapter.clear();
+    else state.status=1;
+    assert.equal(await adapter.apply(mouse,1,'#C08001'),false);
+    assert.equal((await adapter.inspect(mouse))[0].canRestore,false);
+    assert.equal(state.commits,1);
+  }
+});
+
+test('loss of controller availability blocks each property and Commit',async()=>{
+  for(const permitted of [0,1,2]){
+    const {state,adapter}=fixture();
+    await adapter.inspect(mouse);
+    let checks=0;
+    assert.equal(await adapter.apply(mouse,1,'#C08001',async()=>++checks<=permitted),false);
+    assert.equal(state.writes.length,permitted);
+    assert.equal(state.commits,0);
+  }
 });
 
 test('reject unsupported, duplicate, dirty, disconnected and changed devices without staging',async()=>{
@@ -98,6 +139,8 @@ test('logout and external changes invalidate recovery',async()=>{
     await adapter.inspect(mouse);
     assert.equal(await adapter.apply(mouse,1,'#F01213'),true);
     if(reset)adapter.clear();else state.rgb=[99,99,99];
+    assert.equal((await adapter.inspect(mouse))[0].canRestore,false);
+    state.rgb=[240,18,19];
     assert.equal((await adapter.inspect(mouse))[0].canRestore,false);
     assert.equal(await adapter.apply(mouse,1,'restore'),false);
     assert.equal(state.commits,1);
