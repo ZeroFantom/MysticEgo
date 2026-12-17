@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797504070
+      "last_seen": 1797504079
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1495,6 +1495,17 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797504070
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 149,
+      "new_sha": "d389bce9dfb62d425d3cb85dba5c8c536630daa7",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/347",
+      "status": "REVIEW_REQUIRED",
+      "summary": "#347. Проверены 147 тестов Node и 11 сценариев Chromium. Требуются реальное устройство, разрешённая установка и возврат исходного цвета.",
+      "task": "audit-device-catalog-341",
+      "time": 1797504079
     }
   ],
   "schema": 1,
@@ -1640,12 +1651,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Проверка точной модели и возможностей. G HUB, MSI Center, OpenRGB, нативные аналоги Linux. Без конкурирующих контроллеров. Только проверенные источники после согласия, с подтверждением результата и возвратом.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797506654,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "READY",
-        "token": 149
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1656,8 +1662,8 @@
         "audit/devices"
       ],
       "resume_state": null,
-      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "IN_PROGRESS",
+      "sha": "d389bce9dfb62d425d3cb85dba5c8c536630daa7",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
