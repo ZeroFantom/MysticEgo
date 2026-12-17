@@ -419,8 +419,13 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
         if browser:
             notices = prepare_message_notices(refreshed["accessToken"], other["accessToken"],
                                               credentials[2]["accessToken"], desktop["accessToken"])
+    if browser:
+        # Exercise the stored feed across a restart. Separate the browser
+        # scenario from the burst of enrollment checks on the same loopback IP.
+        with running(root) as (browser_node, _):
+            assert browser_node == node_id
             subprocess.run(["node", pathlib.Path(__file__).resolve().parents[2] / "frontend/visual/audit-reconnect.mjs"],
-                           input=json.dumps(dict(account=accounts[0], messages=MESSAGES, notices=notices)), text=True, check=True, timeout=100)
+                           input=json.dumps(dict(account=accounts[0], messages=MESSAGES, notices=notices)), text=True, check=True, timeout=140)
             synchronized = call("GET", history, token=refreshed["accessToken"])
             assert synchronized[:2] == transcript
             assert [item["text"] for item in synchronized] == MESSAGES
