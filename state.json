@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797511888
+      "last_seen": 1797513430
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2063,6 +2063,11 @@
       "summary": "Чтобы не устанавливать два клиента подряд, #358 включает все изменения bed73cc и исправляет повторный запуск. Передано в audit-window-e2bf423. Самостоятельная локальная приёмка bed73cc не засчитана.",
       "task": "audit-profile-bed73cc",
       "time": 1797511888
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797513430
     }
   ],
   "schema": 1,
