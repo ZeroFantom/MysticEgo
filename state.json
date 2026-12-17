@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797500816
+      "last_seen": 1797500822
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1040,6 +1040,13 @@
       "target": "MYSTICEGO-CLOUD",
       "task": "audit-bootstrap-341",
       "time": 1797500816
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "audit-bootstrap-341",
+      "time": 1797500822,
+      "ttl": 3600
     }
   ],
   "schema": 1,
@@ -1073,27 +1080,32 @@
     "audit-bootstrap-341": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "work/audit-setup",
       "budget": 14400,
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Подготовка окружения Audit при установке, обновлении и запуске. Автопроверка и восстановление, без отключения sandbox и потери профиля. Передать отдельную сборку на приёмку.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1797504422,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "READY",
+        "token": 111
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-setup",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 3600,
       "resources": [
         "audit/environment",
         "desktop/distribution"
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
