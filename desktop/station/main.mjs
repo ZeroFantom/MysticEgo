@@ -14,6 +14,7 @@ import {createEnvironmentCheck} from './audit-environment.mjs';
 import {createEspeak} from './speech-espeak.mjs';
 import {createCloudVoice} from './cloud-voice.mjs';
 import {createOrchestraConnection,createPersonalChat} from './personal-chat.mjs';
+import {createMessageNotices} from './message-notices.mjs';
 import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
 import {app,BrowserWindow,screen,dialog,ipcMain,Menu,nativeImage,Notification,powerMonitor,shell,Tray} from 'electron';
@@ -124,11 +125,28 @@ const speechOutput=isAgent?null:createSpeechService({
 delete process.env.MYSTICEGO_AUDIT_TTS_CLOUD_KEY;
 delete process.env.MYSTICEGO_AUDIT_TTS_LOCAL_KEY;
 const orchestra=createOrchestraConnection(json,()=>accountGeneration);
+// Poll from the main process. Chromium throttles background renderers and
+// the station renderer deliberately has no notification permission.
+const messageNotices=isAgent?null:createMessageNotices({
+  session:()=>{
+    if(!actor||closing||screenLocked||features.messageNotices===false||chat.mode==='offline'||
+        !window||window.isDestroyed()||powerMonitor.getSystemIdleState(1)==='locked')return null;
+    const {id,central,expiration,token}=actor;
+    return {generation:accountGeneration,id,central,expiration,token};
+  },
+  background:()=>window.isMinimized()||!window.isVisible(),
+  verify:async auth=>{
+    const response=await accountSecurityRequest(auth,'sessions/current');
+    if(!response.ok&&response.status!==401&&response.status!==403)throw Error();
+    return response.ok&&(await response.json()).active===true;
+  },
+  Notification,open:showStation,log
+});
 const chat=isAgent?null:createPersonalChat({
   authorized,isAgent,generation:()=>actor&&!closing?accountGeneration:null,
   sessionActive:()=>!screenLocked&&actor?.expiration>Date.now(),
   json:orchestra.json,prepareReply:avatar.prepareReply,
-  onSwitch:()=>{stopHearing();speechOutput.reset();avatar.stop()}
+  onSwitch:()=>{messageNotices?.reset();stopHearing();speechOutput.reset();avatar.stop()}
 });
 let personalProfile, personalFile, personalRunner, openingAudit;
 let lastConnection={central:'',lan:false};
@@ -244,11 +262,13 @@ async function userSession(input){
   }
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
+  messageNotices?.reset();
   stopHearing();
   duplicateSearch.cancel();
   chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
   if(!isAgent)actor.ownerProfile=captureOwnerProfile(data.user);
+  void messageNotices?.poll();
   const generation=accountGeneration;
   if(!isAgent){lastTopology=Date.now();void topology().catch(()=>{})}
   teamStatus=null;teamChecked=0;
@@ -547,6 +567,7 @@ async function approveLocalFeature(auth,generation,scope){
 }
 async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
+  messageNotices?.reset();
   stopHearing();
   duplicateSearch.cancel();
   chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
@@ -565,6 +586,8 @@ async function checkAccountSecurity(){
     if(generation!==accountGeneration)return;
     if(!response.ok)stopHearing();
     if(response.status===401||response.status===403){await clearRevokedAccount(generation);return;}
+    if(response.ok)void messageNotices?.poll();
+    else messageNotices?.pause();
     if(devices?.active&&generation===accountGeneration){
       if(!response.ok)devices.clear();
       else await devices.recheck(generation);
@@ -574,6 +597,7 @@ async function checkAccountSecurity(){
     if(companionGrant&&companion&&(!response.ok||!(await grantStatus(auth,companionGrant)).allowed)){companion.child.kill();companionGrant=null;}
   }catch{
     if(generation===accountGeneration){
+      messageNotices?.pause();
       stopHearing();
       duplicateSearch.cancel();
       devices?.clear();
@@ -683,6 +707,8 @@ async function open(){
     window.webContents.on('did-start-loading',()=>devices.clear());
     powerMonitor.on('lock-screen',stopHearing);
     powerMonitor.on('suspend',stopHearing);
+    powerMonitor.on('lock-screen',messageNotices.reset);
+    powerMonitor.on('suspend',messageNotices.reset);
     window.webContents.on('render-process-gone',stopHearing);
     window.webContents.on('did-start-loading',stopHearing);
     const micAllowed=(contents,permission,details)=>permission==='media'&&hearing.active&&
@@ -703,6 +729,7 @@ async function open(){
   window.on('close',async event=>{
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
+    messageNotices?.reset();
     event.preventDefault();stopHearing();chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
@@ -739,6 +766,7 @@ async function open(){
   });
   handle('auth',userSession);
   handle('logout',async()=>{
+    messageNotices?.reset();
     stopHearing();
     duplicateSearch.cancel();
     chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;
@@ -773,6 +801,19 @@ async function open(){
     const ownerActive=g=>!closing&&!screenLocked&&actor?.expiration>Date.now()&&actor?.central?.startsWith('https://')&&
       g===accountGeneration&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized();
     const ownerPanel=createOwnerPanel({isAgent,active:ownerActive,authorized,request:accountSecurityRequest,home});
+    handle('message-notices',async(g,enabled)=>{
+      if(!ownerActive(g)||!window.isFocused()||typeof enabled!=='boolean')throw Error('Проверьте вход в Audit.');
+      if(!enabled)messageNotices.reset();
+      const previous=features.messageNotices;
+      features.messageNotices=enabled;
+      try{
+        await fs.writeFile(path.join(home,'preferences.json'),JSON.stringify(features),{mode:0o600});
+      }catch{
+        features.messageNotices=previous;
+        throw Error('Не удалось сохранить настройку уведомлений.');
+      }
+      if(enabled&&ownerActive(g))void messageNotices.poll();
+    });
     handle('owner-profile',ownerPanel.profile);
     handle('pc-stats',ownerPanel.stats);
     const canAim=g=>ownerActive(g)&&window.isFocused()&&!window.isFullScreen();

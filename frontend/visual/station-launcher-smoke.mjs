@@ -78,6 +78,11 @@ async function openStation(isAgent, width, actor='Owner',catalog,deviceScaleFact
       if(method==='avatar-command')return window.avatarResult??{ok:true};
       if(method==='assistant-launch')return {ok:false,reason:'unknown'};
       if(method==='hearing-start')return window.hearingStatus;
+      if(method==='message-notices'){
+        if(agent||args[0]!==window.fixture.accountGeneration||typeof args[1]!=='boolean')throw Error('Owner mismatch');
+        window.fixture.features.messageNotices=args[1];
+        return;
+      }
       if(method==='tts-options')return {orchestra:window.fixture.central,local:true,cloud:null};
       if(method==='tts-enable')return true;
       if(method==='tts-speak')return window.testAudio??{error:'package-empty'};
@@ -890,6 +895,12 @@ async function checkOwnerPanel(){
   assert.equal(await page.locator('#pc-disk strong').innerText(),'—');
   assert.equal(await field('owner-name').innerText(),'Owner');
   await field('profile-shortcut').click();
+  const notices=field('message-notices');
+  assert(await notices.isChecked());
+  await notices.uncheck();
+  await page.waitForFunction(()=>window.fixture.features.messageNotices===false);
+  await notices.check();
+  await page.waitForFunction(()=>window.fixture.features.messageNotices===true);
   const reveal=field('profile-reveal'),panel=field('profile-data'),nickname=field('profile-nickname');
   assert(await panel.isHidden());
   await reveal.evaluate(el=>el.click());

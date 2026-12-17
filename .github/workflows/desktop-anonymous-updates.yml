@@ -4,6 +4,7 @@ on:
     paths:
       - 'desktop/**'
       - 'tests/DesktopGeometry/window-frame.cjs'
+      - 'tests/DesktopGeometry/audit-notification.*'
       - 'services/Api.Local/Controllers/ClubDeploymentController.cs'
       - 'tools/MysticEgo.CloudDesk/desktop/**'
       - 'ops/desktop-releases/**'
@@ -28,7 +29,7 @@ jobs:
           node-version: '24'
       - run: node --test desktop/desktop-updates.test.cjs desktop/interface-mcp.test.cjs
       - run: node --test desktop/station/download-check.test.mjs desktop/station/personal-chat.test.mjs desktop/station/assistant-commands.test.mjs desktop/station/assistant-launch.test.mjs desktop/station/speech-avatar.test.mjs desktop/audit-avatar.test.mjs desktop/station/local-hearing.test.mjs desktop/station/cloud-voice.test.mjs desktop/station/speech-service.test.mjs desktop/station/speech-espeak.test.mjs desktop/control/window-frame.test.mjs tools/MysticEgo.CloudDesk/desktop/window-controls.test.cjs desktop/station/audit-environment.test.mjs desktop/station/device-probe.test.mjs desktop/station/ratbag-led.test.mjs desktop/station/device-packages.test.mjs desktop/station/device-catalog.test.mjs
-      - run: node --test desktop/station/owner-panel.test.mjs desktop/station/vrm-settings.test.mjs desktop/station/single-instance.test.mjs
+      - run: node --test desktop/station/owner-panel.test.mjs desktop/station/vrm-settings.test.mjs desktop/station/single-instance.test.mjs desktop/station/message-notices.test.mjs
       - run: node --check desktop/station/main.mjs
       - run: node --check desktop/local/main.mjs
       - run: node --check tools/MysticEgo.CloudDesk/desktop/main.cjs
@@ -65,7 +66,7 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 3
         run: |
-          sudo apt-get install -y --no-install-recommends openbox xvfb xauth
+          sudo apt-get install -y --no-install-recommends openbox xvfb xauth python3-gi libnotify4
           # Permit the Electron test binary to create its own user namespace on Noble.
           # Keep the renderer sandbox and the runner's system-wide policy enabled.
           if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
@@ -84,3 +85,7 @@ jobs:
             sleep 1
             desktop/node_modules/electron/dist/electron --disable-setuid-sandbox --force-device-scale-factor=1.25 tests/DesktopGeometry/window-frame.cjs
           '
+      - name: Confirm one native Audit notice from the correct Electron process
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        run: xvfb-run -a /usr/bin/python3 tests/DesktopGeometry/audit-notification.py
