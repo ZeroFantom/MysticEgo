@@ -52,10 +52,12 @@ public sealed record SiteInventory(Guid SiteId, SiteStation[] Stations);
 // Retain the time for stale rows, never their inventory, error text or transport details.
 internal readonly record struct FleetObservation(ReportState State, DateTimeOffset? Seen, AgentPlatformInventory? Inventory)
 {
-    internal static FleetObservation Read(ManagedNode node, StationObservation? report, DateTimeOffset now)
+    internal static FleetObservation Read(ManagedNode node, StationObservation? report, DateTimeOffset now, DateTimeOffset? previous)
     {
         if (!node.Enabled) return new(ReportState.Disabled, null, null);
-        if (report is null) return new(ReportState.Missing, null, null);
+        if (report is null) return previous is null
+            ? new(ReportState.Missing, null, null)
+            : new(ReportState.Stale, previous, null);
         if (!report.FreshAt(now)) return new(ReportState.Stale, report.Seen, null);
         var confirmed = report.Healthy.Contains(node.Kind) && string.IsNullOrWhiteSpace(report.Error);
         return new(confirmed ? ReportState.Current : ReportState.Issue, report.Seen,

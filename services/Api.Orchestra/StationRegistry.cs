@@ -12,13 +12,44 @@ public sealed record StationObservation(DateTimeOffset Seen, string[] Healthy, s
     internal bool FreshAt(DateTimeOffset now) => Seen <= now && now - Seen < TimeSpan.FromSeconds(30);
 }
 
-public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHttpClientFactory http, TimeProvider? clock = null)
+public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHttpClientFactory http, TimeProvider? clock = null,
+    ILogger<StationRegistry>? logger = null) : IDisposable
 {
     private readonly TimeProvider time = clock ?? TimeProvider.System;
     private readonly object gate = new();
     private readonly Dictionary<Guid, StationObservation> reports = new();
     private readonly SemaphoreSlim createLock = new(1);
     private readonly string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(node.DataPath))!, "stations.json");
+    // Display-only checkpoint. Never deserialize these timestamps into live reports.
+    private readonly StationReceipts receipts = new(node.DataPath, logger);
+
+    public void Dispose() => FlushReceipts();
+
+    public void FlushReceipts()
+    {
+        lock (gate) receipts.Flush();
+    }
+
+    internal bool RegistrationsActive(params ManagedNode[] chain)
+    {
+        lock (gate)
+        {
+            var rows = Load();
+            return chain.All(n => n.Enabled && rows.Any(s => s.Id == n.Id && s.Enabled &&
+                s.Roles is [var role] && role == n.Kind));
+        }
+    }
+
+    // Older installations can disable a registration separately from the managed topology.
+    internal ManagedNode[] RespectRevocations(ManagedNode[] nodes)
+    {
+        lock (gate)
+        {
+            var revoked = Load().Where(row => !row.Enabled).Select(row => row.Id).ToHashSet();
+            return nodes.Select(n => revoked.Contains(n.Id) ? n with { Enabled = false } : n).ToArray();
+        }
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private List<Station> Load() => File.Exists(path)
         ? JsonSerializer.Deserialize<List<Station>>(File.ReadAllText(path), Json)! : [];
@@ -96,7 +127,7 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
         lock (gate)
         {
             var now = time.GetUtcNow();
-            return scope.ToDictionary(s => s.Id, s => FleetObservation.Read(s, reports.GetValueOrDefault(s.Id), now));
+            return scope.ToDictionary(s => s.Id, s => FleetObservation.Read(s, reports.GetValueOrDefault(s.Id), now, receipts.Last(s.Id, now)));
         }
     }
 
@@ -110,7 +141,7 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
             var index = rows.FindIndex(s => s.Id == id);
             if (index < 0) return false;
             rows[index] = rows[index] with { Enabled = enabled, Name = name ?? rows[index].Name };
-            if (!enabled) reports.Remove(id);
+            if (!enabled) { reports.Remove(id); receipts.Forget(id); }
             Save(rows);
             return true;
         }
@@ -123,6 +154,7 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
             var rows = Load();
             rows.RemoveAll(x => x.Id == id);
             reports.Remove(id);
+            receipts.Forget(id);
             Save(rows);
         }
         try
@@ -164,6 +196,7 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
             if (reason is not null) return new(false, reason);
             reports[id] = new(time.GetUtcNow(), healthy, report.Error is { Length: > 300 } e ? e[..300] : report.Error, report.Link,
                 AgentPlatformInventory.ForStation(row.Roles, row.Enabled, report.Inventory));
+            if (row.Roles is ["agent"] or ["local"]) receipts.Accept(id, reports[id].Seen);
             return new(row.Enabled);
         }
     }

@@ -16,32 +16,45 @@ line=$(awk '/^__MYSTICEGO_PAYLOAD__$/{print NR+1;exit}' "$self")
 [[ $line =~ ^[0-9]+$ ]] || exit 1
 actual=$(tail -n +"$line" -- "$self" | sha256sum)
 [[ $actual == "$digest "* ]] || { echo 'Installer integrity check failed.' >&2; exit 1; }
+case "$product" in
+  AuditDesktop) entry=audit-desktop; icon=desktop/station/audit-icon.png; title=AuditDesktop;;
+  AgentDesktop) entry=agent-desktop; icon=desktop/station/agent-icon.png; title=AgentDesktop;;
+  LocalDesktop) entry=local-desktop; icon=desktop/local/local-icon.png; title=Local;;
+  CloudDesk) entry=tools/MysticEgo.CloudDesk/run.sh; icon=tools/MysticEgo.CloudDesk/desktop/icon.png; title=CloudDesk;;
+  *) echo 'Unknown product.' >&2; exit 1;;
+esac
 verify(){
-  [[ -x $1/launch.sh && -x $1/runtime/electron-linux/electron && -f $1/runtime/linux-x64.tar.gz && -f $1/LICENSE ]] || return 1
+  [[ -f $1/launch.sh && ! -L $1/launch.sh && -x $1/launch.sh && -x $1/runtime/electron-linux/electron &&
+     -f $1/runtime/linux-x64.tar.gz && -f $1/LICENSE && -f $1/$entry && ! -L $1/$entry ]] || return 1
   if [[ $product == CloudDesk ]]; then
     [[ -f $1/tools/MysticEgo.CloudDesk/out/CloudDesk.dll && -f $1/tools/MysticEgo.CloudDesk/dist/index.html ]]
   else
-    [[ -f $1/runtime/app/bin/MysticEgo.Installer.dll && -f $1/desktop/station/main.mjs && -f $1/desktop/local/main.mjs && -f $1/desktop/control/main.mjs ]]
+    [[ -x $1/$entry && -x $1/desktop/launch-linux.sh && -f $1/runtime/app/bin/MysticEgo.Installer.dll &&
+       -f $1/desktop/station/main.mjs && -f $1/desktop/local/main.mjs && -f $1/desktop/control/main.mjs ]]
   fi
+}
+extract_checked(){
+  tail -n +"$line" -- "$self" | tar -xzf - --no-same-owner -C "$stage"
+  verify "$stage" || { printf 'Incomplete Linux package for %s. Verify the release and download it again.\n' "$product" >&2; exit 1; }
 }
 umask 077
 if [[ $mode == --check ]]; then
   stage=$(mktemp -d)
   trap 'rm -rf -- "$stage"' EXIT
-  tail -n +"$line" -- "$self" | tar -xzf - --no-same-owner -C "$stage"
-  verify "$stage"
+  extract_checked
   printf 'Verified %s %s\n' "$product" "$version"
   exit
 fi
-parent="${XDG_DATA_HOME:-$HOME/.local/share}/mysticego/apps/$product"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+[[ $data == /* && $data != *[[:cntrl:]]* ]] || { echo 'Invalid application data directory.' >&2; exit 1; }
+parent="$data/mysticego/apps/$product"
 mkdir -p -- "$parent"
 target="$parent/$version"
 [[ ! -L $target ]] || { echo 'Unsafe installation path.' >&2; exit 1; }
 if [[ ! -d $target ]]; then
   stage=$(mktemp -d "$parent/.install.XXXXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
-  tail -n +"$line" -- "$self" | tar -xzf - --no-same-owner -C "$stage"
-  verify "$stage"
+  extract_checked
   printf '%s\n' "$digest" > "$stage/.installer-sha256"
   if ! mv -T -- "$stage" "$target"; then
     [[ -d $target && ! -L $target ]] || exit 1
@@ -49,8 +62,6 @@ if [[ ! -d $target ]]; then
   fi
 fi
 verify "$target" && [[ $(cat "$target/.installer-sha256" 2>/dev/null) == "$digest" ]] || { echo "Existing installation does not match: $target" >&2; exit 1; }
-printf 'Installed: %s\n' "$target"
-[[ $mode == --install-only ]] && exit 0
 # Downloads need not retain executable mode; extracted binaries do. Never bypass a noexec mount.
 if command -v findmnt >/dev/null 2>&1; then
   options=$(findmnt -n -o OPTIONS -T "$target" 2>/dev/null || true)
@@ -59,9 +70,42 @@ if command -v findmnt >/dev/null 2>&1; then
     exit 1
   fi
 fi
-if [[ ! -x "$target/launch.sh" || ! -x "$target/runtime/electron-linux/electron" ]]; then
-  echo 'Installed launcher or Electron is not executable. Check file permissions and mount options.' >&2
-  exit 1
-fi
+# Both manual installation and the updater use the same per-product menu ID.
+# A failed verification above leaves the previous launcher in place.
+install_menu_entry() (
+  local apps="$data/applications" file temp quoted image=application-x-executable
+  file="$apps/org.mysticego.$product.desktop"
+  mkdir -p -- "$apps"
+  if [[ -L $file || -e $file && ! -f $file ]] ||
+     { [[ -f $file ]] && ! grep -Fxq -- "X-MysticEgo-Product=$product" "$file"; }; then
+    printf 'Leaving existing menu entry unchanged: %s\n' "$file" >&2
+    return 0
+  fi
+  temp=$(mktemp "$apps/.mysticego.XXXXXXXX")
+  trap 'rm -f -- "$temp"' EXIT
+  # Escape the Exec argument before desktop string escaping. env -C accepts
+  # paths containing '=' or '%' and executes the launcher without a shell.
+  quoted=${target//\\/\\\\}
+  quoted=${quoted//\"/\\\"}
+  quoted=${quoted//\$/\\\$}
+  quoted=${quoted//\`/\\\`}
+  quoted=${quoted//%/%%}
+  quoted=${quoted//\\/\\\\}
+  if [[ -f $target/$icon ]]; then image="${target//\\/\\\\}/$icon"; fi
+  cat >"$temp" <<EOF
+[Desktop Entry]
+Type=Application
+Name=MysticEgo $title
+Exec=/usr/bin/env -C "$quoted" ./launch.sh
+Icon=$image
+Terminal=false
+Categories=Utility;
+X-MysticEgo-Product=$product
+EOF
+  mv -fT -- "$temp" "$file"
+)
+install_menu_entry
+printf 'Installed: %s\n' "$target"
+[[ $mode == --install-only ]] && exit 0
 exec "$target/launch.sh"
 __MYSTICEGO_PAYLOAD__

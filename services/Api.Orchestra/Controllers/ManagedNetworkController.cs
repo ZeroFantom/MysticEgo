@@ -81,16 +81,26 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
     public Task<IActionResult> Member(Guid id, Guid member, MemberInput input, CancellationToken ct) =>
         Run(() => network.SetMember(id, member, input.Allowed, Actor(), Login, MayManageAsDeveloper(id), ct));
 
-    [HttpGet("nodes/{id:guid}/profile"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [HttpGet("nodes/{id:guid}/profile"), RequireCurrentAccount, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Profile(Guid id,CancellationToken ct=default)
     {
-        var parent=await ResolveParent(ct);
-        if(parent.Status!=LiveSessionResult.Active)return ParentDenied(parent);
-        var node = network.Find(id);
-        if (node is null || node.Kind is "audit" or "agent" || !network.CanManage(node, Actor(), MayManageAsDeveloper(node.Id)) ||
-            node.Kind == "local" && (parent.Kind!="global"||parent.Identity!=node.ParentId) || !System.IO.File.Exists(network.ProfilePath(id))) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        if (LiveAccountBoundary.Decide(User, true, false) != LiveAccountBoundary.Decision.Validate ||
+            !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty)
+            return Forbid();
+        if (LiveAccountSession.TrustedEndpoint(state.Options.AuthUrl) is not { } endpoint) return StatusCode(503);
+        using var client = HttpContext.RequestServices.GetRequiredService<IHttpClientFactory>()
+            .CreateClient(LiveDeviceBoundary.ClientName);
+        var parent = await peers.CheckRequiredAsync(Request.Headers, client, state.Options.AuthUrl, ct);
+        if (parent.Status != LiveSessionResult.Active) return ParentDenied(parent);
+        var auth = Request.Headers.Authorization;
+        var live = await LiveAccountSession.CheckAsync(client, endpoint, auth.Count == 1 ? auth[0] : null, ct);
+        if (live == LiveSessionResult.Unavailable) return StatusCode(503);
+        if (live != LiveSessionResult.Active) return Unauthorized();
+        var profile = await network.DownloadProfile(id, actor, MayManageAsDeveloper(id), parent, ct);
+        if (profile is null) return NotFound();
         state.Log(Login, "deployment.profile.download", id.ToString(), true);
-        return PhysicalFile(network.ProfilePath(id), "application/json", $"mysticego-{node.Kind}-{id:N}.json");
+        return File(profile, "application/json", $"mysticego-{(parent.Identity is null ? "global" : "local")}-{id:N}.json");
     }
 
     [HttpGet("nodes/{id:guid}/deployment-target")]
@@ -115,8 +125,10 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
     {
         var parent=await ResolveParent(ct);
         if(parent.Status!=LiveSessionResult.Active)return ParentDenied(parent);
-        var node = network.Find(id);
-        return node is { Kind: "global" } && Developer && parent.Identity is null
+        var nodes = network.Nodes();
+        var node = nodes.FirstOrDefault(n => n.Id == id);
+        return node is { Kind: "global", Enabled: true } && Developer && parent.Identity is null &&
+            !Request.Headers.ContainsKey(ParentAuthorization.Header) && network.HasActiveRegistration(node, nodes)
             ? await Run(() => action(node)) : Forbid();
     }
 
@@ -150,9 +162,12 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
             return result;
         }
         var principal=peers.Validate(Request.Headers[ParentAuthorization.Header].ToString());
-        return principal is not null&&Guid.TryParse(principal.FindFirstValue("identity_id"),out var id)
-            ?new(LiveSessionResult.Active,id,principal.IsInRole("global")?"global":"local")
-            :new(LiveSessionResult.Active,null,null);
+        if (!Request.Headers.ContainsKey(ParentAuthorization.Header)) return new(LiveSessionResult.Active,null,null);
+        if (principal is null || !Guid.TryParse(principal.FindFirstValue("identity_id"), out var id))
+            return new(LiveSessionResult.Rejected,null,null);
+        var kind = principal.IsInRole("global") ? "global" : "local";
+        return network.OperationalNodes().Any(n => n.Id == id && n.Kind == kind && n.Enabled)
+            ? new(LiveSessionResult.Active,id,kind) : new(LiveSessionResult.Rejected,null,null);
     }
 
     public sealed record ApplicationInput(string Name, string Description, string? Address = null, string? Contact = null, string? Website = null);
@@ -190,7 +205,7 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
         var kind=User.IsInRole("local")?"local":User.IsInRole("global")?"global":"";
         var live=await LiveDeviceBoundary.CheckAsync(HttpContext,parent,kind,ct);
         if(live!=LiveSessionResult.Active)return StatusCode(live==LiveSessionResult.Rejected?401:503);
-        return VerifyTopology(parent,agent,User.IsInRole("local"),User.IsInRole("global"));
+        return VerifyTopology(parent,agent,kind);
     }
 
     // Intentionally bypass the account/device bearer scheme: only a separately validated
@@ -232,17 +247,18 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
                 return StatusCode(result==LiveSessionResult.Rejected?401:503);
         }
         // Current registered topology, not caller-provided roles, determines allowed relationships.
-        return VerifyScopedTopology(parent,agent);
+        return VerifyTopology(parent,agent);
     }
 
-    private IActionResult VerifyScopedTopology(Guid parent,Guid agent)
+    private IActionResult VerifyTopology(Guid parent, Guid agent, string? expectedKind = null)
     {
         // Read a single topology snapshot and validate every enabled link, including the
         // intermediate Local for a Global caller. Never authorize a disabled site.
-        var nodes=network.Nodes();
+        var nodes=network.OperationalNodes();
         var owner=nodes.FirstOrDefault(x=>x.Id==parent);
         var target=nodes.FirstOrDefault(x=>x.Id==agent);
-        if(owner is not {Enabled:true}||target is not {Enabled:true,Kind:"agent"})
+        if(owner is not {Enabled:true}||target is not {Enabled:true,Kind:"agent"}||
+            expectedKind is not null && owner.Kind != expectedKind)
             return StatusCode(403);
         if(owner.Kind=="local")
         {
@@ -259,19 +275,6 @@ public sealed class ManagedPeerController(ManagedNetwork network) : ControllerBa
         return StatusCode(403);
     }
 
-    private IActionResult VerifyTopology(Guid parent,Guid agent,bool local,bool global)
-    {
-        var owner = network.Find(parent);
-        var target = network.Find(agent);
-        if (owner is not { Enabled: true } || target is not { Kind: "agent", Enabled: true }) return StatusCode(403);
-        var valid = owner.Kind switch
-        {
-            "local" => local && target.ParentId == owner.Id,
-            "global" => global && network.Organization(target)?.Id == owner.Id,
-            _ => false
-        };
-        return valid ? NoContent() : StatusCode(403);
-    }
 }
 
 [ApiController, Authorize(Policy = "node-peer"), Route("api/v1/managed/configuration")]

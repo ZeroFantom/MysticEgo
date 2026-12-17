@@ -42,6 +42,22 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
     public string OrchestraUrl => state.Options.PublicUrl ?? "http://127.0.0.1:5500";
     public ManagedNode[] Nodes() => File.Exists(Index)
         ? JsonSerializer.Deserialize<ManagedNode[]>(File.ReadAllText(Index), Json) ?? [] : [];
+    internal ManagedNode[] OperationalNodes() => stations.RespectRevocations(Nodes());
+
+    // A profile contains device credentials. The station registry and every link
+    // of the current assignment must agree before it can leave Orchestra.
+    internal bool HasActiveRegistration(ManagedNode node, ManagedNode[] nodes)
+    {
+        if (node.Kind is "global" or "audit") return node.ParentId == RootId && stations.RegistrationsActive(node);
+        var site = node.Kind == "local" ? node : node.Kind == "agent"
+            ? nodes.FirstOrDefault(x => x.Kind == "local" && x.Id == node.ParentId) : null;
+        if (site is null) return false;
+        var global = nodes.FirstOrDefault(x => x.Kind == "global" && x.Id == site.ParentId && x.ParentId == RootId);
+        return global is not null && (site.Id == node.Id
+            ? stations.RegistrationsActive(site, global)
+            : stations.RegistrationsActive(node, site, global));
+    }
+
     public ManagedNode? Find(Guid id) => Nodes().FirstOrDefault(x => x.Id == id);
     public ManagedNode? Parent(ManagedNode node) => Find(node.ParentId);
     public ManagedNode? Organization(ManagedNode node) => node.Kind switch
@@ -269,6 +285,25 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
         }
     }
 
+    internal async Task<byte[]?> DownloadProfile(Guid id, Guid actor, bool developer,
+        ParentAuthorization.Decision parent, CancellationToken ct)
+    {
+        await mutations.WaitAsync(ct);
+        try
+        {
+            var node = Find(id);
+            if (node is not { Enabled: true, Kind: "global" or "local" } || !CanManage(node, actor, developer) ||
+                parent.Status != LiveSessionResult.Active ||
+                (node.Kind == "global" ? parent.Identity is not null :
+                    parent.Kind != "global" || parent.Identity != node.ParentId)) return null;
+            // Bind the bytes to the validated profile while holding the same lock as Edit.
+            return JsonSerializer.SerializeToUtf8Bytes(await ReadProfile(id, ct), Json);
+        }
+        catch (NodeApiException error) when (error.StatusCode == 404) { return null; }
+        catch (JsonException) { return null; }
+        finally { mutations.Release(); }
+    }
+
     public async Task<StationProfile> RefreshDevice(Guid id, CancellationToken ct)
     {
         await mutations.WaitAsync(ct);
@@ -286,8 +321,12 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
         var path = ProfilePath(id);
         if (!File.Exists(path)) throw new NodeApiException(404, "Конфигурация не найдена.");
         var profile = JsonSerializer.Deserialize<StationProfile>(await File.ReadAllTextAsync(path, ct), Json)!;
-        var node = Find(id);
-        if (profile.Endpoints is not { } source || node is null) return profile;
+        var nodes = Nodes();
+        var node = nodes.FirstOrDefault(x => x.Id == id);
+        if (node is null || !HasActiveRegistration(node, nodes) ||
+            profile?.Credentials is not [{ } credential] || credential.IdentityId != id || credential.Kind != node.Kind ||
+            profile.Endpoints is not { } source || !Guid.TryParse(source.ParentId, out var parent) || parent != node.ParentId)
+            throw new NodeApiException(404, "Конфигурация не найдена.");
         var endpoints = source;
         if (node.Kind is "local" or "global" && string.IsNullOrWhiteSpace(source.ReleasePrivateKey))
             endpoints = SignedEndpoints(source);
@@ -391,7 +430,7 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
     /// <summary>Связывает родительский Global с владельцем или участником в одном снимке реестра.</summary>
     public OrganizationSiteOverview? OrganizationSites(Guid globalId, Guid actor)
     {
-        var nodes = Nodes();
+        var nodes = OperationalNodes();
         var organization = nodes.FirstOrDefault(x => x.Id == globalId && x.Kind == "global" && x.Enabled);
         if (organization is null || (organization.OwnerId != actor && organization.Members?.Contains(actor) != true))
             return null;
@@ -416,7 +455,7 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
     /// <summary>Читает инвентарь только действующей площадки, принадлежащей подтверждённому Global владельца.</summary>
     public SiteInventory? OrganizationStations(Guid globalId, Guid actor, Guid siteId)
     {
-        var nodes = Nodes();
+        var nodes = OperationalNodes();
         if (!nodes.Any(n => n.Id == globalId && n.Kind == "global" && n.Enabled && n.OwnerId == actor) ||
             !nodes.Any(n => n.Id == siteId && n.Kind == "local" && n.Enabled && n.ParentId == globalId))
             return null;
