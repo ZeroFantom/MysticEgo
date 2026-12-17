@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --test desktop/desktop-updates.test.cjs desktop/interface-mcp.test.cjs
-      - run: node --test desktop/station/download-check.test.mjs desktop/station/personal-chat.test.mjs desktop/station/local-hearing.test.mjs desktop/station/cloud-voice.test.mjs desktop/station/speech-service.test.mjs desktop/station/speech-espeak.test.mjs desktop/control/window-frame.test.mjs tools/MysticEgo.CloudDesk/desktop/window-controls.test.cjs
+      - run: node --test desktop/station/download-check.test.mjs desktop/station/personal-chat.test.mjs desktop/station/local-hearing.test.mjs desktop/station/cloud-voice.test.mjs desktop/station/speech-service.test.mjs desktop/station/speech-espeak.test.mjs desktop/station/audit-environment.test.mjs desktop/control/window-frame.test.mjs tools/MysticEgo.CloudDesk/desktop/window-controls.test.cjs
       - run: node --check desktop/station/main.mjs
       - run: node --check desktop/local/main.mjs
       - run: node --check tools/MysticEgo.CloudDesk/desktop/main.cjs
@@ -40,6 +40,16 @@ jobs:
           node frontend/visual/desktop-update-smoke.mjs
           node frontend/visual/station-launcher-smoke.mjs
           node desktop/local/inventory-smoke.mjs
+      - name: Verify Windows setup, interrupted repair and ownership guards
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe") -and !(Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          }
+          ./ops/desktop-releases/windows-installer-smoke.ps1
       - name: Install pinned Electron for native window checks
         run: |
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund

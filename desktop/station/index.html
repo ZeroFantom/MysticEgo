@@ -80,6 +80,14 @@
     <button type="button" data-open-screen="account"><span class="shortcut-icon" aria-hidden="true">◎</span><strong>Учётная запись</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
     <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true">≋</span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
   </div>
+  <details id="audit-environment" hidden>
+    <summary><strong>Возможности этого ПК</strong> <span id="environment-state" role="status"></span></summary>
+    <dl id="environment-results"></dl>
+    <div class="environment-actions">
+      <small>Проверка не включает микрофон и не читает названия треков.</small>
+      <button type="button" class="secondary" id="environment-retry">Проверить ещё раз</button>
+    </div>
+  </details>
 </div>
 <div id="screen-chat" class="station-screen" hidden>
   <section class="desktop-card conversation">

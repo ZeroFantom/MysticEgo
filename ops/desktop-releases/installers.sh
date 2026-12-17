@@ -3,6 +3,12 @@ set -euo pipefail
 root=$(realpath "$1")
 output=$(realpath "$2")
 version=$3
+products=(AuditDesktop AgentDesktop LocalDesktop CloudDesk)
+case ${4:-} in
+  '') ;;
+  --audit-preview) products=(AuditDesktop) ;;
+  *) exit 2 ;;
+esac
 [[ $version =~ ^v[0-9][A-Za-z0-9._-]{0,80}$ ]]
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 work=$(mktemp -d)
@@ -12,10 +18,15 @@ for platform in linux-x64 win-x64; do
   dev="$work/dev-$platform"
   mkdir -p "$public" "$dev"
   unzip -q "$output/MysticEgo-Desktop-$platform.zip" -d "$public"
-  unzip -q "$output/MysticEgo-CloudDesk-$platform.zip" -d "$dev"
+  if [[ ${4:-} != --audit-preview ]]; then
+    unzip -q "$output/MysticEgo-CloudDesk-$platform.zip" -d "$dev"
+  fi
   public="$public/$(basename "$root")"
   dev="$dev/$(basename "$root")"
-  for product in AuditDesktop AgentDesktop LocalDesktop CloudDesk; do
+  if [[ $platform == win-x64 ]]; then
+    python3 "$here/windows-integrity.py" "$public"
+  fi
+  for product in "${products[@]}"; do
     stage=$public
     [[ $product != CloudDesk ]] || stage=$dev
     case "$product" in

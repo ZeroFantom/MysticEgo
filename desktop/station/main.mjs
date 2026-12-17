@@ -1,6 +1,7 @@
 import {downloadNames} from './download-check.mjs';
 import {createHearing} from './local-hearing.mjs';
 import {createSpeechService} from './speech-service.mjs';
+import {createEnvironmentCheck} from './audit-environment.mjs';
 import {createEspeak} from './speech-espeak.mjs';
 import {createCloudVoice} from './cloud-voice.mjs';
 import {createPersonalChat} from './personal-chat.mjs';
@@ -61,8 +62,9 @@ async function refreshTeam(force=false){
 }
 let tray,quitRequested=false,agentPaused=false;
 let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+const offline=isAgent?null:createEspeak();
 const speechOutput=isAgent?null:createSpeechService({
-  offline:createEspeak(),
+  offline,
   env:process.env,account:()=>actor&&!closing?accountGeneration:null,session:()=>actor,
   confirmCloud:async(origin,kind)=>{
     const choice=await dialog.showMessageBox(window,{
@@ -659,6 +661,7 @@ async function open(){
   handle('home',activateHome);
   if(!isAgent){
     const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
+    handle('audit-environment',createEnvironmentCheck({root,dotnet,installer,offline}));
     handle('hearing-start',hearing.start);
     handle('hearing-stop',stopHearing);
     handle('hearing-segment',hearing.hear);
