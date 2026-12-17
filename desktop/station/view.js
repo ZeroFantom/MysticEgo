@@ -1,3 +1,4 @@
+import {mountDevices} from './device-view.js';
 import {mountEnvironment} from './audit-environment-view.js';
 import {renderStation} from './agent-readiness.js';
 import {mountDownloadCheck} from './download-view.js';
@@ -13,6 +14,7 @@ import {applyPresentation,captureStatic,fonts,languages,t} from '../control/pres
 const $=id=>document.getElementById(id);
 const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
+const devices=mountDevices(api,t);
 const environment=mountEnvironment(api,t);
 const chat=mountChat(api,t);
 const cloudVoice=mountCloudVoice(api,t);
@@ -69,7 +71,7 @@ for(const [caption,input] of [['Язык',languageSelect],['Шрифт',fontSele
  const label=document.createElement('label');label.textContent=caption;label.append(input);host.append(label);
 }
 captureStatic(document.body);
-function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);environment.render();languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
+function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);environment.render();devices.render();languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
 applyPrefs();
 async function savePref(patch){
  const generation=preferenceGeneration,expected=serverGeneration;prefs={...prefs,...patch};applyPrefs();
@@ -96,10 +98,13 @@ async function bindOwner(next,expected){
 }
 async function refresh(){
   const state=await api.snapshot();
+  // Ignore a slow snapshot from before sign-out.
+  if(Number.isSafeInteger(state.accountGeneration)&&state.accountGeneration<serverGeneration)return;
   renderReleaseHighlights(state.releaseHighlights,api['release-highlights-dismiss']);
   const node=state.node,authorized=Boolean(state.actor);
   downloads.bind(state);
   environment.bind(state.isAgent===false);
+  devices.bind(authorized&&state.isAgent===false?state.accountGeneration:null,state.actor);
   const canChat=authorized&&!state.isAgent;
   chat.bind(canChat?state.accountGeneration:null);
   cloudVoice.bind(authorized&&state.isAgent===false?state.accountGeneration:null);
