@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797507467
+      "last_seen": 1797507474
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1820,6 +1820,17 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797507467
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 188,
+      "new_sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/350",
+      "status": "REVIEW_REQUIRED",
+      "summary": "Проверены отдельный APK, декларация только SYSTEM_ALERT_WINDOW, все SHA и три файла сцены в архиве. 18 проверок Android/JVM, 76 Node, 7 пакетов ME1 из Electron прошли проверку Java. Установщики для обеих ОС проверены в CI.",
+      "task": "android-mini-vrm-342",
+      "time": 1797507474
     }
   ],
   "schema": 1,
@@ -1834,12 +1845,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804137596 . Отдельный APK для оверлея с 3D VRM. Подготовить установщики для PC ⇄ Android, проверку фазы и временных разрешений, не менять работу LOCAL над контактами.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797510309,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "READY",
-        "token": 188
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1851,8 +1857,8 @@
         "desktop/companion-transfer"
       ],
       "resume_state": null,
-      "sha": "e8f3801c8869f56d148aa7bd55f0fd435537d31f",
-      "status": "IN_PROGRESS",
+      "sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
