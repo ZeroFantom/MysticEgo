@@ -47,6 +47,8 @@ FundingLedgerSmoke.Run();
 CreatorFundingSmoke.Run();
 await YooPaymentSmoke.Run();
 await PaymentOrderSmoke.Run();
+await AuditCloudSmoke.Run();
+await TBankGatewaySmoke.Run();
 await PaymentOrderPersistenceSmoke.Run();
 PaymentSecretCipherSmoke.Run();
 await PaymentVaultStorageSmoke.Run();

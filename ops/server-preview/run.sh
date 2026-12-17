@@ -36,13 +36,17 @@ openssl x509 -req -in "$tls/auth.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CA
     -days 2 -extfile "$tls/ext" -out "$tls/auth.crt" 2>/dev/null
 cat /etc/ssl/certs/ca-certificates.crt "$tls/ca.crt" > "$tls/trust.pem"
 if [[ ! -e "$state/node-id" ]]; then cat /proc/sys/kernel/random/uuid > "$state/node-id"; fi
-export Authorization__Jwt__PublicKeyPath="$tls/jwt.pub"
+export Authorization__Jwt__PublicKeyPath="$tls/jwt.pub" Authorization__Jwt__EnableKeyRing=true
 export ASPNETCORE_ENVIRONMENT=Production
+# The disposable preview must never initiate payments, even when run on a configured host.
+export AuditCloud__Enabled=false
 export XDG_DATA_HOME="$state/xdg" XDG_CONFIG_HOME="$state/config"
 # Services resolve relative data/log paths under state. Each process gets only its own settings.
 mkdir -p "$state/auth" "$state/orchestra"
 (
     cd "$state/auth"
+    unset Node__IdentityId Node__IdentitySecret
+    export Authorization__EnableLiveDeviceValidation=true
     export ASPNETCORE_CONTENTROOT="$root/auth"
     export Urls__Http='https://127.0.0.1:5443'
     export Kestrel__Certificates__Default__Path="$tls/auth.crt" Kestrel__Certificates__Default__KeyPath="$tls/auth.key"
@@ -54,6 +58,8 @@ mkdir -p "$state/auth" "$state/orchestra"
 auth_pid=$!
 (
     cd "$state/orchestra"
+    unset Authorization__Bootstrap__Password
+    export Node__RequireLiveDeviceValidation=true Managed__RequireLiveDeviceValidation=true
     export ASPNETCORE_CONTENTROOT="$root/orchestra" ASPNETCORE_WEBROOT="$root/orchestra/wwwroot"
     export ASPNETCORE_URLS='http://127.0.0.1:5500' Node__AuthUrl='https://127.0.0.1:5443'
     export Node__RequireLiveAccountSession=true Node__NodeId="$(cat "$state/node-id")"
