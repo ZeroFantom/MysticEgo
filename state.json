@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797499300
+      "last_seen": 1797499432
     }
   },
   "log": [
@@ -920,6 +920,15 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-dance-37b9705",
       "time": 1797499332
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 93,
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "30 Node + 3 JVM passed. X11, D-Bus, ADB EPERM. Live pending. #326 comment 7801333151.",
+      "task": "audit-live-4d283f8",
+      "time": 1797499432
     }
   ],
   "schema": 1,
@@ -1014,12 +1023,7 @@
       "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Фигура VRM и прогулка в Plasma, воспроизведение, личный голос, чиби и камера на Android с согласия владельца. Без платежей и production.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797499600,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
-        "token": 93
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1029,9 +1033,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "ASSIGNED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
