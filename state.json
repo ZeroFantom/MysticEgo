@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797508153
+      "last_seen": 1797508160
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1845,6 +1845,25 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797508153
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 10800,
+      "context": "Проверить #339 на физическом Android. Оригинальный отчёт 8062051 https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804786103 и патч https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804917280 . Не создавать ещё один сервер. Использовать текущий временный VPS только пока он доступен и в рамках лимита владельца. Проверить холодный запуск, Главную, Чаты и переподключение без ошибок AbortSignal на исходном WebView. Указать фронтенд и сервер отдельно при частичном обновлении. Без раскрытия адресов, логинов, баланса и без использования личных данных. После прогона проверить прекращение списаний.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "server-https",
+      "require_local": true,
+      "resources": [
+        "local/kubuntu",
+        "lab/timeweb"
+      ],
+      "sha": "d48fe0fe8f1a8159c0ca0589d8de6193b8ac6605",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "orchestra-webview-d48fe0f",
+      "time": 1797508160
     }
   ],
   "schema": 1,
@@ -2493,6 +2512,33 @@
       "resume_state": "READY",
       "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "orchestra-webview-d48fe0f": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 10800,
+      "context": "Проверить #339 на физическом Android. Оригинальный отчёт 8062051 https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804786103 и патч https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804917280 . Не создавать ещё один сервер. Использовать текущий временный VPS только пока он доступен и в рамках лимита владельца. Проверить холодный запуск, Главную, Чаты и переподключение без ошибок AbortSignal на исходном WebView. Указать фронтенд и сервер отдельно при частичном обновлении. Без раскрытия адресов, логинов, баланса и без использования личных данных. После прогона проверить прекращение списаний.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "server-https",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu",
+        "lab/timeweb"
+      ],
+      "resume_state": null,
+      "sha": "d48fe0fe8f1a8159c0ca0589d8de6193b8ac6605",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
