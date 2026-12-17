@@ -1,7 +1,8 @@
+import type {DanceStyle} from './danceClock';
 import type {AvatarMotion} from './AvatarStage';
 
 type Angles = [number, number, number];
-export type LegLengths = {thigh: number; shin: number};
+export type LegLengths = {thigh: number; shin: number; hipWidth?: number};
 export const defaultLeg: LegLengths = {thigh: .36, shin: .35};
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const unit = (value: number) => clamp(Number.isFinite(value) ? value : 0, 0, 1);
@@ -40,14 +41,76 @@ function step(stride: number, sweep: number, drop: number, leg: LegLengths, stre
 export const danceLoopSeconds=24;
 const moves = ['step', 'twist', 'reach', 'knees', 'wave', 'box'] as const;
 type DanceMove = typeof moves[number];
-const order = [0, 1, 2, 3, 4, 5, 1, 4, 3, 0, 5, 2, 4, 0, 3, 5, 2, 1];
+const phraseOrder = {
+  balanced:[0,1,2,3,4,5,1,4,3,0,5,2,4,0,3,5,2,1],
+  calm:[4,1,2,0,4,2,1,4,0,2,1,5],
+  lively:[3,0,5,2,3,1,5,3,0,1,5,4],
+};
 
-function dancePose(t: number, power: number, beat: number, leg: LegLengths, loop: boolean, gaze?: {x:number;y:number}) {
+// Distances are fractions of the fitted leg. A four-step figure opens each
+// foot outward in turn, holds that contact, then closes in the same order.
+const steps = {
+  step:  {beats:1, lift:.19, width:.15, stride:-.09, shift:.15},
+  twist: {beats:2, lift:.15, width:.09, stride: .11, shift:.13},
+  reach: {beats:2, lift:.17, width:.14, stride: .06, shift:.16},
+  knees: {beats:1, lift:.27, width:.07, stride: .19, shift:.14},
+  wave:  {beats:2, lift:.14, width:.11, stride:-.08, shift:.15},
+  box:   {beats:2, lift:.20, width:.12, stride: .16, shift:.13},
+} satisfies Record<DanceMove, {beats:number;lift:number;width:number;stride:number;shift:number}>;
+
+const smooth = (t:number) => unit(t) ** 2 * (3 - 2 * unit(t));
+
+function danceLegs(leg:LegLengths, root:{x:number;y:number;z:number;yaw:number},
+                   kind:DanceMove, local:number, mirror:number, strength:number) {
+  const {thigh,shin}=leg;
+  const length=thigh+shin;
+  const halfWidth=(leg.hipWidth ?? length*.32)/2;
+  const {beats,lift,width,stride}=steps[kind];
+  const phase=(local/beats)%4;
+  const cos=Math.cos(root.yaw),sin=Math.sin(root.yaw);
+  const target=(sign:number)=>{
+    const swing=phase-(mirror===sign?1:0);
+    const open=smooth(swing)-smooth(swing-2);
+    const raised=Math.max(0,-sign*mirror*Math.sin(Math.PI*phase))**2;
+    // Invert the pelvis transform before solving. Moving the root alone
+    // would drag the supporting foot sideways, especially during a twist.
+    const x=sign*(halfWidth+length*width*open*strength)-root.x;
+    const z=length*stride*raised*strength-root.z;
+    return {x:x*cos-z*sin-sign*halfWidth,z:x*sin+z*cos,lift:length*lift*raised*strength};
+  };
+  const left=target(1),right=target(-1);
+  // Bend a little more when a wide stance would otherwise overextend a leg.
+  for(const foot of [left,right]){
+    const down=Math.sqrt(Math.max(0,length**2-foot.x**2-foot.z**2));
+    root.y=Math.min(root.y,down+foot.lift-length-.003*length*strength);
+  }
+  const solve=({x,z,lift}:ReturnType<typeof target>):[Angles,Angles,Angles]=>{
+    const down=length+root.y-lift;
+    const vertical=Math.hypot(down,x);
+    const distance=clamp(Math.hypot(vertical,z),Math.abs(thigh-shin)+.00001,length);
+    const pitch=-Math.atan2(z,vertical)-acos((thigh**2+distance**2-shin**2)/(2*thigh*distance));
+    const knee=acos((distance**2-thigh**2-shin**2)/(2*thigh*shin));
+    const roll=Math.atan2(x,down);
+    const c=Math.cos(roll),s=Math.sin(roll),p=Math.sin(pitch),q=Math.cos(pitch);
+    // Convert Rz(roll) Rx(pitch) to the renderer's XYZ Euler order. Undo
+    // the whole chain at the ankle so a planted sole stays level and still.
+    return [
+      [Math.atan2(c*p,q),Math.asin(s*p),Math.atan2(s*q,c)],
+      [knee,0,0],
+      [-pitch-knee+Math.atan2(-s*sin,cos),Math.asin(-c*sin),Math.atan2(-s,c*cos)],
+    ];
+  };
+  const [leftUpperLeg,leftLowerLeg,leftFoot]=solve(left);
+  const [rightUpperLeg,rightLowerLeg,rightFoot]=solve(right);
+  return {leftUpperLeg,leftLowerLeg,leftFoot,rightUpperLeg,rightLowerLeg,rightFoot};
+}
+
+function dancePose(t: number, power: number, beat: number, leg: LegLengths, loop: boolean, style:DanceStyle, gaze?: {x:number;y:number}) {
+  const order=phraseOrder[style];
   const count = t * 2;
   const phrase = Math.floor(count / 8);
   const local = count % 8;
-  const u = unit(local - 7);
-  const blend = u * u * (3 - 2 * u);
+  const blend = smooth(local - 7);
   const strength = Math.min(power, 1.15);
   const amount = Math.min(1, power);
   const time = turn * (t % 4);
@@ -60,18 +123,11 @@ function dancePose(t: number, power: number, beat: number, leg: LegLengths, loop
     if(loop)index %= moves.length;
     const kind: DanceMove = moves[order[index % order.length]];
     const mirror = (Math.floor(index / 6) % 2) ? -1 : 1;
-    const side = mirror * (kind === 'step' || kind === 'knees' ? wave : sway);
-    // Each non-supporting foot may lift, but never both at once.
+    const side = mirror * (steps[kind].beats === 1 ? wave : sway);
     const shift = side * strength;
     const lower = kind === 'box' ? .067 : kind === 'twist' ? .049 : .033;
     const drop = (leg.thigh + leg.shin) * (.018 + lower * accent) * strength;
     const reach = leg.thigh + leg.shin;
-    const legs = (sign:number): Angles => {
-      const lifted = Math.max(0, -side * sign) ** 2;
-      const height = kind === 'knees' ? .26 : kind === 'step' ? .078 : kind === 'box' ? .10 : .028;
-      const stride = kind === 'knees' ? .72 : kind === 'step' ? -.32 : kind === 'box' ? .38 : .08;
-      return step(lifted * stride, 0, drop + reach * lifted * height * strength, leg, strength);
-    };
     const arms = (sign:number): Angles[] => {
       const lead = sign * mirror;
       const lift = .5 + .5 * lead * Math.sin(time - .35);
@@ -120,17 +176,14 @@ function dancePose(t: number, power: number, beat: number, leg: LegLengths, loop
         [0, -sign * (.16 + (elbow - .16) * amount), sign * curl * amount]];
     };
     const [leftArm,leftElbow] = arms(1), [rightArm,rightElbow] = arms(-1);
-    const [leftHip,leftKnee,leftFoot] = legs(1), [rightHip,rightKnee,rightFoot] = legs(-1);
     const twist = (kind === 'twist' ? .52 : kind === 'box' ? .34 : .12) * shift;
     const lean = (kind === 'reach' || kind === 'wave' ? .23 : .085) * shift;
-    const width = kind === 'step' ? .086 : kind === 'twist' ? .035 : .06;
+    const width = reach * steps[kind].shift;
     return {
+      kind,mirror,
       root: {x:width*shift,y:-drop,z:kind==='box'?.048*accent*strength:0,yaw:twist,roll:0},
       joints: {
         leftUpperArm:leftArm, rightUpperArm:rightArm,leftLowerArm:leftElbow,rightLowerArm:rightElbow,
-        leftUpperLeg:[leftHip,0,0], rightUpperLeg:[rightHip,0,0],
-        leftLowerLeg:[leftKnee,0,0],rightLowerLeg:[rightKnee,0,0],
-        leftFoot:[leftFoot,0,0],rightFoot:[rightFoot,0,0],
         spine:[(.03 + .11*accent)*strength,-.66*twist,lean],
         head:[.09*accent*strength + (gaze?.y??0)*.12, (gaze?.x??0)*.22 + .08*shift,-.64*lean],
       } satisfies Record<string,Angles>,
@@ -139,12 +192,14 @@ function dancePose(t: number, power: number, beat: number, leg: LegLengths, loop
   const pose=variation(phrase);
   if (blend>0) {
     const next=variation(phrase+1);
-    for(const key of Object.keys(pose.root) as (keyof typeof pose.root)[])
+    // Keep weight on the current support leg until both feet have landed.
+    for(const key of ['y','z','yaw','roll'] as const)
       pose.root[key]+=(next.root[key]-pose.root[key])*blend;
     for(const key of Object.keys(pose.joints) as (keyof typeof pose.joints)[])
       for(let axis=0;axis<3;axis++) pose.joints[key][axis]+=(next.joints[key][axis]-pose.joints[key][axis])*blend;
   }
-  return pose;
+  const {root,joints,kind,mirror}=pose;
+  return {root,joints:{...joints,...danceLegs(leg,root,kind,local,mirror,strength)}};
 }
 
 export type PoseInput = {
@@ -153,6 +208,7 @@ export type PoseInput = {
   strength: number;
   beat: number;
   loopDance?:boolean;
+  style?:DanceStyle;
   leg?: LegLengths;
   seat?: number;
   gaze?: {x: number; y: number};
@@ -160,12 +216,12 @@ export type PoseInput = {
 
 // Radians in a +Z-facing normalized humanoid. The renderer converts the
 // rotations to the VRM version's axes before applying them to its rest pose.
-export function samplePose({motion, seconds, strength, beat, loopDance=false, leg = defaultLeg, seat = -.2, gaze}: PoseInput) {
+export function samplePose({motion, seconds, strength, beat, loopDance=false, style='balanced', leg = defaultLeg, seat = -.2, gaze}: PoseInput) {
   const t = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   const power = Number.isFinite(strength) ? clamp(strength, 0, 1.3) : 0;
   const active = power > 0;
   const walk = active && motion === 'walk';
-  if (active && motion === 'dance') return dancePose(t, power, beat, leg, loopDance, gaze);
+  if (active && motion === 'dance') return dancePose(t, power, beat, leg, loopDance, style, gaze);
   const seated = motion === 'sit' || motion === 'perch' || motion === 'listen';
   const lean = active && motion === 'lean';
   const contact = motion === 'bump' && t < .74 ? power * Math.sin(Math.PI * t / .74) : 0;

@@ -96,7 +96,7 @@ test('the first side contact recoils once, takes a different path, seats the hip
     assert.ok(box.x>=-760&&box.x+box.width<=-260);
     await advance(()=>events.at(-1)?.motion==='taskbar');
     assert.ok(Math.abs(box.y+box.height-620)<=1);
-    await advance(()=>events.at(-1)?.motion==='perch');
+    await advance(()=>events.at(-1)?.motion==='idle');
     assert.ok(Math.abs(box.y+box.height-380)<=1);
     assert.ok(positions.every(({x,y})=>x>=-1100&&x+box.width<=-100&&y>=20&&y+box.height<=620));
     session.stop();
@@ -106,7 +106,7 @@ test('the first side contact recoils once, takes a different path, seats the hip
 test('a side panel, hidden panel or display boundary is not reported as a lower taskbar',async()=>{
   const {advance,display,events,session}=patrol({bottom:0,data:{status:'partial',windows:[]}});
   display.bounds.width+=50;
-  await advance(()=>events.filter(e=>e.motion==='perch').length===2);
+  await advance(()=>events.filter(e=>e.motion==='idle').length===2);
   assert.ok(!events.some(e=>e.motion==='taskbar'||e.motion==='bump'));
   session.stop();
 });
@@ -134,7 +134,7 @@ test('a panel position is re-evaluated if the display changes while seated',asyn
   const {advance,display,events,box,session}=patrol({data:{status:'partial',windows:[]}});
   await advance(()=>events.at(-1)?.motion==='taskbar');
   display.workArea.height+=40;
-  await advance(()=>events.at(-1)?.motion==='perch');
+  await advance(()=>events.at(-1)?.motion==='idle');
   assert.ok(Math.abs(box.y+box.height-660)<=1);
   session.stop();
 });
@@ -254,4 +254,17 @@ test('switching back while roaming does not restore the size of the controls ove
   assert.equal(state.bounds.width,180);
   assert.equal(state.saved.width,340);
   assert.ok(state.saved.x>=0);
+});
+
+test('an empty AT-SPI result only seats at hip height, not when the canvas bottom reaches the window',async()=>{
+  const {advance,events,box,session}=patrol({data:{
+    status:'ok',windows:[{x:-950,y:280,width:625,height:345}],elements:[]
+  }});
+  await advance(()=>events.at(-1)?.motion==='perch');
+  assert.ok(Math.abs(box.y + Math.round(.6*box.height) - 224)<=1);
+  await advance(()=>events.at(-1)?.motion==='taskbar');
+  await advance(()=>events.at(-1)?.motion==='idle');
+  assert.ok(Math.abs(box.y+box.height-224)<=1);
+  assert.equal(events.filter(e=>e.motion==='perch').length,1);
+  session.stop();
 });

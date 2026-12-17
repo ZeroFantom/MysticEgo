@@ -57,7 +57,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: npm ci --prefix frontend
-      - run: node --test frontend/scripts/avatar-motion.test.mjs frontend/scripts/localization.test.mjs
+      - run: npm --prefix frontend run test:avatar-motion
+      - run: node --test frontend/scripts/localization.test.mjs
       - run: dotnet build core/Api.Auth/Api.Auth.csproj
       - run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj
       - run: node --check desktop/station/main.mjs && node --check desktop/local/main.mjs

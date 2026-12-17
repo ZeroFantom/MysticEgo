@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {ankle,measure,symmetricLeg} from './dance-footwork.mjs';
 import assert from 'node:assert/strict';
 import {defaultLeg, samplePose, seatOffset, transitionWeight} from '../packages/ui/src/avatar/avatarPose.ts';
 
@@ -91,12 +92,32 @@ test('dance phrases blend without snaps and never fold the legs through the floo
     for(let n=0;n<3;n++)assert.ok(Math.abs(last[name][n]-joints[name][n])<.26,name+' at '+i);
    }
    for(const side of ['left','right']){
-    const hip=joints[side+'UpperLeg'][0],knee=joints[side+'LowerLeg'][0];
-    const clearance=.71+root.y-.36*Math.cos(hip)-.35*Math.cos(hip+knee);
+    const knee=joints[side+'LowerLeg'][0];
+    const clearance=ankle({joints,root},defaultLeg,side).position.y;
     assert.ok(knee>=0 && knee<1.85);
     assert.ok(clearance>-.002 && clearance<.24);
    }
    last=joints;
   }
+ }
+});
+
+test('calm dance visibly lifts both ankles and transfers weight on a synthetic beat grid',()=>{
+ for(const bpm of [70,105,145])for(const axis of [1,-1]){
+  const m=measure(samplePose,bpm,.5,symmetricLeg,axis);
+  for(const pair of m.peaks)for(const lift of pair)assert.ok(lift>.065 && lift<.15);
+  assert.ok(m.minTransfer>.06,'pelvis shifts toward the supporting leg');
+  assert.ok(m.maxPhaseError<=1/240+1e-8,'peak within half a sample of mid-swing');
+  assert.ok(m.maxOpening>.09 && m.minSeparation>=symmetricLeg.hipWidth-1e-6);
+  assert.ok(m.maxDrift<1e-6 && m.maxTilt<1e-6 && m.maxFloorError<1e-6);
+ }
+});
+
+test('support remains planted at high intensity on short and long symmetric rigs',()=>{
+ for(const leg of [{thigh:.35*.65,shin:.34*.65,hipWidth:.23},{thigh:.41,shin:.27,hipWidth:.19}]){
+  const m=measure(samplePose,105,1.3,leg);
+  assert.ok(m.maxDrift<1e-6 && m.maxTilt<1e-6 && m.maxFloorError<1e-6);
+  assert.ok(m.minSeparation>=leg.hipWidth-1e-6);
+  assert.ok(m.peaks.every(pair=>pair.every(lift=>lift>.15 && lift<.32)));
  }
 });

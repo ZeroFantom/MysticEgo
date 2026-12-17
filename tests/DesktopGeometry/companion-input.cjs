@@ -79,6 +79,18 @@ async function run() {
   await js(button('Войти')+'.click()');
   const walk = button('Гулять по элементам окон');
   await until(() => js(`Boolean(${walk} && !${walk}.disabled)`), 'VRM or owner login failed', 30000);
+  // Manual tempo and style must work without enabling audio capture.
+  await js(`{
+    const panel=document.querySelector('[data-dance-controls]');
+    panel.open=true;
+    for(const [i,value] of ['manual','lively'].entries()){
+      const input=panel.querySelectorAll('select')[i];
+      input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  }`);
+  await until(()=>js("document.querySelector('[data-dance-controls] input[type=range]')?.value==='110'"),'Missing manual tempo slider');
+  assert.equal(await js("document.querySelectorAll('[data-dance-controls] select')[1].value"),'lively');
+  await js("document.querySelector('[data-dance-controls]').open=false");
   const original = win.getBounds();
   assert.equal(await nextMonitor(),false,'Monitor transfer was accepted without a destination');
   assert.deepEqual(win.getBounds(),original,'An unavailable monitor moved the window');
