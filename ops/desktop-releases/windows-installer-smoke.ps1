@@ -14,7 +14,7 @@ $template = Get-Content -Raw -LiteralPath "$PSScriptRoot\windows-installer.nsi"
 function Build-Installer([string] $name, [string] $value) {
     $out = "$temp\$name.exe"
     Set-Content -LiteralPath "$source\desktop\audit-integrity.json" -Value $value -NoNewline -Encoding ascii
-    $text = $template.Replace('@SOURCE@', $source).Replace('@OUTPUT@', $out).
+    $text = $template.Replace('@SOURCE@/', "$source\").Replace('@OUTPUT@', $out).
         Replace('@PRODUCT@', 'AuditDesktop').Replace('@VERSION@', $version).
         Replace('@LAUNCH_TARGET@', 'AuditDesktop.exe').Replace('@LAUNCH_ARGS@', '')
     Set-Content -LiteralPath "$temp\test.nsi" -Value $text -Encoding utf8BOM
