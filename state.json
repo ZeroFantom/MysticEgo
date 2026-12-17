@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505137
+      "last_seen": 1797505144
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1662,6 +1662,17 @@
       "summary": "В первую очередь проверь реальные LM Studio и VRM, мимику, жесты и кнопки в личном AuditDesktop, прогулку X11 и телефон. Задание https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803624597 применить на новом SHA 24e0e4c.",
       "task": "audit-vrm-replies-eea6ee2",
       "time": 1797505137
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 172,
+      "new_sha": "0dcc653414e0ac05773fce2ab3aca0d22cd55278",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/347",
+      "status": "REVIEW_REQUIRED",
+      "summary": "Новая версия #347. Визуальный эффект выделен отдельно от ответа драйвера по факту испытания владельца. Проверить чтение после согласия, отзыв и недопущение конкуренции. Без повторной записи до согласования управления прошивкой с владельцем.",
+      "task": "audit-device-catalog-341",
+      "time": 1797505144
     }
   ],
   "schema": 1,
@@ -1807,12 +1818,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Проверка точной модели и возможностей. G HUB, MSI Center, OpenRGB, нативные аналоги Linux. Без конкурирующих контроллеров. Только проверенные источники после согласия, с подтверждением результата и возвратом.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797508651,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "FIX_REQUIRED",
-        "token": 172
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1823,8 +1829,8 @@
         "audit/devices"
       ],
       "resume_state": null,
-      "sha": "836e0b112697ed1681b2af7973811c5442f69bd4",
-      "status": "IN_PROGRESS",
+      "sha": "0dcc653414e0ac05773fce2ab3aca0d22cd55278",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
