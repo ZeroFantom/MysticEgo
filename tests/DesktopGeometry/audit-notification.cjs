@@ -6,6 +6,8 @@ const {setTimeout:wait}=require('node:timers/promises');
 const assert=require('node:assert/strict');
 
 if(process.env.MYSTIC_NOTICE_FIXTURE!=='1')throw Error('Use the isolated audit-notification.py driver');
+const stages=[];
+function logsByStage(){return stages.join(' / ')}
 app.whenReady().then(async()=>{
   const {createMessageNotices}=await import('../../desktop/station/message-notices.mjs');
   const owner=randomUUID(),first=randomUUID(),second=randomUUID();
@@ -13,12 +15,12 @@ app.whenReady().then(async()=>{
     read:false,at:new Date().toISOString(),text:'private fixture'});
   const incoming=row(second),feed=[row(first)];
   const auth={id:owner,generation:1,central:'https://audit.invalid',token:'fixture',expiration:Date.now()+60000};
-  const logs=[];
+  const logs=stages;
   const notices=createMessageNotices({
     session:()=>auth,background:()=>true,verify:async()=>true,
     request:async()=>Response.json(feed),Notification,open:()=>{},log:line=>logs.push(line)
   });
-  assert.ok(Notification.isSupported());
+  assert.ok(Notification.isSupported(),'Electron notification support requires libnotify');
   await notices.poll();
   feed.unshift(incoming);
   await notices.poll();
@@ -29,4 +31,4 @@ app.whenReady().then(async()=>{
   await wait(500);
   notices.reset();
   app.exit(0);
-}).catch(error=>{console.error(error.name);app.exit(1)});
+}).catch(error=>{console.error(error.name,error.message,logsByStage());app.exit(1)});

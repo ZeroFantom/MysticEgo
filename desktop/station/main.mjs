@@ -129,7 +129,8 @@ const orchestra=createOrchestraConnection(json,()=>accountGeneration);
 // the station renderer deliberately has no notification permission.
 const messageNotices=isAgent?null:createMessageNotices({
   session:()=>{
-    if(!actor||closing||screenLocked||!window||window.isDestroyed()||powerMonitor.getSystemIdleState(1)==='locked')return null;
+    if(!actor||closing||screenLocked||features.messageNotices===false||chat.mode==='offline'||
+        !window||window.isDestroyed()||powerMonitor.getSystemIdleState(1)==='locked')return null;
     const {id,central,expiration,token}=actor;
     return {generation:accountGeneration,id,central,expiration,token};
   },
@@ -145,7 +146,7 @@ const chat=isAgent?null:createPersonalChat({
   authorized,isAgent,generation:()=>actor&&!closing?accountGeneration:null,
   sessionActive:()=>!screenLocked&&actor?.expiration>Date.now(),
   json:orchestra.json,prepareReply:avatar.prepareReply,
-  onSwitch:()=>{stopHearing();speechOutput.reset();avatar.stop()}
+  onSwitch:()=>{messageNotices?.reset();stopHearing();speechOutput.reset();avatar.stop()}
 });
 let personalProfile, personalFile, personalRunner, openingAudit;
 let lastConnection={central:'',lan:false};
@@ -800,6 +801,19 @@ async function open(){
     const ownerActive=g=>!closing&&!screenLocked&&actor?.expiration>Date.now()&&actor?.central?.startsWith('https://')&&
       g===accountGeneration&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized();
     const ownerPanel=createOwnerPanel({isAgent,active:ownerActive,authorized,request:accountSecurityRequest,home});
+    handle('message-notices',async(g,enabled)=>{
+      if(!ownerActive(g)||!window.isFocused()||typeof enabled!=='boolean')throw Error('Проверьте вход в Audit.');
+      if(!enabled)messageNotices.reset();
+      const previous=features.messageNotices;
+      features.messageNotices=enabled;
+      try{
+        await fs.writeFile(path.join(home,'preferences.json'),JSON.stringify(features),{mode:0o600});
+      }catch{
+        features.messageNotices=previous;
+        throw Error('Не удалось сохранить настройку уведомлений.');
+      }
+      if(enabled&&ownerActive(g))void messageNotices.poll();
+    });
     handle('owner-profile',ownerPanel.profile);
     handle('pc-stats',ownerPanel.stats);
     const canAim=g=>ownerActive(g)&&window.isFocused()&&!window.isFullScreen();

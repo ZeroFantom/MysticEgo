@@ -146,6 +146,8 @@ async function refresh(){
   environment.bind(state.isAgent===false);
   devices.bind(authorized&&state.isAgent===false?state.accountGeneration:null,state.actor);
   chat.bind(canChat?state.accountGeneration:null,state.chatMode);
+  $('notice-preference').hidden=!canChat;
+  if(!$('message-notices').disabled)$('message-notices').checked=state.features.messageNotices!==false;
   cloudVoice.bind(authorized&&state.isAgent===false?state.accountGeneration:null);
 
   for(const name of ['chat','character','devices'])screens.find(item=>item.dataset.screen===name).hidden=!canChat;
@@ -335,6 +337,16 @@ $('team-apply').onclick=async()=>{
 $('orchestra').onclick=()=>run(api.orchestra);
 $('global-panel').onchange=event=>{const id=event.currentTarget.value;event.currentTarget.value='';if(id)void run(()=>api.global(id))};
 $('account-security').onclick=()=>run(()=>api['account-security']($('central').value));
+$('message-notices').onchange=async event=>{
+  const box=event.target;
+  if(!event.isTrusted||lastState?.isAgent!==false||!lastState.actor){
+    box.checked=lastState?.features.messageNotices!==false;
+    return;
+  }
+  box.disabled=true;
+  try{await run(()=>api['message-notices'](lastState.accountGeneration,box.checked))}
+  finally{box.disabled=false;box.checked=lastState.features.messageNotices!==false}
+};
 $('logout').onclick=()=>{
   downloads.reset();
   profile.bind(null);
