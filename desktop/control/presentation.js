@@ -885,6 +885,16 @@ const catalog={
     "数据处理方式",
     "데이터 처리 방식"
   ],
+  "Не удалось загрузить документы регистрации. Проверьте адрес Оркестра и подключение.": [
+    "Could not load the registration documents. Check the Orchestra address and your connection.",
+    "无法加载注册文件。请检查 Orchestra 地址和网络连接。",
+    "가입 문서를 불러올 수 없습니다. Orchestra 주소와 네트워크 연결을 확인하세요."
+  ],
+  "Примите условия использования.": [
+    "Please accept the terms of use.",
+    "请同意使用条款。",
+    "이용약관에 동의해 주세요."
+  ],
   "Загружаем документы регистрации…": [
     "Loading registration documents…",
     "正在加载注册文件…",

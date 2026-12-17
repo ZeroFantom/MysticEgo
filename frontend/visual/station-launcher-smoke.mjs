@@ -24,11 +24,13 @@ async function openStation(isAgent, width, actor='Owner',catalog,deviceScaleFact
       orchestraOnline:actor&&!agent?true:null,chatMode:'online',
       central: 'https://orchestra.test', accountGeneration: 1, globals: [], logs: [], features: {apps: {}}
     };
+    window.requests=[];
     window.deviceReads=[];
     window.deviceCalls=[];
     window.deviceData=catalog??{platform:'linux',devices:[]};
     window.calls = [];
     window.station = new Proxy({}, {get: (_, method) => async (...args) => {
+      if(method==='registration-documents')return new Promise((resolve,reject)=>window.requests.push({resolve,reject}));
       if (method === 'snapshot') return structuredClone(window.fixture);
       if(method==='assistant-current')return !agent&&!!window.fixture.actor&&args[0]===window.fixture.accountGeneration&&window.allowAim!==false;
       if(method==='avatar-command'&&args.length===4)window.aimStart=performance.now();
@@ -794,7 +796,77 @@ async function checkPeripherals(page,nav,section){
   assert.deepEqual(await page.evaluate(() => window.calls),calls);
 }
 
+async function checkRegistration(){
+  const page=await openStation(false,1024,null);
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.goto(origin+'/station/index.html');
+  await page.locator('#audit-sign-in').click();
+  await page.locator('#register').click();
+  const submit=page.locator('#login-button');
+  const loading=page.locator('#documents-loading'),failure=page.locator('#documents-failure');
+  const terms=page.locator('#terms-warning'),check=page.locator('#accept-terms');
+  const switchTo=async language=>page.locator('#presentation-controls select').first().evaluate((el,value)=>{
+    el.value=value;
+    el.dispatchEvent(new Event('change'));
+  },language);
+  await loading.waitFor();
+  assert(await submit.isDisabled());
+  await page.locator('#login').fill('sample');
+  await page.locator('#nickname').fill('Test');
+  await page.locator('#password').fill('sample-only');
+  // A stale request for the previous address must not override newer documents.
+  await page.locator('#central').fill('https://next.test');
+  await page.locator('#central').blur();
+  assert.equal(await page.locator('#password').inputValue(),'');
+  await page.locator('#password').fill('sample-only');
+  await page.waitForFunction(()=>window.requests.length===2);
+  await page.evaluate(()=>window.requests[1].reject(Error('private diagnostic')));
+  await failure.waitFor();
+  assert(await submit.isDisabled());
+  assert(!(await page.locator('body').innerText()).includes('private diagnostic'));
+  await page.locator('#documents-retry').click();
+  await loading.waitFor();
+  await page.evaluate(()=>window.requests[2].resolve({required:true,terms:{version:'2'},scopes:['avatar-desktop']}));
+  await check.waitFor();
+  await page.evaluate(()=>window.requests[0].reject(Error('old request')));
+  assert(await failure.isHidden());
+  assert(await submit.isEnabled());
+  await submit.click();
+  await terms.waitFor();
+  assert.equal(await page.locator('#password').inputValue(),'sample-only');
+  const scope=page.locator('#registration-scopes input');
+  assert(!(await scope.isChecked()));
+  await scope.check();
+  for(const [language,pattern,permission] of [
+    ['en',/terms of use/i,'Desktop avatar'],['zh-CN',/使用条款/,'桌面虚拟形象'],
+    ['ko',/이용약관/,'데스크톱 아바타'],['ru',/условия использования/,'Аватар на рабочем столе']
+  ]){
+    await switchTo(language);
+    assert.match(await terms.innerText(),pattern);
+    assert.equal(await page.locator('#registration-scopes').innerText(),permission);
+    assert(await scope.isChecked());
+    for(const element of [failure,loading])assert.equal(/[а-я]/i.test(await element.textContent()),language==='ru');
+  }
+  assert.equal(await page.evaluate(()=>window.calls.filter(([m])=>m==='auth').length),0);
+  await check.check();
+  assert(await terms.isHidden());
+  await submit.click();
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='auth').map(([,args])=>[args.central,args.termsVersion,args.register,args.enabledScopes])),
+    [['https://next.test','2',true,['avatar-desktop']]]);
+  assert.equal(await page.locator('#password').inputValue(),'');
+  assert.equal(await page.locator('#nickname').inputValue(),'');
+  assert.equal(await scope.count(),0);
+  assert(await check.isHidden());
+  assert(!(await check.isChecked()));
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit registration languages, retry, stale documents and explicit consent');
+}
+
 try {
+  await checkRegistration();
   await checkChatModes();
   await checkAuditLayout();
   await checkButtonGuide();

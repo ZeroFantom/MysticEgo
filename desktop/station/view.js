@@ -64,7 +64,7 @@ for(const button of document.querySelectorAll('[data-audit-target]')){
 let lastState,refreshId=0,renderedId=0;
 let initialized=false,centralEdited=false,register=false;
 let documents=null;
-let documentRequest=0;
+let documentRequest=0,signingIn=false;
 const effects=initEffects($('design'),{onChange:patch=>void savePref(patch)});
 let prefs={language:'en',font:'modern'},owner=null,serverGeneration=0,preferenceGeneration=0,saveChain=Promise.resolve();
 let duplicateBusy=false;
@@ -81,6 +81,9 @@ captureStatic(document.body);
 function applyPrefs(){
  effects?.applyAccount(prefs);
  applyPresentation(prefs);
+ for(const check of $('registration-scopes').querySelectorAll('input')){
+   check.nextSibling.nodeValue=t('permission.'+check.value);
+ }
  if(lastState){
    $('product-subtitle').textContent=t(lastState.isAgent?'Клубная рабочая станция':'Личный профиль MysticEgo');
    if(!lastState.actor)$('rail-owner').textContent=t('Гость');
@@ -224,52 +227,89 @@ async function run(action){
   try{const result=await action();if(typeof result==='string')$('message').textContent=result;await refresh()}
   catch(error){$('message').textContent=error.message}
 }
-async function loadRegistrationDocuments(){
-  const request=++documentRequest;
-  documents=null;
-  $('registration-document-box').hidden=true;
-  $('accept-terms').checked=false;$('registration-scopes').replaceChildren();
-  if(!register)return;
-  await run(async()=>{
-    const result=await api['registration-documents']($('central').value,$('portal-lan').checked);
-    if(request!==documentRequest||!register)return;
-    documents=result;
-    for(const scope of result.scopes){const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=scope;label.append(check,document.createTextNode(t('permission.'+scope)));$('registration-scopes').append(label)}
-    $('registration-document-box').hidden=false;
-  });
-}
-$('central').oninput=()=>{
-  centralEdited=true;
-  documents=null;
-  $('registration-document-box').hidden=true;
+function resetDocuments(){
   documentRequest++;
+  documents=null;
+  $('registration-document-box').hidden=true;
+  $('documents-loading').hidden=$('documents-failure').hidden=$('terms-warning').hidden=true;
+  $('accept-terms').checked=false;
+  $('registration-scopes').replaceChildren();
+  $('login-button').disabled=register||signingIn;
+}
+async function loadRegistrationDocuments(){
+  resetDocuments();
+  if(!register)return;
+  const request=documentRequest;
+  $('documents-loading').hidden=false;
+  try{
+    const result=await api['registration-documents']($('central').value,$('portal-lan').checked);
+    if(request!==documentRequest)return;
+    for(const scope of result.scopes){
+      const label=document.createElement('label'),check=document.createElement('input');
+      check.type='checkbox';
+      check.value=scope;
+      label.append(check,document.createTextNode(t('permission.'+scope)));
+      $('registration-scopes').append(label);
+    }
+    documents=result;
+    $('registration-document-box').hidden=false;
+    $('login-button').disabled=signingIn;
+  }catch{
+    if(request===documentRequest)$('documents-failure').hidden=false;
+  }finally{
+    if(request===documentRequest)$('documents-loading').hidden=true;
+  }
+}
+$('documents-retry').onclick=()=>void loadRegistrationDocuments();
+$('accept-terms').onchange=()=>{$('terms-warning').hidden=true};
+$('central').oninput=()=>{
+  $('password').value='';
+  centralEdited=true;
+  resetDocuments();
 };
 $('central').onchange=$('portal-lan').onchange=()=>{
+  $('password').value='';
   centralEdited=true;
   void loadRegistrationDocuments();
 };
 for(const [button,kind] of [['terms-document','terms'],['privacy-document','privacy'],['license-document','license']]){
   $(button).onclick=()=>void run(()=>api['registration-document-open'](kind,$('central').value,$('portal-lan').checked));
 }
-$('register').onclick=()=>{
-  register=!register;$('nickname-label').hidden=!register;$('nickname').required=register;
+function setRegistration(enabled){
+  register=enabled;
+  if(!register)$('nickname').value='';
+  $('nickname-label').hidden=!register;$('nickname').required=register;
   $('login-title').textContent=register?t("Создайте аккаунт Audit"):t("Войдите в MysticEgo");
   $('login-button').textContent=register?t("Создать аккаунт"):t("Войти");
   $('register').textContent=register?t("У меня есть аккаунт"):t("Создать аккаунт");
   $('password').autocomplete=register?'new-password':'current-password';
   void loadRegistrationDocuments();
-};
+}
+$('register').onclick=()=>setRegistration(!register);
 $('login-form').onsubmit=event=>{
-  event.preventDefault();$('login-button').disabled=true;
+  event.preventDefault();
+  if(signingIn||register&&!documents)return;
+  if(register&&documents.required&&!$('accept-terms').checked){
+    $('terms-warning').hidden=false;
+    $('accept-terms').focus();
+    return;
+  }
+  signingIn=true;
+  $('register').disabled=$('login-button').disabled=true;
   void run(async()=>{
     try{
-      if(register&&!documents)throw Error('Дождитесь загрузки документов регистрации.');
-      if(register&&documents?.required&&!$('accept-terms').checked)throw Error('Примите условия использования.');
-      return await api.auth({login:$('login').value,password:$('password').value,register,nickname:$('nickname').value,
+      const result=await api.auth({login:$('login').value,password:$('password').value,register,nickname:$('nickname').value,
         central:$('central').value,lan:$('portal-lan').checked,
         termsVersion:documents?.terms?.version,privacyVersion:documents?.privacy?.version,licenseVersion:documents?.license?.version,permissionPolicyVersion:documents?.permissionPolicyVersion,enabledScopes:Array.from($('registration-scopes').querySelectorAll('input:checked'),el=>el.value)});
+      if(register)setRegistration(false);
+      return result;
     }
-    finally{$('password').value='';$('login-button').disabled=false}
+    finally{
+      $('password').value='';
+      signingIn=false;
+      $('register').disabled=false;
+      $('login-button').disabled=register&&!documents;
+    }
   });
 };
 $('join-form').onsubmit=event=>{
