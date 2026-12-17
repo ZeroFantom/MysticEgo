@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797511437
+      "last_seen": 1797511526
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2027,6 +2027,15 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1797511443
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7806355194",
+      "status": "BLOCKED",
+      "summary": "По отчёту LOCAL выполнены 117 тестов исходников 315f799 без установки. Новый пакет #356 уже включает эту версию и исправления по замечаниям владельца. Проверять audit-profile-bed73cc один раз. Физическая приёмка 315f799 отдельно не засчитана.",
+      "task": "audit-station-design",
+      "time": 1797511526
     }
   ],
   "schema": 1,
@@ -2367,9 +2376,9 @@
       "resources": [
         "audit/station"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "315f799d29268ebbc957b13c38525949243382f2",
-      "status": "LOCAL_TEST_REQUIRED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
