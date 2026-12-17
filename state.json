@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797506716
+      "last_seen": 1797506922
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1755,6 +1755,11 @@
       "summary": "Проверяю рендер, приватность локального импорта, жизненный цикл на телефоне и ручной обмен состоянием с AuditDesktop. Отдельная сборка от #349.",
       "task": "android-mini-vrm-342",
       "time": 1797506716
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797506922
     }
   ],
   "schema": 1,
