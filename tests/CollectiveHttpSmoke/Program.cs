@@ -203,14 +203,23 @@ try{
  http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",Token(actor.ToString()));
  Check(!(await Read("players/"+other)).GetProperty("allowed").GetBoolean(),"revoked card locked");
 
- await store.PutAsync(new SocialNotification{Id=Guid.NewGuid(),Recipient=actor.ToString(),Text="mine"});
- await store.PutAsync(new SocialNotification{Id=Guid.NewGuid(),Recipient=other.ToString(),Text="private"});
- var notices=await Read("notifications");
- Check(notices.GetArrayLength()==1&&notices[0].GetProperty("text").GetString()=="mine","notification isolation");
+ await MessageNotificationSmoke.Run(http, store, actor, other, id => Token(id.ToString()));
+ foreach (var kind in new[] { "device", "service" })
+ {
+     http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(actor.ToString(), "audit", kind));
+     var expected = kind == "device" ? System.Net.HttpStatusCode.Forbidden : System.Net.HttpStatusCode.Unauthorized;
+     using var feed = await http.GetAsync(route+"notifications");
+     using var mark = await http.PostAsync(route+"notifications/"+Guid.NewGuid()+"/read", null);
+     Check(feed.StatusCode == expected && mark.StatusCode == expected, "non-account credential reached notification handler");
+ }
+ http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(actor.ToString()));
  // Existing schemas must be readable without any metadata write.
  var readOnly=new DynamicEntityStore(new SqliteConnectionStringBuilder{DataSource=Path.Combine(tmp,"node.db"),Mode=SqliteOpenMode.ReadOnly}.ConnectionString);
  Check((await readOnly.GetAsync<SocialProfile>(actor))?.Id==actor,"read-only existing profile");
- Check((await readOnly.ListAsync<SocialNotification>()).Count==2,"read-only existing notifications");
+ var savedNotices=(await readOnly.ListAsync<SocialNotification>()).Where(row=>row.Kind=="message").ToArray();
+ Check(savedNotices.Count(row=>row.MessageId is null && row.SenderId is null)==2 &&
+     savedNotices.Count(row=>row.MessageId is not null && row.SenderId is not null)==2,
+     "read-only old and new message notifications");
  await EtherArtSmoke.Run(http, app.Services.GetRequiredService<NodeState>(), actor, other, Token(actor.ToString()), Token(other.ToString()));
  var file=Path.Combine(tmp,"souls",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(actor.ToString()))).ToLowerInvariant()+".json");
  var legacy=JsonSerializer.Serialize(new{userId=actor.ToString(),soulId="legacy",created=DateTimeOffset.UtcNow,state="EgoShard"});
