@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797500997
+      "last_seen": 1797501001
     }
   },
   "log": [
@@ -1080,6 +1080,13 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1797500997
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "audit-dance-37b9705",
+      "time": 1797501001,
+      "ttl": 1200
     }
   ],
   "schema": 1,
@@ -1145,26 +1152,31 @@
     "audit-dance-37b9705": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "work/audit-offline-speech",
       "budget": 3600,
       "context": "Доработка PR #340. См. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801285638 . После замера Astra и версии 4d283f8 сравни шесть связок на исходной модели при Яндекс Музыке, паузах и возобновлении. Проверь четыре кнопки Audit, при наличии eSpeak NG его локальное воспроизведение. Отдельный отчёт с точным SHA. Только с согласованным доступом к интерфейсу. Без привязки карт и затрат.",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797502201,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 116
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "plasma-windows",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 1200,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
