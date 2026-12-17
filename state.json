@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797501432
+      "last_seen": 1797501438
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1193,6 +1193,15 @@
       "task": "audit-dance-steps-343",
       "time": 1797501432,
       "ttl": 3600
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 126,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "summary": "Первый этап. Измерить высоту шага в режиме calm и скорректировать работу ног без нового захвата аудио.",
+      "task": "audit-dance-steps-343",
+      "time": 1797501438
     }
   ],
   "schema": 1,
@@ -1344,7 +1353,7 @@
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
