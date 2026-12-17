@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797506942
+      "last_seen": 1797506948
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1806,6 +1806,15 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-vrm-645cf0d",
       "time": 1797506942
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/348",
+      "status": "BLOCKED",
+      "summary": "Проверять обновлённый SHA в задаче audit-vrm-645cf0d. Старое основание не использовать для приёмки новой версии.",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797506948
     }
   ],
   "schema": 1,
@@ -2179,9 +2188,9 @@
         "audit/vrm",
         "assistant/animation"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "24e0e4cd977d1b6a016496d7e5693009a0c8acc0",
-      "status": "LOCAL_TEST_REQUIRED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
