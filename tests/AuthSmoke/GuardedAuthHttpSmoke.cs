@@ -61,7 +61,8 @@ internal static class GuardedAuthHttpSmoke
             builder.Services.AddControllers(o=>o.AddToolAuthorizationFilter()).AddApplicationPart(typeof(AuthController).Assembly);
             builder.Services.AddRateLimiter(o=>{
                 o.RejectionStatusCode=429;
-                foreach(var name in new[]{"auth-sensitive","audit-signup","external-link","dark-identity-pilot","messenger-webhook"})
+                Api.Auth.Program.ConfigureAccountLimits(o);
+                foreach(var name in new[]{"audit-signup","external-link","dark-identity-pilot","messenger-webhook"})
                     o.AddFixedWindowLimiter(name,x=>{x.PermitLimit=100;x.Window=TimeSpan.FromMinutes(1);x.QueueLimit=0;});
             });
             await using var app=builder.Build();

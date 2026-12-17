@@ -103,8 +103,10 @@ internal static class IdentityRuntimeSmoke
             authBuilder.WebHost.ConfigureKestrel(o=>o.Listen(IPAddress.Loopback,0));
             authBuilder.Services.AddScoped(_=>new AuthDbContext(options));
             Controllers(authBuilder,typeof(AccountSessionsController));Bearer(authBuilder,verifier);
-            authBuilder.Services.AddRateLimiter(o=>o.AddFixedWindowLimiter("auth-sensitive",x=>{
-                x.PermitLimit=100;x.Window=TimeSpan.FromMinutes(1);x.QueueLimit=0;}));
+            authBuilder.Services.AddRateLimiter(o=>{
+                foreach(var name in new[]{"auth-sensitive","auth-session-validation"})
+                    o.AddFixedWindowLimiter(name,x=>{x.PermitLimit=100;x.Window=TimeSpan.FromMinutes(1);x.QueueLimit=0;});
+            });
             await using var auth=authBuilder.Build();
             auth.UseRouting();auth.UseRateLimiter();auth.UseAuthentication();auth.UseAuthorization();
             auth.MapControllers();
