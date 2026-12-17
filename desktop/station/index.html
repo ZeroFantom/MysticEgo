@@ -206,6 +206,11 @@
 <label class="checkbox"><input type="checkbox" id="portal-lan"> Тестовый HTTP в локальной сети</label>
 <div class="desktop-columns"><label>Логин<input id="login" autocomplete="username" required></label><label>Пароль<input id="password" type="password" autocomplete="current-password" required></label></div>
 <label id="nickname-label" hidden>Игровой никнейм<input id="nickname" maxlength="60"></label>
+<p id="documents-loading" role="status" hidden>Загружаем документы регистрации…</p>
+<div id="documents-failure" hidden>
+  <p role="alert">Не удалось загрузить документы регистрации. Проверьте адрес Оркестра и подключение.</p>
+  <button id="documents-retry" type="button" class="secondary">Повторить</button>
+</div>
 <fieldset id="registration-document-box" hidden>
   <legend>Документы регистрации</legend>
   <div class="actions">
@@ -213,7 +218,8 @@
     <button type="button" class="secondary" id="privacy-document">Обработка данных</button>
     <button type="button" class="secondary" id="license-document">Лицензия</button>
   </div>
-  <label><input id="accept-terms" type="checkbox"> Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.</label>
+  <label><input id="accept-terms" type="checkbox" aria-describedby="terms-warning"> Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.</label>
+  <p id="terms-warning" role="alert" hidden>Примите условия использования.</p>
   <fieldset><legend>Разрешения ассистента</legend><p>Выберите возможности. Разрешение конкретного устройства потребуется отдельно.</p><div id="registration-scopes"></div></fieldset>
 </fieldset>
 <div class="actions"><button id="login-button">Войти</button><button class="plain" type="button" id="register">Создать аккаунт</button></div>
