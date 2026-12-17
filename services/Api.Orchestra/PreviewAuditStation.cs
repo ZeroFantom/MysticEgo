@@ -1,18 +1,24 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.Http.Features;
+using System.Reflection;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Models.Commands;
 using MysticEgo.Distributed;
 
 namespace MysticEgo.Api.Orchestra;
 
 // The lab has a single public HTTPS origin. Auth stays on the loopback TLS
 // listener. Production CloudDesk already routes the token POST separately.
-internal static class PreviewAuditStation
+[ApiController]
+internal sealed class PreviewAuditStationController(ManagedNetwork network, IHttpClientFactory factory) : ControllerBase
 {
     private const string Client = "preview-audit-station";
     private const string Auth = "https://127.0.0.1:5443";
-    private const string Path = "/api/identities/token";
+    private const string ExchangePath = "/api/identities/token";
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record Credential(Guid IdentityId, string Secret);
@@ -26,6 +32,10 @@ internal static class PreviewAuditStation
             !builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession") ||
             !builder.Configuration.GetValue<bool>("Managed:RequireLiveDeviceValidation"))
             throw new InvalidOperationException("The lab station exchange requires private Auth and live validation.");
+        // An internal controller is absent from normal MVC discovery. Only the
+        // explicitly enabled preview adds it to the application parts.
+        builder.Services.AddControllers().ConfigureApplicationPartManager(parts =>
+            parts.FeatureProviders.Add(new PreviewFeature()));
         builder.Services.AddHttpClient(Client, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(8);
@@ -34,23 +44,24 @@ internal static class PreviewAuditStation
             { AllowAutoRedirect = false, UseCookies = false, UseProxy = false }).RemoveAllLoggers();
     }
 
-    internal static void Map(WebApplication app) => app.MapPost(Path, Exchange).AllowAnonymous();
-
-    private static async Task<IResult> Exchange(HttpContext context, ManagedNetwork network,
-        IHttpClientFactory factory, CancellationToken ct)
+    private sealed class PreviewFeature : IApplicationFeatureProvider<ControllerFeature>
     {
-        var request = context.Request;
-        context.Response.Headers.CacheControl = "no-store";
-        if (context.Connection.RemoteIpAddress is not { } address || !IPAddress.IsLoopback(address) ||
-            request.Headers.ContainsKey("Origin") || request.Headers.ContainsKey("Cookie") ||
-            request.Headers.ContainsKey("Authorization") || request.QueryString.HasValue)
+        public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature) =>
+            feature.Controllers.Add(typeof(PreviewAuditStationController).GetTypeInfo());
+    }
+
+    [HttpPost(ExchangePath), AllowAnonymous, SkipTool, RequestSizeLimit(4096)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IResult> Exchange(CancellationToken ct)
+    {
+        if (HttpContext.Connection.RemoteIpAddress is not { } address || !IPAddress.IsLoopback(address) ||
+            Request.Headers.ContainsKey("Origin") || Request.Headers.ContainsKey("Cookie") ||
+            Request.Headers.ContainsKey("Authorization") || Request.QueryString.HasValue)
             return Results.BadRequest();
-        if (!request.HasJsonContentType()) return Results.StatusCode(415);
-        if (request.ContentLength > 4096) return Results.StatusCode(413);
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-            limit.MaxRequestBodySize = 4096;
+        if (!Request.HasJsonContentType()) return Results.StatusCode(415);
+        if (Request.ContentLength > 4096) return Results.StatusCode(413);
         Credential? credential;
-        try { credential = await request.ReadFromJsonAsync<Credential>(ct); }
+        try { credential = await Request.ReadFromJsonAsync<Credential>(ct); }
         catch (JsonException) { return Results.BadRequest(); }
         if (credential is not { Secret.Length: > 0 and <= 512 } || credential.IdentityId == Guid.Empty)
             return Results.Unauthorized();
@@ -60,7 +71,7 @@ internal static class PreviewAuditStation
         using var client = factory.CreateClient(Client);
         try
         {
-            using var response = await client.PostAsJsonAsync(Auth + Path, credential, ct);
+            using var response = await client.PostAsJsonAsync(Auth + ExchangePath, credential, ct);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return Results.Unauthorized();
             if (response.StatusCode == HttpStatusCode.TooManyRequests) return Results.StatusCode(429);

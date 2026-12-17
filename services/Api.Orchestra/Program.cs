@@ -120,15 +120,14 @@ builder.Services.AddHttpClient("panel-github",client=>{
 }).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
 builder.Services.AddHttpClient("panel-model",client=>client.Timeout=TimeSpan.FromSeconds(55))
     .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false});
-var labAuditStations = builder.Configuration.GetValue<bool>("Preview:AuditStations");
-if (labAuditStations) PreviewAuditStation.Configure(builder, options);
+if (builder.Configuration.GetValue<bool>("Preview:AuditStations"))
+    PreviewAuditStationController.Configure(builder, options);
 var app=builder.Build();
 Models.Autorization.Security.WebSecurityHeaders.UseMysticWebSecurity(app);
 app.UsePanelSocialPreviews();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseNode(hub:false);
-if (labAuditStations) PreviewAuditStation.Map(app);
 // Direct Orchestra execution is legacy; strict parents must use the independently
 // admitted Global/Local chain. No alternate direct hub in scoped mode.
 if(!app.Configuration.GetValue<bool>("Managed:RequireScopedPeerAdmission"))
