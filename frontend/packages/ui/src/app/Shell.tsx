@@ -7,7 +7,7 @@ import {browserKind} from './browserPolicy';
 import './mobile-immersive.css';
 import {InterfaceControl} from './InterfaceControl';
 import './panel-surface.css';
-import {useAccountPresentation,useLocale} from './presentation';
+import {useAccountPresentation,useLocale,useRestoreLanguage} from './presentation';
 import './typography.css';
 import './cinematic.css';
 import {SharePage} from '../pages/SharePage';
@@ -107,7 +107,7 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
     {name:'Личное пространство',items:[
       {to:'/collective',label:'Коллектив',icon:UsersRound},
       ...(mode==='audit'?[{to:'/dimensions',label:'Параллельные измерения',icon:UsersRound},{to:'/nearby',label:'Пространственный разлом',icon:UsersRound}]:[]),
-      ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:UsersRound},{to:'/streams',label:'Трансляции',icon:Radio},{to:'/creator-hub',label:'Creator Hub',icon:Radio}]:[]),
+      ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:UsersRound},{to:'/streams',label:'Трансляции',icon:Radio},{to:'/creator-hub',label:'Кабинет автора',icon:Radio}]:[]),
       ...(device?[{to:'/system',label:'Мой компьютер',icon:HardDrive}]:[]),
       ...(device||mode==='audit'?[
         {to:'/assistant',label:'Ассистент',icon:Bot},
@@ -340,7 +340,7 @@ function MysticAppContent({mode,defaultApi,publicPath}:{mode:NodeMode;title:stri
   const runtime=window.__MYSTIC_CONFIG__??{};
   const portal=location.pathname==='/audit-portal'||location.pathname.startsWith('/audit-portal/');
   const storageKey='mysticego.session.v1.'+mode+(portal?'.portal':'');
-  const {session,setSession,logout,restoring,restoreError,retryRestore}=useBrowserSession(storageKey,{
+  const {session,setSession,logout,restoring,restoreError,retryRestore,cancelRestore,retrying}=useBrowserSession(storageKey,{
     url:runtime.apiUrl||(import.meta.env.DEV?defaultApi:location.origin),token:'',
     authUrl:runtime.authUrl||(import.meta.env.DEV?(import.meta.env.VITE_AUTH_URL||'http://127.0.0.1:5400'):location.origin)
   });
@@ -353,6 +353,7 @@ function MysticAppContent({mode,defaultApi,publicPath}:{mode:NodeMode;title:stri
   const profile=useRemote(async()=>session.token?{scope,account:await api.request<PersonalAccount>('/collective/me')}:null,[api,scope]);
   useLayoutEffect(()=>initPalette(scope),[scope]);
   useAccountPresentation(session.authUrl,session.token,scope,value=>applyAccountAppearance(scope,value));
+  const restoreLanguage=useRestoreLanguage(storageKey,restoring,!!scope);
   // Public pages work with or without a session, including during service recovery.
   if (publicPath === '/share' || (portal && publicPath === '/audit-portal/share')) return <SharePage mode={portal?'audit':mode} portal={portal} scope={scope}/>;
   if (mode === 'orchestra') {
@@ -363,17 +364,18 @@ function MysticAppContent({mode,defaultApi,publicPath}:{mode:NodeMode;title:stri
     if (publicPath === '/desktop-downloads') return <PublicDesktopDownloads scope={scope}/>;
   }
   if(mode==='orchestra'&&location.pathname==='/agent-desktop')return <AgentDesktopEntry scope={scope}/>;
-  if(restoring)return <NotificationProvider><main className="auth-experience auth-recovery"><section className="auth-form-side">
+  if(restoring)return <main className="auth-experience auth-recovery" lang={restoreLanguage}><section className="auth-form-side">
     <div className="auth-form-card">
-      <h2>{t("Восстановление входа")}</h2>
-      <p role="status">{t("Проверяем сохранённую сессию. Если сервер ещё запускается, вход восстановится автоматически.")}</p><ErrorBanner text={restoreError}/>
-      {restoreError&&<button className="btn" onClick={retryRestore}>{t("Повторить")}</button>}
-      <button className="btn secondary" onClick={logout}>{t("Войти заново")}</button>
+      <h2>{t("Восстановление входа",restoreLanguage)}</h2>
+      {restoreError?<p role="alert">{t(restoreError,restoreLanguage)}</p>:
+       <p role="status">{t(retrying?"Сервер входа пока не отвечает. Повторим проверку автоматически.":"Проверяем сохранённую сессию. Если сервер ещё запускается, вход восстановится автоматически.",restoreLanguage)}</p>}
+      {restoreError&&<button className="btn" onClick={retryRestore}>{t("Повторить",restoreLanguage)}</button>}
+      <button className="btn secondary" onClick={cancelRestore}>{t("Войти заново",restoreLanguage)}</button>
     </div>
-  </section></main><NoticeBell/></NotificationProvider>;
+  </section></main>;
   if(!session.token){
     if(mode==='agent'&&guestToken)return <NotificationProvider><GuestPortal apiUrl={session.url} token={guestToken} onExit={()=>setGuestToken('')}/><NoticeBell/></NotificationProvider>;
-    return <NotificationProvider><SignIn mode={mode} session={session} onLogin={setSession} onGuest={setGuestToken}/></NotificationProvider>;
+    return <NotificationProvider><ErrorBanner text={t(restoreError)}/><SignIn mode={mode} session={session} onLogin={setSession} onGuest={setGuestToken}/></NotificationProvider>;
   }
   return <CTX.Provider value={{mode,session,setSession,api,portal,preferenceScope:scope,personal:profile.value?.scope===scope?profile.value.account:null,profileError:profile.error,reloadProfile:profile.reload}}>
     <BrowserRouter basename={portal?'/audit-portal':undefined}><NotificationProvider key={scope}><ServerUpdateProvider><Workspace logout={logout}/></ServerUpdateProvider></NotificationProvider></BrowserRouter>
