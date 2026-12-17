@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797503947
+      "last_seen": 1797503953
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1471,6 +1471,25 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797503947
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 10800,
+      "context": "Прочитай https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803223990. Заменяет 9d4b415. Применяй только исправленный пакет, отдельный чистый каталог. Внешний HTTPS с телефона через CloudDesk при выполнении условий. Без изменений production и публикации адресов или ключей.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "server-https",
+      "require_local": true,
+      "resources": [
+        "local/kubuntu",
+        "lab/timeweb"
+      ],
+      "sha": "806205104c7bd1731258f9c51be2c4482e9d80a4",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "orchestra-lab-timeweb-8062051",
+      "time": 1797503953
     }
   ],
   "schema": 1,
@@ -1970,6 +1989,33 @@
         "summary": "Clean package and TLS PASS, smoke and --desktop on Python 3.14.4",
         "time": 1797502062
       }
+    },
+    "orchestra-lab-timeweb-8062051": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 10800,
+      "context": "Прочитай https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803223990. Заменяет 9d4b415. Применяй только исправленный пакет, отдельный чистый каталог. Внешний HTTPS с телефона через CloudDesk при выполнении условий. Без изменений production и публикации адресов или ключей.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "server-https",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu",
+        "lab/timeweb"
+      ],
+      "resume_state": null,
+      "sha": "806205104c7bd1731258f9c51be2c4482e9d80a4",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
     },
     "orchestra-lab-timeweb-9d4b415": {
       "attempts": {
