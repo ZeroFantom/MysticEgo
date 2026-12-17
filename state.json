@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797499332
+      "last_seen": 1797499590
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -944,6 +944,11 @@
       "summary": "Loopback EPERM, archive unavailable locally. #326 comment 7801383400.",
       "task": "orchestra-lab-4d283f8",
       "time": 1797499550
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797499590
     }
   ],
   "schema": 1,
