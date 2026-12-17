@@ -334,6 +334,11 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
             assert not balance["enabled"] and not balance["bound"] and balance["remaining"] == 0
         call("POST", cloud + "/bind", 503, token=other["accessToken"], body={})
         call("GET", cloud, 403, token=desktop["accessToken"], parent=other["accessToken"])
+        # Authenticated history and cloud checks above consume seven of the
+        # eight shared /assistant and /audit/cloud requests per second from
+        # loopback. Start the next group in a new interval. Never replay a
+        # registration, package operation or chat message on HTTP 429.
+        time.sleep(1.05)
         # Persist an identifiable setting even when this host has no LM.
         profile = call("GET", persona, token=desktop["accessToken"])
         profile["name"] = "Preview-" + secrets.token_hex(4)
@@ -342,6 +347,7 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
         assert call("GET", persona, token=other["accessToken"])["name"] != profile["name"]
         transcript = []
         if browser:
+            time.sleep(1.05)  # Desktop makes another three requests from the same IP.
             desktop_chat(desktop["accessToken"])
             transcript = call("GET", history, token=desktop["accessToken"])
             assert [entry["text"] for entry in transcript] == [DESKTOP, FIRST]
