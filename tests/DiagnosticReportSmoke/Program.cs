@@ -42,3 +42,4 @@ Check(ServiceLoadMonitor.ParseSystemdTime("Thu 2026-01-01 00:00:00 UTC")==time,"
 Check(ServiceLoadMonitor.ParseSystemdTime("n/a")==null,"Missing accounting time remains unknown");
 Console.WriteLine("PASS: JSON, TXT, XLSX, formula safety and bounded check history");
 await CapacityMcpReadSmoke.RunAsync();
+await MobilePcMcpSmoke.RunAsync();

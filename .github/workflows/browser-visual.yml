@@ -20,6 +20,7 @@ jobs:
       - run: npm --prefix frontend run build
       - run: npm --prefix frontend/visual install --ignore-scripts --no-audit --no-package-lock
       - run: npm --prefix frontend/visual exec -- playwright install --with-deps chromium
+      - run: node frontend/visual/mobile-pc.mjs
       - run: npm --prefix frontend/visual test
         env:
           VISUAL_OUTPUT: ${{ runner.temp }}/mystic-visual
