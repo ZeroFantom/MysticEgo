@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797499239
+      "last_seen": 1797499246
     }
   },
   "log": [
@@ -877,6 +877,12 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1797499239
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "astra-vrm-4d283f8",
+      "time": 1797499246
     }
   ],
   "schema": 1,
@@ -884,26 +890,31 @@
     "astra-vrm-4d283f8": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "integration/deviceops-personal",
       "budget": 7200,
       "context": "Владелец скачал Astra от knice.tech. Проверь доступный клиент, VRM, окно, взаимодействия и дизайн в сравнении с AuditDesktop. Методика https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801054380 . Не переносить исходники или ассеты. Без расходов.",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1797499546,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 91
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "plasma-windows",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 300,
       "resources": [
         "local/kubuntu"
       ],
       "resume_state": null,
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
