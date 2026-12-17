@@ -35,37 +35,3 @@ public sealed class AudioDevicesCommand : ICommand
         catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException) {return CommandResult.Fail("pnp_failed",ex.Message);}
     }
 }
-/// <summary>Диагностика наличия OpenRGB без скрытой установки стороннего ПО.</summary>
-[CommandContract("rgb.status",1)]
-[CommandDescription("Проверить, запущен ли OpenRGB")]
-public sealed class RgbStatusCommand : ICommand
-{
-    public Task<CommandResult> ExecuteAsync(CommandContext ctx,CancellationToken ct=default)
-    {
-        var p=Process.GetProcessesByName("OpenRGB");try{return Task.FromResult(CommandResult.Ok(structured:new {available=p.Length>0,processes=p.Length,controlImplemented=false,note="Управление RGB требует переноса драйверного адаптера."}));}
-        finally{foreach(var proc in p)proc.Dispose();}
-    }
-}
-
-/// <summary>Установка цвета через уже установленный OpenRGB CLI. Никакой автоматической загрузки исполняемых файлов.</summary>
-[CommandContract("rgb.set",1)]
-[CommandArgument("color", "Цвет подсветки в формате HEX", Format = "color", Default = "#8B5CF6")]
-[CommandDescription("Установить HEX-цвет подсветки через OpenRGB CLI (если доступен)")]
-[CommandRisk(CommandRisk.ChangesState,true,"node.command")]
-public sealed class OpenRgbSetCommand : ICommand
-{
-    public async Task<CommandResult> ExecuteAsync(CommandContext ctx,CancellationToken ct=default)
-    {
-        var hex=(ctx.RawArgs??"").Trim().TrimStart('#');
-        if(!System.Text.RegularExpressions.Regex.IsMatch(hex,"^[0-9a-fA-F]{6}$"))return CommandResult.Fail("invalid_color","Укажите RGB-цвет в формате #RRGGBB.");
-        var exe=Environment.GetEnvironmentVariable("MYSTICEGO_OPENRGB_EXE");
-        if(string.IsNullOrWhiteSpace(exe)||!File.Exists(exe))return CommandResult.Fail("openrgb_missing","Укажите доверенный путь MYSTICEGO_OPENRGB_EXE к уже установленному OpenRGB.");
-        var options=new ProcessStartInfo(exe){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true,CreateNoWindow=true};
-        foreach(var a in new[]{"--color",hex.ToUpperInvariant()})options.ArgumentList.Add(a);
-        using var process=Process.Start(options)??throw new InvalidOperationException("OpenRGB не запустился.");
-        using var kill=ct.Register(()=>{try{if(!process.HasExited)process.Kill();}catch{}});
-        await process.WaitForExitAsync(ct);
-        if(process.ExitCode!=0)return CommandResult.Fail("openrgb_failed","OpenRGB завершился с ошибкой "+process.ExitCode);
-        return CommandResult.Ok("Запрошен цвет #"+hex.ToUpperInvariant());
-    }
-}

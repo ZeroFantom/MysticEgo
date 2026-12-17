@@ -46,6 +46,7 @@ export async function createStarterVrm(palette:'scout'|'violet'|'amber'='scout',
     mesh.scale.set(...size);
     mesh.position.set(...center);
     parent.add(mesh);
+    return mesh;
   }
 
   const hips = joint('hips', scene, [0, .14 + .69*legLength, 0]);
@@ -63,22 +64,31 @@ export async function createStarterVrm(palette:'scout'|'violet'|'amber'='scout',
   }else block(head, [.3, .3, .28], [0, .12, 0]);
   const face=mini ? .22 : .149;
   block(head, mini?[.47,.17,.028]:[.27,.1,.024], [0,mini ? .23 : .14,face], visor);
-  for(const side of [-1,1])block(head, mini?[.06,.082,.026]:[.05,.04,.025],
-    [side*(mini ? .112 : .071),mini ? .23 : .14,face+.015],highlight);
+  const eyes=[-1,1].map(side=>{
+    const eye=block(head,mini?[.06,.082,.026]:[.05,.04,.025],
+      [side*(mini ? .112 : .071),mini ? .23 : .14,face+.015],highlight);
+    eye.geometry=unit.clone();
+    const closed=eye.geometry.getAttribute('position').clone();
+    for(let i=0;i<closed.count;i++)closed.setY(i,closed.getY(i)*.08);
+    closed.name='blink';eye.geometry.morphAttributes.position=[closed];
+    eye.updateMorphTargets();
+    return eye;
+  });
 
   // Actual VRM expression morph targets on a dedicated mouth mesh.
-  const mouthGeometry=new BoxGeometry(.085,.012,.012);
+  const mouthGeometry=new BoxGeometry(.085,.012,.012,8);
   const mouthPositions=mouthGeometry.getAttribute('position');
-  const vowelNames=['aa','ih','ou','ee','oh'] as const;
-  const mouthScales=[[1.2,5],[1.45,2],[.65,3.2],[1.55,2.7],[.8,4.6]];
-  mouthGeometry.morphAttributes.position=mouthScales.map(([sx,sy],index)=>{
+  const mouthNames=['aa','ih','ou','ee','oh','happy','sad','surprised'] as const;
+  // Preserve all five speech shapes while independently bending the corners of the mouth.
+  const mouthScales=[[1.2,5],[1.45,2],[.65,3.2],[1.55,2.7],[.8,4.6],[1.2,1,.028],[.95,1,-.025],[.65,3.8]];
+  mouthGeometry.morphAttributes.position=mouthScales.map(([sx,sy,curve=0],index)=>{
     const data=new Float32Array(mouthPositions.count*3);
     for(let i=0;i<mouthPositions.count;i++){
       data[i*3]=mouthPositions.getX(i)*sx;
-      data[i*3+1]=mouthPositions.getY(i)*sy;
+      data[i*3+1]=mouthPositions.getY(i)*sy+curve*((mouthPositions.getX(i)/.0425)**2-.5);
       data[i*3+2]=mouthPositions.getZ(i);
     }
-    const target=new Float32BufferAttribute(data,3);target.name=vowelNames[index];return target;
+    const target=new Float32BufferAttribute(data,3);target.name=mouthNames[index];return target;
   });
   const mouth=new Mesh(mouthGeometry,visor);mouth.name='ScoutMouth';mouth.position.set(0,mini ? .092 : .054,face+.006);head.add(mouth);
   mouth.updateMorphTargets();
@@ -113,7 +123,12 @@ export async function createStarterVrm(palette:'scout'|'violet'|'amber'='scout',
       output.json.extensions ??= {};
       const mouthNode=output.nodeMap.get(mouth);
       if(mouthNode===undefined)throw Error('В VRM отсутствует узел рта');
-      const preset=Object.fromEntries(vowelNames.map((name,index)=>[name,{morphTargetBinds:[{node:mouthNode,index,weight:1}]}]));
+      const preset=Object.fromEntries(mouthNames.map((name,index)=>[name,{morphTargetBinds:[{node:mouthNode,index,weight:1}]}]));
+      preset.blink={morphTargetBinds:eyes.map(eye=>{
+        const node=output.nodeMap.get(eye);
+        if(node===undefined)throw Error('В VRM отсутствует узел глаза');
+        return {node,index:0,weight:1};
+      })};
       output.json.extensions[extension] = {specVersion: '1.0', meta:mini?{...meta,name:'MysticEgo Scout Mini'}:meta, humanoid: {humanBones},expressions:{preset}};
       output.extensionsUsed[extension] = true;
     },

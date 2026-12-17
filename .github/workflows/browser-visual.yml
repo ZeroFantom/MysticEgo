@@ -22,6 +22,7 @@ jobs:
       - run: npm --prefix frontend/visual exec -- playwright install --with-deps chromium
       - run: node frontend/visual/club-names.mjs
       - run: node frontend/visual/mobile-companion.mjs
+      - run: node frontend/visual/avatar-transfer-phase.mjs
       - run: npm --prefix frontend/visual test
         env:
           VISUAL_OUTPUT: ${{ runner.temp }}/mystic-visual

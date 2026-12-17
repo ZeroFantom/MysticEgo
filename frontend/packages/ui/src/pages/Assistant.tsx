@@ -130,7 +130,7 @@ export function AssistantPage(){
     </div>}
     {access.value?.developer&&<div hidden={active!=='developer'}><DeveloperChat/></div>}
     {active==='models'&&access.value?.owner&&<ModelWorkers/>}
-    {active==='ar'&&<MobileScene/>}
+    {active==='ar'&&<MobileScene status={status.value}/>}
     {active==='spatial'&&<SpatialAvatar/>}
     {active==='compute'&&<RemoteInference key={session.token+session.url}/>}
     {active==='persona'&&<div className="assistant-persona">

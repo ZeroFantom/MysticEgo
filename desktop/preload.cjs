@@ -1,5 +1,26 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
+ onAuditAvatar:(handler,movable)=>{
+  const listen=(_event,frame)=>handler(frame);
+  ipcRenderer.on('avatar:audit',listen);
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const ready=()=>ipcRenderer.send('avatar:audit-ready',true,movable===true&&!reduced.matches);
+  reduced.addEventListener('change',ready);
+  ready();
+  return ()=>{
+   reduced.removeEventListener('change',ready);
+   ipcRenderer.removeListener('avatar:audit',listen);
+   ipcRenderer.send('avatar:audit-ready',false);
+  };
+ },
+ fingertip:(motion,x,y)=>ipcRenderer.send('avatar:fingertip',motion,x,y),
+ reacting:value=>ipcRenderer.send('avatar:reacting',value===true),
+ monitor:action=>ipcRenderer.invoke('avatar:monitor',action),
+ onMonitorMoved:handler=>{
+  const listen=()=>handler();
+  ipcRenderer.on('avatar:monitor-moved',listen);
+  return ()=>ipcRenderer.removeListener('avatar:monitor-moved',listen);
+ },
  player:value=>ipcRenderer.invoke('avatar:player',value===true),
  onPlayer:handler=>{
   const listen=(_event,state)=>handler(state);
@@ -9,7 +30,7 @@ contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
  roaming:value=>ipcRenderer.invoke('avatar:roaming',value===true),
  roamingDrag:(value,u,v)=>ipcRenderer.invoke('avatar:roaming-drag',value===true,u,v),
  onRoamingMotion:handler=>{
-  const listen=(_event,motion)=>handler(motion);
+  const listen=(_event,motion,direction)=>handler(motion,direction===-1?-1:1);
   ipcRenderer.on('avatar:roaming-motion',listen);
   return ()=>ipcRenderer.removeListener('avatar:roaming-motion',listen);
  },

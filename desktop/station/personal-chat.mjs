@@ -26,7 +26,7 @@ function requestError(status, method) {
   }
 }
 
-export function createPersonalChat({authorized, isAgent, generation, json}) {
+export function createPersonalChat({authorized, isAgent, generation, json, prepareReply}) {
   async function request(method, expected, text) {
     if (isAgent !== false) throw Error('Личный диалог доступен только в AuditDesktop.');
     const check = () => {
@@ -47,6 +47,7 @@ export function createPersonalChat({authorized, isAgent, generation, json}) {
       throw Error('Для личного диалога укажите HTTPS-адрес Orchestra.');
 
     const sending = method === 'POST';
+    const react = sending ? prepareReply?.(expected) : null;
     const options = {
       method, redirect: 'error', cache: 'no-store', credentials: 'omit',
       headers: {Authorization: 'Bearer ' + session.token},
@@ -62,6 +63,7 @@ export function createPersonalChat({authorized, isAgent, generation, json}) {
     try { result = await json(origin.origin + path + (sending ? 'chat' : 'history'), options); }
     catch (error) {
       check();
+      react?.({motion:'shrug',mood:'sad'});
       throw requestError(error?.status, method);
     }
     check();
@@ -70,8 +72,16 @@ export function createPersonalChat({authorized, isAgent, generation, json}) {
       return [];
     }
     if (sending) {
-      if (result?.sent?.role !== 'user' || result?.received?.role !== 'assistant') throw invalidReply();
-      return [message(result.sent), message(result.received)];
+      let pair;
+      try {
+        if (result?.sent?.role !== 'user' || result?.received?.role !== 'assistant') throw invalidReply();
+        pair = [message(result.sent), message(result.received)];
+      } catch (error) {
+        react?.({motion:'shrug',mood:'sad'});
+        throw error;
+      }
+      react?.(result.received.avatar);
+      return pair;
     }
     if (!Array.isArray(result)) throw invalidReply();
     return result.map(message);

@@ -66,6 +66,11 @@ async function run() {
   await wait(350);
   await js("if(!document.querySelector('input[autocomplete=username]'))document.querySelector('button[title=Настройки]').click()");
   await until(() => js("!!document.querySelector('input[autocomplete=username]')"), 'Missing login');
+  // The isolated Xvfb fixture has no second display. Exercise the real preload
+  // and IPC path both before login and after ownership has been established.
+  assert.equal(require('electron').screen.getAllDisplays().length,1);
+  const nextMonitor = () => js("window.mysticDesktop.monitor('next')");
+  assert.equal(await nextMonitor(),false,'Monitor transfer was accepted before login');
   await js(`for(const [selector,value] of [['input[autocomplete=username]','owner'],['input[type=password]','fixture']]){
     const el=document.querySelector(selector); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);
     el.dispatchEvent(new Event('input',{bubbles:true}));
@@ -74,9 +79,49 @@ async function run() {
   await js(button('Войти')+'.click()');
   const walk = button('Гулять по элементам окон');
   await until(() => js(`Boolean(${walk} && !${walk}.disabled)`), 'VRM or owner login failed', 30000);
+  // Manual tempo and style must work without enabling audio capture.
+  await js(`{
+    const panel=document.querySelector('[data-dance-controls]');
+    panel.open=true;
+    for(const [i,value] of ['manual','lively'].entries()){
+      const input=panel.querySelectorAll('select')[i];
+      input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  }`);
+  await until(()=>js("document.querySelector('[data-dance-controls] input[type=range]')?.value==='110'"),'Missing manual tempo slider');
+  assert.equal(await js("document.querySelectorAll('[data-dance-controls] select')[1].value"),'lively');
+  await js("document.querySelector('[data-dance-controls]').open=false");
   const original = win.getBounds();
-  await js(`window.testCanvas=document.querySelector('canvas');${walk}.click()`);
+  assert.equal(await nextMonitor(),false,'Monitor transfer was accepted without a destination');
+  assert.deepEqual(win.getBounds(),original,'An unavailable monitor moved the window');
+  // Split the private Xvfb desktop logically. Only monitor enumeration is
+  // simulated, so the button, IPC, window movement and canvas stay real.
+  const display=require('electron').screen;
+  const {getAllDisplays,getDisplayMatching}=display;
+  const area=display.getPrimaryDisplay().workArea, split=Math.floor(area.width/2);
+  const screens=[0,1].map(id=>{
+    const rect={...area,x:area.x+split*id,width:split};
+    return {id,bounds:rect,workArea:rect,scaleFactor:id?1:1.75};
+  });
+  const control="document.querySelector('[aria-label=\"Перейти на другой монитор\"]')";
+  await js("window.testCanvas=document.querySelector('canvas')");
+  try {
+    display.getAllDisplays=()=>screens;
+    display.getDisplayMatching=rect=>screens[rect.x<split?0:1];
+    await js(control+'.click()');
+    await until(()=>win.getBounds().x<split,'Monitor button did not move the figure');
+    assert.equal(await js("window.mysticDesktop.monitor('return')"),true);
+    await until(()=>Math.abs(win.getBounds().x-original.x)<=1,'Monitor return did not restore placement');
+    assert.ok(await js("window.testCanvas===document.querySelector('canvas')"),'Monitor switch restarted the renderer');
+  } finally {
+    display.getAllDisplays=getAllDisplays;
+    display.getDisplayMatching=getDisplayMatching;
+  }
+  await js(`${walk}.click()`);
   await until(() => menu && js("!!document.querySelector('[data-surface=figure]')"), 'Figure mode did not start');
+  const transfer = menu.items.find(item=>item.label==='Перейти на другой монитор');
+  assert.ok(transfer,'Missing monitor transfer action in the figure tray');
+  assert.equal(transfer.enabled,false,'A single display must disable monitor transfer');
   const {width,height} = require('electron').screen.getPrimaryDisplay().workArea;
   const bg = new BrowserWindow({width:width-5,height:height-5,x:0,y:0,frame:false,webPreferences:{sandbox:true}});
   await bg.loadURL('data:text/html,<button style="position:fixed;inset:0">Fixture</button><script>window.count=0;document.onclick=()=>count++</script>');

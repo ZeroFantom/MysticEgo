@@ -1,0 +1,101 @@
+name: Audit desktop installer preview
+on:
+  pull_request:
+    branches: [work/audit-offline-speech, integration/deviceops-personal]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-setup-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  package:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      ((github.event.pull_request.base.ref == 'work/audit-offline-speech' &&
+        github.event.pull_request.head.ref == 'work/audit-setup') ||
+       (github.event.pull_request.base.ref == 'integration/deviceops-personal' &&
+        github.event.pull_request.head.ref == 'integration/audit-companion-lab'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify the exact source and both published runtime archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir "$RUNNER_TEMP/previous"
+          cd "$RUNNER_TEMP/previous"
+          for platform in linux-x64 win-x64; do
+            gh release download v1.0.0-beta.7-r3.2.48 --repo "$GITHUB_REPOSITORY" --pattern "MysticEgo-Desktop-$platform.zip"
+          done
+          sha256sum --strict -c - <<'HASHES'
+          26d6d05c741d7562de7913fc56967e9e459afa435e26e18247928a64e8b21343  MysticEgo-Desktop-linux-x64.zip
+          3ee27a94c3b57fe84c4a4cbe008d4fc315a8a38d7ee81583115723d80aa22f00  MysticEgo-Desktop-win-x64.zip
+          HASHES
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build Audit and test the installer in an empty Linux home
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1
+          bash ops/desktop-releases/audit-setup-preview.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audit-setup-preview-${{ env.SOURCE_SHA }}
+          path: ${{ runner.temp }}/artifact/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  windows:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: audit-setup-preview-${{ env.SOURCE_SHA }}
+          path: ${{ runner.temp }}/artifact
+      - name: Verify the download, install silently and check the installed Windows host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifact = Join-Path $env:RUNNER_TEMP 'artifact'
+          $filename = 'MysticEgo-AuditDesktop-win-x64.exe'
+          $setup = Join-Path $artifact $filename
+          $digest = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content "$artifact/SHA256SUMS") -cnotcontains "$digest  $filename") { throw 'Unexpected installer digest' }
+          $version = "v0-audit-preview-" + $env:SOURCE_SHA.Substring(0,12)
+          $app = Join-Path $env:LOCALAPPDATA "Programs/MysticEgo/AuditDesktop/$version"
+          if (Test-Path $app) { throw 'Expected a clean CI profile' }
+          $install = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Setup failed ($($install.ExitCode))" }
+          if ((Get-Content "$app/SOURCE_SHA" -Raw).Trim() -cne $env:SOURCE_SHA) { throw 'Wrong installed source' }
+          $hostExe = Join-Path $app 'AuditDesktop.exe'
+          $check = Start-Process $hostExe -ArgumentList '--verify-install' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw 'Installed host did not pass verification' }
+          $menu = [Environment]::GetFolderPath('Programs')
+          $link = Join-Path $menu "MysticEgo/AuditDesktop $version.lnk"
+          if (!(Test-Path $link)) { throw 'Missing Start menu shortcut' }
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          if ($shortcut.TargetPath -ne [IO.Path]::GetFullPath($hostExe) -or $shortcut.Arguments) { throw 'Wrong Audit shortcut' }
+          "Verified $filename ($digest) on Windows for $env:SOURCE_SHA" >> $env:GITHUB_STEP_SUMMARY
