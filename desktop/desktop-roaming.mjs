@@ -262,3 +262,94 @@ export function startRoaming(options) {
   void session.tick();
   return () => { clearInterval(timer); session.stop(); };
 }
+
+// Electron work areas and window bounds are already device-independent.
+// Map the available travel range, keeping a docked avatar on the same edge.
+export function monitorBounds(bounds, from, to) {
+  function axis(position, size, start, span, origin, room) {
+    const fraction = span > size ? clamp((position-start)/(span-size),0,1) : 0.5;
+    return origin + Math.round(fraction * Math.max(0,room-size));
+  }
+  return {
+    x:axis(bounds.x,bounds.width,from.x,from.width,to.x,to.width),
+    y:axis(bounds.y,bounds.height,from.y,from.height,to.y,to.height),
+    width:Math.min(bounds.width,to.width),height:Math.min(bounds.height,to.height)
+  };
+}
+
+export function monitorSession({window,screen,allowed,getSaved,setSaved,changed,now=Date.now}) {
+  let previous, resumeAt=0, menuOpen=false, revision=0, generation=0;
+  const displays=()=>screen.getAllDisplays().filter(d=>d.workArea.width>0 && d.workArea.height>0)
+    .sort((a,b)=>a.bounds.x-b.bounds.x || a.bounds.y-b.bounds.y || a.id-b.id);
+  const current=()=>screen.getDisplayMatching(window.getBounds());
+  const pause=()=>{revision++;resumeAt=now()+650;};
+  function move(id) {
+    if (!allowed()) return false;
+    const source=current(), target=displays().find(d=>d.id===id);
+    if (!target || target.id===source.id) return false;
+    const bounds=window.getBounds(), saved=getSaved();
+    // A user may enter/leave figure mode between the outward trip and return.
+    // Never restore the dimensions of the other mode.
+    const back=previous?.id===id && Boolean(previous.saved)===Boolean(saved)?previous:null;
+    const place=rect=>monitorBounds(rect,source.workArea,target.workArea);
+    pause();
+    window.setBounds(back?monitorBounds(back.bounds,back.work,target.workArea):place(bounds),false);
+    if (saved) setSaved(back?.saved?monitorBounds(back.saved,back.work,target.workArea):place(saved));
+    previous={id:source.id,bounds,work:source.workArea,saved};
+    changed(true);
+    return true;
+  }
+  function menuMove(id) {
+    const session=generation;
+    return ()=>session===generation && move(id);
+  }
+  function options() {
+    const items=displays(), source=current();
+    return items.map((d,i)=>{
+      const dx=d.bounds.x-source.bounds.x, dy=d.bounds.y-source.bounds.y;
+      const side=dx<0?'слева':dx>0?'справа':dy<0?'сверху':dy>0?'снизу':'здесь';
+      return {id:d.id,dx,label:'Монитор '+(i+1)+' · '+side,enabled:d.id!==source.id,click:menuMove(d.id)};
+    });
+  }
+  const menuItem=({label,click})=>({label,click});
+  function actions() {
+    const enabled=options().filter(item=>item.enabled);
+    const next={label:'Перейти на другой монитор',enabled:enabled.length>0};
+    if (enabled.length>1) next.submenu=enabled.map(menuItem);
+    else next.click=enabled[0]?.click;
+    return [next,...(previous && enabled.some(item=>item.id===previous.id)?
+      [{label:'Вернуться на предыдущий монитор',click:menuMove(previous.id)}]:[])];
+  }
+  function request(action,choose) {
+    if (!allowed()) return false;
+    if (action==='return') return move(previous?.id);
+    const items=options();
+    if (Number.isSafeInteger(action) && action>0) return items[action-1]?.click()??false;
+    if (action==='left'||action==='right') {
+      const side=items.filter(d=>action==='left'?d.dx<0:d.dx>0);
+      return side.sort((a,b)=>Math.abs(a.dx)-Math.abs(b.dx))[0]?.click()??false;
+    }
+    if (action!=='next') return false;
+    const choices=items.filter(item=>item.enabled);
+    if (choices.length>1) { choose(choices.map(menuItem));return true; }
+    return choices[0]?.click()??false;
+  }
+  function reconnect() {
+    if (!allowed()) return;
+    const items=displays();
+    if (!items.length) return;
+    if (!items.some(d=>d.id===previous?.id)) previous=null;
+    const target=items.find(d=>d.id===current().id)??items[0];
+    const fit=rect=>monitorBounds(rect,target.workArea,target.workArea);
+    const bounds=window.getBounds(), next=fit(bounds);
+    if (getSaved()) setSaved(fit(getSaved()));
+    const moved=Object.keys(next).some(key=>bounds[key]!==next[key]);
+    if (moved) {
+      pause();window.setBounds(next,false);
+    }
+    changed(moved);
+  }
+  return {request,actions,reconnect,reset:()=>{previous=null;menuOpen=false;resumeAt=0;revision++;generation++},
+    menu:open=>{menuOpen=open;if (!open) pause()},
+    paused:()=>menuOpen || now()<resumeAt,revision:()=>revision};
+}

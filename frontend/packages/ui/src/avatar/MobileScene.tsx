@@ -26,8 +26,11 @@ function PersonalScene(){
  const [motion,setMotion]=useState<Snapshot['motion']>('idle'),[play,setPlay]=useState(0);
  const [blocked,setBlocked]=useState(false),[starter,setStarter]=useState(''),[failed,setFailed]=useState(false);
  const [imported,setImported]=useState<Snapshot|null>(null);
- useIncomingAvatar('ar',value=>{setImported(value);setMotion(value.motion);setPlay(x=>x+1)});
  const playback=useRef(0);
+ useIncomingAvatar('ar',value=>{
+  playback.current=value.phaseSeconds;
+  setImported(value);setMotion(value.motion);setPlay(x=>x+1);
+ });
  const [position,setPosition]=useState({x:50,y:52}),[scale,setScale]=useState(.85);
  const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),generation=useRef(0);
  const open=view!=='off';

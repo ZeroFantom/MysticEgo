@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {companionLoginOrigin, chooseDestination, roamingSession, startRoaming, stepTowards, supportsRoaming} from './desktop-roaming.mjs';
+import {companionLoginOrigin, chooseDestination, monitorBounds, monitorSession, roamingSession, startRoaming, stepTowards, supportsRoaming} from './desktop-roaming.mjs';
 
 const local = {XDG_SESSION_TYPE:'x11', DISPLAY:':1', XDG_CURRENT_DESKTOP:'KDE', MYSTICEGO_PERSONAL_COMPANION:'1', MYSTICEGO_DESKTOP_SCOPE:'audit'};
 test('only a manually launched personal Audit on local Plasma X11 can enable the mode', () => {
@@ -149,4 +149,109 @@ test('a window standing on the panel does not trigger a bump loop, moving it cle
   change({status:'partial',windows:[]});
   await advance(()=>box.x>-740);
   session.stop();
+});
+
+const leftMonitor={id:71,scaleFactor:1.75,
+  bounds:{x:-1280,y:-100,width:1280,height:800},workArea:{x:-1240,y:-100,width:1240,height:760}};
+const middleMonitor={id:2,scaleFactor:1,
+  bounds:{x:0,y:0,width:1920,height:1080},workArea:{x:0,y:0,width:1920,height:1040}};
+const rightMonitor={id:18,scaleFactor:1.25,
+  bounds:{x:1920,y:0,width:1024,height:768},workArea:{x:1920,y:50,width:1024,height:718}};
+const initial={x:1530,y:600,width:340,height:440};
+function monitorFixture() {
+  const state={displays:[middleMonitor,leftMonitor],now:10,bounds:initial,allowed:true,changes:[],saved:null};
+  const session=monitorSession({
+    window:{getBounds:()=>state.bounds,setBounds:rect=>{state.bounds=rect}},
+    screen:{getAllDisplays:()=>state.displays,
+      getDisplayMatching:rect=>state.displays.find(d=>rect.x>=d.bounds.x && rect.x<d.bounds.x+d.bounds.width)??middleMonitor},
+    allowed:()=>state.allowed,now:()=>state.now,getSaved:()=>state.saved,
+    setSaved:bounds=>{state.saved=bounds},changed:moved=>state.changes.push(moved)
+  });
+  return {state,session};
+}
+
+test('two monitors move immediately in logical coordinates and restore the original location',()=>{
+  const {state,session}=monitorFixture();
+  assert.equal(session.request('next',()=>assert.fail('two displays should not prompt')),true);
+  assert.deepEqual(state.bounds,{x:-368,y:220,width:340,height:440});
+  assert.equal(session.paused(),true);
+  state.now+=700;
+  assert.equal(session.paused(),false);
+  assert.equal(session.actions().length,2);
+  assert.ok(session.actions()[1].click());
+  assert.deepEqual(state.bounds,initial);
+  assert.deepEqual(state.changes,[true,true]);
+});
+
+test('three displays offer a short ordered choice, direction and stable target IDs after unplug',()=>{
+  const {state,session}=monitorFixture();
+  state.displays.unshift(rightMonitor);
+  let choices;
+  assert.ok(session.request('next',items=>{choices=items}));
+  assert.deepEqual(choices.map(i=>i.label),['Монитор 1 · слева','Монитор 3 · справа']);
+  assert.deepEqual(state.bounds,initial);
+  assert.equal(session.actions()[0].submenu.length,2);
+  assert.ok(choices[1].click());
+  assert.equal(state.bounds.y+state.bounds.height,768);
+  assert.ok(session.request('left'));
+  assert.deepEqual(state.bounds,initial);
+  assert.ok(session.request(1));
+  assert.ok(state.bounds.x<0);
+  assert.ok(session.request('right'));
+  assert.deepEqual(state.bounds,initial);
+  state.displays=[leftMonitor,middleMonitor];
+  assert.equal(choices[1].click(),false);
+  assert.deepEqual(state.bounds,initial);
+});
+
+test('unplug and work area changes rescue the figure and the controls after stopping roaming',()=>{
+  const {state,session}=monitorFixture();
+  state.saved=initial;
+  state.bounds={x:200,y:40,width:180,height:235};
+  assert.ok(session.actions()[0].click());
+  assert.ok(state.saved.x<0);
+  state.displays=[middleMonitor];
+  session.reconnect();
+  assert.equal(state.bounds.x,0);
+  assert.equal(state.saved.x,0);
+  assert.equal(state.saved.y+state.saved.height<=1040,true);
+  assert.equal(session.request('next'),false);
+  assert.equal(session.actions()[0].enabled,false);
+  assert.equal(session.request('return'),false);
+  const tiny={x:-120,y:-250,width:110,height:112};
+  assert.deepEqual(monitorBounds(initial,middleMonitor.workArea,tiny),tiny);
+});
+
+test('monitor menus respect logout, last-session callbacks and manual pause',()=>{
+  const {state,session}=monitorFixture();
+  const stale=session.actions()[0];
+  session.menu(true);
+  state.now+=5000;
+  assert.ok(session.paused());
+  session.menu(false);
+  assert.ok(session.paused());
+  state.now+=800;
+  assert.equal(session.paused(),false);
+  state.allowed=false;
+  assert.equal(stale.click(),false);
+  assert.equal(session.request('next'),false);
+  assert.deepEqual(state.bounds,initial);
+  state.allowed=true;
+  assert.ok(session.request('next'));
+  const oldMenu=session.actions();
+  session.reset();
+  assert.equal(oldMenu[1].click(),false);
+  assert.equal(session.request('return'),false);
+  for (const invalid of [-1,0,3,null,{},'monitor-1']) assert.equal(session.request(invalid),false);
+});
+
+test('switching back while roaming does not restore the size of the controls over the figure',()=>{
+  const {state,session}=monitorFixture();
+  assert.ok(session.request('next'));
+  state.saved=state.bounds;
+  state.bounds={...state.bounds,width:180,height:235};
+  assert.ok(session.request('return'));
+  assert.equal(state.bounds.width,180);
+  assert.equal(state.saved.width,340);
+  assert.ok(state.saved.x>=0);
 });

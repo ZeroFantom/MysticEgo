@@ -1,5 +1,11 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
+ monitor:action=>ipcRenderer.invoke('avatar:monitor',action),
+ onMonitorMoved:handler=>{
+  const listen=()=>handler();
+  ipcRenderer.on('avatar:monitor-moved',listen);
+  return ()=>ipcRenderer.removeListener('avatar:monitor-moved',listen);
+ },
  player:value=>ipcRenderer.invoke('avatar:player',value===true),
  onPlayer:handler=>{
   const listen=(_event,state)=>handler(state);

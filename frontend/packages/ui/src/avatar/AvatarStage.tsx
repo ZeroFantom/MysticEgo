@@ -124,7 +124,13 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
   const tick=(now=performance.now())=>{if(dead)return;const s=state.current;
    const dt=Math.min((now-previous)/1000,.05);previous=now;
    if(!subject){frame=requestAnimationFrame(tick);return;}
-   if(s.motion!==lastMotion||s.play!==lastPlay)t=lastMotion===undefined?Math.max(0,s.initialPhase):0;
+   // A new play ID can transfer the same motion onto an already mounted VRM.
+   // Ordinary motion changes (speech, a collision) only pause the ongoing dance.
+   const incoming=lastMotion===undefined||s.play!==lastPlay;
+   if(incoming){
+    t=Number.isFinite(s.initialPhase)?THREE.MathUtils.clamp(s.initialPhase,0,3600):0;
+    if(s.motion==='dance')danceTime=t;
+   }else if(s.motion!==lastMotion)t=0;
    t+=dt*(s.appearance?.speed??1);
    const center=.84+(s.appearance?.vertical??0);
    camera.position.set(0,center,3.45*Math.max(1,.72/camera.aspect)/(s.appearance?.zoom??1));camera.lookAt(0,center,0);
@@ -160,7 +166,8 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    beatLevel+=(bass-beatLevel)*(1-Math.exp(-dt*(bass>beatLevel?30:8)));
    const dancing=s.motion==='dance'&&!currentClip&&!reduced;
    if(dancing) danceTime+=dt*(s.appearance?.speed??1);
-   const {root,joints}=samplePose({motion:s.motion,seconds:dancing?danceTime:t,strength:reduced?0:s.intensity,
+   const poseTime=dancing?danceTime:t;
+   const {root,joints}=samplePose({motion:s.motion,seconds:poseTime,strength:reduced?0:s.intensity,
     beat:beatLevel,leg,seat,gaze:s.gaze?.facePresent?s.gaze:undefined});
    pivot.position.set(root.x,root.y,root.z).lerp(previousPosition,1-blend);
    pose.set(0,THREE.MathUtils.degToRad(s.appearance?.yaw??0)+root.yaw,root.roll);
@@ -189,7 +196,7 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
     vrm.update(dt);
    }
    renderer.render(scene,camera);
-   if(subject){s.onPlayback?.(s.motion,t);if(!readyReported){readyReported=true;s.onReady?.()}}
+   if(subject){s.onPlayback?.(s.motion,poseTime);if(!readyReported){readyReported=true;s.onReady?.()}}
    frame=requestAnimationFrame(tick);
   };tick();
   return ()=>{dead=true;cancelAnimationFrame(frame);ro.disconnect();mixer?.stopAllAction();VRMUtils.deepDispose(pivot);renderer.dispose();renderer.domElement.remove();};
