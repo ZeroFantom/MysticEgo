@@ -203,7 +203,14 @@ try{
  http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",Token(actor.ToString()));
  Check(!(await Read("players/"+other)).GetProperty("allowed").GetBoolean(),"revoked card locked");
 
- await MessageNotificationSmoke.Run(http, store, actor, other, id => Token(id.ToString()));
+ string SubjectToken(Guid id, Guid subject) => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("test","test",
+     [new Claim(JwtRegisteredClaimNames.Sub, subject.ToString()), new Claim(ClaimTypes.NameIdentifier, id.ToString()),
+      new Claim(ClaimTypes.Name, "smoke-user"), new Claim(ClaimTypes.Role,"audit"), new Claim("mystic_session", Guid.NewGuid().ToString())],
+     expires:DateTime.UtcNow.AddMinutes(5),signingCredentials:new SigningCredentials(new SymmetricSecurityKey(key),SecurityAlgorithms.HmacSha256)));
+ await MessageNotificationSmoke.Run(http, store, actor, other, id => SubjectToken(id, id));
+ http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", SubjectToken(actor, other));
+ using(var conflict = await http.GetAsync(route+"notifications"))
+     Check(conflict.StatusCode == System.Net.HttpStatusCode.Unauthorized, "conflicting account claims exposed notifications");
  foreach (var kind in new[] { "device", "service" })
  {
      http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(actor.ToString(), "audit", kind));
