@@ -1,7 +1,7 @@
 name: Audit desktop installer preview
 on:
   push:
-    branches: [work/audit-profile-station]
+    branches: [work/audit-profile-station, fix/audit-one-window]
   pull_request:
     branches: [work/audit-offline-speech, integration/deviceops-personal, integration/audit-companion-lab]
 
@@ -18,7 +18,8 @@ env:
 jobs:
   package:
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/work/audit-profile-station') ||
+      (github.event_name == 'push' &&
+        (github.ref == 'refs/heads/work/audit-profile-station' || github.ref == 'refs/heads/fix/audit-one-window')) ||
       github.event.pull_request.head.repo.full_name == github.repository &&
       ((github.event.pull_request.base.ref == 'integration/audit-companion-lab' &&
         github.event.pull_request.head.ref == 'work/audit-station-design') ||
