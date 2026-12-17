@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797501742
+      "last_seen": 1797501745
     }
   },
   "log": [
@@ -1226,6 +1226,17 @@
       "status": "LOCAL_TESTING",
       "task": "audit-dance-37b9705",
       "time": 1797501742
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "lease": 116,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802300855",
+      "status": "FIX_REQUIRED",
+      "summary": "Mounted AvatarStage resets phase on transfer. Physical Android regression reproduced. See #326 7802300855.",
+      "task": "audit-dance-37b9705",
+      "time": 1797501745
     }
   ],
   "schema": 1,
@@ -1324,12 +1335,7 @@
       "context": "Доработка PR #340. См. https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801285638 . После замера Astra и версии 4d283f8 сравни шесть связок на исходной модели при Яндекс Музыке, паузах и возобновлении. Проверь четыре кнопки Audit, при наличии eSpeak NG его локальное воспроизведение. Отдельный отчёт с точным SHA. Только с согласованным доступом к интерфейсу. Без привязки карт и затрат.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797502201,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 116
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1341,7 +1347,7 @@
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "LOCAL_TESTING",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
