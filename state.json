@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797506936
+      "last_seen": 1797506942
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1787,6 +1787,25 @@
       "summary": "Проверять обновлённый SHA в задаче audit-g502-0b3ced5. Старое основание не использовать для приёмки новой версии.",
       "task": "audit-device-catalog-341",
       "time": 1797506936
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-vrm-assistant",
+      "budget": 10800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/348 . После #342 проверить реальную VRM, озвучку и LM Studio. Во время ожидания ответа модели подать «Нажми кнопку Журнал» и убедиться, что запоздалый жест ответа не вытесняет нажатие, а озвучка продолжает работать. Детали https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803624597 .",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P2",
+      "profile": "audit-vrm",
+      "require_local": true,
+      "resources": [
+        "audit/vrm",
+        "assistant/animation"
+      ],
+      "sha": "645cf0d1db2bb650bb44160fe555443e41751070",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-vrm-645cf0d",
+      "time": 1797506942
     }
   ],
   "schema": 1,
@@ -2083,6 +2102,33 @@
       "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-vrm-645cf0d": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-vrm-assistant",
+      "budget": 10800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/348 . После #342 проверить реальную VRM, озвучку и LM Studio. Во время ожидания ответа модели подать «Нажми кнопку Журнал» и убедиться, что запоздалый жест ответа не вытесняет нажатие, а озвучка продолжает работать. Детали https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803624597 .",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P2",
+      "profile": "audit-vrm",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/vrm",
+        "assistant/animation"
+      ],
+      "resume_state": null,
+      "sha": "645cf0d1db2bb650bb44160fe555443e41751070",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
