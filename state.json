@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797514351
+      "last_seen": 1797514355
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2119,6 +2119,15 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797514351
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/339",
+      "status": "BLOCKED",
+      "summary": "Заменено на audit-lab-8982c57. Исходная версия не прошла проверку архитектуры API. Приёмка не засчитана.",
+      "task": "audit-lab-6287f84",
+      "time": 1797514355
     }
   ],
   "schema": 1,
@@ -2382,9 +2391,9 @@
         "audit/station",
         "lab/preview"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "6287f84a59689179a4762ffbb5c1295717ada486",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
