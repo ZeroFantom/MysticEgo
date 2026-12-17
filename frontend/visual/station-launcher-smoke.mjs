@@ -141,7 +141,9 @@ async function checkDeviceTools(){
   assert.equal(await page.evaluate(()=>window.deviceReads.length),reads);
   await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});
   await item('apply').click();
+  assert.match(await item('result').innerText(),/driver confirmed|Драйвер подтвердил/i);
   await item('restore').click();
+  assert.match(await item('result').innerText(),/driver reports|Драйвер подтвердил/i);
   await item('swatches').locator('button').last().click();
   assert.equal(await item('hex').inputValue(),'#FF548C');
   await item('list').selectOption(missing.key);

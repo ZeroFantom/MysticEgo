@@ -2,7 +2,7 @@
 // device identity and capability before presenting each native confirmation.
 const packages={ratbagd:'ratbagd',piper:'Piper',ghub:'Logitech G HUB',msicenter:'MSI Center',openrgb:'OpenRGB'};
 const reasons={
- ready:'Подсветка доступна.',
+ ready:'Драйвер видит зоны подсветки.',
  unsupported:'Для этой модели и системы пока нет подходящей интеграции.',
  ambiguous:'Найдено несколько совпадений. Отключите одинаковые устройства и повторите проверку.',
  conflict:'Подсветкой управляет другая программа. Закройте её и обновите список.',
@@ -21,7 +21,7 @@ const outcomes={
  busy:'Другое действие ещё выполняется.'
 };
 const successes={
- install:'Установка завершена.',apply:'Цвет применён.',restore:'Исходный режим восстановлен.',
+ install:'Установка завершена.',apply:'Драйвер подтвердил цвет. Проверьте подсветку на устройстве. Если пульсация осталась, цвет может задавать прошивка.',restore:'Драйвер подтвердил исходный режим. Проверьте подсветку на устройстве.',
  activate:'Служба ratbagd подключена.',revoke:'Разрешение отозвано.'
 };
 const modes={on:'Постоянный свет',off:'Подсветка выключена',cycle:'Смена цветов',breathing:'Пульсация'};
