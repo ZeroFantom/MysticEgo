@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797506922
+      "last_seen": 1797506929
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1760,6 +1760,24 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797506922
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-device-catalog",
+      "budget": 10800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/347 . После #342 проверить G502 SE HERO. С запущенным Solaar Audit должен сообщать о возможном конфликте до установки и записи. Отложенный ответ ratbagd не должен лишать возможности вернуть режим после подтверждения. Не менять железо без отдельного согласия владельца. Не считать возврат драйвера доказательством эффекта. Уточнить реальные HID++ 8070/8071 и поддерживаемые зоны без серийных номеров.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P2",
+      "profile": "audit-device-catalog",
+      "require_local": true,
+      "resources": [
+        "audit/devices"
+      ],
+      "sha": "0b3ced58e01be0bb7363d7ce5827d011b4160307",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-g502-0b3ced5",
+      "time": 1797506929
     }
   ],
   "schema": 1,
@@ -1978,6 +1996,32 @@
       "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "fc4454a3611afa66efd85237350f2bdc86a100c8",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-g502-0b3ced5": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-device-catalog",
+      "budget": 10800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/347 . После #342 проверить G502 SE HERO. С запущенным Solaar Audit должен сообщать о возможном конфликте до установки и записи. Отложенный ответ ratbagd не должен лишать возможности вернуть режим после подтверждения. Не менять железо без отдельного согласия владельца. Не считать возврат драйвера доказательством эффекта. Уточнить реальные HID++ 8070/8071 и поддерживаемые зоны без серийных номеров.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P2",
+      "profile": "audit-device-catalog",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/devices"
+      ],
+      "resume_state": null,
+      "sha": "0b3ced58e01be0bb7363d7ce5827d011b4160307",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
