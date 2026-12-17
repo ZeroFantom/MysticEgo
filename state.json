@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797503034
+      "last_seen": 1797503054
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1385,6 +1385,13 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797503034
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "audit-device-catalog-341",
+      "time": 1797503054,
+      "ttl": 3600
     }
   ],
   "schema": 1,
@@ -1523,26 +1530,31 @@
     "audit-device-catalog-341": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "work/audit-device-catalog",
       "budget": 28800,
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Проверка точной модели и возможностей. G HUB, MSI Center, OpenRGB, нативные аналоги Linux. Без конкурирующих контроллеров. Только проверенные источники после согласия, с подтверждением результата и возвратом.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1797506654,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "READY",
+        "token": 149
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-device-catalog",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 3600,
       "resources": [
         "audit/devices"
       ],
       "resume_state": null,
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
