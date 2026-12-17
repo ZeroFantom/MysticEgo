@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505046
+      "last_seen": 1797505051
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1589,6 +1589,13 @@
       "summary": "Уточнение по отчёту владельца. Подтверждение записи ratbagd не гарантирует визуальную смену цвета. Исправляю формулировки и документацию.",
       "task": "audit-device-catalog-341",
       "time": 1797505046
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "audit-device-catalog-341",
+      "time": 1797505051,
+      "ttl": 3600
     }
   ],
   "schema": 1,
@@ -1727,26 +1734,31 @@
     "audit-device-catalog-341": {
       "attempts": {
         "local": 0,
-        "work": 2
+        "work": 3
       },
       "branch": "work/audit-device-catalog",
       "budget": 28800,
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Проверка точной модели и возможностей. G HUB, MSI Center, OpenRGB, нативные аналоги Linux. Без конкурирующих контроллеров. Только проверенные источники после согласия, с подтверждением результата и возвратом.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1797508651,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "FIX_REQUIRED",
+        "token": 172
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-device-catalog",
       "require_local": true,
-      "reserved_seconds": 7200,
+      "reserved_seconds": 10800,
       "resources": [
         "audit/devices"
       ],
       "resume_state": null,
       "sha": "836e0b112697ed1681b2af7973811c5442f69bd4",
-      "status": "FIX_REQUIRED",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
