@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797500829
+      "last_seen": 1797501058
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1087,6 +1087,11 @@
       "task": "audit-dance-37b9705",
       "time": 1797501001,
       "ttl": 1200
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797501058
     }
   ],
   "schema": 1,
