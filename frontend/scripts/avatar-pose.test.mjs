@@ -71,3 +71,32 @@ test('transitions have smooth endpoints and collisions respond faster than sitti
  assert.ok(transitionWeight(.08,'bump')>.9);
  assert.ok(transitionWeight(.08,'perch')<.15);
 });
+
+test('six choreographies change arms, legs and torso at identical tempo and audio input',()=>{
+ const snapshots=Array.from({length:6},(_,i)=>sample('dance',4*i+.25,{beat:.5}));
+ const unique=key=>new Set(snapshots.map(p=>JSON.stringify(p.joints[key].map(v=>Math.round(v*100))))).size;
+ assert.equal(unique('leftUpperArm'),6);
+ assert.ok(unique('leftLowerLeg')>=3);
+ assert.ok(unique('spine')>=3);
+ assert.ok(snapshots[3].joints.rightLowerLeg[0] > 1.25);
+ assert.notDeepEqual(snapshots[0],sample('dance',24.25,{beat:.5}));
+});
+
+test('dance phrases blend without snaps and never fold the legs through the floor',()=>{
+ for(const strength of [.5,1,1.3]){
+  let last;
+  for(let i=0;i<72*60;i++){
+   const {root,joints}=sample('dance',i/60,{strength});
+   if(last)for(const name of Object.keys(joints)){
+    for(let n=0;n<3;n++)assert.ok(Math.abs(last[name][n]-joints[name][n])<.26,name+' at '+i);
+   }
+   for(const side of ['left','right']){
+    const hip=joints[side+'UpperLeg'][0],knee=joints[side+'LowerLeg'][0];
+    const clearance=.71+root.y-.36*Math.cos(hip)-.35*Math.cos(hip+knee);
+    assert.ok(knee>=0 && knee<1.85);
+    assert.ok(clearance>-.002 && clearance<.24);
+   }
+   last=joints;
+  }
+ }
+});
