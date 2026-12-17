@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797509377
+      "last_seen": 1797509383
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1903,6 +1903,15 @@
       "task": "audit-station-design",
       "time": 1797509377,
       "ttl": 3600
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 203,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "summary": "Перерабатываю AuditDesktop после проверки LOCAL на ПК. Разделяю доступность Orchestra и локального узла.",
+      "task": "audit-station-design",
+      "time": 1797509383
     }
   ],
   "schema": 1,
@@ -2224,7 +2233,7 @@
       ],
       "resume_state": null,
       "sha": "865ee79b5633a46664f3b9b6928af49f9cae9d00",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
