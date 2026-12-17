@@ -415,15 +415,17 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
         assert call("GET", history, token=other["accessToken"]) == []
         assert call("GET", persona, token=other["accessToken"])["name"] != profile["name"]
         exercise_sites(root, admin, refreshed["accessToken"], other["accessToken"], desktop["accessToken"])
+        notices = prepare_message_notices(
+            refreshed["accessToken"], other["accessToken"], credentials[2]["accessToken"],
+            desktop["accessToken"]) if browser else None
         print("Packaged Auth, Orchestra, Audit Portal, account isolation, restart, refresh and revocation passed.", flush=True)
-        if browser:
-            notices = prepare_message_notices(refreshed["accessToken"], other["accessToken"],
-                                              credentials[2]["accessToken"], desktop["accessToken"])
+
     if browser:
-        # Exercise the stored feed across a restart. Separate the browser
-        # scenario from the burst of enrollment checks on the same loopback IP.
-        with running(root) as (browser_node, _):
-            assert browser_node == node_id
+        # Keep browser polling and device enrollment in separate test runs. They
+        # share the loopback Auth validation quota. Preserve the DB and require
+        # the same node, session and transcript to survive this restart.
+        with running(root) as (restored, _):
+            assert restored == node_id
             subprocess.run(["node", pathlib.Path(__file__).resolve().parents[2] / "frontend/visual/audit-reconnect.mjs"],
                            input=json.dumps(dict(account=accounts[0], messages=MESSAGES, notices=notices)), text=True, check=True, timeout=140)
             synchronized = call("GET", history, token=refreshed["accessToken"])
