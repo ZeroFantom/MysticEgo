@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505080
+      "last_seen": 1797505085
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1620,6 +1620,13 @@
       "summary": "Визуальная проверка выявила нестабильность пружин VRM при пропуске кадров. Уточняю позы, обработку закрытого окна и настройку ограничения движения.",
       "task": "audit-vrm-replies-eea6ee2",
       "time": 1797505080
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797505085,
+      "ttl": 3600
     }
   ],
   "schema": 1,
@@ -1895,27 +1902,32 @@
     "audit-vrm-replies-eea6ee2": {
       "attempts": {
         "local": 0,
-        "work": 1
+        "work": 2
       },
       "branch": "work/audit-vrm-assistant",
       "budget": 28800,
       "context": "Один личный помощник Audit для ПК и телефона. Жесты, эмоции, липсинк и доступные команды при общении с LM Studio.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1797508685,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "FIX_REQUIRED",
+        "token": 176
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-vrm",
       "require_local": true,
-      "reserved_seconds": 3600,
+      "reserved_seconds": 7200,
       "resources": [
         "audit/vrm",
         "assistant/animation"
       ],
       "resume_state": null,
       "sha": "7790b4d78dbf449e09476eef0cab5a24fe347045",
-      "status": "FIX_REQUIRED",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
