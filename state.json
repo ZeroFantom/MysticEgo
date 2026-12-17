@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797503541
+      "last_seen": 1797503547
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1457,6 +1457,15 @@
       "task": "audit-vrm-replies-eea6ee2",
       "time": 1797503541,
       "ttl": 3600
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 155,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "summary": "Соединяю личный диалог Audit с поведением VRM, озвучкой и командами владельца.",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797503547
     }
   ],
   "schema": 1,
@@ -1757,7 +1766,7 @@
       ],
       "resume_state": null,
       "sha": "eea6ee2ff37120fa904d11a96ff69df7708704dd",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
