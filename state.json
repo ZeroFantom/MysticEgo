@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797501283
+      "last_seen": 1797501423
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1164,6 +1164,11 @@
       "summary": "Первый этап. Перенос в рамках одной настольной сессии, защита от пропажи при отключении экрана. Отдельно проверяю подтверждение первого кадра.",
       "task": "audit-avatar-transfer-342",
       "time": 1797501283
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797501423
     }
   ],
   "schema": 1,
