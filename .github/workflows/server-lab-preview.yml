@@ -36,7 +36,7 @@ jobs:
           mkdir -p "$app/orchestra/wwwroot"
           cp -a frontend/apps/orchestra/dist/. "$app/orchestra/wwwroot/"
           cp -a frontend/apps/audit/dist "$app/audit-web"
-          cp ops/server-preview/{run.sh,README.md} LICENSE "$app/"
+          cp ops/server-preview/{run.sh,README.md,bootstrap.py} LICENSE "$app/"
           printf '%s\n' 'Temporary synthetic test accounts only. For this isolated lab use a fictional name and no real personal information.' > "$app/orchestra/wwwroot/preview-terms.txt"
           printf '%s\n' 'Synthetic test logins and messages are stored in the disposable lab databases. The lab operator removes this data after testing.' > "$app/orchestra/wwwroot/preview-privacy.txt"
           echo "$SOURCE_SHA" > "$app/SOURCE_SHA"
@@ -51,6 +51,7 @@ jobs:
           tar -czf "$output/orchestra-auth-linux-x64.tar.gz" -C "$RUNNER_TEMP/preview" .
           mkdir "$RUNNER_TEMP/unpacked"
           tar -xzf "$output/orchestra-auth-linux-x64.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          python3 ops/server-preview/test_readiness.py
           python3 ops/server-preview/smoke.py "$RUNNER_TEMP/unpacked" --browser
           cp "$RUNNER_TEMP/unpacked/"{README.md,SOURCE_SHA} "$output/"
           cd "$output"
