@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797508160
+      "last_seen": 1797508166
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1864,6 +1864,15 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "orchestra-webview-d48fe0f",
       "time": 1797508160
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804786103",
+      "status": "BLOCKED",
+      "summary": "LOCAL уже поднял VPS. Вместо старой проверки отдельный прогон orchestra-webview-d48fe0f с поддержкой Android WebView на имеющемся стенде.",
+      "task": "orchestra-lab-timeweb-00df326",
+      "time": 1797508166
     }
   ],
   "schema": 1,
@@ -2455,9 +2464,9 @@
         "local/kubuntu",
         "lab/timeweb"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "00df32600e45f4e8ddb976cfa054fa597be16a62",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
