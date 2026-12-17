@@ -1,7 +1,7 @@
 name: Audit desktop installer preview
 on:
   pull_request:
-    branches: [work/audit-offline-speech, integration/deviceops-personal, integration/audit-companion-lab]
+    branches: [work/audit-offline-speech, integration/deviceops-personal, integration/audit-companion-lab, fix/audit-registration-language]
 
 permissions:
   contents: read
@@ -17,7 +17,9 @@ jobs:
   package:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      ((github.event.pull_request.base.ref == 'integration/audit-companion-lab' &&
+      ((github.event.pull_request.base.ref == 'fix/audit-registration-language' &&
+        github.event.pull_request.head.ref == 'work/audit-profile-station') ||
+       (github.event.pull_request.base.ref == 'integration/audit-companion-lab' &&
         github.event.pull_request.head.ref == 'work/audit-station-design') ||
        (github.event.pull_request.base.ref == 'work/audit-offline-speech' &&
         github.event.pull_request.head.ref == 'work/audit-setup') ||

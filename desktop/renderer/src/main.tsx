@@ -32,6 +32,7 @@ type Reply={ok:boolean;status:number;data:Uint8Array};
 declare global {
  interface Window{mysticDesktop?:{
   context:()=>Promise<{api:string;scope:Service;canRoam:boolean;canWatchPlayer:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
+  onVrmSetting?:(handler:(frame:{action:'choose'|'scale'|'reset';data?:ArrayBuffer;percent?:number})=>Promise<boolean>)=>()=>void;
   onAuditAvatar:(handler:(frame:StationFrame)=>void,movable:boolean)=>()=>void;
   fingertip:(motion:'point'|'press',x:number,y:number)=>void;
   reacting:(active:boolean)=>void;
@@ -61,10 +62,26 @@ function Overlay(){
  const [profileToken,setProfileToken]=useState('');
  const [scope,setScope]=useState<Service>('audit'),[api,setApi]=useState('');
  const [login,setLogin]=useState(''),[password,setPassword]=useState(''),[token,setToken]=useState(''),[guest,setGuest]=useState('');
- const localVrm=useLocalSessionVrm(scope==='audit'&&token&&!guest?JSON.stringify([api,token]):null);
+
  const [canRoam,setCanRoam]=useState(false),[roaming,setRoaming]=useState(false);
  const [taskbar,setTaskbar]=useState(false);
  const [watchSupported,setWatchSupported]=useState(false),[player,setPlayer]=useState<PlayerState>('off');
+ const personalVrm=scope==='audit'&&!guest&&(token||watchSupported);
+ const localVrm=useLocalSessionVrm(personalVrm?JSON.stringify([api,token]):null);
+ const [stationScale,setStationScale]=useState(100);
+ useEffect(()=>{
+  setStationScale(100);
+  if(!personalVrm||!watchSupported||handoff)return;
+  const selection=localVrm.selection;
+  return service?.onVrmSetting?.(async frame=>{
+   if(frame.action==='reset'){selection.clear();setStationScale(100);return true}
+   if(frame.action==='scale'&&frame.percent){setStationScale(frame.percent);return true}
+   if(frame.action!=='choose'||!frame.data)return false;
+   await selection.choose(new File([frame.data],'Audit.vrm'));
+   const state=selection.snapshot();
+   return !!state.url&&!state.error&&!state.loading;
+  });
+ },[localVrm.selection,watchSupported,handoff,personalVrm]);
  const [requestingPlayer,setRequestingPlayer]=useState(false);
  const [readyUrl,setReadyUrl]=useState<string>();
  const [model,setModel]=useState<{url?:string;mime:string}>({mime:'.vrm'});
@@ -74,6 +91,10 @@ function Overlay(){
  const [danceStyle,setDanceStyle]=useState<'auto'|'calm'|'balanced'|'lively'>('auto');
  const [motionStyle,setMotionStyle]=useState('calm');
  const [appearance,setAppearance]=useState<AvatarAppearance>();
+ const displayAppearance:AvatarAppearance|undefined=stationScale===100?appearance:{
+  yaw:0,vertical:0,light:1,speed:1,idleMotion:'idle',showOnSite:true,animateReplies:true,...appearance,
+  zoom:(appearance?.zoom??1)*stationScale/100
+ };
  const [error,setError]=useState(''),[windows,setWindows]=useState<SystemWindow[]>([]),[anchor,setAnchor]=useState('');
  const [motion,setMotion]=useState<AvatarMotion>('idle'),[text,setText]=useState(''),[answer,setAnswer]=useState('');
  const [settings,setSettings]=useState(true),[walking,setWalking]=useState(false),[busy,setBusy]=useState(false),[proposals,setProposals]=useState<Proposal[]>([]);
@@ -322,9 +343,9 @@ function Overlay(){
   <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??reaction} mood={mood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady}
    play={personal?voice.play:0} facing={facing} onFingertip={personal?fingertip:undefined} onInteract={roaming?undefined:onTap}
    speech={mouth.speech} viseme={mouth.viseme}
-   beat={music.beat} pace={{rhythm:music.rhythm,bpm:manualBpm,style:danceStyle==='auto'?undefined:danceStyle}} gaze={face.motion} animations={animations} appearance={appearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
+   beat={music.beat} pace={{rhythm:music.rhythm,bpm:manualBpm,style:danceStyle==='auto'?undefined:danceStyle}} gaze={face.motion} animations={animations} appearance={displayAppearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
   {!roaming&&settings&&<section className="settings">
-   {localVrm.controls}
+   {token&&localVrm.controls}
    {canRoam&&token&&!guest&&<button disabled={!figureReady} onClick={()=>void roam()}>Гулять по элементам окон</button>}
    {watchSupported&&token&&!guest&&<div className="player-control">
     <button type="button" aria-pressed={player==='playing'||player==='paused'} disabled={requestingPlayer}

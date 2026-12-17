@@ -1,3 +1,4 @@
+import {vrmFrame} from './station/vrm-settings.mjs';
 import {app,BrowserWindow,dialog,ipcMain,Menu,screen,shell,Tray} from 'electron';
 import {execFile,execFileSync} from 'node:child_process';
 import {endianness} from 'node:os';
@@ -53,6 +54,8 @@ const acceptsStation=()=>privateLaunch||ownerExpires>Date.now();
 function resetIdentity(){
  // After the first sign-in attempt, even a failed login or logout cannot
  // restore the owner's private launch channel. Require a fresh owner login.
+ if(canWatchPlayer&&window&&!window.isDestroyed()&&window.webContents.getURL()===bundledPage)
+  window.webContents.send('avatar:vrm-setting',{action:'reset'});
  privateLaunch=false;
  loginRevision++;
  ownerExpires=0;
@@ -154,8 +157,26 @@ ipcMain.on('avatar:fingertip',(event,motion,x,y)=>{
 // Accept only the dedicated station child process. The renderer never receives
 // the raw parent message, arbitrary strings, dialogue, audio or credentials.
 if(canWatchPlayer&&process.env.MYSTICEGO_AUDIT_BRIDGE==='1'&&process.connected){
+ function vrmReply(ticket,status){
+  if(process.connected)process.send({type:'audit-vrm-reply',ticket,status},()=>{});
+ }
+ ipcMain.on('avatar:vrm-result',(event,ticket,ok)=>{
+  if(auditFrame(event)&&acceptsStation()&&typeof ticket==='string'&&/^[a-f0-9-]{36}$/.test(ticket))
+   vrmReply(ticket,ok===true?'applied':'invalid');
+ });
+ async function applyVrm(raw){
+  const revision=loginRevision;
+  const active=()=>process.connected&&acceptsStation()&&revision===loginRevision&&
+   window&&!window.isDestroyed()&&window.webContents.getURL()===bundledPage;
+  if(!active())return vrmReply(raw.ticket,'unavailable');
+  const frame=await vrmFrame(raw).catch(()=>null);
+  if(!active())return vrmReply(raw.ticket,'unavailable');
+  if(!frame)return vrmReply(raw.ticket,'invalid');
+  window.webContents.send('avatar:vrm-setting',frame);
+ }
  function receive(raw) {
   if(!acceptsStation()||!raw||typeof raw!=='object'||Array.isArray(raw)||window?.isDestroyed())return;
+  if(raw.type==='audit-vrm-setting')return void applyVrm(raw);
   const {type,motion,mood,speech,viseme,speaking}=raw;
   const size=Object.keys(raw).length;
   let event;

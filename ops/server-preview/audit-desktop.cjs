@@ -11,7 +11,7 @@ const history='/api/v1/assistant/workbench/history';
 const gateway=createServer({cert:readFileSync(cert),key:readFileSync(key)},(req,res)=>{
   const path=req.url;
   const permitted=(
-    (req.method==='GET'&&['/api/auth/audit/registration-documents','/api/auth/presentation',history].includes(path))||
+    (req.method==='GET'&&['/api/auth/audit/registration-documents','/api/auth/presentation','/api/auth/sessions/current',history].includes(path))||
     (req.method==='POST'&&['/api/auth/login','/api/auth/logout'].includes(path)));
   // Deliberately exclude automatic machine enrolment in this chat test.
   if(!permitted){res.writeHead(503).end();return}
@@ -60,6 +60,19 @@ async function exercise(win){
   if(drop)throw Error('history did not reach loopback');
   await click('#chat-refresh');
   await until(`JSON.stringify([...document.querySelectorAll("#chat-history article div")].map(el=>el.textContent))===JSON.stringify(${JSON.stringify(messages)})`,'chat recovery');
+  await click('[data-screen=overview]');
+  await until('document.querySelector("#pc-ram strong").textContent.endsWith("%")','local memory usage');
+  await click('#profile-shortcut');
+  await until('!document.querySelector("#profile-reveal").disabled','verified connection');
+  if(await js('!!document.querySelector("#profile-nickname").textContent'))throw Error('automatic profile disclosure');
+  const pos=await js('(()=>{const el=document.querySelector("#profile-reveal");el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()');
+  win.focus();
+  win.webContents.sendInputEvent({type:'mouseMove',...pos});
+  for(const type of ['mouseDown','mouseUp'])win.webContents.sendInputEvent({type,button:'left',clickCount:1,...pos});
+  await until('document.querySelector("#profile-nickname").textContent==="Preview fixture"','private profile');
+  await click('[data-screen=chat]');
+  if(await js('!!document.querySelector("#profile-nickname").textContent'))throw Error('stale profile');
+  console.log('PASS Private Auth profile on request, local memory usage and clearing after navigation');
   await fill('chat-input','Unsent test message');
   await click('[data-screen=account]');
   await click('#logout');

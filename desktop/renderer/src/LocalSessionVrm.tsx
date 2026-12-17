@@ -8,6 +8,7 @@ export function useLocalSessionVrm(identity: string | null) {
   useLayoutEffect(() => () => session.clear(), [session]);
 
   return {
+    selection: session,
     url: identity ? state.url : undefined,
     controls: identity ? <fieldset>
       <legend>Личная VRM на этот сеанс</legend>

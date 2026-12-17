@@ -1,5 +1,14 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
+ onVrmSetting:handler=>{
+  const listener=async(_event,frame)=>{
+   let ok=false;
+   try{ok=await handler(frame)}catch{}
+   if(frame.ticket)ipcRenderer.send('avatar:vrm-result',frame.ticket,ok===true);
+  };
+  ipcRenderer.on('avatar:vrm-setting',listener);
+  return ()=>ipcRenderer.removeListener('avatar:vrm-setting',listener);
+ },
  onAuditAvatar:(handler,movable)=>{
   const listen=(_event,frame)=>handler(frame);
   ipcRenderer.on('avatar:audit',listen);
