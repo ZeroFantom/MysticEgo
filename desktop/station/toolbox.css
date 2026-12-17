@@ -1,0 +1,128 @@
+/* Audit and Agent share the alias and recording inputs. Keep their hints and
+   navigation scoped to the personal desktop. */
+#screen-tools .tool-symbol,
+#screen-tools .audit-tool-hint,
+#screen-tools .tool-locked,
+[data-product=agent] #screen-tools .tool-card .audit-symbol { display:none }
+
+[data-product=audit] #screen-tools {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:clamp(12px,1.35vw,18px);
+  align-items:stretch;
+}
+[data-product=audit] #screen-tools .tool-card {
+  --tone:var(--accent-text);
+  display:flex;
+  flex-direction:column;
+  gap:15px;
+  min-width:0;
+  padding:clamp(18px,2.1vw,26px);
+  background:linear-gradient(125deg,color-mix(in srgb,var(--tone) 5%,transparent),transparent 50%),var(--panel);
+}
+[data-product=audit] #screen-tools #personal-diagnostics { --tone:var(--ok) }
+[data-product=audit] #screen-tools #duplicate-search { --tone:#ffb87d }
+[data-product=audit] #screen-tools #automation { --tone:#86c8ff }
+[data-theme=light] [data-product=audit] #screen-tools #duplicate-search { --tone:#a85014 }
+[data-theme=light] [data-product=audit] #screen-tools #automation { --tone:#2862b2 }
+[data-product=audit] #screen-tools .tool-card h2 {
+  display:flex;align-items:center;gap:12px;
+  margin:0;line-height:1.28;letter-spacing:-.02em;
+}
+[data-product=audit] #screen-tools .tool-symbol {
+  display:block;
+  width:46px;height:46px;flex:none;
+  padding:8px;
+  color:var(--tone);background:color-mix(in srgb,currentColor 12%,var(--panel));
+  border-radius:14px;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linejoin:round;stroke-linecap:round;
+}
+.tool-symbol .tool-fill { fill:var(--panel) }
+[data-product=audit] #screen-tools .tool-card :is(p,label,small) {
+  margin:0;color:var(--muted);
+  font-size:.875rem;line-height:1.55;
+}
+[data-product=audit] #screen-tools .tool-card :is(label,small) { font-size:.81rem }
+[data-product=audit] #screen-tools .tool-card label { color:var(--ink);font-weight:550 }
+[data-product=audit] #screen-tools .tool-card input { font-weight:400 }
+[data-product=audit] #screen-tools .tool-card input:not([type=checkbox]) { min-height:40px;padding-inline:12px }
+[data-product=audit] #screen-tools .tool-card input::placeholder { color:var(--muted) }
+[data-product=audit] #screen-tools .tool-card .actions { margin-top:auto;gap:8px }
+[data-product=audit] #screen-tools .tool-card button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:38px;line-height:1.35;font-size:.81rem;
+  padding:9px 13px;
+}
+[data-product=audit] #screen-tools .tool-card button .audit-symbol { width:17px;height:17px }
+[data-product=audit] #screen-tools .tool-card button.secondary {
+  color:var(--tone);
+  background:color-mix(in srgb,var(--tone) 11%,var(--panel));
+  border-color:color-mix(in srgb,var(--tone) 22%,var(--panel));
+}
+[data-product=audit] #screen-tools .tool-card button.plain { color:var(--muted);padding-inline:7px }
+[data-product=audit] #screen-tools .tool-card button:enabled:hover {
+  border-color:var(--tone);filter:none;color:var(--ink);
+  background:color-mix(in srgb,var(--tone) 18%,var(--panel));
+}
+[data-product=audit] #screen-tools .tool-card button:disabled { opacity:.62 }
+[data-product=audit] #screen-tools .tool-card .message:not(:empty) {
+  padding:10px 12px;color:var(--ink);background:var(--input);border-radius:9px;
+  font-size:.84rem;line-height:1.6;
+}
+[data-product=audit] #screen-tools :is(#apps,#automation) {
+  display:grid;grid-column:1/-1;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+  align-items:center;
+  gap:clamp(20px,3vw,40px);
+}
+[data-product=audit] #screen-tools :is(.tool-form,.tool-intro) {
+  display:flex;flex-direction:column;gap:13px;
+  min-width:0;
+}
+[data-product=audit] #screen-tools .audit-tool-hint { display:grid;gap:8px }
+[data-product=audit] #screen-tools .audit-tool-hint code {
+  justify-self:start;
+  font:500 .8rem/1.5 ui-monospace,monospace;
+  color:var(--tone);overflow-wrap:anywhere;
+}
+[data-product=audit] #screen-tools .audit-tool-hint code::before { content:"› ";color:var(--muted) }
+[data-product=audit] #screen-tools .tool-form .actions { margin:0 }
+[data-product=audit] #screen-tools #apps:has(#app-add:disabled) .tool-locked {
+  display:block;
+  padding-top:12px;
+  border-top:1px solid var(--station-rule);
+}
+[data-product=audit] #screen-tools .tool-locked p { font-size:.8rem }
+[data-product=audit] #screen-tools .tool-locked button.plain {
+  color:var(--accent-text);padding:4px 6px;margin:2px 0 -7px -6px;min-height:32px;
+}
+[data-product=audit] #screen-tools #duplicate-start:not(:disabled)+#duplicate-cancel,
+[data-product=audit] #duplicate-results:empty { display:none }
+[data-product=audit] #duplicate-results {
+  max-height:35vh;overflow:auto;scrollbar-width:thin;
+  font-size:.83rem;line-height:1.6;
+}
+[data-product=audit] #duplicate-results h3 { font-size:.86rem;margin:0 }
+[data-product=audit] #duplicate-results ul { margin:6px 0 14px;padding-left:22px;color:var(--muted) }
+[data-product=audit] #screen-tools:not(:has(#duplicate-search:not([hidden]))) #personal-diagnostics { grid-column:1/-1 }
+@media(min-width:981px){
+  [data-product=audit] #screen-tools:has(#automation:not([hidden])) .tool-card { padding-block:17px }
+  [data-product=audit] #screen-tools:has(#automation:not([hidden])) :is(.tool-form,.tool-intro) { gap:10px }
+  [data-product=audit] #screen-tools:not(:has(#duplicate-search:not([hidden]))) #personal-diagnostics {
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:18px;
+  }
+  [data-product=audit] #personal-diagnostics .actions { margin-block:auto }
+  [data-product=audit] #diagnostics-result { grid-column:1/-1 }
+}
+@media(max-width:980px){
+  [data-product=audit] #screen-tools :is(#apps,#automation) { gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) }
+  [data-product=audit] #screen-tools .tool-card .actions { gap:6px }
+  [data-product=audit] #screen-tools .tool-card button { padding:8px 10px }
+}
+@media(max-width:680px){
+  [data-product=audit] #screen-tools,
+  [data-product=audit] #screen-tools :is(#apps,#automation) { grid-template-columns:minmax(0,1fr) }
+  [data-product=audit] #screen-tools .tool-card { padding:16px;gap:12px }
+  [data-product=audit] #screen-tools .tool-card h2 { font-size:1rem;gap:10px }
+  [data-product=audit] #screen-tools .tool-symbol { width:40px;height:40px;padding:7px;border-radius:12px }
+}

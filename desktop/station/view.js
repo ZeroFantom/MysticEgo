@@ -1,3 +1,4 @@
+import {mountProfile} from './profile-view.js';
 import {mountDevices} from './device-view.js';
 import {mountEnvironment} from './audit-environment-view.js';
 import {renderStation} from './agent-readiness.js';
@@ -18,6 +19,7 @@ const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
 const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
 for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
+const profile=mountProfile(api,t);
 const character=mountCharacter(api,t,run);
 const chat=mountChat(api,t,showScreen,mountButtonGuide(api,screens),(generation,mode)=>speech.bind(generation,mode));
 const devices=mountDevices(api,t);
@@ -38,6 +40,7 @@ function showScreen(name, focusHeading=true){
     else item.removeAttribute('aria-current');
   }
   document.body.dataset.screen=name;
+  profile.visible(name);
   document.querySelector('.station-main').scrollTop=0;
   $('screen-title').textContent=selected.lastElementChild.textContent;
   if(focusHeading)$('screen-title').focus();
@@ -94,6 +97,8 @@ function applyPrefs(){
    renderConnections(lastState,t);
    character.bind(lastState);
  }
+ profile.translate();
+ if(lastState)profile.bind(lastState);
  chat.translate();
  for(const button of screens){
    const text=button.lastElementChild.textContent;
@@ -147,6 +152,7 @@ async function refresh(){
   if(!canChat&&['chat','character','devices'].includes(document.body.dataset.screen))showScreen('overview',false);
   const opening=canChat&&lastState?.accountGeneration!==state.accountGeneration;
   lastState=state;
+  profile.bind(state);
   void bindOwner(state.actor?JSON.stringify([state.central,state.actor]):null,state.accountGeneration);
 
   document.body.dataset.product=state.isAgent?'agent':'audit';
@@ -186,7 +192,8 @@ async function refresh(){
   if(state.isAgent)renderStation(state,t);
   else renderConnections(state,t);
   const global=$('global-panel');
-  const tag=JSON.stringify(state.globals);
+  global.parentElement.hidden=!state.isAgent&&!state.globals.length;
+  const tag=JSON.stringify([prefs.language,state.globals]);
   if(global.dataset.options!==tag){
     global.dataset.options=tag;
     global.replaceChildren(new Option(t('Global в браузере'),''),...state.globals.map(org=>new Option(org.name,org.id)));
@@ -330,6 +337,7 @@ $('global-panel').onchange=event=>{const id=event.currentTarget.value;event.curr
 $('account-security').onclick=()=>run(()=>api['account-security']($('central').value));
 $('logout').onclick=()=>{
   downloads.reset();
+  profile.bind(null);
   chat.bind(null);
   cloudVoice.bind(null);
   speech.bind(null);

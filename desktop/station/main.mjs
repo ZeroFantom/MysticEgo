@@ -1,3 +1,4 @@
+import {createVrmSettings} from './vrm-settings.mjs';
 import {createAssistantLaunch} from './assistant-launch.mjs';
 import {buttonPosition,createSpeechAvatar} from './speech-avatar.mjs';
 import {createDevicePermissions} from './device-permissions.mjs';
@@ -29,6 +30,7 @@ import {launch,json} from '../control/center.mjs';
 import {developmentTeam} from './development-team.mjs';
 import {createDuplicateSearch} from './duplicate-scan.mjs';
 import {readPersonalDiagnostics} from './personal-diagnostics.mjs';
+import {captureOwnerProfile,createOwnerPanel} from './owner-panel.mjs';
 import {getDotnet} from '../launch-runtime.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -188,6 +190,7 @@ async function readAuth(){
         body:JSON.stringify({refreshToken:previous.refreshToken})});
       if(generation!==accountGeneration)return actor;
       actor={...previous,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt)};
+      if(!isAgent&&data.user)actor.ownerProfile=data.user.id===previous.id?captureOwnerProfile(data.user):null;
       return actor;
     };
     refreshing=refreshing().catch(async error=>{if(generation===accountGeneration&&[401,403].includes(error.status))await clearRevokedAccount(generation);return actor&&Date.now()<actor.expiration?actor:null}).finally(()=>{refreshing=null});
@@ -244,6 +247,7 @@ async function userSession(input){
   duplicateSearch.cancel();
   chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
+  if(!isAgent)actor.ownerProfile=captureOwnerProfile(data.user);
   const generation=accountGeneration;
   if(!isAgent){lastTopology=Date.now();void topology().catch(()=>{})}
   teamStatus=null;teamChecked=0;
@@ -767,6 +771,9 @@ async function open(){
     let commandEpoch=0;
     const ownerActive=g=>!closing&&!screenLocked&&actor?.expiration>Date.now()&&actor?.central?.startsWith('https://')&&
       g===accountGeneration&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized();
+    const ownerPanel=createOwnerPanel({isAgent,active:ownerActive,authorized,request:accountSecurityRequest,home});
+    handle('owner-profile',ownerPanel.profile);
+    handle('pc-stats',ownerPanel.stats);
     const canAim=g=>ownerActive(g)&&window.isFocused()&&!window.isFullScreen();
     handle('assistant-current',canAim);
     for(const event of ['lock-screen','suspend'])powerMonitor.on(event,()=>{commandEpoch++});
@@ -799,6 +806,15 @@ async function open(){
     handle('tts-disable',speechOutput.disable);
     handle('tts-speak',generation=>avatar.speak(speechOutput,generation));
     handle('tts-frame',avatar.frame);
+    handle('vrm-setting',createVrmSettings({
+      active:g=>ownerActive(g)&&personalProfile?.endpoints.ownerLogin===actor.login&&
+        personalProfile.endpoints.orchestraUrl===actor.central,
+      target:()=>companion?.child,epoch:()=>commandEpoch,
+      pick:async()=>{
+        const choice=await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'VRM',extensions:['vrm']}]});
+        return choice.canceled?null:choice.filePaths[0];
+      }
+    }));
     handle('avatar-command',(g,motion,mood,point)=>{
       if(!ownerActive(g))return {ok:false};
       if(point===undefined)return avatar.command(g,motion,mood);
@@ -845,7 +861,7 @@ async function open(){
     if(documents.required)await shell.openExternal(documents[kind].url);
   });
   handle('account-security',async value=>{
-    const base=address(value,false);
+    const base=address(!isAgent&&actor?actor.central:value,false);
     if(new URL(base).protocol!=='https:')throw Error('Для безопасности аккаунта требуется HTTPS.');
     await shell.openExternal(base+(isAgent?'/account-security':'/audit-portal/account-security'));
   });

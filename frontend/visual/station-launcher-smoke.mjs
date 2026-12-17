@@ -25,11 +25,20 @@ async function openStation(isAgent, width, actor='Owner',catalog,deviceScaleFact
       central: 'https://orchestra.test', accountGeneration: 1, globals: [], logs: [], features: {apps: {}}
     };
     window.requests=[];
+    window.ownerCalls=[];
     window.deviceReads=[];
     window.deviceCalls=[];
     window.deviceData=catalog??{platform:'linux',devices:[]};
     window.calls = [];
     window.station = new Proxy({}, {get: (_, method) => async (...args) => {
+      if(['pc-stats','owner-profile','vrm-setting'].includes(method)){
+        if(agent||!window.fixture.actor||args[0]!==window.fixture.accountGeneration)throw Error('Owner mismatch');
+        window.ownerCalls.push([method,...args]);
+        if(method==='pc-stats')return {cpuPercent:25,ramUsed:4e9,ramTotal:8e9,diskUsed:null,diskTotal:null};
+        if(method==='vrm-setting')return {ok:true,status:'applied'};
+        if(window.deferProfile)await new Promise(resolve=>window.finishProfile=resolve);
+        return {nickname:'Sample',statusText:'<img src=private>',createdAt:'2026-03-01T10:00:00Z',lastLoginAt:null};
+      }
       if(method==='registration-documents')return new Promise((resolve,reject)=>window.requests.push({resolve,reject}));
       if (method === 'snapshot') return structuredClone(window.fixture);
       if(method==='assistant-current')return !agent&&!!window.fixture.actor&&args[0]===window.fixture.accountGeneration&&window.allowAim!==false;
@@ -865,7 +874,68 @@ async function checkRegistration(){
   console.log('PASS Audit registration languages, retry, stale documents and explicit consent');
 }
 
+async function checkOwnerPanel(){
+  const page=await openStation(false,1090);
+  page.setDefaultTimeout(6000);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.goto(origin+'/station/index.html');
+  const nav=name=>page.locator('.station-nav [data-screen="'+name+'"]');
+  const field=id=>page.locator('#'+id);
+  await field('chat-input').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.ownerCalls),[]);
+  await nav('overview').click();
+  await field('pc-cpu').getByText('25%').waitFor();
+  assert.equal(await page.locator('#pc-ram strong').innerText(),'50%');
+  assert.equal(await page.locator('#pc-disk strong').innerText(),'—');
+  assert.equal(await field('owner-name').innerText(),'Owner');
+  await field('profile-shortcut').click();
+  const reveal=field('profile-reveal'),panel=field('profile-data'),nickname=field('profile-nickname');
+  assert(await panel.isHidden());
+  await reveal.evaluate(el=>el.click());
+  assert.deepEqual(await page.evaluate(()=>window.ownerCalls.filter(([name])=>name==='owner-profile')),[]);
+  await reveal.click();
+  await panel.waitFor();
+  assert.equal(await nickname.innerText(),'Sample');
+  assert.equal(await field('profile-status').innerText(),'<img src=private>');
+  assert.equal(await panel.locator('img').count(),0);
+  await nav('overview').click();
+  assert.equal(await nickname.textContent(),'');
+  await field('vrm-shortcut').click();
+  assert(await field('vrm-choose').isDisabled());
+  await page.evaluate(()=>window.fixture.companionRunning=true);
+  await page.waitForSelector('#vrm-choose:enabled');
+  await field('vrm-choose').evaluate(el=>el.click());
+  await field('vrm-choose').click();
+  await field('vrm-scale').press('ArrowRight');
+  await page.waitForFunction(()=>document.querySelector('#vrm-value').value==='105%');
+  await field('vrm-reset').click();
+  assert.equal(await field('vrm-value').innerText(),'100%');
+  assert.deepEqual(await page.evaluate(()=>window.ownerCalls.filter(([name])=>name==='vrm-setting')),
+    [['vrm-setting',1,'choose'],['vrm-setting',1,'scale',105],['vrm-setting',1,'reset']]);
+  await nav('account').click();
+  await page.evaluate(()=>window.deferProfile=true);
+  await reveal.click();
+  await page.waitForFunction(()=>!!window.finishProfile);
+  await page.evaluate(()=>Object.assign(window.fixture,{actor:'Other',accountGeneration:2,orchestraOnline:false}));
+  await field('chat-input').waitFor();
+  assert.equal(await field('identity-name').textContent(),'Other');
+  await nav('account').click();
+  await page.evaluate(()=>window.finishProfile());
+  assert(await reveal.isDisabled());
+  assert(await panel.isHidden());
+  assert.equal(await nickname.textContent(),'');
+  await nav('overview').click();
+  await field('pc-cpu').getByText('25%').waitFor();
+  assert.equal(await field('owner-name').innerText(),'Other');
+  assert.deepEqual(await page.evaluate(()=>window.ownerCalls.at(-1)),['pc-stats',2]);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit owner profile, offline metrics, late account response and VRM controls');
+}
+
 try {
+  await checkOwnerPanel();
   await checkRegistration();
   await checkChatModes();
   await checkAuditLayout();

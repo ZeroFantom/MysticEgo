@@ -13,6 +13,15 @@ contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
    ipcRenderer.send('avatar:audit-ready',false);
   };
  },
+ onVrmSetting:handler=>{
+  const listener=async(_event,frame)=>{
+   let ok=false;
+   try{ok=await handler(frame)}catch{}
+   if(frame.ticket)ipcRenderer.send('avatar:vrm-result',frame.ticket,ok===true);
+  };
+  ipcRenderer.on('avatar:vrm-setting',listener);
+  return ()=>ipcRenderer.removeListener('avatar:vrm-setting',listener);
+ },
  fingertip:(motion,x,y)=>ipcRenderer.send('avatar:fingertip',motion,x,y),
  reacting:value=>ipcRenderer.send('avatar:reacting',value===true),
  monitor:action=>ipcRenderer.invoke('avatar:monitor',action),
