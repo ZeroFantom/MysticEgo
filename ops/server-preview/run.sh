@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 root=$(cd -- "$(dirname -- "$0")" && pwd)
+case "${MYSTICEGO_PREVIEW_AUDIT_STATIONS:-0}" in
+    0) audit_stations=false ;;
+    1) audit_stations=true ;;
+    *) echo 'MYSTICEGO_PREVIEW_AUDIT_STATIONS must be 0 or 1' >&2; exit 1 ;;
+esac
 origin=${1:?Usage: run.sh https://lab.example.org /absolute/private/state}
 state=${2:?An absolute, private state directory is required}
 [[ "$origin" =~ ^https://[A-Za-z0-9.-]+$ && "$state" == /* && ! -L "$state" && $(id -u) != 0 ]]
@@ -85,6 +90,7 @@ auth_pid=$!
         ASPNETCORE_CONTENTROOT="$root/orchestra" ASPNETCORE_WEBROOT="$root/orchestra/wwwroot" \
         ASPNETCORE_URLS='http://127.0.0.1:5500' Node__AuthUrl='https://127.0.0.1:5443' \
         Node__RequireLiveAccountSession=true Node__NodeId="$(cat "$state/node-id")" \
+        Preview__AuditStations="$audit_stations" \
         Node__BrowserAuthUrl="$origin" Node__PublicUrl="$origin" BrowserSession__Origin="$origin" \
         Node__DataPath="$state/orchestra/node.db" Managed__AuditWebRoot="$root/audit-web" \
         SSL_CERT_FILE="$tls/trust.pem" AgentUpdates__Enabled=false \

@@ -79,6 +79,9 @@ def call(method, path, expected=200, body=None, token=None, *, parent=None, retr
     except urllib.error.HTTPError as error:
         response = error
     with response:
+        if path == "/api/identities/token" and expected in (200, 401):
+            assert "no-store" in response.headers.get("Cache-Control", "")
+            assert not response.headers.get("Set-Cookie")
         if response.status == 429 and method == "GET" and retry:
             delay = int(response.headers.get("Retry-After", "1"))
             if 1 <= delay <= 5:
@@ -93,7 +96,7 @@ def call(method, path, expected=200, body=None, token=None, *, parent=None, retr
 
 
 def identity(root, action, body, token=None):
-    # The device lifecycle API exists only on the private TLS origin of this package.
+    # Provisioning, revocation and non-Audit device access stay on private Auth.
     ca, = (root / "data").glob("tls.*/ca.crt")
     context = ssl.create_default_context(cafile=str(ca))
     # Exercise the Python 3.13+ default even when CI uses an older interpreter.
@@ -199,10 +202,11 @@ def exercise_sites(root, admin, owner, other, revoked_session):
 
 
 @contextlib.contextmanager
-def running(root):
+def running(root, *, station_exchange=False):
     with (root / "service.log").open("ab") as log:
         server = subprocess.Popen([bundle / "run.sh", "https://preview.invalid", root / "data"],
-                                  stdout=log, stderr=subprocess.STDOUT, env=os.environ.copy())
+                                  stdout=log, stderr=subprocess.STDOUT,
+                                  env=dict(os.environ, MYSTICEGO_PREVIEW_AUDIT_STATIONS="1" if station_exchange else "0"))
         try:
             def probe():
                 live = call("GET", "/health/live", retry=False)
@@ -228,15 +232,37 @@ def test_manual_launch(root):
         profile = call("POST", "/api/v1/managed/home/connect", token=session["accessToken"], body=machine)
         home, = profile["credentials"]
         assert home["kind"] == "audit"
+        # Disabled by default. The SPA fallback does not handle this POST.
+        call("POST", "/api/identities/token", 405, {"identityId": home["identityId"], "secret": ""})
     state = root / "data"
     path = state / "orchestra-identity.json"
     assert path.stat().st_mode & 0o777 == 0o600
     before = path.read_bytes()
-    with running(root) as (restored, _):
+    with running(root, station_exchange=True) as (restored, _):
         assert node == restored and path.read_bytes() == before
         refreshed = call("POST", "/api/auth/refresh", body={"refreshToken": session["refreshToken"]})
         profile = call("POST", "/api/v1/managed/home/connect", token=refreshed["accessToken"], body=machine)
         assert profile["credentials"][0]["identityId"] == home["identityId"]
+        # Follow the public URLs advertised to LabHost. Only the test transport
+        # substitutes the package's loopback listener for its external TLS origin.
+        assert profile["endpoints"]["authUrl"] == profile["endpoints"]["orchestraUrl"] == "https://preview.invalid"
+        exchange = "/api/identities/token"
+        proof = {"identityId": home["identityId"], "secret": home["secret"]}
+        device = call("POST", exchange, body=proof)
+        assert device["identityId"] == home["identityId"] and device["kind"] == "audit"
+        configuration = call("GET", "/api/v1/managed/configuration", token=device["accessToken"])
+        assert configuration["credentials"][0]["identityId"] == home["identityId"]
+        decision = call("POST", "/api/v1/stations/check-in", body=machine | {"healthy": []}, token=device["accessToken"])
+        assert decision["enabled"]
+        call("POST", exchange, 401, proof | {"secret": "invalid"})
+        call("POST", exchange, 401, {"identityId": str(uuid.UUID(int=0)), "secret": ""})
+        call("POST", exchange, 401, json.loads(before))
+        call("POST", exchange, 400, proof | {"url": "https://refused.invalid"})
+        call("POST", exchange, 400, proof, token=refreshed["accessToken"])
+        call("POST", exchange + "?extra=true", 400, proof)
+        call("POST", exchange, 413, proof | {"secret": "x" * 4097})
+        call("POST", "/api/identities/provision", 405, {})
+        print("Audit station exchange through Orchestra, configuration, first check-in and wrong-role refusal passed.", flush=True)
     def reject():
         with subprocess.Popen([bundle / "run.sh", "https://preview.invalid", state],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as rejected:
