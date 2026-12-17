@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797504911
+      "last_seen": 1797504917
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1563,6 +1563,17 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797504911
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 155,
+      "new_sha": "7790b4d78dbf449e09476eef0cab5a24fe347045",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/348",
+      "status": "REVIEW_REQUIRED",
+      "summary": "#348. Подключены жесты, речь, команды владельца и X11. Стенд с фикстурой LM Studio прошёл обмен между клиентами, требуется парный тест с реальной моделью.",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797504917
     }
   ],
   "schema": 1,
@@ -1840,12 +1851,7 @@
       "context": "Один личный помощник Audit для ПК и телефона. Жесты, эмоции, липсинк и доступные команды при общении с LM Studio.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797507141,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "READY",
-        "token": 155
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1857,8 +1863,8 @@
         "assistant/animation"
       ],
       "resume_state": null,
-      "sha": "eea6ee2ff37120fa904d11a96ff69df7708704dd",
-      "status": "IN_PROGRESS",
+      "sha": "7790b4d78dbf449e09476eef0cab5a24fe347045",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
