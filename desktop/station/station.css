@@ -362,3 +362,73 @@ body[data-product="audit"] .shortcut-arrow { margin-inline-start:auto }
   #environment-results>div { grid-template-columns:minmax(0,1fr);gap:2px }
   .environment-actions button { width:100% }
 }
+
+#device-tools { grid-column:1/-1;container-type:inline-size;overflow-wrap:anywhere }
+#device-tools .row { gap:10px }
+#device-tools h2 { margin:0 }
+#device-tools p { font-size:.84rem;line-height:1.55;margin:10px 0 0;color:var(--muted) }
+#device-tools p:empty { display:none }
+#device-tools :is(input,select,button):focus-visible {
+  outline:2px solid var(--station-accent);outline-offset:3px
+}
+#devices-refresh[aria-busy="true"] { border-color:var(--station-accent) }
+@media(prefers-reduced-motion:no-preference) {
+  #devices-refresh[aria-busy="true"] svg { animation:device-refresh 1s linear infinite }
+  @keyframes device-refresh { to { transform:rotate(360deg) } }
+}
+#device-tools select { font-size:.91rem;min-width:0;text-overflow:ellipsis }
+#device-tools label { display:grid;grid-template-columns:minmax(0,1fr);margin:0;font-size:.81rem }
+#devices-refresh { display:flex;align-items:center;gap:7px }
+#devices-refresh svg {
+  width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+#devices-body { display:grid;gap:16px;margin-top:18px;grid-template-columns:minmax(0,1fr);align-items:start }
+#devices-body:has(#devices-lighting:not([hidden])) { grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr) }
+#devices-body dl { margin:14px 0 0;display:grid;gap:6px;line-height:1.45;font-size:.84rem }
+#devices-body dl>div { display:flex;align-items:baseline;gap:4px 14px;flex-wrap:wrap }
+#devices-body dt { color:var(--muted) }
+#devices-body dd { margin:0;font-weight:550 }
+#device-tools #devices-reason { display:flex;align-items:baseline;gap:9px;color:var(--ink) }
+#devices-reason::before {
+  content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted);flex:none;
+}
+#devices-reason[data-ready="true"]::before { background:var(--alt);border-color:var(--alt) }
+#devices-install,#devices-activate { margin-top:12px }
+#devices-lighting { background:var(--station-paper);padding:16px;border-radius:12px }
+.device-colors { display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0 0 }
+#devices-picker { height:39px;width:42px;padding:3px;cursor:pointer }
+#devices-picker::-webkit-color-swatch-wrapper { padding:0 }
+#devices-picker::-webkit-color-swatch { border:none;border-radius:4px }
+#devices-hex { width:92px;font:500 .9rem/1.5 ui-monospace,monospace }
+#devices-swatches { display:flex;align-items:center;gap:3px;margin-inline-start:auto }
+#devices-swatches button {
+  padding:0;min-height:30px;width:30px;height:30px;border-radius:50%;border:0;
+  background:transparent;display:grid;place-items:center;
+}
+#devices-swatches button::before { content:"";width:21px;height:21px;border-radius:50%;background:var(--swatch) }
+#devices-swatches [aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--ink) }
+#devices-swatches [data-color="#7D64FF"] { --swatch:#7d64ff }
+#devices-swatches [data-color="#20CBAD"] { --swatch:#20cbad }
+#devices-swatches [data-color="#FFBA4D"] { --swatch:#ffba4d }
+#devices-swatches [data-color="#FF548C"] { --swatch:#ff548c }
+#devices-lighting .actions { margin-top:14px }
+#devices-lighting .actions button { flex:1 1 124px }
+#device-tools #devices-result { margin-top:14px;color:var(--ink) }
+@container (max-width:595px) {
+  #devices-body:has(#devices-lighting:not([hidden])) { grid-template-columns:minmax(0,1fr) }
+}
+@container (max-width:350px) {
+  #device-tools .row { gap:8px }
+  #device-tools h2 { font-size:1rem }
+  #devices-lighting { padding:12px }
+  #devices-refresh svg { display:none }
+}
+#device-tools #devices-permit { display:flex;align-items:flex-start;line-height:1.55;margin-top:12px }
+#device-tools #devices-permit input { flex:none;margin:4px 2px 0 0 }
+#device-tools #devices-mode { font-size:.8rem;margin-top:7px }
+#devices-access { margin-top:16px;padding-top:16px;border-top:1px solid var(--station-rule) }
+#devices-access h3 { margin:0;font-size:.88rem }
+#devices-grants { padding:0;list-style:none;margin:10px 0 0 }
+#devices-grants li { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.85rem }
+#devices-grants li+li { margin-top:10px }

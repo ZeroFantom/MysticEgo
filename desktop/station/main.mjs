@@ -1,3 +1,7 @@
+import {createDeviceCatalog} from './device-catalog.mjs';
+import {createDevicePackages} from './device-packages.mjs';
+import {probeUsb} from './device-probe.mjs';
+import {createRatbag} from './ratbag-led.mjs';
 import {downloadNames} from './download-check.mjs';
 import {createHearing} from './local-hearing.mjs';
 import {createSpeechService} from './speech-service.mjs';
@@ -62,6 +66,28 @@ async function refreshTeam(force=false){
 }
 let tray,quitRequested=false,agentPaused=false;
 let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+let screenLocked=false;
+const devices=isAgent?null:createDeviceCatalog({
+  probe:probeUsb,packages:createDevicePackages(),ratbag:createRatbag(),
+  active:g=>!closing&&!screenLocked&&actor?.central?.startsWith('https://')&&g===accountGeneration&&
+    window&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized(),
+  authorize:async g=>{
+    const auth=await authorized();
+    return g===accountGeneration&&(await accountSecurityRequest(auth,'sessions/current')).ok&&
+      (await grantStatus(auth,'desktop-control')).enabled&&g===accountGeneration;
+  },
+  confirm:async({kind,view,args})=>{
+    const label=view.label+(view.revision?' · '+view.revision:'');
+    const action=kind==='install'?'Установить '+view.provider:
+      kind==='activate'?'Запустить службу ratbagd':
+      (args.color==='restore'?'Восстановить подсветку':'Установить цвет '+args.color)+' · светодиод '+(args.zone+1);
+    const detail=kind==='install'?'Установка через системный менеджер пакетов. Права и условия лицензии подтверждаете вы.'+
+      (args.automatic?' При повторном подключении этой модели и ревизии в текущем сеансе разрешена повторная установка этого пакета без запроса Audit. Разрешение можно отозвать.':''):
+      kind==='activate'?'Служба обнаружит совместимые устройства.':'Изменение может сохраниться в памяти устройства.';
+    return (await dialog.showMessageBox(window,{type:'question',title:'Audit · '+label,message:action+'?',detail,
+      buttons:['Отмена','Подтвердить'],defaultId:0,cancelId:0})).response===1;
+  }
+});
 const offline=isAgent?null:createEspeak();
 const speechOutput=isAgent?null:createSpeechService({
   offline,
@@ -193,7 +219,7 @@ async function userSession(input){
     body:JSON.stringify({login,password})});
   stopHearing();
   duplicateSearch.cancel();
-  speechOutput?.reset();accountGeneration++;
+  devices?.clear();speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
   if(!isAgent)await topology().catch(()=>{});
   teamStatus=null;teamChecked=0;
@@ -456,7 +482,7 @@ async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
   stopHearing();
   duplicateSearch.cancel();
-  speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
+  devices?.clear();speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
   if(recording)recording.child.stdin.end('\n');
   if(companion)companion.child.kill();companionGrant=null;
   await stopRunner(personalRunner);
@@ -472,6 +498,7 @@ async function checkAccountSecurity(){
     if(generation!==accountGeneration)return;
     if(!response.ok)stopHearing();
     if(response.status===401||response.status===403){await clearRevokedAccount(generation);return;}
+    if(devices?.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&generation===accountGeneration)devices.clear();
     if(duplicateSearch.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&
         generation===accountGeneration)duplicateSearch.cancel();
     if(companionGrant&&companion&&(!response.ok||!(await grantStatus(auth,companionGrant)).allowed)){companion.child.kill();companionGrant=null;}
@@ -479,6 +506,7 @@ async function checkAccountSecurity(){
     if(generation===accountGeneration){
       stopHearing();
       duplicateSearch.cancel();
+      devices?.clear();
       if(companionGrant&&companion){companion.child.kill();companionGrant=null;}
     }
   }
@@ -579,6 +607,11 @@ async function open(){
     const minimize=()=>{if(!hearing.inBackground)stopHearing()};
     window.on('minimize',minimize);
     window.on('hide',minimize);
+    powerMonitor.on('lock-screen',()=>{screenLocked=true;devices.clear()});
+    powerMonitor.on('unlock-screen',()=>{screenLocked=false});
+    powerMonitor.on('suspend',()=>devices.clear());
+    window.webContents.on('render-process-gone',()=>devices.clear());
+    window.webContents.on('did-start-loading',()=>devices.clear());
     powerMonitor.on('lock-screen',stopHearing);
     powerMonitor.on('suspend',stopHearing);
     window.webContents.on('render-process-gone',stopHearing);
@@ -601,7 +634,7 @@ async function open(){
   window.on('close',async event=>{
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
-    event.preventDefault();stopHearing();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
+    event.preventDefault();stopHearing();devices?.clear();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -637,7 +670,7 @@ async function open(){
   handle('logout',async()=>{
     stopHearing();
     duplicateSearch.cancel();
-    speechOutput?.reset();accountGeneration++;
+    devices?.clear();speechOutput?.reset();accountGeneration++;
     const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -661,6 +694,7 @@ async function open(){
   handle('home',activateHome);
   if(!isAgent){
     const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
+    for(const action of ['list','install','activate','apply','revoke'])handle('devices-'+action,devices[action]);
     handle('audit-environment',createEnvironmentCheck({root,dotnet,installer,offline}));
     handle('hearing-start',hearing.start);
     handle('hearing-stop',stopHearing);
