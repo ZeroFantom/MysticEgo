@@ -8,7 +8,7 @@ const types = {'.mjs':'text/javascript','.html': 'text/html', '.js': 'text/javas
 const origin = 'http://station.test';
 const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
 
-async function openStation(isAgent, width) {
+async function openStation(isAgent, width, actor='Owner') {
   const page = await browser.newPage({viewport: {width, height: 800}});
   await page.route(origin + '/**', async route => {
     const path = new URL(route.request().url()).pathname.slice(1);
@@ -17,15 +17,21 @@ async function openStation(isAgent, width) {
     }
     await route.fulfill({contentType: types[extname(path)], body: await readFile(new URL(path, desktop))});
   });
-  await page.addInitScript(agent => {
+  await page.addInitScript(({agent,actor}) => {
     window.fixture = {
-      isAgent: agent, actor: 'Owner', node: null, platform: 'linux', clubAvailable: false,
+      isAgent: agent, actor, node: null, platform: 'linux', clubAvailable: false,
       online: false, running: false, personalOnline: !agent, personalRunning: !agent,
       central: 'https://orchestra.test', accountGeneration: 1, globals: [], logs: [], features: {apps: {}}
     };
     window.calls = [];
     window.station = new Proxy({}, {get: (_, method) => async (...args) => {
       if (method === 'snapshot') return window.fixture;
+      if (method === 'audit-environment') {
+        window.environmentChecks=(window.environmentChecks??0)+1;
+        if(window.failCheck)throw Error('/home/private/SECRET');
+        return window.environment??{runtime:'found',avatar:'found',model:'found',graphics:'wayland',
+          playback:'noPlayer',voice:'missing',hearing:'unavailable'};
+      }
       if (method === 'presentation') return {language: 'en', theme: 'dark', interfaceStyle: 'simplified'};
       if(method==='hearing-segment'){
         const [owner,bytes]=args;
@@ -44,8 +50,42 @@ async function openStation(isAgent, width) {
       ];
       if (method === 'chat-clear') return [];
     }});
-  }, isAgent);
+  }, {agent:isAgent,actor});
   return page;
+}
+
+async function checkAuditEnvironment(){
+  const page=await openStation(false,1100,null);
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.goto(origin+'/station/index.html');
+  const panel=page.locator('#audit-environment');
+  await panel.locator('summary').click();
+  await panel.getByText('Some features need setup').waitFor();
+  assert.equal(await panel.locator('dt').count(),7);
+  assert.match(await panel.innerText(),/Wayland/);
+  assert.match(await panel.innerText(),/MPRIS/);
+  assert.equal(await page.evaluate(()=>window.environmentChecks),1);
+  assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+  const retry=panel.locator('#environment-retry');
+  await page.evaluate(()=>{window.failCheck=true});
+  await retry.click();
+  await panel.getByText('Check incomplete').waitFor();
+  assert.doesNotMatch(await panel.innerText(),/SECRET|Wayland/);
+  assert(await page.locator('#audit-sign-in').isEnabled());
+  await page.evaluate(()=>{
+    window.failCheck=false;
+    window.environment={runtime:'found',avatar:'found',model:'found',graphics:'plasma',playback:'mpris',
+      voice:'found',hearing:'ready',privatePath:'SECRET'};
+  });
+  await retry.click();
+  await panel.getByText('Components detected').waitFor();
+  assert.equal(await page.evaluate(()=>window.environmentChecks),3);
+  assert.doesNotMatch(await panel.innerText(),/SECRET/);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit local checks before login, failure recovery, no automatic capture');
 }
 
 async function checkAuditShortcuts() {
@@ -57,6 +97,8 @@ async function checkAuditShortcuts() {
   const quick=page.locator('#audit-quick');
   await quick.waitFor();
   assert.equal(await quick.locator('button').count(),4);
+  const panel=page.locator('#audit-environment');
+  await panel.locator('summary').click();
   const languages=[['en','Microphone'],['zh-CN','麦克风'],['ko','마이크'],['ru','Микрофон']];
   for(const [language,label] of languages){
     await page.locator('#presentation-controls select').first().evaluate((el,value)=>{
@@ -66,10 +108,18 @@ async function checkAuditShortcuts() {
     assert.equal(await quick.locator('#quick-hearing strong').innerText(),label);
     await page.waitForFunction(()=>document.querySelector('#screen-title').textContent===
       document.querySelector('.station-nav [aria-current] span:last-child').textContent);
+    assert.equal(await panel.locator('#environment-retry').innerText(),{en:'Check again',ru:'Проверить ещё раз',ko:'다시 확인','zh-CN':'重新检查'}[language]);
     for(const width of [395,680,1100]){
       await page.setViewportSize({width,height:800});
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert(await quick.evaluate(el=>[el,...el.children].every(item=>item.scrollWidth<=item.clientWidth)));
+      assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      if(language==='ru'&&process.env.ENVIRONMENT_SHOTS){
+        const bottom=await panel.evaluate(el=>Math.ceil(el.getBoundingClientRect().bottom+40));
+        await page.setViewportSize({width,height:bottom});
+        await page.screenshot({path:process.env.ENVIRONMENT_SHOTS+'/audit-environment-'+width+'.png',animations:'disabled'});
+        await page.setViewportSize({width,height:800});
+      }
       if(process.env.STATION_SHOTS)await page.screenshot({
         path:process.env.STATION_SHOTS+'/audit-actions-'+language+'-'+width+'.png',fullPage:true,animations:'disabled'
       });
@@ -235,6 +285,7 @@ async function checkPeripherals(page,nav){
 }
 
 try {
+  await checkAuditEnvironment();
   await checkAuditShortcuts();
   await checkHearing();
   await checkSpeechOutput();
@@ -249,6 +300,8 @@ try {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const nav = screen => page.locator('.station-nav [data-screen="' + screen + '"]');
       if (isAgent) {
+        assert(await page.locator('#audit-environment').isHidden());
+        assert.equal(await page.evaluate(()=>window.environmentChecks??0),0);
         assert(await page.locator('#join-form').isVisible());
         assert.equal(await page.locator('#check-profile').innerText(),'Unassigned');
         assert.equal(await page.locator('#check-account').innerText(),'Signed in');

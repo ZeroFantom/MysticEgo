@@ -37,3 +37,39 @@ export function scenarioFrom(raw:string):Scenario{
 export function canPlayScenario(scenario:Scenario|null,targets:string[],online:string[],delay:number){
  return !!scenario&&targets.length>=1&&targets.length<=10&&new Set(targets).size===targets.length&&targets.every(id=>online.includes(id))&&Number.isInteger(delay)&&delay>=0&&delay<=15&&(scenario.clicks.at(-1)?.atMs??0)+delay*1000<=110000;
 }
+
+type RgbZone={zone:number;name:string;available:boolean;canRestore:boolean;reason?:string|null};
+type RgbDevice={device:string;name:string;mode:string;zones:RgbZone[]};
+export type RgbStatus={available:boolean;installed:boolean;reason?:string|null;devices:RgbDevice[]};
+
+// Older agents only report the OpenRGB process. Never infer a writable zone from that response.
+export function readRgbStatus(data:unknown):RgbStatus|null{
+ const status=data as RgbStatus|null;
+ if(!status||typeof status.available!=='boolean'||typeof status.installed!=='boolean'||
+    (status.reason!=null&&typeof status.reason!=='string')||!Array.isArray(status.devices))return null;
+ const writable=new Map<string,boolean>();
+ for(const d of status.devices){
+  if(!d||typeof d.device!=='string'||!d.device.trim()||typeof d.name!=='string'||
+     typeof d.mode!=='string'||!Array.isArray(d.zones))return null;
+
+  const zones=new Set<number>();
+  for(const z of d.zones){
+   if(!z||!Number.isSafeInteger(z.zone)||z.zone<0||zones.has(z.zone)||typeof z.name!=='string'||
+      typeof z.available!=='boolean'||typeof z.canRestore!=='boolean'||(z.reason!=null&&typeof z.reason!=='string'))return null;
+   zones.add(z.zone);
+  }
+  // The SDK can list indistinguishable controllers. Only accept duplicates explicitly blocked by the agent.
+  const enabled=d.zones.some(z=>z.available);
+  if(writable.has(d.device)&&(enabled||writable.get(d.device)))return null;
+  writable.set(d.device,enabled);
+ }
+ return status;
+}
+
+export function rgbSetArguments(status:RgbStatus|null,{device,zone,color}:Record<string,string>){
+ if(!status?.installed||!status.available)return null;
+ const selected=status.devices.find(d=>d.device===device)?.zones.find(z=>String(z.zone)===zone);
+ if(!selected?.available||!color)return null;
+ if(color==='restore'?!selected.canRestore:!/^#[0-9a-f]{6}$/i.test(color))return null;
+ return {namedArgs:{device,zone,color:color==='restore'?color:color.toUpperCase()}};
+}
