@@ -204,19 +204,12 @@ def running(root):
         server = subprocess.Popen([bundle / "run.sh", "https://preview.invalid", root / "data"],
                                   stdout=log, stderr=subprocess.STDOUT, env=os.environ.copy())
         try:
-            for attempt in range(100):
-                if server.poll() is not None:
-                    raise RuntimeError("Packaged service exited at startup")
-                try:
-                    live = call("GET", "/health/live")
-                    assert live["node"] == (root / "data/node-id").read_text().strip()
-                    docs = call("GET", "/api/auth/audit/registration-documents")
-                    break
-                except (OSError, RuntimeError):
-                    time.sleep(.3)
-            else:
-                raise RuntimeError("Packaged services failed their readiness check")
-            yield live["node"], docs
+            def probe():
+                live = call("GET", "/health/live", retry=False)
+                assert live["node"] == (root / "data/node-id").read_text().strip()
+                docs = call("GET", "/api/auth/audit/registration-documents", retry=False)
+                return live["node"], docs
+            yield lab.wait_for_start(probe, server)
         finally:
             server.terminate()
             server.wait(timeout=30)
@@ -245,9 +238,14 @@ def test_manual_launch(root):
         profile = call("POST", "/api/v1/managed/home/connect", token=refreshed["accessToken"], body=machine)
         assert profile["credentials"][0]["identityId"] == home["identityId"]
     def reject():
-        result = subprocess.run([bundle / "run.sh", "https://preview.invalid", state],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-        assert result.returncode != 0
+        with subprocess.Popen([bundle / "run.sh", "https://preview.invalid", state],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as rejected:
+            try:
+                assert rejected.wait(timeout=lab.startup_timeout()) != 0
+            finally:
+                if rejected.poll() is None:
+                    rejected.terminate()
+                    rejected.wait(timeout=30)
     # Damage only this disposable state. Rejection must not delete its database.
     archive = root / "saved"
     path.rename(archive)

@@ -49,7 +49,7 @@ rm -f -- "$tls/ca.key"
 cat /etc/ssl/certs/ca-certificates.crt "$tls/ca.crt" > "$tls/trust.pem"
 if [[ ! -e "$state/node-id" ]]; then cat /proc/sys/kernel/random/uuid > "$state/node-id"; fi
 # No inherited deployment credentials, proxy settings or extra listeners.
-common=(env -i PATH=/usr/bin:/bin HOME="$state" LANG=C.UTF-8
+common=(env -i MYSTICEGO_PREVIEW_TIMEOUT="${MYSTICEGO_PREVIEW_TIMEOUT-120}" PATH=/usr/bin:/bin HOME="$state" LANG=C.UTF-8
     Authorization__Jwt__PublicKeyPath="$tls/jwt.pub" Authorization__Jwt__EnableKeyRing=true
     ASPNETCORE_ENVIRONMENT=Production AuditCloud__Enabled=false
     XDG_DATA_HOME="$state/xdg" XDG_CONFIG_HOME="$state/config")

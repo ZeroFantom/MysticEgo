@@ -73,17 +73,35 @@ def client(ca=None):
     return call
 
 
-def ready(call, child=None):
-    for _ in range(120):
-        if child is not None:
-            require(child.poll() is None)
+def startup_timeout():
+    raw = os.environ.get("MYSTICEGO_PREVIEW_TIMEOUT", "120")
+    if not re.fullmatch(r"[1-9][0-9]{1,2}", raw) or not 15 <= int(raw) <= 600:
+        raise ValueError("MYSTICEGO_PREVIEW_TIMEOUT must be 15..600 seconds")
+    return int(raw)
+
+
+def wait_for_start(probe, child=None, *, clock=time.monotonic, sleep=time.sleep):
+    limit = startup_timeout()
+    started = clock()
+    while clock() - started < limit:
+        if child is not None and child.poll() is not None:
+            raise RuntimeError("Preview exited during startup")
         try:
-            docs = call("/api/auth/audit/registration-documents")
-            require(docs["terms"]["version"] == "synthetic-preview-v1")
-            return
-        except OSError:
-            time.sleep(.2)
-    raise TimeoutError("Preview not ready")
+            result = probe()
+        except (OSError, RuntimeError):
+            sleep(max(0, min(.25, limit - (clock() - started))))
+            continue
+        if child is not None and child.poll() is not None:
+            raise RuntimeError("Preview exited during startup")
+        return result
+    raise TimeoutError(f"Preview not ready within {limit}s")
+
+
+def ready(call, child=None):
+    def probe():
+        docs = call("/api/auth/audit/registration-documents")
+        require(docs["terms"]["version"] == "synthetic-preview-v1")
+    wait_for_start(probe, child)
 
 
 def validate(call, credential):
@@ -151,6 +169,7 @@ def seed(state, executable, call):
 def main(mode, directory, *args):
     state = Path(directory)
     if mode == "check":
+        startup_timeout()
         verify_state(state)
     elif mode == "seed":
         seed(state, args[1], client(args[0]))

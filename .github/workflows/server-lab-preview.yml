@@ -51,6 +51,7 @@ jobs:
           tar -czf "$output/orchestra-auth-linux-x64.tar.gz" -C "$RUNNER_TEMP/preview" .
           mkdir "$RUNNER_TEMP/unpacked"
           tar -xzf "$output/orchestra-auth-linux-x64.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          python3 ops/server-preview/test_readiness.py
           python3 ops/server-preview/smoke.py "$RUNNER_TEMP/unpacked" --browser
           cp "$RUNNER_TEMP/unpacked/"{README.md,SOURCE_SHA} "$output/"
           cd "$output"
