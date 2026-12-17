@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797501895
+      "last_seen": 1797502057
     }
   },
   "log": [
@@ -1259,6 +1259,14 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797502052
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 134,
+      "op": "transition",
+      "status": "LOCAL_TESTING",
+      "task": "orchestra-lab-9d4b415",
+      "time": 1797502057
     }
   ],
   "schema": 1,
@@ -1713,7 +1721,7 @@
       "lease": {
         "expires": 1797503095,
         "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
+        "retry_state": "LOCAL_TEST_REQUIRED",
         "token": 134
       },
       "max_attempts": 3,
@@ -1727,7 +1735,7 @@
       ],
       "resume_state": null,
       "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
-      "status": "ASSIGNED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
