@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797506695
+      "last_seen": 1797506702
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1721,10 +1721,55 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797506695
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/android-mini-vrm",
+      "budget": 14400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804137596 . Отдельный APK для оверлея с 3D VRM. Подготовить установщики для PC ⇄ Android, проверку фазы и временных разрешений, не менять работу LOCAL над контактами.",
+      "kind": "change",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "android-mini",
+      "resources": [
+        "android/mini",
+        "desktop/companion-transfer"
+      ],
+      "sha": "e8f3801c8869f56d148aa7bd55f0fd435537d31f",
+      "target": "MYSTICEGO-CLOUD",
+      "task": "android-mini-vrm-342",
+      "time": 1797506702
     }
   ],
   "schema": 1,
   "tasks": {
+    "android-mini-vrm-342": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/android-mini-vrm",
+      "budget": 14400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804137596 . Отдельный APK для оверлея с 3D VRM. Подготовить установщики для PC ⇄ Android, проверку фазы и временных разрешений, не менять работу LOCAL над контактами.",
+      "depends": [],
+      "kind": "change",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "android-mini",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "android/mini",
+        "desktop/companion-transfer"
+      ],
+      "resume_state": null,
+      "sha": "e8f3801c8869f56d148aa7bd55f0fd435537d31f",
+      "status": "READY",
+      "target": "MYSTICEGO-CLOUD",
+      "validation": null
+    },
     "astra-vrm-4d283f8": {
       "attempts": {
         "local": 0,
