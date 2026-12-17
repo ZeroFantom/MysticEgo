@@ -57,7 +57,15 @@ test('Local packages every shared launcher dependency referenced by AgentDesktop
 test('station UI is bundled, browser destinations are external, and chat belongs to Audit',()=>{
   const read=file=>readFileSync(new URL('../station/'+file,import.meta.url),'utf8');
   assert.doesNotMatch(read('main.mjs'),/WebContentsView|loadURL\(|openPanel\(/);
-  assert.match(read('main.mjs'),/if\(!isAgent\)\{\s+const chat=createPersonalChat/);
+  const main=read('main.mjs');
+  // The account-scoped chat is now constructed before the window, so that
+  // revocation and locking can cancel it. The Agent must never construct one.
+  assert.match(main,/const chat=isAgent\?null:createPersonalChat\(\{/);
+  const routes=source=>[...source.matchAll(/handle\('(chat-[\w-]+)'/g)].map(match=>match[1]).sort();
+  const personal=[...main.matchAll(/^  if\(!isAgent\)\{\r?\n[\s\S]*?^  \}/gm)].map(match=>match[0]);
+  const expected=['chat-clear','chat-history','chat-mode','chat-send'];
+  assert.deepEqual(personal.flatMap(routes).sort(),expected,'Missing Audit-only IPC registration');
+  assert.deepEqual(routes(main),expected,'Unexpected chat handler outside Audit');
   assert.match(read('main.mjs'),/shell\.openExternal\(address\(target\)\)/);
   assert.match(read('main.mjs'),/shell\.openExternal\(address\(org\.publicUrl/);
   assert.doesNotMatch(read('index.html'),/<(iframe|webview)|id="(embedded|panel|portal)"/);

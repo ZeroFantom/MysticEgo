@@ -17,12 +17,12 @@ jobs:
   package:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      ((github.event.pull_request.base.ref == 'work/audit-offline-speech' &&
+      ((github.event.pull_request.base.ref == 'integration/audit-companion-lab' &&
+        github.event.pull_request.head.ref == 'work/audit-station-design') ||
+       (github.event.pull_request.base.ref == 'work/audit-offline-speech' &&
         github.event.pull_request.head.ref == 'work/audit-setup') ||
        (github.event.pull_request.base.ref == 'integration/deviceops-personal' &&
-        github.event.pull_request.head.ref == 'integration/audit-companion-lab') ||
-       (github.event.pull_request.base.ref == 'integration/audit-companion-lab' &&
-        github.event.pull_request.head.ref == 'work/audit-station-design'))
+        github.event.pull_request.head.ref == 'integration/audit-companion-lab'))
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
