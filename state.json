@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797504599
+      "last_seen": 1797504605
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1526,6 +1526,13 @@
       "summary": "Проверка Windows обнаружила недопустимое имя файла в Linux-фикстуре. При ревью уточнены разрешения для периферии и пакетного менеджера на конкретном ПК.",
       "task": "audit-device-catalog-341",
       "time": 1797504599
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "audit-device-catalog-341",
+      "time": 1797504605,
+      "ttl": 3600
     }
   ],
   "schema": 1,
@@ -1664,26 +1671,31 @@
     "audit-device-catalog-341": {
       "attempts": {
         "local": 0,
-        "work": 1
+        "work": 2
       },
       "branch": "work/audit-device-catalog",
       "budget": 28800,
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Проверка точной модели и возможностей. G HUB, MSI Center, OpenRGB, нативные аналоги Linux. Без конкурирующих контроллеров. Только проверенные источники после согласия, с подтверждением результата и возвратом.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1797508205,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "FIX_REQUIRED",
+        "token": 164
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "audit-device-catalog",
       "require_local": true,
-      "reserved_seconds": 3600,
+      "reserved_seconds": 7200,
       "resources": [
         "audit/devices"
       ],
       "resume_state": null,
       "sha": "d389bce9dfb62d425d3cb85dba5c8c536630daa7",
-      "status": "FIX_REQUIRED",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
