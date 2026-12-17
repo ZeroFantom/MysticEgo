@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797501058
+      "last_seen": 1797501063
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1092,6 +1092,23 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797501058
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Прочитай https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802012092 . Чистый архив 17102246544, проверка SHA, TLS и --desktop без изменения пакета. Замещает недействительный пакет 4d283f8.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "server-https",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "orchestra-lab-9d4b415",
+      "time": 1797501063
     }
   ],
   "schema": 1,
@@ -1452,6 +1469,32 @@
       "resume_state": null,
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
       "status": "FIX_REQUIRED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "orchestra-lab-9d4b415": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Прочитай https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802012092 . Чистый архив 17102246544, проверка SHA, TLS и --desktop без изменения пакета. Замещает недействительный пакет 4d283f8.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "server-https",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
