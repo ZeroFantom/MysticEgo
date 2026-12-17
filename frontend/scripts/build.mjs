@@ -4,7 +4,24 @@ import {access, cp, mkdir, readFile, writeFile, rm, mkdtemp} from 'node:fs/promi
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createStarterVrm} from '../packages/ui/src/avatar/createStarterVrm.ts';
 import {roles,publicPages,panelHtml,auditCaddyHtml,writeSocialAssets} from './social.mjs';
+
+// The isolated Orchestra package has no desktop runtime/avatars directory.
+// Export the same local Scout as the mobile preview without reading a user's VRM.
+async function writeStarterModel(dist){
+  const dir=join(dist,'bundled');
+  await mkdir(dir,{recursive:true});
+  // GLTFExporter expects the browser FileReader event API, while Node has Blob.
+  const native=globalThis.FileReader;
+  globalThis.FileReader??=class {
+    async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend?.()}
+  };
+  try{
+    const model=await createStarterVrm('violet');
+    await writeFile(join(dir,'mysticego.vrm'),new Uint8Array(await model.arrayBuffer()));
+  }finally{if(!native)delete globalThis.FileReader}
+}
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const temp=await mkdtemp(join(tmpdir(),'mysticego-ui-'));
@@ -38,6 +55,7 @@ try{
     for(const page of ['share',...(role==='orchestra'?Object.keys(publicPages):[])])
       await writeFile(join(dist,'social',page+'.html'),panelHtml(template,role,page));
     if(role==='orchestra'){
+      await writeStarterModel(dist);
       await build({root:join(root,'telegram-mini'),base:'/telegram-mini/',plugins:[react()],publicDir:false,
         build:{outDir:join(dist,'telegram-mini'),emptyOutDir:true}});
     }

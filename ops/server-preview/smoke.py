@@ -313,6 +313,16 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
     with running(root) as (node_id, docs):
         assert b"<html" in call("GET", "/audit-portal/assistant").lower()
         assert b"synthetic" in call("GET", "/preview-privacy.txt").lower()
+        # This is public package data, never a user's account or device asset.
+        model = call("GET", "/bundled/mysticego.vrm")
+        assert model == (bundle / "orchestra/wwwroot/bundled/mysticego.vrm").read_bytes()
+        assert model[:8] == b"glTF\x02\0\0\0" and int.from_bytes(model[8:12], "little") == len(model)
+        assert model[16:20] == b"JSON"
+        gltf = json.loads(model[20:20 + int.from_bytes(model[12:16], "little")])
+        avatar = gltf["extensions"]["VRMC_vrm"]
+        assert avatar["specVersion"] == "1.0" and avatar["meta"]["name"] == "MysticEgo Scout"
+        assert not any("uri" in entry for key in ("buffers", "images") for entry in gltf.get(key, []))
+        print("Packaged Scout VRM 1.0 is served without external assets.", flush=True)
         accounts, credentials = [], []
         for _ in range(2):
             account = {"login": "test-" + secrets.token_hex(5), "password": secrets.token_urlsafe(32) + "Aa1!"}
@@ -370,7 +380,13 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
         assert call("GET", persona, token=other["accessToken"])["name"] != profile["name"]
         exercise_sites(root, admin, refreshed["accessToken"], other["accessToken"], desktop["accessToken"])
         print("Packaged Auth, Orchestra, Audit Portal, account isolation, restart, refresh and revocation passed.", flush=True)
-        if browser:
+
+    if browser:
+        # Keep browser polling and device enrollment in separate test runs. They
+        # share the loopback Auth validation quota. Preserve the DB and require
+        # the same node, session and transcript to survive this restart.
+        with running(root) as (restored, _):
+            assert restored == node_id
             subprocess.run(["node", pathlib.Path(__file__).resolve().parents[2] / "frontend/visual/audit-reconnect.mjs"],
                            input=json.dumps(dict(account=accounts[0], messages=MESSAGES)), text=True, check=True, timeout=100)
             synchronized = call("GET", history, token=refreshed["accessToken"])
