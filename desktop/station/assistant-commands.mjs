@@ -70,6 +70,7 @@ const gestures={
 };
 const screens=new Set(['appearance','journal','tools']);
 const locale=lang=>({ru:0,en:1,'zh-CN':2,ko:3})[lang]??1;
+export const gestureLabel=(name,lang)=>phrases[name][locale(lang)];
 export const commandText=(key,lang)=>labels[key][locale(lang)];
 const buttonNames={
   journal:['журнал','activity','日志','로그'],tools:['инструменты','tools','工具','도구'],

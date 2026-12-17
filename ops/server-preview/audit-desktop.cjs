@@ -50,7 +50,7 @@ async function exercise(win){
     await fill('password',account.password);
     await click('#login-button');
     await until('!document.querySelector("#identity").hidden','sign-in');
-    await click('[data-screen=chat]');
+    // Personal chat opens on sign-in. A second click would mask the first interrupted request.
     await until('document.querySelector("#chat-input").getClientRects().length>0','chat screen');
   }
   await until('document.body.dataset.product==="audit"','startup');

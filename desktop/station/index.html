@@ -1,7 +1,8 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; media-src blob:">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>MysticEgo</title>
-<link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css"></head>
+<link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css">
+<link rel="stylesheet" href="audit.css"></head>
 <body>
 <header class="window-frame">
 <div class="window-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt="" draggable="false"><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div>
@@ -13,17 +14,23 @@
 <div id="workspace" class="station-shell">
 <aside class="station-rail">
   <nav class="station-nav" aria-label="Разделы приложения">
-<button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true">⌂</span><span>Обзор</span></button>
-<button type="button" data-screen="chat" aria-controls="screen-chat" hidden><span aria-hidden="true">◌</span><span>Диалог</span></button>
-<button type="button" data-screen="tools" aria-controls="screen-tools"><span aria-hidden="true">⌘</span><span>Инструменты</span></button>
-<button type="button" data-screen="account" aria-controls="screen-account"><span aria-hidden="true">◎</span><span>Учётная запись</span></button>
-<button type="button" data-screen="journal" aria-controls="screen-journal"><span aria-hidden="true">≋</span><span>Журнал</span></button>
-<button type="button" data-screen="appearance" aria-controls="screen-appearance" data-interface-id="appearance"><span aria-hidden="true">◒</span><span>Оформление</span></button>
+<button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z"/></svg></span><span>Обзор</span></button>
+<button type="button" data-screen="chat" aria-controls="screen-chat" hidden><span aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 18 3 21l.8-5.3A8 8 0 0 1 3 12V9a6 6 0 0 1 6-6h6a6 6 0 0 1 6 6v3a6 6 0 0 1-6 6ZM8 9h8m-8 4h5"/></svg></span><span>Диалог</span></button>
+<button type="button" data-screen="character" aria-controls="screen-character" hidden><span aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10 3 4l6 3a14 14 0 0 1 6 0l6-3-1 6c3 14-19 14-16 0ZM8 12v2m8-2v2m-5 2h2"/></svg></span><span>Персонаж</span></button>
+<button type="button" data-screen="devices" aria-controls="screen-devices" hidden><span aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0v6a6 6 0 0 1-12 0ZM12 3v7m-6 0h12"/></svg></span><span>Устройства</span></button>
+<button type="button" data-screen="tools" aria-controls="screen-tools"><span aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 7a6.5 6.5 0 0 1-8 8L7 21a2.8 2.8 0 0 1-4-4l6-6a6.5 6.5 0 0 1 8-8l-4 4 4 4Z"/></svg></span><span>Инструменты</span></button>
+<button type="button" data-screen="account" aria-controls="screen-account"><span aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0"/></svg></span><span>Аккаунт</span></button>
+<button type="button" data-screen="journal" aria-controls="screen-journal"><span aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6L3 9m0-5v5h5m4-2v5l3 2"/></svg></span><span>Журнал</span></button>
+<button type="button" data-screen="appearance" aria-controls="screen-appearance" data-interface-id="appearance"><span aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3a9 9 0 1 0 0 18c2 0 3-1 2-3s0-3 2-3h1c5 0 3-11-5-12ZM8 12h.2M10 8h.2M15 8h.2M8 16h.2"/></svg></span><span>Оформление</span></button>
   </nav>
-  <div class="rail-session"><span class="session-mark" aria-hidden="true">◎</span><div><strong id="rail-owner"></strong><span id="product-subtitle"></span></div></div>
+  <div class="rail-session"><span class="session-mark" aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0"/></svg></span><div><strong id="rail-owner"></strong><span id="product-subtitle"></span></div></div>
 </aside>
 <main class="station-main">
-<header class="station-bar"><h1 tabindex="-1" id="screen-title">Обзор</h1><span id="state" class="status"></span></header>
+<header class="station-bar"><h1 tabindex="-1" id="screen-title">Обзор</h1><span id="state" class="status"></span>
+  <div id="connections" hidden>
+    <div id="orchestra-status"><span>Orchestra</span><strong></strong></div>
+    <div id="node-status"><span>Узел на ПК</span><strong></strong></div>
+  </div></header>
 <div id="desktop-update-root"></div><section class="desktop-card release-highlights" id="release-highlights" hidden aria-label="Что нового"><details><summary><h2>Что нового</h2></summary><pre></pre><div class="actions"><button type="button" class="secondary">Ознакомился</button></div></details></section>
 
 <section id="chat-feedback" hidden>
@@ -80,9 +87,9 @@
     </div>
   </section>
   <div class="overview-actions">
-    <button type="button" data-open-screen="tools" id="tools-shortcut" hidden><span class="shortcut-icon" aria-hidden="true">⌘</span><strong>Инструменты ПК</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
-    <button type="button" data-open-screen="account"><span class="shortcut-icon" aria-hidden="true">◎</span><strong>Учётная запись</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
-    <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true">≋</span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="tools" id="tools-shortcut" hidden><span class="shortcut-icon" aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0v6a6 6 0 0 1-12 0ZM12 3v7m-6 0h12"/></svg></span><strong>Инструменты ПК</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="account"><span class="shortcut-icon" aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0"/></svg></span><strong>Учётная запись</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6L3 9m0-5v5h5m4-2v5l3 2"/></svg></span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
   </div>
   <details id="audit-environment" hidden>
     <summary><strong>Возможности этого ПК</strong> <span id="environment-state" role="status"></span></summary>
@@ -93,26 +100,41 @@
     </div>
   </details>
 </div>
+<div id="screen-character" class="station-screen" hidden>
+  <section id="audit-controls" hidden class="desktop-card">
+    <div class="character-art">
+      <img src="ether-chibi-traveller-read.webp" alt="">
+      <div>
+        <h2>Персонаж на рабочем столе</h2>
+        <p id="character-hint"></p>
+        <div class="actions">
+          <button type="button" id="character-start">Запустить узел</button>
+          <button type="button" id="character-open">Показать персонажа</button>
+          <button type="button" class="secondary" id="audit-stop" disabled>Остановить узел</button>
+        </div>
+      </div>
+    </div>
+    <h3>Движения</h3>
+    <div id="character-actions"></div>
+    <p id="character-feedback" role="status"></p>
+    <footer><button type="button" data-audit-target="voice-output" class="secondary">Озвучивание ответов</button>
+    <button type="button" data-audit-target="hearing-panel" class="secondary">Микрофон</button></footer>
+  </section>
+</div>
 <div id="screen-chat" class="station-screen" hidden>
   <section class="desktop-card conversation">
     <div class="chat-info">
       <img src="ether-chibi-traveller-read.webp" alt="">
-      <div><h2>Личный ассистент</h2><p class="muted">Orchestra хранит этот диалог для ваших устройств Audit.</p></div>
-      <button id="chat-refresh" class="secondary">Обновить</button>
+      <div class="chat-name"><h2>Личный ассистент</h2><p id="chat-scope"></p></div>
+      <div class="chat-modes" role="group" aria-label="Режим диалога">
+        <button type="button" id="mode-online" aria-pressed="true">Общий чат</button>
+        <button type="button" id="mode-offline" aria-pressed="false">На этом ПК</button>
+      </div>
     </div>
-    <details id="hearing-panel">
-      <summary>Голосовое участие</summary>
-      <p>Начните фразу со слова «Мистик». Whisper на этом ПК распознаёт речь. В чат Orchestra отправляется только запрос. По умолчанию сворачивание выключает микрофон.</p>
-      <label class="checkbox"><input type="checkbox" id="hearing-questions">Отвечать и на короткие вопросы без имени</label>
-      <label class="checkbox"><input type="checkbox" id="hearing-background">Слушать при сворачивании до отключения в трее</label>
-      <div class="actions"><button type="button" class="secondary" id="hearing-start">Включить на этот сеанс</button><small id="hearing-state" role="status"></small></div>
-    </details>
-    <details id="chat-commands">
-      <summary id="chat-command-title"></summary>
-      <p class="muted" id="chat-command-hint"></p>
-      <div id="chat-examples"></div>
-    </details>
-    <div id="chat-history" role="log" aria-live="polite" aria-label="Диалог" tabindex="0"></div>
+    <div class="chat-stage">
+      <div id="chat-empty" hidden><img src="ether-chibi-traveller-read.webp" alt=""><h2>С чего начнём?</h2><p id="chat-empty-hint"></p></div>
+      <div id="chat-history" role="log" aria-live="polite" aria-label="Диалог" tabindex="0"></div>
+    </div>
     <section id="chat-approval" hidden aria-labelledby="chat-detected">
       <p id="chat-detected" role="status"></p>
       <div class="actions">
@@ -120,17 +142,21 @@
         <button type="button" id="chat-accept"></button>
       </div>
     </section>
-    <form id="chat-form">
-      <textarea id="chat-input" aria-label="Сообщение" placeholder="Напишите сообщение…" maxlength="4000" rows="2" required autocomplete="off"></textarea>
-      <div class="row"><button id="chat-clear" type="button" class="plain">Очистить историю</button><button id="chat-send" type="submit">Отправить</button></div>
-    </form>
-    <div id="chat-confirm" hidden>
-      <p>Удалить историю на всех ваших устройствах Audit?</p>
-      <div class="actions"><button id="chat-cancel" class="secondary">Отмена</button><button id="chat-delete">Удалить историю</button></div>
-    </div>
-    <div id="chat-status" role="status" class="muted"></div>
+    <div class="chat-options">
+    <details id="hearing-panel">
+      <summary><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 1 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/></svg><span>Микрофон</span></summary><div class="chat-option">
+      <p id="hearing-description">Начните фразу со слова «Мистик». Whisper на этом ПК распознаёт речь. В чат Orchestra отправляется только запрос. По умолчанию сворачивание выключает микрофон.</p>
+      <label class="checkbox"><input type="checkbox" id="hearing-questions">Отвечать и на короткие вопросы без имени</label>
+      <label class="checkbox"><input type="checkbox" id="hearing-background">Слушать при сворачивании до отключения в трее</label>
+      <div class="actions"><button type="button" class="secondary" id="hearing-start">Включить на этот сеанс</button><small id="hearing-state" role="status"></small></div>
+    </div></details>
+    <details id="chat-commands">
+      <summary><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6m8 0h8"/></svg><span>Команды</span></summary><div class="chat-option">
+      <p class="muted" id="chat-command-hint"></p>
+      <div id="chat-examples"></div>
+    </div></details>
     <details id="voice-output" hidden>
-      <summary>Озвучивание ответов</summary>
+      <summary><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11v3m4-7v10m5-14v18m5-14v10m4-6v3"/></svg><span>Голос</span></summary><div class="chat-option">
       <div class="actions">
         <label>Источник голоса
           <select id="voice-mode">
@@ -145,7 +171,19 @@
       </div>
       <p class="muted" id="voice-info"></p>
       <span role="status" id="voice-status"></span>
-    </details>
+    </div></details>
+      <button id="chat-refresh" class="plain" title="Обновить" aria-label="Обновить"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4"/></svg></button>
+      <button id="chat-clear" type="button" class="plain" title="Очистить историю" aria-label="Очистить историю"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14m-8 4v6m4-6v6"/></svg></button>
+    </div>
+    <form id="chat-form">
+      <textarea id="chat-input" aria-label="Сообщение" placeholder="Напишите сообщение…" maxlength="4000" rows="2" required autocomplete="off"></textarea>
+      <button id="chat-send" type="submit" title="Отправить" aria-label="Отправить"><svg class="audit-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7m-7-7v15"/></svg></button>
+    </form>
+    <div id="chat-confirm" hidden>
+      <p id="chat-confirm-text">Удалить историю на всех ваших устройствах Audit?</p>
+      <div class="actions"><button id="chat-cancel" class="secondary">Отмена</button><button id="chat-delete">Удалить историю</button></div>
+    </div>
+    <div id="chat-status" role="status" class="muted"></div>
   </section>
 </div>
 
@@ -173,10 +211,10 @@
   <div class="actions">
     <button type="button" class="secondary" id="terms-document">Условия</button>
     <button type="button" class="secondary" id="privacy-document">Обработка данных</button>
-    <button type="button" class="secondary" id="license-document">License</button>
+    <button type="button" class="secondary" id="license-document">Лицензия</button>
   </div>
-  <label><input id="accept-terms" type="checkbox"> I accept the terms, privacy notice and license</label>
-  <fieldset><legend>Assistant permissions</legend><p>Choose optional features; each device requires separate local approval.</p><div id="registration-scopes"></div></fieldset>
+  <label><input id="accept-terms" type="checkbox"> Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.</label>
+  <fieldset><legend>Разрешения ассистента</legend><p>Выберите возможности. Разрешение конкретного устройства потребуется отдельно.</p><div id="registration-scopes"></div></fieldset>
 </fieldset>
 <div class="actions"><button id="login-button">Войти</button><button class="plain" type="button" id="register">Создать аккаунт</button></div>
 </form>
@@ -208,7 +246,7 @@
   </div>
 </section>
 </div>
-<div id="screen-tools" class="station-screen" hidden>
+<div id="screen-devices" class="station-screen" hidden>
 <section class="desktop-card" id="device-tools" aria-labelledby="devices-title" hidden>
   <div class="row">
     <h2 id="devices-title">Устройства и подсветка</h2>
@@ -261,7 +299,6 @@
   <div class="row">
     <h2 id="peripheral-title">Мышь и клавиатура</h2>
     <button type="button" class="secondary" id="peripheral-start" aria-controls="peripheral-pad">Начать проверку</button>
-    <button type="button" class="secondary" id="peripheral-stop" hidden>Завершить</button>
   </div>
   <p>Проверка проходит на этом ПК. Результаты сбрасываются при выходе из раздела.</p>
   <div id="peripheral-pad" tabindex="0" role="group" aria-labelledby="peripheral-title" aria-describedby="peripheral-hint" hidden>
@@ -291,7 +328,10 @@
     </div>
     <div id="peripheral-status" role="status" aria-atomic="true"></div>
   </div>
+<button type="button" class="secondary" id="peripheral-stop" hidden>Завершить</button>
 </section>
+</div>
+<div id="screen-tools" class="station-screen" hidden>
 <section class="desktop-card" id="downloads-card" hidden aria-labelledby="downloads-title">
   <h2 id="downloads-title">Проверка загрузок · CS2 и Dota 2</h2>
   <p>Выберите программы, скрипты или архивы. Agent сравнит только имена на этом ПК. Совпадение требует проверки и не доказывает нарушение.</p>
@@ -304,7 +344,7 @@
   <p role="status" id="downloads-status"></p>
   <ul id="downloads-list"></ul>
 </section>
-  <section class="desktop-card" id="audit-controls" hidden><h2>Личный Audit</h2><div class="actions"><button class="plain" id="audit-stop" disabled>Остановить Audit</button></div></section>
+
 <section class="desktop-card" id="apps" hidden><h2>Приложения для ассистента</h2>
  <label>Псевдоним приложения<input id="app-alias" placeholder="Например, warp или notepad"></label>
  <div class="actions"><button id="app-add" class="secondary">Выбрать установленное приложение</button><button id="app-remove" class="plain">Удалить псевдоним</button></div>

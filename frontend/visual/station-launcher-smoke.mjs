@@ -8,8 +8,8 @@ const types = {'.mjs':'text/javascript','.html': 'text/html', '.js': 'text/javas
 const origin = 'http://station.test';
 const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
 
-async function openStation(isAgent, width, actor='Owner',catalog) {
-  const page = await browser.newPage({viewport: {width, height: 800}});
+async function openStation(isAgent, width, actor='Owner',catalog,deviceScaleFactor=1) {
+  const page = await browser.newPage({viewport: {width, height: 800},deviceScaleFactor});
   await page.route(origin + '/**', async route => {
     const path = new URL(route.request().url()).pathname.slice(1);
     if (!/^(station|control)\/(appearance-art\/)?[\w.-]+$/.test(path) || !types[extname(path)]) {
@@ -21,6 +21,7 @@ async function openStation(isAgent, width, actor='Owner',catalog) {
     window.fixture = {
       isAgent: agent, actor, node: null, platform: 'linux', clubAvailable: false,
       online: false, running: false, personalOnline: !agent, personalRunning: !agent,
+      orchestraOnline:actor&&!agent?true:null,chatMode:'online',
       central: 'https://orchestra.test', accountGeneration: 1, globals: [], logs: [], features: {apps: {}}
     };
     window.deviceReads=[];
@@ -28,7 +29,7 @@ async function openStation(isAgent, width, actor='Owner',catalog) {
     window.deviceData=catalog??{platform:'linux',devices:[]};
     window.calls = [];
     window.station = new Proxy({}, {get: (_, method) => async (...args) => {
-      if (method === 'snapshot') return window.fixture;
+      if (method === 'snapshot') return structuredClone(window.fixture);
       if(method==='assistant-current')return !agent&&!!window.fixture.actor&&args[0]===window.fixture.accountGeneration&&window.allowAim!==false;
       if(method==='avatar-command'&&args.length===4)window.aimStart=performance.now();
       if(method==='devices-list'){
@@ -55,7 +56,7 @@ async function openStation(isAgent, width, actor='Owner',catalog) {
         return window.environment??{runtime:'found',avatar:'found',model:'found',graphics:'wayland',
           playback:'noPlayer',voice:'missing',hearing:'unavailable'};
       }
-      if (method === 'presentation') return {language: 'en', theme: 'dark', interfaceStyle: 'simplified'};
+      if (method === 'presentation') return {language:'en',theme:'dark',interfaceStyle:'simplified',...window.presentationFixture};
       if(method==='hearing-segment'){
         const [owner,bytes]=args;
         if(owner!==1||!(bytes instanceof Uint8Array)||bytes.length<32||bytes[0]!==0x1a)throw Error('Invalid WebM');
@@ -69,7 +70,11 @@ async function openStation(isAgent, width, actor='Owner',catalog) {
       if(method==='tts-options')return {orchestra:window.fixture.central,local:true,cloud:null};
       if(method==='tts-enable')return true;
       if(method==='tts-speak')return window.testAudio??{error:'package-empty'};
-      if (method === 'chat-history') return [{id:'0',role:'assistant',at:'2026-03-01T10:12:00Z',text:window.historyText??'<img src=x>'}];
+      if(method==='chat-mode')return window.fixture.chatMode=args[0];
+      if(method==='chat-history'){
+        if(args[1]==='offline')return [];
+        return [{id:'0',role:'assistant',at:'2026-03-01T10:12:00Z',text:window.historyText??'<img src=x>'}];
+      }
       if (method === 'chat-send') return [
         {id:'1',role:'user',at:'2026-03-01T10:12:01Z',text:args[0]},
         {id:'2',role:'assistant',at:'2026-03-01T10:12:02Z',text:window.replyText??'Reply'}
@@ -94,7 +99,9 @@ async function checkDeviceTools(){
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
   await page.goto(origin+'/station/index.html');
+  await page.locator('.station-nav [data-screen=overview]').click();
   await page.locator('#tools-shortcut').click();
+  assert.equal(await page.locator('.station-nav [data-screen=devices]').getAttribute('aria-current'),'page');
   const panel=page.locator('#device-tools'),item=id=>page.locator('#devices-'+id);
   const update=async patch=>{
     await page.evaluate(value=>Object.assign(window.deviceData,value),patch);
@@ -220,6 +227,8 @@ async function checkDeviceTools(){
   await page.clock.fastForward(2000);
   await page.waitForFunction(()=>window.deviceReads.includes(2));
   await page.evaluate(()=>window.releaseDevices());
+  await page.locator('#screen-chat').waitFor();
+  await page.locator('.station-nav [data-screen=devices]').click();
   assert.equal(await item('list').locator('option').count(),0);
   assert.equal(await item('grants').locator('li').count(),0);
   assert.doesNotMatch(await panel.innerText(),/Logitech|SECRET/);
@@ -282,6 +291,7 @@ async function checkAuditShortcuts() {
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
   await page.goto(origin+'/station/index.html');
+  await page.locator('.station-nav [data-screen=overview]').click();
   const quick=page.locator('#audit-quick');
   await quick.waitFor();
   assert.equal(await quick.locator('button').count(),4);
@@ -326,18 +336,114 @@ async function checkAuditShortcuts() {
   console.log('PASS Audit shortcuts, focus, no automatic capture or speech, four languages and three widths');
 }
 
+async function checkAuditLayout(){
+  // Window dimensions are physical pixels. Emulate the reduced CSS workspace
+  // as well as the backing-store scale at 125%, including the user's laptop.
+  for(const scale of [1,1.25])for(const language of ['ru','en','zh-CN','ko'])for(const theme of ['light','dark']){
+    const page=await openStation(false,1090,'Owner',null,scale);
+    page.setDefaultTimeout(5000);
+    const errors=[];
+    page.on('pageerror',err=>errors.push(err.message));
+    await page.addInitScript(prefs=>{
+      window.presentationFixture=prefs;
+      window.historyText='https://example.test/'+'a'.repeat(220)+'\nAssistant reply'.repeat(36);
+    },{language,theme,uiMotion:'off'});
+    await page.goto(origin+'/station/index.html');
+    await page.locator('#chat-history article').waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    assert.deepEqual(await page.evaluate(()=>[document.documentElement.lang,document.documentElement.dataset.theme,devicePixelRatio]),
+      [language,theme,scale]);
+    for(const [w,h] of [[1090,795],[1024,720],[1366,768],[1920,1080]]){
+      await page.setViewportSize({width:Math.floor(w/scale),height:Math.floor(h/scale)});
+      const issues=await page.evaluate(async()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const issues=[];
+        for(const element of document.querySelectorAll('html,#workspace,.station-rail,.station-nav,.station-main,#screen-chat,.conversation,#chat-history,#chat-form')){
+          if(element.scrollWidth>element.clientWidth+1)issues.push('horizontal overflow '+(element.id||element.className||element.tagName));
+        }
+        const shell=document.getElementById('workspace');
+        if(shell.scrollHeight>shell.clientHeight+1)issues.push('outer scrollbar');
+        for(const id of ['orchestra-status','node-status','chat-input','chat-send','mode-online','mode-offline']){
+          const element=document.getElementById(id);
+          const box=element.getBoundingClientRect();
+          if(!box.width||!box.height||box.left<-.5||box.top<-.5||box.right>innerWidth+.5||box.bottom>innerHeight+.5)
+            issues.push('off screen '+id);
+        }
+        return issues;
+      });
+      assert.deepEqual(issues,[],[w,h,language,theme,scale].join('/'));
+    }
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+  console.log('PASS Audit chat at four sizes, four languages, two themes, 100% and 125%');
+}
+
+async function checkChatModes(){
+  const page=await openStation(false,1090);
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.setViewportSize({width:1090,height:795});
+  await page.goto(origin+'/station/index.html');
+  const input=page.locator('#chat-input'),log=page.locator('#chat-history');
+  await log.locator('article').waitFor();
+  await page.evaluate(()=>Object.assign(window.fixture,{personalOnline:false,personalRunning:false}));
+  await page.locator('#node-status[data-state=offline]').waitFor();
+  await page.locator('#orchestra-status[data-state=online]').waitFor();
+  // Stopping the personal node must not disable the session with Orchestra.
+  await input.fill('test online');
+  await input.press('Enter');
+  await log.getByText('test online').waitFor();
+  await input.fill('draft for Orchestra');
+  await page.locator('#mode-offline').click();
+  await page.locator('#chat-empty').waitFor();
+  assert.equal(await log.locator('article').count(),0);
+  assert.equal(await input.inputValue(),'');
+  await input.fill('test on this PC');
+  await input.press('Enter');
+  await log.getByText('test on this PC').waitFor();
+  assert(await page.locator('#chat-empty').isHidden());
+  assert.doesNotMatch(await log.innerText(),/test online|draft for Orchestra/);
+  await input.fill('local draft');
+  await page.locator('#mode-online').click();
+  await log.getByText('<img src=x>').waitFor();
+  assert.doesNotMatch(await log.innerText(),/test on this PC|local draft/);
+  assert.equal(await input.inputValue(),'');
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='chat-mode'||m==='chat-send')),[
+    ['chat-send','test online',1,'online'],['chat-mode','offline',1],
+    ['chat-send','test on this PC',1,'offline'],['chat-mode','online',1]
+  ]);
+  assert(await page.evaluate(()=>window.calls.some(([m,id,mode])=>m==='chat-history'&&id===1&&mode==='offline')));
+  await page.evaluate(()=>Object.assign(window.fixture,{personalOnline:true,personalRunning:true,companionRunning:true,orchestraOnline:false}));
+  await page.locator('#node-status[data-state=online]').waitFor();
+  await page.locator('#orchestra-status[data-state=offline]').waitFor();
+  await page.locator('.station-nav [data-screen=character]').click();
+  await page.locator('#character-wave').evaluate(button=>button.click());
+  assert.equal(await page.evaluate(()=>window.calls.filter(([m])=>m==='avatar-command').length),0);
+  await page.locator('#character-wave').click();
+  await page.locator('#character-dance').click();
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='avatar-command')),[
+    ['avatar-command',1,'wave','happy'],['avatar-command',1,'dance','happy']
+  ]);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS Audit independent connection indicators and mode-specific history, drafts and sends');
+}
+
 async function checkButtonGuide(){
   const page=await openStation(false,1100);
   page.setDefaultTimeout(5500);
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
+  await page.addInitScript(()=>{window.historyText='Добрый день!'});
   await page.goto(origin+'/station/index.html');
-  await page.evaluate(()=>{window.historyText='Добрый день!'});
   await page.locator('#presentation-controls select').first().evaluate(el=>{
     el.value='ru';el.dispatchEvent(new Event('change'));
   });
-  await page.waitForFunction(()=>document.querySelector('#state').textContent==='В сети');
-  await page.locator('#personal-assistant').click();
+  await page.locator('#node-status[data-state=online]').waitFor();
+  await page.locator('#orchestra-status[data-state=online]').waitFor();
+  await page.locator('#chat-history').getByText('Добрый день!').waitFor();
   await page.evaluate(()=>{
     window.avatarResult={ok:false}; // An absent avatar must not prevent local navigation.
     window.navigation=[];
@@ -421,8 +527,7 @@ async function checkAssistantCommands(){
   page.setDefaultTimeout(7500);
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
-  await page.goto(origin+'/station/index.html');
-  await page.evaluate(()=>{
+  await page.addInitScript(()=>{
     window.historyText='открой журнал';
     window.replyText='запусти приложение music';
     window.replies=window.stops=0;
@@ -432,7 +537,7 @@ async function checkAssistantCommands(){
   const chat=page.locator('#screen-chat'),input=page.locator('#chat-input'),feedback=page.locator('#chat-feedback');
   const log=page.locator('#chat-history');
   const send=async value=>{await input.fill(value);await input.press('Enter')};
-  await page.locator('#personal-assistant').click();
+  await page.goto(origin+'/station/index.html');
   await log.getByText('открой журнал').waitFor();
   assert(await chat.isVisible());
   await send('Что значит «кивни»?');
@@ -487,7 +592,8 @@ async function checkAssistantCommands(){
   await page.locator('.station-nav [data-screen=overview]').click();
   await page.evaluate(()=>{window.historyText='Добрый день!'});
   await page.locator('#personal-assistant').click();
-  await page.waitForFunction(()=>document.querySelector('#state').textContent==='Ожидание подключения');
+  await page.locator('#node-status[data-state=offline]').waitFor();
+  await page.locator('#orchestra-status[data-state=online]').waitFor();
   await log.getByText('Добрый день!').waitFor();
   await send('Что ты умеешь?');
   for(const width of [395,680,1100]){
@@ -513,7 +619,7 @@ async function checkHearing(){
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
   await page.goto(origin+'/station/index.html');
-  await page.locator('#personal-assistant').click();
+  await page.locator('#screen-chat').waitFor();
   await page.locator('#hearing-panel summary').click();
   await page.locator('#chat-input').fill('keep this draft');
   const stop=page.locator('#hearing-stop');
@@ -553,9 +659,9 @@ async function checkHearing(){
   assert(await page.locator('#quick-hearing .mic-on').isVisible());
   await page.waitForFunction(()=>window.testReply);
   assert.deepEqual(await page.evaluate(()=>window.testReply),{generation:1,text:'Reply'});
-  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='chat-send')),[['chat-send','Как дела?',1]]);
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='chat-send')),[['chat-send','Как дела?',1,'online']]);
   assert.equal(await page.locator('#chat-input').inputValue(),'keep this draft');
-  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='hearing-start').at(-1)),['hearing-start',1,true,false]);
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(([m])=>m==='hearing-start').at(-1)),['hearing-start',1,true,false,'online']);
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('audit-speaking',{detail:true})));
   assert.equal(await page.evaluate(()=>window.testTrack.enabled),false);
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('audit-speaking',{detail:false})));
@@ -625,7 +731,7 @@ async function checkHearing(){
   console.log('PASS Audit hands-free chat with synthetic WebM, stop and profile change');
 }
 
-async function checkPeripherals(page,nav){
+async function checkPeripherals(page,nav,section){
   const pad = page.locator('#peripheral-pad');
   const received = pad.locator('[data-received]');
   const start = page.locator('#peripheral-start');
@@ -669,7 +775,7 @@ async function checkPeripherals(page,nav){
   await start.click();
   await page.keyboard.press('ArrowLeft');
   await nav('overview').click();
-  await nav('tools').click();
+  await nav(section).click();
   assert(await pad.isHidden());
   assert.equal(await received.count(),0);
   await start.click();
@@ -677,6 +783,11 @@ async function checkPeripherals(page,nav){
   await page.evaluate(()=>Object.assign(window.fixture,{actor:'Other',accountGeneration:2}));
   await pad.waitFor({state:'hidden'});
   assert.equal(await received.count(),0);
+  if(section==='devices'){
+    await page.locator('#screen-chat').waitFor();
+    calls.push(['chat-history',2,'online']);
+    await nav(section).click();
+  }
   await start.click();
   await page.keyboard.press('ArrowUp');
   assert.equal(await received.count(),1);
@@ -684,6 +795,8 @@ async function checkPeripherals(page,nav){
 }
 
 try {
+  await checkChatModes();
+  await checkAuditLayout();
   await checkButtonGuide();
   await checkAssistantCommands();
   await checkDeviceTools();
@@ -759,7 +872,8 @@ try {
         }
       } else {
         assert(await page.locator('#device-card').isHidden());
-        await page.locator('#personal-assistant').click();
+        assert.equal(await nav('chat').getAttribute('aria-current'),'page');
+        assert(await page.locator('#screen-chat').isVisible());
         const log = page.locator('#chat-history');
         await log.locator('article').waitFor();
         assert.match(await log.innerText(), /<img src=x>/);
@@ -779,7 +893,7 @@ try {
         assert(await page.locator('#workspace').evaluate(el=>el.scrollWidth<=el.clientWidth));
         await nav('overview').click();
         await page.locator('#audit-companion').click();
-        assert.deepEqual(await page.evaluate(() => window.calls), [['chat-history',1], ['chat-send','hello',1], ['chat-clear',1], ['companion','audit']]);
+        assert.deepEqual(await page.evaluate(() => window.calls), [['chat-history',1,'online'], ['chat-send','hello',1,'online'], ['chat-clear',1,'online'], ['companion','audit']]);
         await page.evaluate(() => Object.assign(window.fixture, {personalOnline: false, personalRunning: false}));
         await page.locator('#avatar-hint').waitFor();
         assert(await page.locator('#audit-companion').isDisabled());
@@ -791,7 +905,9 @@ try {
       assert(await page.locator('#design').isVisible());
       await nav('tools').click();
       assert.equal(await page.locator('#personal-diagnostics').isVisible(), !isAgent);
-      assert.equal(await page.locator('#device-tools').isVisible(), !isAgent);
+      assert(await page.locator('#device-tools').isHidden());
+      assert.equal(await nav('devices').isVisible(),!isAgent);
+      assert.equal(await nav('character').isVisible(),!isAgent);
       assert.equal(await page.title(),(isAgent?'AgentDesktop':'AuditDesktop')+' · MysticEgo');
       assert.equal(await page.locator('#downloads-card').isVisible(),isAgent);
       if(isAgent){
@@ -806,10 +922,18 @@ try {
         await nav('overview').click();
         assert.equal(await page.locator('#downloads-list li').count(),0);
         await nav('tools').click();
+      }else{
+        await nav('character').click();
+        assert(await page.locator('#character-wave').isVisible());
+        assert(await page.locator('#character-dance').isVisible());
+        await nav('devices').click();
+        assert(await page.locator('#device-tools').isVisible());
       }
-      await checkPeripherals(page,nav);
+      await checkPeripherals(page,nav,isAgent?'tools':'devices');
       await page.evaluate(() => Object.assign(window.fixture, {actor: null, accountGeneration: 3}));
       await nav('tools').waitFor({state: 'hidden'});
+      assert(await nav('devices').isHidden());
+      assert(await nav('character').isHidden());
       assert(await page.locator('#peripherals').isHidden());
       assert.equal(await page.locator('#peripheral-pad [data-received]').count(),0);
       assert.equal(await nav('overview').getAttribute('aria-current'), 'page');
@@ -856,7 +980,7 @@ async function checkSpeechOutput(){
     window.addEventListener('audit-speaking',event=>window.gates.push(event.detail));
   });
   await page.goto(origin+'/station/index.html');
-  await page.locator('#personal-assistant').click();
+  await page.locator('#screen-chat').waitFor();
   await page.locator('#voice-output summary').click();
   const mode=page.locator('#voice-mode'),toggle=page.locator('#voice-toggle');
   const prompt=page.locator('#chat-input');

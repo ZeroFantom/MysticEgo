@@ -28,7 +28,7 @@ async function readJson(response,limit){
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function createHearing({allowed,authorize,confirm,indicator,request=fetch,now=Date.now}){
+export function createHearing({allowed,authorize,confirm,indicator,request=fetch,now=Date.now,mode=()=>'online'}){
   let current=null;
   function stop(){
     const previous=current;
@@ -37,7 +37,7 @@ export function createHearing({allowed,authorize,confirm,indicator,request=fetch
     previous?.indicator?.close();
   }
   function permitted(session){
-    return !!session&&session===current&&!session.controller.signal.aborted&&allowed(session.generation);
+    return !!session&&session===current&&session.mode===mode()&&!session.controller.signal.aborted&&allowed(session.generation);
   }
   async function connect(session,route,body){
     const signal=AbortSignal.any([AbortSignal.timeout(body?15000:2400),session.controller.signal]);
@@ -47,26 +47,27 @@ export function createHearing({allowed,authorize,confirm,indicator,request=fetch
   }
   return {
     stop,
+    get engaged(){return current!==null},
     get active(){return permitted(current)&&current.ready},
     get inBackground(){return this.active&&current.indicator?.active()===true},
-    async start(generation,questions,background=false){
-      if(current||!Number.isSafeInteger(generation)||!allowed(generation))return 'denied';
-      const session=current={generation,controller:new AbortController(),ready:false,busy:false,
+    async start(generation,questions,background=false,expected='online'){
+      if(current||expected!==mode()||!Number.isSafeInteger(generation)||!allowed(generation))return 'denied';
+      const session=current={generation,mode:expected,controller:new AbortController(),ready:false,busy:false,
         next:0,questions:questions===true};
       try{
         if(!await authorize(generation)||!permitted(session))return 'denied';
         const health=await connect(session,'/health');
         if(health?.status!=='ready')return 'unavailable';
-        if(!permitted(session)||!await confirm(session.questions,background===true)||!permitted(session))return 'cancelled';
+        if(!permitted(session)||!await confirm(session.questions,background===true,session.mode)||!permitted(session))return 'cancelled';
         if(background===true)session.indicator=indicator?.();
         session.ready=true;
         return session.indicator?.active()?'background':'ready';
       }catch{return 'unavailable'}
       finally{if(current===session&&!session.ready)stop()}
     },
-    async hear(generation,bytes){
+    async hear(generation,bytes,expected='online'){
       const session=current;
-      if(!permitted(session)||!session.ready||session.generation!==generation||
+      if(!permitted(session)||expected!==session.mode||!session.ready||session.generation!==generation||
          !(bytes instanceof Uint8Array)||bytes.length<4||bytes.length>512*1024||
          ![0x1a,0x45,0xdf,0xa3].every((v,i)=>bytes[i]===v))return null;
       if(session.busy||now()<session.next)return '';
