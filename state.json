@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797248111
+      "last_seen": 1797497982
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -798,6 +798,11 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "fleet-df18d29",
       "time": 1797248111
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797497982
     }
   ],
   "schema": 1,
