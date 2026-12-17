@@ -44,6 +44,14 @@ try {
   const context=await browser.newContext({...mobile,userAgent:mobile.userAgent+' MysticEgoAndroid/1',locale:'ru-RU',serviceWorkers:'block'});
   const page=await context.newPage();
   page.setDefaultTimeout(15000);
+  const scriptErrors=[];
+  // Network errors are expected during the disconnect. Never log page content or tokens.
+  page.on('pageerror',error=>scriptErrors.push(error.name));
+  page.on('console',message=>{
+    if(message.type()==='error' && /AbortSignal|TypeError|ReferenceError|Unhandled/.test(message.text())){
+      scriptErrors.push('JavaScript console error');
+    }
+  });
   let interrupted=0, disconnect=false;
   await context.route('**/*',route=>{
     const url=new URL(route.request().url());
@@ -95,8 +103,39 @@ try {
     const storage=JSON.stringify([sessionStorage,localStorage]);
     return !document.cookie.includes('__Host-MysticEgoRefresh') && !storage.includes('refreshToken');
   }));
-  await context.close();
+  assert.deepEqual(scriptErrors,[]);
   console.log('Audit mobile browser: HTTPS login, interrupted refresh, automatic recovery and history passed.');
+
+  // A fresh top-level document in the same tab keeps the real sessionStorage marker.
+  // Remove both APIs before the packaged entry point runs, as on older Android WebViews.
+  await page.addInitScript(()=>{
+    delete AbortSignal.any;
+    delete AbortSignal.timeout;
+    window.__legacyAbortSignal=!('any' in AbortSignal) && !('timeout' in AbortSignal);
+  });
+  async function checkLegacyEntry(path){
+    await page.goto(origin+path);
+    assert.ok(await page.evaluate(()=>window.__legacyAbortSignal),path+' did not start in legacy mode');
+    assert.ok(await page.evaluate(()=>typeof AbortSignal.any==='function' && typeof AbortSignal.timeout==='function'),
+      path+' is missing AbortSignal compatibility');
+    assert.deepEqual(scriptErrors,[]);
+  }
+  const [restored]=await Promise.all([result(refresh),checkLegacyEntry('/audit-portal/')]);
+  assert.equal(restored.status(),200);
+  await page.locator('main.content .infra-status-grid .infra-status-card').first().waitFor();
+  if(await dismiss.isVisible())await dismiss.click();
+  const [contacts]=await Promise.all([
+    result('/api/v1/collective/contacts'),
+    page.locator('.mobile-bottom-nav a[href="/audit-portal/collective"]').click()
+  ]);
+  assert.equal(contacts.status(),200);
+  await page.locator('main.content .chat-sidebar input[type="search"]').waitFor();
+  assert.deepEqual(scriptErrors,[]);
+  await checkLegacyEntry('/');
+  await page.locator('.auth-experience[data-mobile-app="true"] #auth-login').waitFor();
+  assert.deepEqual(scriptErrors,[]);
+  await context.close();
+  console.log('Legacy Android WebView: Audit session restore, home, chats and Orchestra sign-in passed without native AbortSignal.any/timeout.');
 } finally {
   await browser?.close();
   proxy?.close();
