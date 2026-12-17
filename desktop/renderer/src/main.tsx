@@ -11,6 +11,8 @@ import {stationPlayback,type StationFrame} from './stationPlayback';
 import {startVoiceInput} from '../../../frontend/packages/ui/src/avatar/avatarSpeechInput';
 import {useRoamingDrag} from './useRoamingDrag';
 import {useLocalSessionVrm} from './LocalSessionVrm';
+import {PhoneTransfer} from './PhoneTransfer';
+import {poses,poseSeconds,wirePhase,type PhonePose,type TransferBridge} from './transferProtocol';
 import './overlay.css';
 
 type Service='audit'|'agent';
@@ -30,7 +32,7 @@ type PlayerState='off'|'paused'|'playing'|'unavailable';
 type Persona={voice?:boolean;moveDesktop?:boolean;music?:'auto'|'dance'|'listen';mood?:string};
 type Reply={ok:boolean;status:number;data:Uint8Array};
 declare global {
- interface Window{mysticDesktop?:{
+ interface Window{mysticDesktop?:TransferBridge & {
   context:()=>Promise<{api:string;scope:Service;canRoam:boolean;canWatchPlayer:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
   onAuditAvatar:(handler:(frame:StationFrame)=>void,movable:boolean)=>()=>void;
   fingertip:(motion:'point'|'press',x:number,y:number)=>void;
@@ -71,6 +73,11 @@ function Overlay(){
  const [animations,setAnimations]=useState<Partial<Record<AvatarMotion,ClipAsset>>>({});
  const [persona,setPersona]=useState<Persona>({});
  const [manualBpm,setManualBpm]=useState(0);
+ const [phonePose,setPhonePose]=useState<PhonePose>();
+ const [phoneScale,setPhoneScale]=useState(1000);
+ const [transferPlay,setTransferPlay]=useState(0);
+ const playback=useRef<{motion:AvatarMotion;seconds:number}>({motion:'idle',seconds:0});
+ const transferClock=useRef({time:0,seconds:0,offset:0});
  const [danceStyle,setDanceStyle]=useState<'auto'|'calm'|'balanced'|'lively'>('auto');
  const [motionStyle,setMotionStyle]=useState('calm');
  const [appearance,setAppearance]=useState<AvatarAppearance>();
@@ -88,6 +95,7 @@ function Overlay(){
  const station=useMemo(()=>stationPlayback(voice,setStationMouth,setGestureFacing),[voice.react,voice.stop]);
  const requestId=useRef(0);
  const stageReadyForAudit=personal&&!!stageUrl&&readyUrl===stageUrl&&profileToken===token&&!handoff;
+ useEffect(()=>{setPhonePose(undefined);setPhoneScale(1000)},[owner,stageUrl]);
  const onTap=stageReadyForAudit&&look.uiMotion!=='off'?voice.tap:undefined;
  useRoamingDrag(roaming,service,onTap);
  const movable=look.uiMotion==='normal'&&persona.moveDesktop!==false;
@@ -99,7 +107,7 @@ function Overlay(){
  const mouth=stationMouth??voice;
  const thinking=personal&&busy&&look.uiMotion!=='off';
  const reacting=personal&&motion!=='bump'&&(!!voice.motion||mouth.speaking||thinking);
- const canStretch=stageReadyForAudit&&look.uiMotion==='normal'&&!roaming&&!walking&&!busy&&!anchor&&
+ const canStretch=stageReadyForAudit&&!phonePose&&look.uiMotion==='normal'&&!roaming&&!walking&&!busy&&!anchor&&
   motion==='idle'&&!voice.mood&&!reacting&&!face.active&&!music.rhythm&&!music.beat&&player!=='playing';
  useEffect(()=>{
   if(!canStretch)return;
@@ -162,7 +170,7 @@ function Overlay(){
   if(!service||!token||guest||!canRoam||!figureReady)return;
   try{
    if(await service.roaming(true)){
-    setAnchor('');setWalking(false);setRoaming(true);setSettings(false);music.stop();face.stop();station.reset();voice.stop();
+    setPhonePose(undefined);setAnchor('');setWalking(false);setRoaming(true);setSettings(false);music.stop();face.stop();station.reset();voice.stop();
    }
   }catch(error){setError(String(error))}
  }
@@ -275,23 +283,23 @@ function Overlay(){
  }
  function patrol(){
   if(persona.moveDesktop===false)return;
-  setAnchor('');setWalking(!walking);setMotion(walking?'idle':'walk');void service?.walk(!walking);
+  setPhonePose(undefined);setAnchor('');setWalking(!walking);setMotion(walking?'idle':'walk');void service?.walk(!walking);
  }
  function perch(){
-  setWalking(false);setAnchor('');setMotion('perch');void service?.taskbar();
+  setPhonePose(undefined);setWalking(false);setAnchor('');setMotion('perch');void service?.taskbar();
  }
  async function listen(source:'mic'|'shared'){
-  try{if(watchSupported){await service?.player(false);setPlayer('off')}if(await music.start(source))setMotion(persona.music==='listen'?'listen':'dance')}
+  try{if(watchSupported){await service?.player(false);setPlayer('off')}if(await music.start(source)){setPhonePose(undefined);setMotion(persona.music==='listen'?'listen':'dance')}}
   catch(error){setError(String(error))}
  }
  function stop(){
-  if(personal){requestId.current++;setBusy(false);station.reset();setHandoffMood('neutral')}
+  if(personal){requestId.current++;setBusy(false);station.reset();setPhonePose(undefined);setHandoffMood('neutral')}
   if(watchSupported)void service?.player(false);
   setPlayer('off');setAnchor('');setTaskbar(false);
   void service?.walk(false);setWalking(false);setMotion('idle');music.stop();voice.stop();
  }
  async function logout(){
-  if(personal){setText('');stop()}
+  if(personal){setText('');setManualBpm(0);stop()}
   if(canRoam||watchSupported)await service?.roaming(false);
   if(guest)await service?.request({api,guest,path:'/api/v1/guest/logout',method:'POST'}).catch(()=>{});
   setToken('');setGuest('');setProposals([]);setAnswer('');if(!personal)stop();
@@ -300,8 +308,39 @@ function Overlay(){
  const gesture=personal&&motion!=='bump'?(voice.motion??(mouth.speaking?'talk':thinking?'think':undefined)):undefined;
  const reaction:AvatarMotion=gesture??(dancing?(persona.music==='listen'?'listen':'dance'):
   motion==='talk'&&!mouth.speaking?appearance?.idleMotion??'idle':motion);
- const mood=personal?voice.mood??handoffMood:answer?inferVisualMood(answer):handoffMood;
+ const transferred=personal&&phonePose&&motion===phonePose.motion&&!gesture&&!dancing&&!handoff&&!roaming?phonePose:undefined;
+ const mood=personal?voice.mood??transferred?.mood??handoffMood:answer?inferVisualMood(answer):handoffMood;
  const facing=gesture&&gestureFacing?gestureFacing:roaming?roamingFacing:1;
+ function recordPlayback(current:AvatarMotion,seconds:number){
+  playback.current={motion:current,seconds};
+  if(transferred&&transferred.time===transferClock.current.time&&current===transferred.motion)
+   transferClock.current.seconds=seconds;
+ }
+ function snapshot(){
+  // The first frame can lag the confirmation on a slow GPU. Never send
+  // the previous model's pose back while the new generation is starting.
+  const current=transferred?.motion??playback.current.motion;
+  const seconds=transferred?transferClock.current.seconds+transferClock.current.offset:playback.current.seconds;
+  const portable=Object.hasOwn(poses,current);
+  const clip=document.querySelector('.mystic-avatar-stage')?.getAttribute('data-motion-source')==='import';
+  const measured=music.rhythm&&music.rhythm.confidence>=.6?music.rhythm.bpm:120;
+  const bpm=Math.max(60,Math.min(200,Math.round(manualBpm||measured)));
+  return {motion:portable?current as PhonePose['motion']:'idle' as const,mood,bpm,scale:phoneScale,
+   playing:transferred?.playing??true,phaseMs:portable?wirePhase(current,seconds,bpm,clip):0};
+ }
+ function receivePhone(pose:PhonePose){
+  // Import is local only. A walking pose does not enable desktop patrol,
+  // a dancing pose does not request the microphone or start a player.
+  stop();
+  setManualBpm(pose.bpm);setPhoneScale(pose.scale);
+  const phase=poseSeconds(pose,Date.now(),Boolean(animations[pose.motion]));
+  // A full built-in dance spans 144 pose seconds. Preserve discarded cycles
+  // for a lossless return trip when fast tempos cross the stage's 1h limit.
+  const seconds=phase>3600?phase%144:phase;
+  transferClock.current={time:pose.time,seconds,offset:phase-seconds};
+  setPhonePose(pose);setMotion(pose.motion);
+  setTransferPlay(previous=>previous+1);
+ }
  function fingertip(x:number,y:number,contact:boolean){
   if(!contact||!stageReadyForAudit||(reaction!=='press'&&reaction!=='point'))return;
   const canvas=document.querySelector('.avatar-canvas-host canvas')?.getBoundingClientRect();
@@ -319,12 +358,18 @@ function Overlay(){
    <button title="Стоп" onClick={stop}>■</button>
    <button title="Закрыть" onClick={()=>void service?.close()}>×</button>
   </div>}
-  <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??reaction} mood={mood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady}
-   play={personal?voice.play:0} facing={facing} onFingertip={personal?fingertip:undefined} onInteract={roaming?undefined:onTap}
+  <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??reaction} mood={mood} initialPhase={handoff?.phaseSeconds??(transferred?transferClock.current.seconds:0)} onReady={stageReady}
+   paused={transferred?.playing===false} onPlayback={personal?recordPlayback:undefined}
+   play={personal?(voice.play+transferPlay)*2+Number(!!transferred):0} facing={facing} onFingertip={personal?fingertip:undefined} onInteract={roaming?undefined:onTap}
    speech={mouth.speech} viseme={mouth.viseme}
    beat={music.beat} pace={{rhythm:music.rhythm,bpm:manualBpm,style:danceStyle==='auto'?undefined:danceStyle}} gaze={face.motion} animations={animations} appearance={appearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
   {!roaming&&settings&&<section className="settings">
    {localVrm.controls}
+   {service&&stageReadyForAudit&&watchSupported&&token&&<PhoneTransfer key={stageUrl} bridge={service}
+    model={localVrm.modelId??'builtin'} movable={persona.moveDesktop!==false} snapshot={snapshot} apply={receivePhone}/>}
+   {transferred&&<button type="button" onClick={()=>setPhonePose({...transferred,playing:!transferred.playing})}>
+    {transferred.playing?'Поставить позу на паузу':'Продолжить движение'}
+   </button>}
    {canRoam&&token&&!guest&&<button disabled={!figureReady} onClick={()=>void roam()}>Гулять по элементам окон</button>}
    {watchSupported&&token&&!guest&&<div className="player-control">
     <button type="button" aria-pressed={player==='playing'||player==='paused'} disabled={requestingPlayer}
@@ -360,7 +405,7 @@ function Overlay(){
     <button onClick={()=>void logout()}>Выйти</button>
    </>}
    <div className="line"><button onClick={async()=>setWindows(await service?.windows()??[])}>Обновить окна</button>
-    <select value={anchor} onChange={event=>{const next=event.target.value;setWalking(false);setAnchor(next);setMotion(next?'lean':'perch');
+    <select value={anchor} onChange={event=>{const next=event.target.value;setPhonePose(undefined);setWalking(false);setAnchor(next);setMotion(next?'lean':'perch');
      if(next)void service?.anchor(next);else void service?.taskbar()}}><option value="">Панель задач</option>
      {windows.filter(item=>item.title).map((item,index)=><option key={item.title+index}>{item.title}</option>)}</select></div>
    <div className="line"><button onClick={()=>void listen('shared')}>Звуковая вкладка</button><button onClick={()=>face.active?face.stop():void face.start()}>{face.active?'Камера выкл.':'Включить камеру'}</button></div>

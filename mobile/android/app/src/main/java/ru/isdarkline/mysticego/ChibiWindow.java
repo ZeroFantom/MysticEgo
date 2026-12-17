@@ -4,133 +4,260 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 
 import static android.view.WindowManager.LayoutParams.*;
 
-/** Small non-focusable window. No requests for touches outside the figurine and its close button. */
+/** Non-focusable overlay. Touches outside its bounds still go to the underlying app. */
 final class ChibiWindow {
     private final WindowManager manager;
     private final WindowManager.LayoutParams layout;
-    private final FrameLayout root;
+    private final FrameLayout root, body;
+    private final View figure;
+    private final ImageButton close;
     private final Runnable stop;
-    private boolean shown;
-    private int maxX, maxY;
-    private int offsetX, offsetY;
-    private boolean moved;
+    private final ChibiBounds bounds;
+    private final ChibiBounds.Gesture gesture;
+    private final Runnable update = this::apply;
+    private final Runnable refit = this::refresh;
+    private final boolean resizable;
+    private boolean shown, scheduled;
 
     ChibiWindow(Activity activity, String skin, Runnable stop) {
+        this(activity, null, skin, stop, null);
+    }
+
+    ChibiWindow(Activity activity, View model, Runnable stop, Runnable tap) {
+        this(activity, java.util.Objects.requireNonNull(model), null, stop, tap);
+    }
+
+    private ChibiWindow(Activity activity, View model, String skin, Runnable stop, Runnable tap) {
         Context context = Build.VERSION.SDK_INT >= 30
             ? activity.createWindowContext(TYPE_APPLICATION_OVERLAY, null) : activity.getApplicationContext();
         manager = context.getSystemService(WindowManager.class);
         this.stop = stop;
-        int width = MysticUi.dp(context, 108), height = MysticUi.dp(context, 76);
-        layout = new WindowManager.LayoutParams(width, height, TYPE_APPLICATION_OVERLAY,
+        resizable = model != null;
+        bounds = new ChibiBounds(resizable);
+        gesture = bounds.new Gesture();
+        layout = new WindowManager.LayoutParams(1, 1, TYPE_APPLICATION_OVERLAY,
             FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT);
+        // Overlay windows do not inherit Activity hardware acceleration.
+        if (resizable) layout.flags |= FLAG_HARDWARE_ACCELERATED;
+        // x/y are distances from the physical top left of the fitted frame, also in RTL.
         layout.gravity = Gravity.TOP | Gravity.LEFT;
+        if (Build.VERSION.SDK_INT >= 30) {
+            layout.setFitInsetsTypes(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            layout.setFitInsetsIgnoringVisibility(true);
+        }
         layout.setTitle("MysticEgo · Чиби");
         root = new FrameLayout(context) {
             @Override protected void onConfigurationChanged(Configuration config) {
                 super.onConfigurationChanged(config);
-                post(() -> {
-                    if (shown) { bounds(); move(layout.x, layout.y); }
-                });
+                gesture.cancel();
+                post(refit);
             }
         };
-        ImageView avatar = new ImageView(context);
-        avatar.setImageResource(switch (skin) {
-            case "ember" -> R.drawable.chibi_ember;
-            case "traveller" -> R.drawable.chibi_traveller;
-            default -> R.drawable.chibi_mica;
+        // A second finger over the close button still belongs to the initial pinch.
+        root.setMotionEventSplittingEnabled(false);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.removeCallbacks(refit);
+            view.post(refit);
+            return insets;
         });
-        avatar.setContentDescription("Чиби. Перетащите или коснитесь для смены стороны");
-        avatar.setOnClickListener(v -> move(layout.x > maxX / 2 ? 0 : maxX, layout.y));
-        avatar.setOnTouchListener(this::drag);
-        root.addView(avatar, new FrameLayout.LayoutParams(height, height, Gravity.LEFT));
-        ImageButton close = new ImageButton(context);
+        body = new FrameLayout(context) {
+            @Override public boolean onInterceptTouchEvent(MotionEvent event) { return true; }
+            @Override public boolean onTouchEvent(MotionEvent event) {
+                if (handle(event)) performClick();
+                return true;
+            }
+            @Override public boolean performClick() { return super.performClick(); }
+        };
+        if (model != null) {
+            figure = model;
+            body.setContentDescription("Чиби. Перетащите одним пальцем или измените размер двумя");
+            body.setOnClickListener(v -> { if (shown) tap.run(); });
+        } else {
+            ImageView image = new ImageView(context);
+            image.setImageResource(switch (skin) {
+                case "ember" -> R.drawable.chibi_ember;
+                case "traveller" -> R.drawable.chibi_traveller;
+                default -> R.drawable.chibi_mica;
+            });
+            figure = image;
+            body.setContentDescription("Чиби. Перетащите или коснитесь для смены стороны");
+            body.setOnClickListener(v -> {
+                double[] p = placement();
+                place(p[0] > .5 ? 0 : 1, p[1], 1);
+            });
+        }
+        root.addView(body, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.LEFT));
+        close = new ImageButton(context);
         close.setImageResource(R.drawable.chibi_close);
         close.setContentDescription("Выключить чиби поверх приложений");
-        int pad = MysticUi.dp(context, 8), button = MysticUi.dp(context, 48);
-        close.setBackground(new android.graphics.drawable.InsetDrawable(
-            MysticUi.ripple(context, MysticUi.SURFACE, 24), pad));
         close.setPadding(0, 0, 0, 0);
-        close.setOnClickListener(v -> stop.run());
-        root.addView(close, new FrameLayout.LayoutParams(button, button, Gravity.TOP | Gravity.RIGHT));
-        bounds();
-        layout.x = maxX;
-        layout.y = maxY / 2;
+        close.setOnClickListener(v -> { if (shown) stop.run(); });
+        root.addView(close, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.RIGHT));
     }
 
-    private void bounds() {
+    void place(double x, double y, double scale) {
+        gesture.cancel();
+        bounds.place(x, y, scale);
+        schedule();
+    }
+
+    double[] placement() { return bounds.placement(); }
+
+    private void measureArea() {
         DisplayMetrics display = root.getResources().getDisplayMetrics();
-        int width = display.widthPixels, height = display.heightPixels;
+        // WindowManager already translates the origin past system bars. Subtract
+        // insets from the available dimensions only, never add them a second time.
         if (Build.VERSION.SDK_INT >= 30) {
             android.view.WindowMetrics metrics = manager.getCurrentWindowMetrics();
             android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            width = metrics.getBounds().width() - safe.left - safe.right;
-            height = metrics.getBounds().height() - safe.top - safe.bottom;
+            Rect frame = metrics.getBounds();
+            bounds.fit(frame.width(), frame.height(), safe.left, safe.top, safe.right, safe.bottom, display.density);
+        } else {
+            Rect visible = new Rect();
+            if (root.isAttachedToWindow()) root.getWindowVisibleDisplayFrame(visible);
+            bounds.fit(visible.isEmpty() ? display.widthPixels : visible.width(),
+                       visible.isEmpty() ? display.heightPixels : visible.height(), 0, 0, 0, 0, display.density);
         }
-        maxX = Math.max(0, width - layout.width);
-        maxY = Math.max(0, height - layout.height);
+        if (!resizable) {
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) body.getLayoutParams();
+            if (params.width != bounds.height) {
+                params.width = bounds.height;
+                body.setLayoutParams(params);
+            }
+        }
+        int side = Math.min(MysticUi.dp(root.getContext(), 48), Math.min(bounds.width, bounds.height));
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) close.getLayoutParams();
+        if (params.width != side) {
+            params.width = params.height = side;
+            close.setLayoutParams(params);
+            close.setBackground(new InsetDrawable(MysticUi.ripple(root.getContext(), MysticUi.SURFACE, 24), side / 7));
+        }
+    }
+
+    private void refresh() {
+        if (!shown) return;
+        try {
+            measureArea();
+            schedule();
+        } catch (WindowManager.InvalidDisplayException | SecurityException ex) { stop.run(); }
     }
 
     boolean show() {
         if (shown) return true;
-        bounds();
-        layout.x = ChibiPolicy.clamp(layout.x, maxX);
-        layout.y = ChibiPolicy.clamp(layout.y, maxY);
+        if (figure.getParent() != null) return false;
         try {
+            measureArea();
+            copyLayout();
+            body.addView(figure, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
             manager.addView(root, layout);
             shown = true;
+            root.post(refit);
             return true;
-        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException | SecurityException ex) {
+        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException |
+                 IllegalArgumentException | IllegalStateException | SecurityException ex) {
+            hide();
             return false;
         }
     }
 
     void hide() {
-        if (!shown) return;
+        gesture.cancel();
+        scheduled = false;
+        root.removeCallbacks(update);
+        root.removeCallbacks(refit);
+        boolean attached = shown || root.isAttachedToWindow();
         shown = false;
-        try { manager.removeViewImmediate(root); }
-        catch (IllegalArgumentException ignored) { /* Already detached by the system. */ }
+        try {
+            if (attached) manager.removeViewImmediate(root);
+        } catch (IllegalArgumentException | SecurityException ignored) {
+            // The system can revoke overlay permission while removing this window.
+        } finally {
+            if (figure.getParent() == body) body.removeView(figure);
+        }
     }
 
-    private void move(int x, int y) {
-        if (!shown) return;
-        layout.x = ChibiPolicy.clamp(x, maxX);
-        layout.y = ChibiPolicy.clamp(y, maxY);
+    private void copyLayout() {
+        layout.width = bounds.width;
+        layout.height = bounds.height;
+        layout.x = bounds.left;
+        layout.y = bounds.top;
+    }
+
+    private void schedule() {
+        if (shown && !scheduled) {
+            scheduled = true;
+            root.postOnAnimation(update);
+        }
+    }
+
+    private void apply() {
+        scheduled = false;
+        if (!shown || (layout.x == bounds.left && layout.y == bounds.top &&
+                layout.width == bounds.width && layout.height == bounds.height)) return;
+        copyLayout();
         try { manager.updateViewLayout(root, layout); }
-        catch (IllegalArgumentException | SecurityException ex) { stop.run(); }
+        catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException |
+               IllegalArgumentException | SecurityException ex) { stop.run(); }
     }
 
-    private boolean drag(View avatar, MotionEvent event) {
-        int x = Math.round(event.getRawX()), y = Math.round(event.getRawY());
+    private boolean handle(MotionEvent event) {
+        if (!shown) return false;
+        int count = event.getPointerCount();
+        int slop = ViewConfiguration.get(root.getContext()).getScaledTouchSlop();
+        float x = event.getRawX(), y = event.getRawY();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                offsetX = x - layout.x;
-                offsetY = y - layout.y;
-                moved = false;
-                break;
+                gesture.down(x, y);
+                return false;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                gesture.multiple();
+                if (count == 2) gesture.pinch(span(event));
+                return false;
             case MotionEvent.ACTION_MOVE:
-                int slop = android.view.ViewConfiguration.get(avatar.getContext()).getScaledTouchSlop();
-                if (Math.abs(x - offsetX - layout.x) > slop || Math.abs(y - offsetY - layout.y) > slop) moved = true;
-                if (moved) move(x - offsetX, y - offsetY);
-                break;
+                if (count == 1) gesture.drag(x, y, slop);
+                else if (count == 2) gesture.pinch(span(event));
+                schedule();
+                return false;
+            case MotionEvent.ACTION_POINTER_UP:
+                gesture.multiple();
+                if (count == 2) {
+                    int remaining = 1 - event.getActionIndex();
+                    // getRawX(index) requires API 29. Both pointers share the same translation.
+                    gesture.remaining(x + event.getX(remaining) - event.getX(),
+                                      y + event.getY(remaining) - event.getY());
+                }
+                return false;
             case MotionEvent.ACTION_UP:
-                if (!moved) avatar.performClick();
-                break;
-            case MotionEvent.ACTION_CANCEL: moved = false; break;
+                boolean tap = gesture.up(x, y, slop, event.getEventTime() - event.getDownTime(),
+                                         ViewConfiguration.getLongPressTimeout());
+                schedule();
+                return tap;
+            case MotionEvent.ACTION_CANCEL:
+                gesture.cancel();
+                return false;
+            default:
+                return false;
         }
-        return true;
+    }
+
+    private static double span(MotionEvent event) {
+        return Math.hypot(event.getX(1) - event.getX(), event.getY(1) - event.getY());
     }
 }

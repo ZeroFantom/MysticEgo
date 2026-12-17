@@ -70,3 +70,16 @@ html, body, #root { overflow: clip; overscroll-behavior: none; }
 .player-control small{flex:1;min-width:76px}
 .player-control button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--overlay-text)}
 .overlay-root[data-surface="figure"][data-docked="bottom"] .mystic-avatar-stage{transform:translateY(39%)}
+
+.phone-transfer{display:block;min-width:0;line-height:1.45}
+.phone-transfer summary{cursor:pointer;padding:5px 4px;font-weight:600}
+.phone-transfer p{margin:5px 0 9px;overflow-wrap:anywhere}
+.phone-transfer button{white-space:normal;overflow-wrap:anywhere;min-height:32px}
+.phone-transfer button:disabled{opacity:.55;cursor:default}
+.phone-actions{display:flex;gap:6px;flex-wrap:wrap}
+.phone-actions button{flex:1 1 auto}
+.settings .phone-transfer label{display:block;margin:9px 0}
+.phone-transfer textarea{display:block;width:100%;margin-top:5px;padding:7px;resize:vertical;min-height:60px;background:var(--overlay-input);color:var(--overlay-text);border:1px solid var(--overlay-line);border-radius:6px;overflow-wrap:anywhere;font:12px/1.35 monospace}
+.phone-transfer textarea:focus-visible,.phone-transfer summary:focus-visible{outline:2px solid var(--overlay-primary);outline-offset:2px}
+.settings .phone-transfer .phone-consent{display:flex;flex-wrap:nowrap;align-items:flex-start}
+.settings .phone-consent input{flex:0 0 auto;accent-color:var(--overlay-primary)}

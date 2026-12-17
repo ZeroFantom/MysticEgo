@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'mobile/android/**'
+      - 'frontend/mini/**'
       - '.github/workflows/android-distribution.yml'
       - 'frontend/packages/ui/src/app/MobileAppOffer.tsx'
       - 'frontend/packages/ui/src/app/androidLaunch.ts'
@@ -46,6 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ (github.event.pull_request.head.ref == 'work/android-mini-vrm' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -137,6 +139,32 @@ jobs:
           python3 gradle_retry.py :app:testDebugUnitTest :app:testReleaseUnitTest
           grep -F '"android-lab.example.test"' app/build/generated/source/buildConfig/debug/ru/isdarkline/mysticego/BuildConfig.java
           grep -F '"orchestra.isdarkline.ru"' app/build/generated/source/buildConfig/release/ru/isdarkline/mysticego/BuildConfig.java
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/android-mini-vrm' && github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          node-version: '24'
+      - name: Build a separate offline Mini VRM debug app and check its actual capabilities
+        id: mini
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/android-mini-vrm' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+          npm --prefix frontend/visual install --ignore-scripts --no-audit --no-package-lock
+          npm --prefix frontend/visual exec -- playwright install --with-deps chromium
+          bash mobile/android/mini-preview.sh "$RUNNER_TEMP/mini"
+          cat "$RUNNER_TEMP/mini/"{SOURCE_SHA,SHA256SUMS} >> "$GITHUB_STEP_SUMMARY"
+      - name: Offline Mini APK with digest and manifest
+        if: steps.mini.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MysticEgo-Mini-Android-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/mini/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
       - name: Record Android dependency paths for review
         id: dependency-paths
         if: hashFiles('mobile/android/gradle/verification-metadata.xml') != ''
@@ -158,3 +186,40 @@ jobs:
           path: ${{ runner.temp }}/android-dependency-paths
           if-no-files-found: error
           retention-days: 7
+
+  mini-emulator:
+    needs: android
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/android-mini-vrm' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: MysticEgo-Mini-Android-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/mini
+      - name: Check packaged Scout in an isolated Android 15 emulator
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/mini" && sha256sum --strict -c SHA256SUMS && test "$(cat SOURCE_SHA)" = "$SOURCE_SHA")
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sudo chown "$(id -un)" /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "platform-tools" "$image" > "$RUNNER_TEMP/sdk.log"
+          echo no | avdmanager create avd --name mini --package "$image" --device pixel_6 --force
+          emulator -avd mini -port 5554 -accel on -gpu swiftshader_indirect -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics > "$RUNNER_TEMP/emu.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do
+            kill -0 "$pid" || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
+          timeout 300 python3 mobile/android/mini_emulator_smoke.py "$RUNNER_TEMP/mini/MysticEgo-Mini-debug.apk"
