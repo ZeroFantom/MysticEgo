@@ -25,7 +25,8 @@ const error={message:'Не удалось получить полный спис
 test('Linux lists physical USB nodes only, preserving a pair with the same VID/PID',async t=>{
   const {add,probe}=await fixture(t);
   await add('usb1',{});
-  await add('1-1:1.0',hero);
+  // NTFS reserves colons for alternate streams. Exercise the exact interface name on Linux.
+  await add(process.platform==='win32'?'1-1_interface':'1-1:1.0',hero);
   await add('1-1',{...hero,product:'G502 SE HERO Gaming Mouse',serial:'PRIVATE'});
   await add('1-2.4',{...hero,devnum:'009',product:'G502 SE HERO Gaming Mouse S/N PRIVATE'});
   await add('3-1',{idVendor:'1462',idProduct:'aBcD',product:'Owner /home/PRIVATE'});
