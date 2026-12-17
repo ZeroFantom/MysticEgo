@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797499596
+      "last_seen": 1797499600
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -957,6 +957,14 @@
       "summary": "Повторная приёмка после подтверждения нужного доступа. До брони проверить окружение. #326 comment 7801402209",
       "task": "astra-vrm-4d283f8",
       "time": 1797499596
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "READY",
+      "summary": "Повторная приёмка после подтверждения нужного доступа. До брони проверить окружение. #326 comment 7801402209",
+      "task": "audit-live-4d283f8",
+      "time": 1797499600
     }
   ],
   "schema": 1,
@@ -1061,9 +1069,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": "READY",
+      "resume_state": null,
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "BLOCKED",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
