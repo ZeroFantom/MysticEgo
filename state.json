@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797498559
+      "last_seen": 1797498563
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -833,6 +833,23 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-live-4d283f8",
       "time": 1797498559
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Изолированный HTTPS-пакет Auth, Orchestra, восстановление, роли и инвентарь. Только имитация оплаты. Без платежей и production.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "server-https",
+      "resources": [
+        "local/kubuntu"
+      ],
+      "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "orchestra-lab-4d283f8",
+      "time": 1797498563
     }
   ],
   "schema": 1,
@@ -1080,6 +1097,32 @@
         "summary": "PASS: npm ci, frontend build, InstallerProfilesSmoke",
         "time": 1796564977
       }
+    },
+    "orchestra-lab-4d283f8": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 7200,
+      "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Изолированный HTTPS-пакет Auth, Orchestra, восстановление, роли и инвентарь. Только имитация оплаты. Без платежей и production.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "server-https",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "local/kubuntu"
+      ],
+      "resume_state": null,
+      "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
     },
     "owner-figure-drag-0b3371b": {
       "attempts": {
