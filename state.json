@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505223
+      "last_seen": 1797506695
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1716,6 +1716,11 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "orchestra-lab-timeweb-00df326",
       "time": 1797505223
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797506695
     }
   ],
   "schema": 1,
