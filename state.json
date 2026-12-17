@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505211
+      "last_seen": 1797505218
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1688,6 +1688,15 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797505211
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7803588507",
+      "status": "BLOCKED",
+      "summary": "Локальный прогон 8062051 принят, для внешней проверки использовать замену 00df326 с ожиданием 120с и разнесёнными сериями запросов.",
+      "task": "orchestra-lab-timeweb-8062051",
+      "time": 1797505218
     }
   ],
   "schema": 1,
@@ -2199,9 +2208,9 @@
         "local/kubuntu",
         "lab/timeweb"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "806205104c7bd1731258f9c51be2c4482e9d80a4",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
