@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797499246
+      "last_seen": 1797499298
     }
   },
   "log": [
@@ -883,6 +883,15 @@
       "op": "claim",
       "task": "astra-vrm-4d283f8",
       "time": 1797499246
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 91,
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "EPERM X11 и D-Bus. Для сравнения нужна интерактивная сессия и локальная копия 4d283f8. См. #326.",
+      "task": "astra-vrm-4d283f8",
+      "time": 1797499298
     }
   ],
   "schema": 1,
@@ -897,12 +906,7 @@
       "context": "Владелец скачал Astra от knice.tech. Проверь доступный клиент, VRM, окно, взаимодействия и дизайн в сравнении с AuditDesktop. Методика https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801054380 . Не переносить исходники или ассеты. Без расходов.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797499546,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
-        "token": 91
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -912,9 +916,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "ASSIGNED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
