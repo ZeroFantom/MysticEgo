@@ -36,7 +36,7 @@ jobs:
           mkdir -p "$app/orchestra/wwwroot"
           cp -a frontend/apps/orchestra/dist/. "$app/orchestra/wwwroot/"
           cp -a frontend/apps/audit/dist "$app/audit-web"
-          cp ops/server-preview/{run.sh,README.md} LICENSE "$app/"
+          cp ops/server-preview/{run.sh,README.md,bootstrap.py} LICENSE "$app/"
           printf '%s\n' 'Temporary synthetic test accounts only. For this isolated lab use a fictional name and no real personal information.' > "$app/orchestra/wwwroot/preview-terms.txt"
           printf '%s\n' 'Synthetic test logins and messages are stored in the disposable lab databases. The lab operator removes this data after testing.' > "$app/orchestra/wwwroot/preview-privacy.txt"
           echo "$SOURCE_SHA" > "$app/SOURCE_SHA"

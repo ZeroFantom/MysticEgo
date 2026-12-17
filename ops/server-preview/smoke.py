@@ -1,4 +1,6 @@
 """Exercise the assembled Linux package over loopback, with two disposable Audit accounts."""
+import bootstrap as lab
+import uuid
 import contextlib
 import json
 import os
@@ -197,10 +199,10 @@ def exercise_sites(root, admin, owner, other, revoked_session):
 
 
 @contextlib.contextmanager
-def running(root, **settings):
+def running(root):
     with (root / "service.log").open("ab") as log:
         server = subprocess.Popen([bundle / "run.sh", "https://preview.invalid", root / "data"],
-                                  stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, **settings))
+                                  stdout=log, stderr=subprocess.STDOUT, env=os.environ.copy())
         try:
             for attempt in range(100):
                 if server.poll() is not None:
@@ -220,6 +222,87 @@ def running(root, **settings):
             server.wait(timeout=30)
 
 
+def test_manual_launch(root):
+    # No special CLI flags or service credentials. This exercises the README path.
+    machine = {"machine": secrets.token_hex(32)}
+    with running(root) as (node, docs):
+        account = {"login": "test-" + secrets.token_hex(5), "password": secrets.token_urlsafe(32) + "Aa1!"}
+        call("POST", "/api/auth/audit/register", 201, account | {
+            "nickname": "Preview fixture", "termsVersion": docs["terms"]["version"],
+            "privacyVersion": docs["privacy"]["version"], "licenseVersion": docs["license"]["version"],
+            "permissionPolicyVersion": docs["permissionPolicyVersion"], "enabledScopes": []})
+        session = call("POST", "/api/auth/login", body=account)
+        profile = call("POST", "/api/v1/managed/home/connect", token=session["accessToken"], body=machine)
+        home, = profile["credentials"]
+        assert home["kind"] == "audit"
+    state = root / "data"
+    path = state / "orchestra-identity.json"
+    assert path.stat().st_mode & 0o777 == 0o600
+    before = path.read_bytes()
+    with running(root) as (restored, _):
+        assert node == restored and path.read_bytes() == before
+        refreshed = call("POST", "/api/auth/refresh", body={"refreshToken": session["refreshToken"]})
+        profile = call("POST", "/api/v1/managed/home/connect", token=refreshed["accessToken"], body=machine)
+        assert profile["credentials"][0]["identityId"] == home["identityId"]
+    def reject():
+        result = subprocess.run([bundle / "run.sh", "https://preview.invalid", state],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        assert result.returncode != 0
+    # Damage only this disposable state. Rejection must not delete its database.
+    archive = root / "saved"
+    path.rename(archive)
+    reject()
+    path.symlink_to(archive)
+    reject()
+    path.unlink()
+    path.write_text("{}")
+    reject()
+    forged = json.loads(before)
+    forged["secret"] = "0" * 64
+    path.write_text(json.dumps(forged))
+    reject()
+    path.write_bytes(before)
+    path.chmod(0o644)
+    reject()
+    assert (state / "auth/node.db").stat().st_size and archive.read_bytes() == before
+    print("Manual startup, home profile, restart and invalid-state rejection passed.", flush=True)
+
+
+def hierarchy_fixture(root):
+    # The organization tests need a real approver. Seed an independent, throwaway
+    # Auth database before running those tests. This harness is never packaged.
+    state = root / "data"
+    auth = state / "auth"
+    auth.mkdir(parents=True)
+    (state / "node-id").write_text(str(uuid.uuid4()))
+    key = state / "jwt.pem"
+    pub, cert = root / "public.pem", root / "fixture.crt"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
+                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-keyout", key, "-out", cert], check=True, stderr=subprocess.DEVNULL)
+    subprocess.run(["openssl", "pkey", "-in", key, "-pubout", "-out", pub], check=True)
+    account = {"login": "developer", "password": secrets.token_urlsafe(32) + "Aa1!"}
+    options = dict(HOME=str(auth), DOTNET_ROOT=os.environ.get("DOTNET_ROOT", ""),
+                   ASPNETCORE_CONTENTROOT=str(bundle / "auth"), Urls__Http=lab.AUTH,
+                   Kestrel__Certificates__Default__Path=str(cert), Kestrel__Certificates__Default__KeyPath=str(key),
+                   Authorization__Jwt__PrivateKeyPath=str(key), Authorization__Jwt__PublicKeyPath=str(pub),
+                   Authorization__Jwt__EnableKeyRing="true", Authorization__EnableLiveDeviceValidation="true",
+                   Authorization__ConnectionString="Data Source=" + str(auth / "node.db"),
+                   AuditRegistration__Terms__Version="synthetic-preview-v1", AuditRegistration__Privacy__Version="synthetic-preview-v1",
+                   AuditRegistration__Terms__Url="https://preview.invalid/preview-terms.txt",
+                   AuditRegistration__Privacy__Url="https://preview.invalid/preview-privacy.txt")
+    with lab.private_auth(bundle / "auth/Api.Auth", account, env=options, cwd=auth) as child:
+        private = lab.client(cert)
+        lab.ready(private, child)
+        token = private("/api/auth/login", account)["accessToken"]
+        lab.save(state, lab.provision(private, token))
+    return token
+
+
+os.umask(0o077)
+with tempfile.TemporaryDirectory(prefix="mysticego-private-start-") as tmp:
+    test_manual_launch(pathlib.Path(tmp))
+
 desktop_ui = "--desktop" in sys.argv[2:]
 browser = desktop_ui or "--browser" in sys.argv[2:]
 with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
@@ -228,13 +311,10 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
     root = pathlib.Path(tmp)
     history = "/api/v1/assistant/workbench/history"
     persona = "/api/v1/assistant/persona"
-    bootstrap = {"login": "test-" + secrets.token_hex(5), "password": secrets.token_urlsafe(32) + "Aa1!"}
-    with running(root, Authorization__Bootstrap__Login=bootstrap["login"],
-                 Authorization__Bootstrap__Password=bootstrap["password"]) as (node_id, docs):
+    admin = hierarchy_fixture(root)
+    with running(root) as (node_id, docs):
         assert b"<html" in call("GET", "/audit-portal/assistant").lower()
         assert b"synthetic" in call("GET", "/preview-privacy.txt").lower()
-        admin = call("POST", "/api/auth/login", body=bootstrap)["accessToken"]
-        center = identity(root, "provision", {"kind": "orchestra", "name": "Preview Orchestra"}, admin)
         accounts, credentials = [], []
         for _ in range(2):
             account = {"login": "test-" + secrets.token_hex(5), "password": secrets.token_urlsafe(32) + "Aa1!"}
@@ -273,8 +353,7 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
         call("GET", cloud, 401, token=desktop["accessToken"])
         assert call("GET", history, token=second["accessToken"]) == transcript
 
-    with running(root, Authorization__Bootstrap__Login=bootstrap["login"],
-                 Node__IdentityId=center["identityId"], Node__IdentitySecret=center["secret"]) as (restored, _):
+    with running(root) as (restored, _):
         assert restored == node_id
         call("GET", history, 401, token=desktop["accessToken"])
         call("GET", cloud, 401, token=desktop["accessToken"])
