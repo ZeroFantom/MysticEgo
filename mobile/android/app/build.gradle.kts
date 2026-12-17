@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 kotlin { jvmToolchain(17) }
 // Release candidates carry the exact ecosystem tag and an explicitly approved
@@ -15,12 +17,23 @@ val passkeyCert = providers.gradleProperty("mysticegoPasskeyCertificateSha256").
 require(passkeyCert == null || Regex("^[A-F0-9]{64}$").matches(passkeyCert)) {
     "Passkey certificate must be an uppercase SHA-256 fingerprint without separators"
 }
+val canonicalHost = "orchestra.isdarkline.ru"
+val labHost = providers.gradleProperty("mysticegoDebugHost").orNull
+val dnsLabel = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+if (labHost != null) {
+    val labels = labHost.split('.')
+    require(labHost.length <= 253 && labels.size >= 2 && labels.all { dnsLabel.matches(it) }
+            && labels.last().any { it in 'a'..'z' } && labHost != canonicalHost) {
+        "mysticegoDebugHost must be a separate lowercase DNS hostname without port, path or credentials"
+    }
+}
 android {
     buildFeatures { buildConfig = true }
     namespace = "ru.isdarkline.mysticego"
     compileSdk = 36
     defaultConfig {
         applicationId = "ru.isdarkline.mysticego"
+        buildConfigField("String", "PANEL_HOST", "\"$canonicalHost\"")
         minSdk = 26
         targetSdk = 36
         buildConfigField("String", "PASSKEY_CERT_SHA256", "\""+(passkeyCert ?: "")+"\"")
@@ -32,7 +45,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            if (labHost != null) {
+                val digest = MessageDigest.getInstance("SHA-256").digest(labHost.toByteArray(Charsets.US_ASCII))
+                val hostId = digest.take(16).joinToString("") { "%02x".format(it) }
+                applicationIdSuffix = ".debug.lab$hostId"
+                versionNameSuffix = "-lab"
+                buildConfigField("String", "PANEL_HOST", "\"$labHost\"")
+            }
+        }
         release { isMinifyEnabled = false }
     }
 }

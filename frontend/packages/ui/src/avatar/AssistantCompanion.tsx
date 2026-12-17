@@ -1,15 +1,14 @@
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Bot,Maximize2,MoveHorizontal,X} from 'lucide-react';
-import {useApp,useRemote} from '../app/context';
+import {useAssistantStatus} from './useAssistantStatus';
 import {ErrorBanner} from '../components/primitives';
-import {AssistantChat,type AssistantStatus} from './AssistantChat';
+import {AssistantChat} from './AssistantChat';
 
 export function AssistantCompanion(){
-  const {api}=useApp();
   const [open,setOpen]=useState(false);
   const [patrol,setPatrol]=useState(false);
-  const status=useRemote(()=>open?api.request<AssistantStatus>('/assistant/workbench'):Promise.resolve(null),[api,open],open?15000:0);
+  const status=useAssistantStatus(open);
   return <aside className={'assistant-float'+(patrol&&open?' drifting':'')} aria-label="Ассистент MysticEgo">
     {open&&<section className="assistant-float-box" aria-label="Чат с ассистентом">
       <header><strong>Ассистент</strong><Link className="icon-btn" to="/assistant" aria-label="Открыть полный чат"><Maximize2 size={17}/></Link>

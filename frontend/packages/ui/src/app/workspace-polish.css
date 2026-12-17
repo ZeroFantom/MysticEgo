@@ -43,10 +43,11 @@
 @media(max-width:850px){
   :root[data-interface] .mystic-workspace .sidebar{
     width:min(300px,calc(100vw - 48px));min-width:0;height:100dvh;visibility:hidden;transform:translateX(-100%);
-    transition:transform var(--mystic-page-time) var(--mystic-ease),visibility 0s linear var(--mystic-page-time);
+    /* Crossing the breakpoint must hide the desktop rail immediately. */
+    transition:none;
     padding-block-end:env(safe-area-inset-bottom);
   }
-  :root[data-interface] .mystic-workspace .sidebar.open{visibility:visible;transform:translateX(0);transition-delay:0s;box-shadow:12px 0 42px #07051160}
+  :root[data-interface] .mystic-workspace .sidebar.open{visibility:visible;transform:translateX(0);transition:transform var(--mystic-page-time) var(--mystic-ease);box-shadow:12px 0 42px #07051160}
   :root[data-interface] .mystic-workspace .drawer-close{display:grid;position:absolute;top:12px;right:12px}
   :root[data-interface] .mystic-workspace .sidebar .brand{padding-inline-end:62px}
   :root[data-interface] .mystic-workspace .mobile-toggle{display:grid}
