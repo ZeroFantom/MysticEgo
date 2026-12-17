@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797505041
+      "last_seen": 1797505046
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1579,6 +1579,16 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797505041
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "836e0b112697ed1681b2af7973811c5442f69bd4",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/347",
+      "status": "FIX_REQUIRED",
+      "summary": "Уточнение по отчёту владельца. Подтверждение записи ratbagd не гарантирует визуальную смену цвета. Исправляю формулировки и документацию.",
+      "task": "audit-device-catalog-341",
+      "time": 1797505046
     }
   ],
   "schema": 1,
@@ -1736,7 +1746,7 @@
       ],
       "resume_state": null,
       "sha": "836e0b112697ed1681b2af7973811c5442f69bd4",
-      "status": "REVIEW_REQUIRED",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
