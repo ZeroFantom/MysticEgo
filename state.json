@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797510381
+      "last_seen": 1797510387
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1980,6 +1980,16 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797510381
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "315f799d29268ebbc957b13c38525949243382f2",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7805873847",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "Приёмка на ПК. #353 — в одном окне переключить общий чат и локальную LM Studio, сверить независимые статусы, закрытие голосового доступа, движения, ввод на 125% и выбор зоны G502. Синтетический аккаунт, без платных операций. Сценарий в #326 7805788963, обновлённый SHA 7805873847.",
+      "task": "audit-station-design",
+      "time": 1797510387
     }
   ],
   "schema": 1,
@@ -2296,7 +2306,7 @@
       ],
       "resume_state": null,
       "sha": "315f799d29268ebbc957b13c38525949243382f2",
-      "status": "REVIEW_REQUIRED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
