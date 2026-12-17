@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797510171
+      "last_seen": 1797510178
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1917,6 +1917,17 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797510171
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 203,
+      "new_sha": "a9c6bcc7bc449a9627c5e1f4c6e9307ee7ebd75d",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/353",
+      "status": "REVIEW_REQUIRED",
+      "summary": "Новый AuditDesktop и серверная модель Scout. В изолированной среде пройдены Electron с Auth и Orchestra, 155 тестов Node, 64 раскладки чата, 448 переходов, разрыв связи, смена профиля и разрешений.",
+      "task": "audit-station-design",
+      "time": 1797510178
     }
   ],
   "schema": 1,
@@ -2221,12 +2232,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7805367961 . AuditDesktop. Отдельная индикация Orchestra и локального узла, единое окно, управление VRM и устройствами, чаты на ПК и в облаке, раскладки и 125%.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1797512977,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "READY",
-        "token": 203
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -2237,8 +2243,8 @@
         "audit/station"
       ],
       "resume_state": null,
-      "sha": "865ee79b5633a46664f3b9b6928af49f9cae9d00",
-      "status": "IN_PROGRESS",
+      "sha": "a9c6bcc7bc449a9627c5e1f4c6e9307ee7ebd75d",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
