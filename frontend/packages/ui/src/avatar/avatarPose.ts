@@ -1,7 +1,9 @@
 import type {DanceStyle} from './danceClock';
 import type {AvatarMotion} from './AvatarStage';
 
-type Angles = [number, number, number];
+import {gesturePose,gestureDurations,type Details,type Facing,type Gesture,type Proportions} from './avatarGestures.ts';
+
+export type Angles = [number, number, number];
 export type LegLengths = {thigh: number; shin: number; hipWidth?: number};
 export const defaultLeg: LegLengths = {thigh: .36, shin: .35};
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -10,7 +12,7 @@ const acos = (n: number) => Math.acos(clamp(n, -1, 1));
 const turn = Math.PI * 2;
 
 export function transitionWeight(elapsed: number, motion: AvatarMotion) {
-  const duration = motion === 'bump' ? .09 : motion === 'sit' || motion === 'perch' ? .38 : .23;
+  const duration = motion === 'crawl' ? .42 : motion === 'bump' ? .09 : motion === 'sit' || motion === 'perch' ? .38 : .23;
   const u = unit(elapsed / duration);
   return u * u * (3 - 2 * u);
 }
@@ -202,7 +204,10 @@ function dancePose(t: number, power: number, beat: number, leg: LegLengths, loop
   return {root,joints:{...joints,...danceLegs(leg,root,kind,local,mirror,strength)}};
 }
 
+export type BodyPose=Pick<ReturnType<typeof dancePose>,'root'|'joints'>&{detail?:Details};
 export type PoseInput = {
+  facing?:Facing;
+  rig?:Proportions;
   motion: AvatarMotion;
   seconds: number;
   strength: number;
@@ -216,7 +221,7 @@ export type PoseInput = {
 
 // Radians in a +Z-facing normalized humanoid. The renderer converts the
 // rotations to the VRM version's axes before applying them to its rest pose.
-export function samplePose({motion, seconds, strength, beat, loopDance=false, style='balanced', leg = defaultLeg, seat = -.2, gaze}: PoseInput) {
+export function samplePose({motion, seconds, strength, beat, loopDance=false, style='balanced', leg = defaultLeg, seat = -.2, gaze, rig, facing}: PoseInput):BodyPose {
   const t = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   const power = Number.isFinite(strength) ? clamp(strength, 0, 1.3) : 0;
   const active = power > 0;
@@ -271,6 +276,8 @@ export function samplePose({motion, seconds, strength, beat, loopDance=false, st
     head: [nod * power + .38 * recoil + (gaze?.y ?? 0) * .12,
       (gaze?.x ?? 0) * .22, motion === 'listen' ? .12 : 0],
   } satisfies Record<string, Angles>;
-  return {root, joints};
+  const pose:BodyPose={root,joints};
+  if(active&&Object.hasOwn(gestureDurations,motion))gesturePose(pose,motion as Gesture,t,power,leg,rig,facing);
+  return pose;
 }
 export type PoseBone = keyof ReturnType<typeof samplePose>['joints'];

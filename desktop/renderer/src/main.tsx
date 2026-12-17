@@ -1,10 +1,13 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {AvatarStage,type AvatarMotion,type AvatarMood} from '../../../frontend/packages/ui/src/avatar/AvatarStage';
 import type {ClipAsset} from '../../../frontend/packages/ui/src/avatar/AvatarClips';
 import type {AvatarAppearance} from '../../../frontend/packages/ui/src/avatar/PersonalAvatar';
 import {useFaceTracking} from '../../../frontend/packages/ui/src/avatar/faceTracking';
-import {inferVisualMood,useAvatarVoice,useMusicBeat} from '../../../frontend/packages/ui/src/avatar/avatarAudio';
+import {inferVisualMood,useMusicBeat} from '../../../frontend/packages/ui/src/avatar/avatarAudio';
+import {useAvatarReaction} from '../../../frontend/packages/ui/src/avatar/useAvatarReaction';
+import type {VoiceFrame} from '../../../frontend/packages/ui/src/avatar/avatarFeedback';
+import {stationPlayback,type StationFrame} from './stationPlayback';
 import {startVoiceInput} from '../../../frontend/packages/ui/src/avatar/avatarSpeechInput';
 import {useRoamingDrag} from './useRoamingDrag';
 import {useLocalSessionVrm} from './LocalSessionVrm';
@@ -29,10 +32,13 @@ type Reply={ok:boolean;status:number;data:Uint8Array};
 declare global {
  interface Window{mysticDesktop?:{
   context:()=>Promise<{api:string;scope:Service;canRoam:boolean;canWatchPlayer:boolean;handoff?:{token:string;motion:'walk'|'perch';horizontal:number;phaseSeconds:number;mood:AvatarMood}|null}>;
+  onAuditAvatar:(handler:(frame:StationFrame)=>void,movable:boolean)=>()=>void;
+  fingertip:(motion:'point'|'press',x:number,y:number)=>void;
+  reacting:(active:boolean)=>void;
   monitor:(action:MonitorAction)=>Promise<boolean>;onMonitorMoved:(handler:()=>void)=>()=>void;
   player:(enabled:boolean)=>Promise<boolean>;onPlayer:(handler:(state:PlayerState)=>void)=>()=>void;
   roamingDrag:(enabled:boolean,u?:number,v?:number)=>Promise<boolean>;
-  roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'idle'|'walk'|'perch'|'bump'|'taskbar')=>void)=>()=>void;
+  roaming:(enabled:boolean)=>Promise<boolean>;onRoamingMotion:(handler:(motion:'off'|'idle'|'walk'|'perch'|'bump'|'taskbar'|'crawl'|'point',direction:-1|1)=>void)=>()=>void;
   handoffReady:()=>Promise<boolean>;
   login:(login:string,password:string)=>Promise<string>;
   request:(options:{api:string;path:string;token?:string;guest?:string;method?:string;body?:string})=>Promise<Reply>;
@@ -60,7 +66,6 @@ function Overlay(){
  const [taskbar,setTaskbar]=useState(false);
  const [watchSupported,setWatchSupported]=useState(false),[player,setPlayer]=useState<PlayerState>('off');
  const [requestingPlayer,setRequestingPlayer]=useState(false);
- useRoamingDrag(roaming,service);
  const [readyUrl,setReadyUrl]=useState<string>();
  const [model,setModel]=useState<{url?:string;mime:string}>({mime:'.vrm'});
  const [animations,setAnimations]=useState<Partial<Record<AvatarMotion,ClipAsset>>>({});
@@ -74,7 +79,54 @@ function Overlay(){
  const [settings,setSettings]=useState(true),[walking,setWalking]=useState(false),[busy,setBusy]=useState(false),[proposals,setProposals]=useState<Proposal[]>([]);
  const stageUrl=handoff&&profileToken!==token?undefined:localVrm.url??model.url;
  const figureReady=Boolean(stageUrl&&readyUrl===stageUrl&&(localVrm.url||profileToken===token)&&persona.moveDesktop!==false);
- const voice=useAvatarVoice(),music=useMusicBeat(),face=useFaceTracking();
+ const personal=scope==='audit'&&!guest;
+ const owner=JSON.stringify([scope,api,token,guest]);
+ const voice=useAvatarReaction(owner),music=useMusicBeat(),face=useFaceTracking();
+ const [stationMouth,setStationMouth]=useState<VoiceFrame|null>(null);
+ const [roamingFacing,setRoamingFacing]=useState<-1|1>(1);
+ const [gestureFacing,setGestureFacing]=useState<-1|1>();
+ const station=useMemo(()=>stationPlayback(voice,setStationMouth,setGestureFacing),[voice.react,voice.stop]);
+ const requestId=useRef(0);
+ const stageReadyForAudit=personal&&!!stageUrl&&readyUrl===stageUrl&&profileToken===token&&!handoff;
+ const onTap=stageReadyForAudit&&look.uiMotion!=='off'?voice.tap:undefined;
+ useRoamingDrag(roaming,service,onTap);
+ const movable=look.uiMotion==='normal'&&persona.moveDesktop!==false;
+ useEffect(()=>{
+  if(!stageReadyForAudit)return;
+  const close=service?.onAuditAvatar?.(station.receive,movable);
+  return ()=>{close?.();station.reset()};
+ },[stageReadyForAudit,station,owner,movable]);
+ const mouth=stationMouth??voice;
+ const thinking=personal&&busy&&look.uiMotion!=='off';
+ const reacting=personal&&motion!=='bump'&&(!!voice.motion||mouth.speaking||thinking);
+ const canStretch=stageReadyForAudit&&look.uiMotion==='normal'&&!roaming&&!walking&&!busy&&!anchor&&
+  motion==='idle'&&!voice.mood&&!reacting&&!face.active&&!music.rhythm&&!music.beat&&player!=='playing';
+ useEffect(()=>{
+  if(!canStretch)return;
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  let timer:number|undefined;
+  const arm=()=>{
+   window.clearTimeout(timer);
+   if(!reduced.matches&&!document.hidden)timer=window.setTimeout(()=>voice.react({motion:'stretch',mood:'neutral'}),105000);
+  };
+  arm();
+  window.addEventListener('keydown',arm);
+  window.addEventListener('pointerdown',arm);
+  document.addEventListener('visibilitychange',arm);
+  reduced.addEventListener('change',arm);
+  return ()=>{
+   window.clearTimeout(timer);
+   window.removeEventListener('keydown',arm);
+   window.removeEventListener('pointerdown',arm);
+   document.removeEventListener('visibilitychange',arm);
+   reduced.removeEventListener('change',arm);
+  };
+ },[canStretch,voice.react,owner]);
+ useEffect(()=>{
+  if(!reacting)return;
+  service?.reacting?.(true);
+  return ()=>service?.reacting?.(false);
+ },[reacting]);
 
  useEffect(()=>{void service?.context().then(value=>{setCanRoam(value.canRoam);setWatchSupported(value.canWatchPlayer);if(value.canRoam)setSettings(false);setScope(value.scope);setApi(value.api||'http://127.0.0.1:5350');if(value.handoff){setModel({mime:'.vrm'});setToken(value.handoff.token);setHandoff({motion:value.handoff.motion,phaseSeconds:value.handoff.phaseSeconds,mood:value.handoff.mood});setHandoffMood(value.handoff.mood);setMotion(value.handoff.motion);setSettings(false)}})},[]);
  useEffect(()=>{
@@ -101,7 +153,8 @@ function Overlay(){
   }catch{setPlayer('unavailable')}
   finally{setRequestingPlayer(false)}
  }
- useEffect(()=>service?.onRoamingMotion(next=>{
+ useEffect(()=>service?.onRoamingMotion((next,direction)=>{
+  setRoamingFacing(direction===-1?-1:1);
   setTaskbar(next==='taskbar');
   setRoaming(next!=='off');setMotion(next==='off'?'idle':next==='taskbar'?'perch':next);if(next==='off')setSettings(true);
  }),[]);
@@ -109,7 +162,7 @@ function Overlay(){
   if(!service||!token||guest||!canRoam||!figureReady)return;
   try{
    if(await service.roaming(true)){
-    setAnchor('');setWalking(false);setRoaming(true);setSettings(false);music.stop();face.stop();voice.stop();
+    setAnchor('');setWalking(false);setRoaming(true);setSettings(false);music.stop();face.stop();station.reset();voice.stop();
    }
   }catch(error){setError(String(error))}
  }
@@ -185,16 +238,30 @@ function Overlay(){
   if(!text.trim()||busy||!service)return;
   const monitor=monitorCommand(text);
   if(canMoveMonitor&&monitor!==undefined){await moveMonitor(monitor);return}
+  const id=++requestId.current;
+  if(personal){station.reset();voice.stop()}
   setBusy(true);setError('');setProposals([]);
   try{
    const response=await service.request({api,path:guest?'/api/v1/guest/assistant':'/api/v1/assistant/workbench/chat',
     token,guest,method:'POST',body:JSON.stringify({text:text.trim()})});
-   const data=decode<{answer?:string;text?:string;error?:string;proposals?:Proposal[]}>(response);
+   if(id!==requestId.current)return;
+   const data=decode<{answer?:string;text?:string;received?:{text?:string;avatar?:unknown};error?:string;proposals?:Proposal[]}>(response);
    if(!response.ok)throw Error(data.error||'Ассистент недоступен, HTTP '+response.status);
-   const reply=data.answer??data.text??'';
-   setAnswer(reply);setProposals(data.proposals??[]);setMotion('talk');voice.say(reply,persona.voice!==false);
-  }catch(error){setError(String(error))}
-  finally{setBusy(false)}
+   const reply=data.answer??data.text??data.received?.text??'';
+   if(typeof reply!=='string')throw Error('Не удалось прочитать ответ ассистента.');
+   setAnswer(reply);setProposals(data.proposals??[]);
+   if(personal){
+    station.reset();
+    voice.reply(reply,data.received?.avatar,persona.voice!==false);
+   }else{
+    setMotion('talk');voice.say(reply,persona.voice!==false);
+   }
+  }catch(error){
+   if(id!==requestId.current)return;
+   setError(String(error));
+   if(personal&&look.uiMotion!=='off')voice.react({motion:'shrug',mood:'sad'});
+  }
+  finally{if(id===requestId.current)setBusy(false)}
  }
  async function confirm(proposal:Proposal){
   try{
@@ -218,19 +285,29 @@ function Overlay(){
   catch(error){setError(String(error))}
  }
  function stop(){
+  if(personal){requestId.current++;setBusy(false);station.reset();setHandoffMood('neutral')}
   if(watchSupported)void service?.player(false);
   setPlayer('off');setAnchor('');setTaskbar(false);
   void service?.walk(false);setWalking(false);setMotion('idle');music.stop();voice.stop();
  }
  async function logout(){
+  if(personal){setText('');stop()}
   if(canRoam||watchSupported)await service?.roaming(false);
   if(guest)await service?.request({api,guest,path:'/api/v1/guest/logout',method:'POST'}).catch(()=>{});
-  setToken('');setGuest('');setProposals([]);setAnswer('');stop();
+  setToken('');setGuest('');setProposals([]);setAnswer('');if(!personal)stop();
  }
- const dancing=player==='playing'&&!voice.speaking&&motion!=='bump'&&!handoff;
- const reaction:AvatarMotion=dancing?(persona.music==='listen'?'listen':'dance'):
-  motion==='talk'&&!voice.speaking?appearance?.idleMotion??'idle':motion;
- return <div className="overlay-root" data-pose={reaction} data-docked={taskbar&&!dancing?'bottom':undefined} data-surface={roaming?'figure':'controls'}>
+ const dancing=player==='playing'&&!reacting&&!mouth.speaking&&motion!=='bump'&&!handoff;
+ const gesture=personal&&motion!=='bump'?(voice.motion??(mouth.speaking?'talk':thinking?'think':undefined)):undefined;
+ const reaction:AvatarMotion=gesture??(dancing?(persona.music==='listen'?'listen':'dance'):
+  motion==='talk'&&!mouth.speaking?appearance?.idleMotion??'idle':motion);
+ const mood=personal?voice.mood??handoffMood:answer?inferVisualMood(answer):handoffMood;
+ const facing=gesture&&gestureFacing?gestureFacing:roaming?roamingFacing:1;
+ function fingertip(x:number,y:number,contact:boolean){
+  if(!contact||!stageReadyForAudit||(reaction!=='press'&&reaction!=='point'))return;
+  const canvas=document.querySelector('.avatar-canvas-host canvas')?.getBoundingClientRect();
+  if(canvas)service?.fingertip?.(reaction,canvas.left+x,canvas.top+y);
+ }
+ return <div className="overlay-root" data-pose={reaction} data-docked={taskbar&&!dancing&&!gesture?'bottom':undefined} data-surface={roaming?'figure':'controls'}>
   {!roaming&&<div className="floating-controls">
    <button title="Настройки" onClick={()=>setSettings(value=>!value)}>⚙</button>
    {canMoveMonitor&&<button type="button" aria-label="Перейти на другой монитор" title="Перейти на другой монитор" onClick={()=>void moveMonitor('next')}>
@@ -242,7 +319,9 @@ function Overlay(){
    <button title="Стоп" onClick={stop}>■</button>
    <button title="Закрыть" onClick={()=>void service?.close()}>×</button>
   </div>}
-  <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??reaction} mood={answer?inferVisualMood(answer):handoffMood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady} speech={voice.speech} viseme={voice.viseme}
+  <AvatarStage url={stageUrl} mime={localVrm.url?'.vrm':model.mime} motion={handoff?.motion??reaction} mood={mood} initialPhase={handoff?.phaseSeconds??0} onReady={stageReady}
+   play={personal?voice.play:0} facing={facing} onFingertip={personal?fingertip:undefined} onInteract={roaming?undefined:onTap}
+   speech={mouth.speech} viseme={mouth.viseme}
    beat={music.beat} pace={{rhythm:music.rhythm,bpm:manualBpm,style:danceStyle==='auto'?undefined:danceStyle}} gaze={face.motion} animations={animations} appearance={appearance} intensity={motionStyle==='lively'?1.1:motionStyle==='calm'?.5:.75}/>
   {!roaming&&settings&&<section className="settings">
    {localVrm.controls}
@@ -273,7 +352,7 @@ function Overlay(){
    {!token&&!guest?<><label>Логин<input value={login} onChange={event=>setLogin(event.target.value)} autoComplete="username"/></label>
    <label>Пароль<input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="current-password"/></label>
    <div className="line"><button onClick={()=>void signIn()}>Войти</button>{scope==='agent'&&<button onClick={()=>void connectGuest()}>Гость клуба</button>}</div></>:
-   <><div className="line"><input value={text} onChange={event=>setText(event.target.value)} placeholder="Спросить ассистента"
+   <><div className="line"><input value={text} onChange={event=>setText(event.target.value)} placeholder={personal?'Спросить на этом ПК':'Спросить ассистента'}
     onKeyDown={event=>{if(event.key==='Enter')void query()}}/><button onClick={()=>startVoiceInput(setText,setError)}>🎙</button>
     <button disabled={busy} onClick={()=>void query()}>➤</button></div>
     {answer&&<p className="voice-answer">{answer}</p>}

@@ -1,11 +1,14 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Link} from 'react-router-dom';
-import {Bot,Send,ShieldCheck,Trash2,Volume2} from 'lucide-react';
+import {Bot,Send,ShieldCheck,Square,Trash2,Volume2} from 'lucide-react';
 import {useApp,useRemote} from '../app/context';
 import {ErrorBanner} from '../components/primitives';
 import {AvatarStage,type AvatarMotion} from './AvatarStage';
 import {defaultAppearance,deviceAvatar,intensityByStyle,useAvatarMedia,usePersonalAvatar,type AvatarAsset} from './PersonalAvatar';
-import {inferVisualMood,useAvatarVoice,useMusicBeat} from './avatarAudio';
+import {useMusicBeat} from './avatarAudio';
+import {useAvatarReaction,type AvatarReaction} from './useAvatarReaction';
+import {useStarterAvatar} from './useStarterAvatar';
+import {browserKind} from '../app/browserPolicy';
 import {AvatarTransfer} from './AvatarTransfer';
 import {ANDROID_ORIGIN} from '../app/androidLaunch';
 import {useIncomingAvatar,type Snapshot,type IncomingSnapshot} from './avatarTransferState';
@@ -13,24 +16,34 @@ import {useIncomingAvatar,type Snapshot,type IncomingSnapshot} from './avatarTra
 export type Proposal={id:string;type:string;argument:string};
 export type Character={name:string;tone:string;detail:string;initiative:number;interests:string;mood:string;music:string;voice:boolean;moveDesktop:boolean;version:string};
 export type AssistantStatus={service:{ready:boolean;message:string};character:Character;model:string};
-type Message={id:string;role:'user'|'assistant';text:string;at:string};
+type Message={id:string;role:'user'|'assistant';text:string;at:string;avatar?:unknown};
 type Reply={sent:Message;received:Message;proposals:Proposal[]};
 type Handoff={id:string;status:'pending'|'claimed'|'started'|'declined';expiresAt:string};
 const actions:Record<string,string>={launch_application:'Запустить приложение',web_search:'Открыть поиск',youtube_search:'Открыть YouTube',computer_status:'Проверить компьютер'};
 const time=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'});
 
-export function AssistantChat({status,compact=false,patrol=false}:{status?:AssistantStatus|null;compact?:boolean;patrol?:boolean}){
+type ChatProps={status?:AssistantStatus|null;compact?:boolean;patrol?:boolean;sceneReaction?:AvatarReaction;animateReplies?:boolean};
+export function AssistantChat(props:ChatProps){
+  const {preferenceScope}=useApp();
+  return <ChatSession key={preferenceScope} {...props}/>;
+}
+
+function ChatSession({status,compact=false,patrol=false,sceneReaction,animateReplies}:ChatProps){
   const {api,mode,portal,preferenceScope,session}=useApp();
-  const localHandoff=(mode==='agent'||mode==='audit')&&!portal&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
-  const hasAvatar=mode==='audit'||mode==='agent';
+  const localHandoff=!sceneReaction&&(mode==='agent'||mode==='audit')&&!portal&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+  const hasAvatar=!sceneReaction&&(mode==='audit'||mode==='agent');
   const library=usePersonalAvatar(hasAvatar);
   const club=useRemote(()=>mode==='agent'?api.request<{theme?:{modelId:string};assets:AvatarAsset[]}>('/avatars/theme').catch(()=>null):Promise.resolve(null),[api,mode]);
   const selection=library.value?.selection;
   const clubTheme=selection?undefined:club.value?.theme;
   const view={...defaultAppearance,...selection?.appearance};
   const visible=hasAvatar&&view.showOnSite;
-  const media=useAvatarMedia(selection?.assetId??clubTheme?.modelId??'bundled',selection?.motions,
+  const model=selection?.assetId??clubTheme?.modelId??'bundled';
+  const mobile=visible&&mode==='audit'&&browserKind()==='android';
+  const media=useAvatarMedia(mobile&&model==='bundled'?undefined:model,selection?.motions,
     clubTheme?club.value?.assets:library.value?.assets,clubTheme?'/avatars/theme/assets/':(library.value?.path??deviceAvatar)+'/asset/',undefined,visible&&!library.loading);
+  const demo=mobile&&!library.loading&&(model==='bundled'||!!media.error&&!media.model);
+  const starter=useStarterAvatar(demo);
   const history=useRemote(()=>api.request<Message[]>('/assistant/workbench/history'),[api,preferenceScope],portal?10000:0,true);
   const [text,setText]=useState(''),[pending,setPending]=useState(''),[clearing,setClearing]=useState(false);
   const [error,setError]=useState(''),[proposals,setProposals]=useState<Proposal[]>([]),[result,setResult]=useState('');
@@ -46,13 +59,18 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
     window.addEventListener('hashchange',receiveDraft);
     return()=>window.removeEventListener('hashchange',receiveDraft);
   },[compact]);
-  const [manualMotion,setManualMotion]=useState<AvatarMotion>(),[expression,setExpression]=useState('');
+  const [manualMotion,setManualMotion]=useState<AvatarMotion>();
+  const request=useRef<AbortController|null>(null);
+  const ownReaction=useAvatarReaction(preferenceScope);
+  const voice=sceneReaction??ownReaction,music=useMusicBeat();
+  const animate=animateReplies??view.animateReplies;
+  useEffect(()=>()=>{request.current?.abort();voice.stop()},[voice.stop]);
   const [importedAvatar,setImportedAvatar]=useState<(IncomingSnapshot&{scope:string})|null>(null);
   const reportedFrame=useRef<string|undefined>(undefined);
   const [avatarTransferVersion,advanceAvatarTransfer]=useState(0);
   useEffect(()=>{setImportedAvatar(null);setManualMotion(undefined)},[preferenceScope]);
-  useIncomingAvatar('chat',value=>{setImportedAvatar({...value,scope:preferenceScope});setExpression('');setManualMotion(value.motion);advanceAvatarTransfer(v=>v+1)},!compact&&hasAvatar);
-  const voice=useAvatarVoice(),music=useMusicBeat();
+  useIncomingAvatar('chat',value=>{setImportedAvatar({...value,scope:preferenceScope});voice.stop();setManualMotion(value.motion);advanceAvatarTransfer(v=>v+1)},!compact&&hasAvatar);
+  const mood=voice.mood??importedAvatar?.mood??'neutral';
   const [handoff,setHandoff]=useState<Handoff|null>(null),[handoffBusy,setHandoffBusy]=useState(false),[onDesktop,setOnDesktop]=useState(false);
   const scene=useRef<HTMLDivElement>(null);
   const playback=useRef<{motion:AvatarMotion;seconds:number}>({motion:'idle',seconds:0});
@@ -70,7 +88,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
     try{
       const rect=scene.current?.getBoundingClientRect();
       const horizontal=rect?Math.max(0,Math.min(1,(rect.left+rect.width/2)/Math.max(1,window.innerWidth))):0.5;
-      setHandoff(await api.request<Handoff>('/managed/avatar-handoff/request',{method:'POST',body:JSON.stringify({motion,horizontal,phaseSeconds:playback.current.motion===motion?Math.min(3600,playback.current.seconds):0,mood:inferVisualMood(expression)})}));
+      setHandoff(await api.request<Handoff>('/managed/avatar-handoff/request',{method:'POST',body:JSON.stringify({motion,horizontal,phaseSeconds:playback.current.motion===motion?Math.min(3600,playback.current.seconds):0,mood})}));
     }catch(problem){setError('Не удалось передать аватар локальному Agent/Audit: '+String(problem));}
     finally{setHandoffBusy(false);}
   }
@@ -90,28 +108,42 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
     void poll();
     return()=>{active=false;if(timer!==undefined)window.clearTimeout(timer)};
   },[api,handoff]);
-  function speak(answer:string){
-    setExpression(answer);
-    voice.say(answer,true);
+  function perform(answer:Message,audible:boolean){
+    if(animate)voice.reply(answer.text,mode==='audit'?answer.avatar:undefined,audible);
+    else if(audible)voice.say(answer.text,true);
+  }
+  function cancel(){
+    request.current?.abort();
+    request.current=null;
+    setPending('');
+    voice.stop();
+    editor.current?.focus();
   }
   async function send(event?:FormEvent){
     event?.preventDefault();
     const message=text.trim();if(!message||busy||clearing||status?.service.ready===false)return;
-    if(localHandoff&&/^(?:пожалуйста[ ,]+)?(?:выйди из браузера|выйди на рабочий стол|пройдись по рабочему столу|погуляй по рабочему столу|перейди на рабочий стол|сядь на панель задач)[.! ]*$/iu.test(message)){
+    if(mode==='audit'&&localHandoff&&/^(?:пожалуйста[ ,]+)?(?:выйди из браузера|выйди на рабочий стол|пройдись по рабочему столу|погуляй по рабочему столу|перейди на рабочий стол|сядь на панель задач)[.! ]*$/iu.test(message)){
       setText('');await transfer(/панель задач/iu.test(message)?'perch':'walk');return;
     }
+    voice.stop();
+    const controller=new AbortController();
+    request.current=controller;
+    if(sceneReaction&&animate)voice.react({motion:'think',mood:'neutral'});
     setText('');setPending(message);setError('');setResult('');setProposals([]);
     try {
-      const reply=await api.request<Reply>('/assistant/workbench/chat',{method:'POST',body:JSON.stringify({text:message})});
+      const reply=await api.request<Reply>('/assistant/workbench/chat',{method:'POST',body:JSON.stringify({text:message}),signal:controller.signal});
+      if(controller.signal.aborted)return;
       history.reload();
-      setProposals(reply.proposals??[]);setExpression(reply.received.text);
-      if(view.animateReplies||status?.character.voice)voice.say(reply.received.text,status?.character.voice===true);
-    }catch(problem){setText(value=>value||message);setError(problem instanceof Error?problem.message:String(problem))}
-    finally{setPending('');editor.current?.focus()}
+      setProposals(reply.proposals??[]);
+      perform(reply.received,status?.character.voice===true);
+    }catch(problem){
+      if(controller.signal.aborted)return;
+      voice.stop();if(mode==='audit'&&animate)voice.react({motion:'shrug',mood:'sad'});setText(value=>value||message);setError(problem instanceof Error?problem.message:String(problem));
+    }finally{if(request.current===controller){request.current=null;setPending('');editor.current?.focus()}}
   }
   async function clear(){
     setError('');
-    try{await api.request('/assistant/workbench/history',{method:'DELETE'});history.reload();setClearing(false);setProposals([]);setResult('');setExpression('');voice.stop()}
+    try{await api.request('/assistant/workbench/history',{method:'DELETE'});history.reload();setClearing(false);setProposals([]);setResult('');voice.stop()}
     catch(problem){setError(String(problem))}
   }
   async function confirm(proposal:Proposal){
@@ -125,21 +157,24 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
   }
   function reportFrame(motion:AvatarMotion){
     const imported=importedAvatar;
-    if(!imported?.requestId||imported.scope!==preferenceScope||reportedFrame.current===imported.requestId||motion!==imported.motion||expression||document.hidden||!scene.current?.getClientRects().length||location.origin!==ANDROID_ORIGIN||session.authUrl.replace(/\/$/,'')!==location.origin)return;
+    if(!imported?.requestId||imported.scope!==preferenceScope||reportedFrame.current===imported.requestId||motion!==imported.motion||voice.mood||voice.speaking||document.hidden||!scene.current?.getClientRects().length||location.origin!==ANDROID_ORIGIN||session.authUrl.replace(/\/$/,'')!==location.origin)return;
     reportedFrame.current=imported.requestId;
     // Called after renderer.render; this is only the client's one-time observation.
     void fetch('/api/auth/device-actions/avatar-frame',{method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify({id:imported.requestId}),credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)}).catch(()=>{});
   }
-  const moving=busy?'listen':voice.speaking&&view.animateReplies?'talk':manualMotion??(patrol?'walk':view.idleMotion);
+  const moving=busy&&animate?(mode==='audit'?'think':'listen'):voice.motion??(voice.speaking&&animate?'talk':manualMotion??(patrol?'walk':view.idleMotion));
   return <div className={'assistant-chat'+(compact?' compact':'')}>
     <div className="assistant-chat-header">
       <span className="chat-bot-mark"><Bot size={19}/></span><div className="grow"><strong>{name}</strong>
         <small className={status?.service.ready?'model-ready':''}>{status?.service.ready?status.service.message:status?.service.message??'Проверяем LM Studio…'}</small></div>
+      {(busy||voice.speaking||voice.mood)&&<button type="button" className="icon-btn" aria-label={busy?'Отменить запрос':'Остановить реакцию'} onClick={cancel}><Square size={16}/></button>}
       <button type="button" className="icon-btn" aria-label="Очистить историю" disabled={busy||!messages.length} onClick={()=>setClearing(value=>!value)}><Trash2 size={17}/></button>
     </div>
     {visible&&!onDesktop&&<div className="assistant-scene" ref={scene}>
-      <AvatarStage key={importedAvatar?'handoff-'+avatarTransferVersion:'default'} url={media.model?.url} mime={media.model?.mime} motion={moving} mood={expression?inferVisualMood(expression):importedAvatar?.mood??'neutral'} initialPhase={importedAvatar?.phaseSeconds??0} play={importedAvatar?1:0} onPlayback={(motion,seconds)=>{playback.current={motion,seconds};reportFrame(motion)}}
-        speech={view.animateReplies?voice.speech:0} viseme={voice.viseme} beat={music.beat} pace={{rhythm:music.rhythm}} animations={media.clips}
+      <AvatarStage key={importedAvatar?'handoff-'+avatarTransferVersion:'default'} url={demo?starter.url:media.model?.url} mime={demo?'.vrm':media.model?.mime}
+        motion={moving} mood={mood} onInteract={animate?voice.tap:undefined}
+        initialPhase={voice.motion?0:importedAvatar?.phaseSeconds??0} play={voice.play} onPlayback={(motion,seconds)=>{playback.current={motion,seconds};reportFrame(motion)}}
+        speech={animate?voice.speech:0} viseme={voice.viseme} beat={music.beat} pace={{rhythm:music.rhythm}} animations={demo?undefined:media.clips}
         appearance={view} intensity={intensityByStyle[selection?.motionStyle??'calm']}/>
       <div className="assistant-scene-tools"><Link to="/avatars" className="btn secondary tiny">Студия VRM</Link>
         <button type="button" className="btn secondary tiny" onClick={()=>{
@@ -147,7 +182,7 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
         }}>{manualMotion?'Стоп':'Музыка'}</button>
         {localHandoff&&<button type="button" className="btn secondary tiny" disabled={handoffBusy||!!handoff} onClick={()=>void transfer('walk')}>На рабочий стол</button>}</div>
     </div>}
-    {!compact&&visible&&<AvatarTransfer snapshot={()=>({motion:(['idle','wave','nod','walk','sit','dance'].includes(playback.current.motion)?playback.current.motion:'idle') as Snapshot['motion'],mood:expression?inferVisualMood(expression):importedAvatar?.mood??'neutral',phaseSeconds:Math.min(3600,playback.current.seconds)})}/>}
+    {!compact&&visible&&<AvatarTransfer snapshot={()=>({motion:(['idle','wave','nod','walk','sit','dance'].includes(playback.current.motion)?playback.current.motion:'idle') as Snapshot['motion'],mood,phaseSeconds:Math.min(3600,playback.current.seconds)})}/>}
     {importedAvatar&&!compact&&<button className="btn secondary tiny" onClick={()=>{setImportedAvatar(null);setManualMotion(undefined)}}>Сбросить перенесённое состояние</button>}
     {handoff&&<p role="status">Подтвердите переход VRM в AgentDesktop или AuditDesktop на этом компьютере.</p>}
     {onDesktop&&<div className="line"><p role="status">Настольный аватар запущен. Для завершения прогулки используйте его кнопку «Стоп» или закройте окно.</p><button className="btn secondary tiny" type="button" onClick={()=>setOnDesktop(false)}>Показать VRM в браузере</button></div>}
@@ -157,12 +192,12 @@ export function AssistantChat({status,compact=false,patrol=false}:{status?:Assis
       {!messages.length&&!pending&&!history.loading&&<p className="footnote">Напишите сообщение, чтобы начать разговор.</p>}
       {messages.map(item=><article key={item.id} className={'assistant-message '+item.role}>
         <header><span>{item.role==='assistant'?name:'Вы'}</span><time dateTime={item.at}>{time.format(new Date(item.at))}</time></header>
-        <p>{item.text}</p>{item.role==='assistant'&&<button type="button" className="icon-btn" aria-label="Озвучить ответ" onClick={()=>speak(item.text)}><Volume2 size={15}/></button>}
+        <p>{item.text}</p>{item.role==='assistant'&&<button type="button" className="icon-btn" aria-label="Озвучить ответ" onClick={()=>perform(item,true)}><Volume2 size={15}/></button>}
       </article>)}
       {pending&&<article className="assistant-message user"><header>Вы</header><p>{pending}</p></article>}
       {pending&&<p className="assistant-thinking" role="status"><i/><i/><i/> Ассистент отвечает</p>}
     </div>
-    <ErrorBanner text={error||history.error||media.error||library.error}/>
+    <ErrorBanner text={error||history.error||(demo&&starter.failed?'Не удалось создать аватар.':'')||media.error||library.error}/>
     {proposals.map(proposal=><div className="line assistant-proposal" key={proposal.id}><div className="grow"><strong>{actions[proposal.type]??proposal.type}</strong><small>{proposal.argument}</small></div>
       <button className="btn tiny secondary" onClick={()=>void confirm(proposal)}><ShieldCheck size={15}/> Подтвердить</button></div>)}
     {result&&(result.startsWith('https://')?<a className="btn secondary" href={result} target="_blank" rel="noreferrer">Открыть в браузере</a>:<pre className="output">{result}</pre>)}

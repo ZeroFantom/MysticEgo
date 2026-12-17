@@ -1,6 +1,6 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('station',Object.fromEntries(
-  ['hearing-start','hearing-stop','hearing-segment','personal-diagnostics','snapshot','release-highlights-dismiss','presentation','registration-documents','registration-document-open','club-join','auth','logout','import','start','stop','home','chat-history','chat-send','chat-clear','cloud-voice','tts-options','tts-enable','tts-disable','tts-speak','audit-stop','team-apply','orchestra','global','account-security','mcp-menu','companion','app','record','finish-record','folder','duplicate-scan','duplicate-cancel']
+  ['hearing-start','hearing-stop','hearing-segment','personal-diagnostics','snapshot','release-highlights-dismiss','presentation','registration-documents','registration-document-open','club-join','auth','logout','import','start','stop','home','assistant-current','assistant-launch','chat-history','chat-send','chat-clear','cloud-voice','tts-options','tts-enable','tts-disable','tts-speak','tts-frame','avatar-command','audit-stop','team-apply','orchestra','global','account-security','mcp-menu','companion','app','record','finish-record','folder','duplicate-scan','duplicate-cancel']
     .map(name=>[name,(...args)=>ipcRenderer.invoke('station:'+name,...args)])
 ));
 

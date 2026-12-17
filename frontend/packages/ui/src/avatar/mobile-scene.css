@@ -38,3 +38,9 @@
 .mobile-chibi-menu svg{flex:none;color:var(--accent)}
 .mobile-chibi-menu :is(button,a):hover{background:color-mix(in srgb,var(--accent) 14%,transparent)}
 @media(max-height:310px),(max-width:210px){.mobile-chibi-area{display:none}}
+.mobile-ar-avatar .mystic-avatar-stage[role=button]{pointer-events:auto;touch-action:manipulation}
+.mobile-scene-tools{display:flex;gap:8px;flex-wrap:wrap}
+.mobile-scene-tools>.btn{flex:auto}
+.mobile-scene[data-chat=true] .mobile-ar{height:clamp(170px,33dvh,410px)}
+.mobile-scene[data-chat=true] .assistant-thread{max-height:19dvh;min-height:60px}
+.mobile-scene[data-chat=true] .assistant-compose textarea{min-width:0}

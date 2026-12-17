@@ -3,6 +3,7 @@ import {mountDownloadCheck} from './download-view.js';
 import {mountPeripheralCheck} from './peripheral-check.js';
 import {mountSpeechOutput} from './speech-output.js';
 import {mountCloudVoice} from './cloud-voice-view.js';
+import {mountButtonGuide} from './assistant-buttons.mjs';
 import {mountChat} from './chat-view.js';
 import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate} from '../control/desktop-update-view.js';
@@ -12,13 +13,14 @@ import {applyPresentation,captureStatic,fonts,languages,t} from '../control/pres
 const $=id=>document.getElementById(id);
 const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
-const chat=mountChat(api,t);
+const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
+for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
+const chat=mountChat(api,t,showScreen,mountButtonGuide(api,screens));
 const cloudVoice=mountCloudVoice(api,t);
 const speech=mountSpeechOutput(api,t);
 const peripherals=mountPeripheralCheck(t);
 const downloads=mountDownloadCheck(t);
 $('mcp-menu').onclick=()=>run(api['mcp-menu']);
-const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
 function showScreen(name, focusHeading=true){
   const selected=screens.find(item=>item.dataset.screen===name&&!item.hidden);
   if(!selected)return;
@@ -35,7 +37,6 @@ function showScreen(name, focusHeading=true){
   speech.visible(name==='chat');
   if(name!=='tools'){peripherals.reset();downloads.reset()}
 }
-for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
 for(const button of document.querySelectorAll('[data-open-screen]')){
   button.onclick=()=>showScreen(button.dataset.openScreen);
 }
@@ -97,7 +98,7 @@ async function refresh(){
   renderReleaseHighlights(state.releaseHighlights,api['release-highlights-dismiss']);
   const node=state.node,authorized=Boolean(state.actor);
   downloads.bind(state);
-  const canChat=authorized&&!state.isAgent;
+  const canChat=authorized&&state.isAgent===false&&Number.isSafeInteger(state.accountGeneration);
   chat.bind(canChat?state.accountGeneration:null);
   cloudVoice.bind(authorized&&state.isAgent===false?state.accountGeneration:null);
   speech.bind(canChat?state.accountGeneration:null);

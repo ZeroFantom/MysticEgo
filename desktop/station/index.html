@@ -26,6 +26,10 @@
 <header class="station-bar"><h1 tabindex="-1" id="screen-title">Обзор</h1><span id="state" class="status"></span></header>
 <div id="desktop-update-root"></div><section class="desktop-card release-highlights" id="release-highlights" hidden aria-label="Что нового"><details><summary><h2>Что нового</h2></summary><pre></pre><div class="actions"><button type="button" class="secondary">Ознакомился</button></div></details></section>
 
+<section id="chat-feedback" hidden>
+  <div><strong id="chat-source"></strong><p id="chat-response" role="status" aria-atomic="true"></p></div>
+  <button type="button" class="plain" id="chat-dismiss">×</button>
+</section>
 <div id="screen-overview" class="station-screen">
   <section id="audit-hero" class="audit-hero" hidden>
     <div class="hero-stage">
@@ -95,7 +99,19 @@
       <label class="checkbox"><input type="checkbox" id="hearing-background">Слушать при сворачивании до отключения в трее</label>
       <div class="actions"><button type="button" class="secondary" id="hearing-start">Включить на этот сеанс</button><small id="hearing-state" role="status"></small></div>
     </details>
+    <details id="chat-commands">
+      <summary id="chat-command-title"></summary>
+      <p class="muted" id="chat-command-hint"></p>
+      <div id="chat-examples"></div>
+    </details>
     <div id="chat-history" role="log" aria-live="polite" aria-label="Диалог" tabindex="0"></div>
+    <section id="chat-approval" hidden aria-labelledby="chat-detected">
+      <p id="chat-detected" role="status"></p>
+      <div class="actions">
+        <button type="button" id="chat-decline" class="secondary">Отмена</button>
+        <button type="button" id="chat-accept"></button>
+      </div>
+    </section>
     <form id="chat-form">
       <textarea id="chat-input" aria-label="Сообщение" placeholder="Напишите сообщение…" maxlength="4000" rows="2" required autocomplete="off"></textarea>
       <div class="row"><button id="chat-clear" type="button" class="plain">Очистить историю</button><button id="chat-send" type="submit">Отправить</button></div>

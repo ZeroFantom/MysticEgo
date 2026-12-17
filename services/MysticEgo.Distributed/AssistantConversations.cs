@@ -39,7 +39,10 @@ public sealed class AssistantConversations(NodeState state)
             var reply = await assistant.ChatAsync(actor, input, ct, recent, deviceTools);
             var received = new AssistantMessage(Guid.NewGuid(), "assistant", reply.Answer.Length > 0 ? reply.Answer : "Подготовлено предложение для подтверждения.", DateTimeOffset.UtcNow);
             await state.Data.PutAsync(new AssistantConversation { Id = account, Messages = [..history.TakeLast(38), sent, received] }, ct);
-            return new { answer = received.Text, reply.Proposals, sent, received };
+            // Never persist or replay an animation, including on another device reading history.
+            object live = reply.Avatar is null ? received :
+                new { received.Id, received.Role, received.Text, received.At, avatar = reply.Avatar };
+            return new { answer = received.Text, reply.Proposals, sent, received = live };
         }
         finally { _pending.TryRemove(account, out _); }
     }

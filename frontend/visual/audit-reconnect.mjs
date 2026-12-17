@@ -89,6 +89,7 @@ try {
   await page.locator('.assistant-compose textarea').fill(messages[2]);
   const [reply]=await Promise.all([result('/api/v1/assistant/workbench/chat'),page.locator('.assistant-compose button').click()]);
   assert.equal(reply.status(),200);
+  assert.deepEqual((await reply.json()).received.avatar,{motion:'nod',mood:'neutral'});
   await checkMessages(messages);
   assert.ok(await page.evaluate(()=>{
     const storage=JSON.stringify([sessionStorage,localStorage]);
