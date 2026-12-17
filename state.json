@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797513435
+      "last_seen": 1797514019
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2086,6 +2086,25 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-session-calls-8beb1cb",
       "time": 1797513435
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 5400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/339 . Замена audit-session-calls-8beb1cb. В отдельном каталоге проверить вход /audit-portal/assistant и /avatars, русский язык, отмену и повтор при недоступном Auth, сужение 1366 → 390. В двух вкладках Chromium без перезагрузки аудио → видео → аудио с имитацией API по frontend/visual/audit-calls.mjs. На отдельном тестовом экземпляре с MYSTICEGO_PREVIEW_AUDIT_STATIONS=1 проверить привязку личного Audit, обмен токена, конфигурацию, check-in и /health/live. Профили и токены не публиковать. Только тестовые аккаунты. Не перезаписывать частную ветку, не менять рабочий VPS или флаги звонков, не создавать серверы. Отдельно указать физические результаты и блокеры в #326.",
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-session-calls",
+      "resources": [
+        "audit/station",
+        "lab/preview"
+      ],
+      "sha": "6287f84a59689179a4762ffbb5c1295717ada486",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-lab-6287f84",
+      "time": 1797514019
     }
   ],
   "schema": 1,
@@ -2324,6 +2343,33 @@
       ],
       "resume_state": null,
       "sha": "0b3ced58e01be0bb7363d7ce5827d011b4160307",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-lab-6287f84": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 5400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/339 . Замена audit-session-calls-8beb1cb. В отдельном каталоге проверить вход /audit-portal/assistant и /avatars, русский язык, отмену и повтор при недоступном Auth, сужение 1366 → 390. В двух вкладках Chromium без перезагрузки аудио → видео → аудио с имитацией API по frontend/visual/audit-calls.mjs. На отдельном тестовом экземпляре с MYSTICEGO_PREVIEW_AUDIT_STATIONS=1 проверить привязку личного Audit, обмен токена, конфигурацию, check-in и /health/live. Профили и токены не публиковать. Только тестовые аккаунты. Не перезаписывать частную ветку, не менять рабочий VPS или флаги звонков, не создавать серверы. Отдельно указать физические результаты и блокеры в #326.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-session-calls",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/station",
+        "lab/preview"
+      ],
+      "resume_state": null,
+      "sha": "6287f84a59689179a4762ffbb5c1295717ada486",
       "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
