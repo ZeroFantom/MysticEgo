@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797501240
+      "last_seen": 1797501247
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1114,6 +1114,23 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797501240
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-device-catalog",
+      "budget": 28800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Проверка точной модели и возможностей. G HUB, MSI Center, OpenRGB, нативные аналоги Linux. Без конкурирующих контроллеров. Только проверенные источники после согласия, с подтверждением результата и возвратом.",
+      "kind": "change",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-device-catalog",
+      "resources": [
+        "audit/devices"
+      ],
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "target": "MYSTICEGO-CLOUD",
+      "task": "audit-device-catalog-341",
+      "time": 1797501247
     }
   ],
   "schema": 1,
@@ -1205,6 +1222,32 @@
       "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
       "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-device-catalog-341": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-device-catalog",
+      "budget": 28800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Проверка точной модели и возможностей. G HUB, MSI Center, OpenRGB, нативные аналоги Linux. Без конкурирующих контроллеров. Только проверенные источники после согласия, с подтверждением результата и возвратом.",
+      "depends": [],
+      "kind": "change",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-device-catalog",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/devices"
+      ],
+      "resume_state": null,
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "status": "READY",
+      "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
     "audit-device-validation-fc4454a": {
