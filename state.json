@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797503532
+      "last_seen": 1797503536
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1432,6 +1432,24 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797503532
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-vrm-assistant",
+      "budget": 28800,
+      "context": "Один личный помощник Audit для ПК и телефона. Жесты, эмоции, липсинк и доступные команды при общении с LM Studio.",
+      "kind": "change",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-vrm",
+      "resources": [
+        "audit/vrm",
+        "assistant/animation"
+      ],
+      "sha": "eea6ee2ff37120fa904d11a96ff69df7708704dd",
+      "target": "MYSTICEGO-CLOUD",
+      "task": "audit-vrm-replies-eea6ee2",
+      "time": 1797503536
     }
   ],
   "schema": 1,
@@ -1702,6 +1720,33 @@
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
       "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-vrm-replies-eea6ee2": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-vrm-assistant",
+      "budget": 28800,
+      "context": "Один личный помощник Audit для ПК и телефона. Жесты, эмоции, липсинк и доступные команды при общении с LM Studio.",
+      "depends": [],
+      "kind": "change",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-vrm",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/vrm",
+        "assistant/animation"
+      ],
+      "resume_state": null,
+      "sha": "eea6ee2ff37120fa904d11a96ff69df7708704dd",
+      "status": "READY",
+      "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
     "audit-vtube-render-0225ced": {
