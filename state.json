@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797506702
+      "last_seen": 1797506709
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1739,6 +1739,13 @@
       "target": "MYSTICEGO-CLOUD",
       "task": "android-mini-vrm-342",
       "time": 1797506702
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "android-mini-vrm-342",
+      "time": 1797506709,
+      "ttl": 3600
     }
   ],
   "schema": 1,
@@ -1746,27 +1753,32 @@
     "android-mini-vrm-342": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "work/android-mini-vrm",
       "budget": 14400,
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804137596 . Отдельный APK для оверлея с 3D VRM. Подготовить установщики для PC ⇄ Android, проверку фазы и временных разрешений, не менять работу LOCAL над контактами.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1797510309,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "READY",
+        "token": 188
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "android-mini",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 3600,
       "resources": [
         "android/mini",
         "desktop/companion-transfer"
       ],
       "resume_state": null,
       "sha": "e8f3801c8869f56d148aa7bd55f0fd435537d31f",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
