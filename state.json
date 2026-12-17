@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797511526
+      "last_seen": 1797511877
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2036,6 +2036,24 @@
       "summary": "По отчёту LOCAL выполнены 117 тестов исходников 315f799 без установки. Новый пакет #356 уже включает эту версию и исправления по замечаниям владельца. Проверять audit-profile-bed73cc один раз. Физическая приёмка 315f799 отдельно не засчитана.",
       "task": "audit-station-design",
       "time": 1797511526
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "fix/audit-one-window",
+      "budget": 10800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/358 . Одна установка включает #356, #355 и #353. Проверить на Kubuntu 100/125% профиль, замеры, личную VRM, 110%, сброс, инструменты, чаты и локальную LM Studio по https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7806355194 . Свернуть окно с выбранным режимом «На этом ПК» и повторно открыть тот же клиент в том же XDG_CONFIG_HOME. Должно вернуться одно окно без смены профиля и режима. Не менять локальную ветку владельца, без новых VPS. Не публиковать личные данные.",
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "audit-station",
+      "resources": [
+        "audit/station"
+      ],
+      "sha": "e2bf423923457110498cbf62a56ede65d8e5323e",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-window-e2bf423",
+      "time": 1797511877
     }
   ],
   "schema": 1,
@@ -2485,6 +2503,32 @@
       "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "0225ced4b31ceb27d82513de54018ecf0d5e8293",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-window-e2bf423": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "fix/audit-one-window",
+      "budget": 10800,
+      "context": "https://github.com/ZeroFantom/MysticEgo/pull/358 . Одна установка включает #356, #355 и #353. Проверить на Kubuntu 100/125% профиль, замеры, личную VRM, 110%, сброс, инструменты, чаты и локальную LM Studio по https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7806355194 . Свернуть окно с выбранным режимом «На этом ПК» и повторно открыть тот же клиент в том же XDG_CONFIG_HOME. Должно вернуться одно окно без смены профиля и режима. Не менять локальную ветку владельца, без новых VPS. Не публиковать личные данные.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "audit-station",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/station"
+      ],
+      "resume_state": null,
+      "sha": "e2bf423923457110498cbf62a56ede65d8e5323e",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
