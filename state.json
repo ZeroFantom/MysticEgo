@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797500164
+      "last_seen": 1797500479
     }
   },
   "log": [
@@ -1001,6 +1001,15 @@
       "task": "audit-live-4d283f8",
       "time": 1797500164,
       "ttl": 1200
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 106,
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Live VRM and MPRIS confirmed #326 7801770962. No isolated Android origin, roaming and device acceptance incomplete.",
+      "task": "audit-live-4d283f8",
+      "time": 1797500479
     }
   ],
   "schema": 1,
@@ -1095,12 +1104,7 @@
       "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Фигура VRM и прогулка в Plasma, воспроизведение, личный голос, чиби и камера на Android с согласия владельца. Без платежей и production.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797501364,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
-        "token": 106
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1110,9 +1114,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "ASSIGNED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
