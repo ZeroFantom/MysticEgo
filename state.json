@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797500808
+      "last_seen": 1797500816
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1022,6 +1022,24 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797500808
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "work/audit-setup",
+      "budget": 14400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Подготовка окружения Audit при установке, обновлении и запуске. Автопроверка и восстановление, без отключения sandbox и потери профиля. Передать отдельную сборку на приёмку.",
+      "kind": "change",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "audit-setup",
+      "resources": [
+        "audit/environment",
+        "desktop/distribution"
+      ],
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "target": "MYSTICEGO-CLOUD",
+      "task": "audit-bootstrap-341",
+      "time": 1797500816
     }
   ],
   "schema": 1,
@@ -1050,6 +1068,33 @@
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
       "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-bootstrap-341": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "work/audit-setup",
+      "budget": 14400,
+      "context": "https://github.com/ZeroFantom/MysticEgo/issues/341 . Подготовка окружения Audit при установке, обновлении и запуске. Автопроверка и восстановление, без отключения sandbox и потери профиля. Передать отдельную сборку на приёмку.",
+      "depends": [],
+      "kind": "change",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "audit-setup",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "audit/environment",
+        "desktop/distribution"
+      ],
+      "resume_state": null,
+      "sha": "37b97050bddefd19f8cb418b3771a770694f8b67",
+      "status": "READY",
+      "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
     "audit-dance-37b9705": {
