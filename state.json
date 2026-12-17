@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1797500989
+      "last_seen": 1797500993
     }
   },
   "log": [
@@ -1064,6 +1064,17 @@
       "status": "LOCAL_TESTING",
       "task": "orchestra-lab-4d283f8",
       "time": 1797500989
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
+      "lease": 108,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7801974011",
+      "status": "FIX_REQUIRED",
+      "summary": "Ubuntu 26.04 TLS CA keyUsage missing. Base + desktop passed on separate corrected copy.",
+      "task": "orchestra-lab-4d283f8",
+      "time": 1797500993
     }
   ],
   "schema": 1,
@@ -1406,12 +1417,7 @@
       "context": "Прочитай условия https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7800962322 . Изолированный HTTPS-пакет Auth, Orchestra, восстановление, роли и инвентарь. Только имитация оплаты. Без платежей и production.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1797501691,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 108
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -1423,7 +1429,7 @@
       ],
       "resume_state": null,
       "sha": "4d283f803db4846d7215a5e42a110207cfdafb4a",
-      "status": "LOCAL_TESTING",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
