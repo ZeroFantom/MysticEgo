@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797502377
+      "last_seen": 1797502382
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -1370,6 +1370,16 @@
       "summary": "Архивная версия предшествует работающему захвату и паузе под полным окном. Повтор выполнять только на кандидате audit-dance-steps-343 (eea6ee2). Приёмку старой версии не засчитывать.",
       "task": "plasma-vrm-input-e200951",
       "time": 1797502377
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "e692a2b1beaed67b149b5411656259bd0c4d9c2c",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7802459057",
+      "status": "BLOCKED",
+      "summary": "Архивная версия предшествует работающему захвату и паузе под полным окном. Повтор выполнять только на кандидате audit-dance-steps-343 (eea6ee2). Приёмку старой версии не засчитывать.",
+      "task": "plasma-shape-e692a2b",
+      "time": 1797502382
     }
   ],
   "schema": 1,
@@ -1879,9 +1889,9 @@
       "resources": [
         "local/kubuntu"
       ],
-      "resume_state": null,
+      "resume_state": "FIX_REQUIRED",
       "sha": "e692a2b1beaed67b149b5411656259bd0c4d9c2c",
-      "status": "FIX_REQUIRED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
