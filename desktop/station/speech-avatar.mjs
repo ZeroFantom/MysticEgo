@@ -14,7 +14,7 @@ export function buttonPosition(point,box,zoom){
 }
 
 export function createSpeechAvatar({account,now=Date.now}){
-  let target=null,owner=null,revision=0,stream=null,sequence=0;
+  let target=null,owner=null,revision=0,aimRevision=0,stream=null,sequence=0;
   function active(generation){
     return Number.isSafeInteger(generation)&&owner===generation&&account()===owner&&
       target?.connected===true&&!target.killed;
@@ -54,20 +54,25 @@ export function createSpeechAvatar({account,now=Date.now}){
     if(point!==undefined){
       if(!['point','press'].includes(motion)||mood!=='neutral'||!Number.isSafeInteger(point?.x)||!Number.isSafeInteger(point?.y))
         return {ok:false};
-      return {ok:send(generation,{type:'audit-avatar',motion,mood,target:{x:point.x,y:point.y}})};
+      const ok=send(generation,{type:'audit-avatar',motion,mood,target:{x:point.x,y:point.y}});
+      // A late thought or answer must not interrupt the hand en route to a
+      // button. Keep the independent voice stream and its playback ticket.
+      if(ok)aimRevision++;
+      return {ok};
     }
     return {ok:send(generation,{type:'audit-avatar',motion,mood})};
   }
   function prepareReply(generation){
     if(!active(generation))return;
-    const pending=++revision;
+    const pending=++revision,aim=aimRevision;
+    const current=()=>pending===revision&&aim===aimRevision&&active(generation);
     const timer=setTimeout(()=>{
-      if(pending===revision&&active(generation)&&!stream)command(generation,'think','neutral');
+      if(current()&&!stream)command(generation,'think','neutral');
     },850);
     timer.unref();
     return avatar=>{
       clearTimeout(timer);
-      if(pending!==revision||!active(generation))return;
+      if(!current())return;
       endVoice();
       command(generation,motions.has(avatar?.motion)?avatar.motion:'idle',moods.has(avatar?.mood)?avatar.mood:'neutral');
     };

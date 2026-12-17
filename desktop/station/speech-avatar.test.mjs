@@ -177,3 +177,24 @@ test('button targeting maps client coordinates to the current station at fractio
   avatar.prepareReply(7)({motion:'press',mood:'neutral',target:pos});
   assert.deepEqual(messages.pop(),{type:'audit-avatar',motion:'press',mood:'neutral'});
 });
+
+test('a late reply cannot replace an explicit gesture or suppress voice playback', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {avatar,messages}=fixture();
+  const reply=avatar.prepareReply(7);
+  t.mock.timers.tick(410);
+  const target={x:148,y:212};
+  assert.ok(avatar.command(7,'press','neutral',target).ok);
+  t.mock.timers.tick(440); // The earlier prompt would start a think gesture now.
+  reply({motion:'nod',mood:'happy'});
+  assert.deepEqual(messages,[{type:'audit-avatar',motion:'press',mood:'neutral',target}]);
+  const pending=avatar.speak({speak:async()=>({system:true})},7);
+  assert.ok(avatar.command(7,'point','neutral',target).ok);
+  const {playbackTicket}=await pending;
+  assert.equal(avatar.frame(7,playbackTicket,12,2),true);
+  assert.equal(messages.at(-1).type,'audit-voice');
+  const next=avatar.prepareReply(7);
+  assert.equal(avatar.command(7,'press','neutral',{x:NaN,y:1}).ok,false);
+  next({motion:'wave',mood:'happy'});
+  assert.equal(messages.at(-1).motion,'wave');
+});
