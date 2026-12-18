@@ -1,11 +1,12 @@
 import {useLocale} from '../app/presentation';
 import {useEffect} from 'react';
 import ReactMarkdown from 'react-markdown';
-import {ArrowUpRight, BookOpen, Download, Github, Scale, ShieldCheck} from 'lucide-react';
+import {ArrowUpRight, BookOpen, Download, Github, ShieldCheck} from 'lucide-react';
 import license from '../../../../../LICENSE?raw';
 import {PublicNavigation} from '../app/PublicNavigation';
 import './studio.css';
 import './license.css';
+import {ProjectArt} from './ProjectArt';
 
 const repository='https://github.com/ZeroFantom/MysticEgo';
 const official='https://polyformproject.org/licenses/noncommercial/1.0.0';
@@ -35,7 +36,7 @@ export function LicensePage({scope=''}:{scope?:string}){
       <a className="studio-button" href={repository+'/blob/main/LICENSE'} target="_blank" rel="noreferrer"><Github size={17} aria-hidden="true"/>GitHub</a>
      </div>
     </div>
-    <div className="license-emblem" aria-hidden="true"><Scale size={80} strokeWidth={1}/><span>POLYFORM</span><small>NONCOMMERCIAL / 1.0.0</small></div>
+    <ProjectArt kind="seal"/>
    </section>
    <section className="studio-section" aria-labelledby="license-summary">
     <h2 id="license-summary">{t("Основные условия")}</h2>

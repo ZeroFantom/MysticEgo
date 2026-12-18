@@ -60,3 +60,25 @@
 .preset-group .preset-list{display:grid;gap:8px}.preset-group .preset-item{display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
 .preset-group .preset-item .grow{min-width:110px;flex:1;overflow-wrap:anywhere}.preset-group .preset-item>svg{color:var(--accent);flex:none}.preset-group .preset-item .row-actions{margin:0;flex-wrap:wrap}
 .preset-confirmation{display:grid;gap:10px;padding:14px;border:1px solid var(--accent);border-radius:12px;background:var(--violet-wash);margin-top:16px;overflow-wrap:anywhere}.preset-confirmation h3,.preset-confirmation p{margin:0}.preset-confirmation pre{max-height:180px;overflow:auto;white-space:pre-wrap}
+
+/* One surface for quick preferences. Keep the full label in the language picker. */
+:root .appearance-quick {padding:0;gap:2px;border:0;background:transparent;box-shadow:none}
+:root .appearance-quick>.presentation-compact {width:auto;flex:none}
+:root .appearance-quick .mystic-language-menu summary{
+  min-height:38px;gap:6px;padding:4px 8px;
+  font-size:.83rem;font-weight:550;border-radius:20px;
+  color:var(--mystic-ink);border:0;background:transparent;box-shadow:none;
+}
+:root .appearance-quick .mystic-language-menu:is(:hover,[open]) summary{background:var(--mystic-raised)}
+:root .appearance-quick .mystic-language-menu[open] summary svg:last-child{transform:rotate(180deg)}
+:root .appearance-quick .mystic-language-options{top:calc(100% + 10px);min-width:150px}
+:root .appearance-quick .mystic-language-short{display:none}
+@media(max-width:650px),(min-width:1201px) and (max-width:1399px){
+  :root .appearance-quick .mystic-language-short{display:inline}
+  :root .appearance-quick .mystic-language-full{display:none}
+}
+@media(max-width:460px){
+  :root .appearance-quick .mystic-language-menu summary{gap:3px;padding-inline:5px;min-height:36px}
+  :root .appearance-quick .mystic-language-menu summary>svg:first-child{display:none}
+  :root .appearance-quick .mystic-language-options{inset-inline-end:-54px}
+}

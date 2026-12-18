@@ -133,7 +133,7 @@ for(const [name,width,height] of [
 const landing=read('frontend/packages/ui/src/pages/Studio.tsx');
 const landingCss=read('frontend/packages/ui/src/pages/studio.css');
 assert(landing.includes('data-landing="studio"')&&landing.includes('data-landing="developer"')&&landing.includes('id="experience"')&&landing.includes('href="/finance"'));
-assert(landingCss.includes('min-height:calc(100svh - 76px)')&&landingCss.includes('max-width:none;width:100%;padding:0'));
+assert(landingCss.includes('min-height:100svh')&&landingCss.includes('max-width:none;width:100%;padding:0'));
 assert(web.includes('background:transparent;color:#fff9ff;text-shadow:')&&web.includes('--landing-art:var(--mystic-profile-art)'));
 
 for(const name of ['studio-office','studio-club','studio-bar']){

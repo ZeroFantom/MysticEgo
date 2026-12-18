@@ -1,13 +1,29 @@
-/* The legal page uses the public studio palette, with a quiet reading surface. */
-.license-site .license-content{max-width:1160px}
-.license-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,.32fr);gap:clamp(24px,5vw,56px);align-items:center;padding:clamp(22px,5vw,60px);border:1px solid var(--studio-line);border-radius:20px;background:radial-gradient(ellipse at top right,color-mix(in srgb,var(--studio-accent) 12%,transparent),transparent 65%),var(--studio-panel)}
-.license-hero h1{font:400 clamp(44px,8vw,78px)/1 Georgia,serif;letter-spacing:-.04em;margin:0 0 12px;color:var(--studio-text)}
-.license-hero h2{font-size:clamp(18px,3vw,25px);line-height:1.25;margin:0;color:var(--studio-accent);overflow-wrap:anywhere}
+.studio-landing.license-site .license-content{width:100%;max-width:none;margin-inline:auto}
+.license-hero{
+ display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+ gap:clamp(18px,3vw,60px);align-items:center;
+ min-height:min(86svh,880px);
+ padding:calc(var(--public-safe-top) + clamp(24px,4vw,76px)) var(--landing-gutter) clamp(40px,6vw,112px);
+ border-bottom:1px solid var(--studio-line);
+ background:radial-gradient(ellipse at 86% 30%,color-mix(in srgb,var(--studio-accent) 15%,transparent),transparent 60%),
+   linear-gradient(40deg,var(--studio-bg),var(--studio-panel));
+}
+.license-hero h1{font:550 clamp(42px,6.8vw,120px)/1.05 Georgia,serif;letter-spacing:-.055em;margin:0 0 18px;color:var(--studio-text);overflow-wrap:anywhere}
+.license-hero h2{font-size:clamp(18px,2vw,28px);line-height:1.24;margin:0;color:var(--studio-accent);overflow-wrap:anywhere}
 .license-hero-copy{min-width:0}
-.license-emblem{display:grid;justify-items:center;align-content:center;gap:10px;min-height:185px;padding:16px;border:1px solid var(--studio-line);border-radius:50% 50% 12px 12px;color:var(--studio-accent);text-align:center}
-.license-emblem span{font-size:.9rem;letter-spacing:.16em}
-.license-emblem small{font-size:.64rem;letter-spacing:.09em;color:var(--studio-muted)}
-.license-commercial{padding:clamp(20px,4vw,36px);border:1px solid var(--studio-line);border-radius:14px;background:var(--studio-panel)}
+.license-hero-copy p:not(.landing-kicker){max-width:54ch;font-size:clamp(1rem,1.15vw,1.3rem);margin-block:20px 28px}
+.license-site .license-hero .studio-actions{gap:10px}
+.license-site .studio-actions .studio-button{border-radius:24px;border-color:var(--studio-line);padding:11px 18px}
+.license-site .studio-actions .studio-button:hover{box-shadow:0 5px 25px color-mix(in srgb,var(--studio-accent) 16%,transparent)}
+.license-site .project-art-seal{width:100%;aspect-ratio:3/2;color:var(--studio-accent)}
+.license-site .studio-section>p{max-width:80ch}
+.license-site .studio-grid .studio-card{border:0;border-radius:0;padding:24px 12px 12px 0;border-top:1px solid var(--studio-line);background:none}
+.license-site .studio-section.license-commercial{background:var(--studio-panel)}
+@media(max-width:760px){
+ .license-hero{grid-template-columns:minmax(0,1fr);padding-top:84px;gap:10px}
+ .license-site .project-art-seal{grid-row:1;width:min(100%,360px);margin-inline:auto}
+ .license-site .license-hero .studio-button{font-size:.84rem;padding:10px 14px}
+}
 .license-commercial p,.license-previous p{max-width:78ch}
 .license-document-layout{display:grid;grid-template-columns:minmax(185px,.32fr) minmax(0,1fr);align-items:start;gap:clamp(16px,4vw,34px);margin-top:24px}
 .license-toc{display:grid;gap:8px;padding:18px;border:1px solid var(--studio-line);border-radius:12px;background:var(--studio-panel);position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
@@ -22,7 +38,7 @@
 .license-document blockquote p{margin:0}
 .license-document code{font-size:.86em;overflow-wrap:anywhere}
 .license-document strong{color:inherit}
-@media(max-width:760px){.license-hero,.license-document-layout{grid-template-columns:minmax(0,1fr)}.license-emblem{display:none}.license-toc{position:static;max-height:none}.license-document{font-size:.94rem}.license-site .studio-actions{gap:10px}}
+@media(max-width:760px){.license-hero,.license-document-layout{grid-template-columns:minmax(0,1fr)}.license-toc{position:static;max-height:none}.license-document{font-size:.94rem}.license-site .studio-actions{gap:10px}}
 
 .license-document-links {display:flex;flex-wrap:wrap;gap:8px;margin-block:16px}
 .license-document-links a {min-height:44px;white-space:normal}
