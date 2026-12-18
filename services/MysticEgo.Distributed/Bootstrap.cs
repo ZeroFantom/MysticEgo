@@ -40,9 +40,10 @@ public static class Bootstrap
         builder.Services.AddHttpClient();
         builder.Services.AddHttpClient("mysticego-browser-mfa-pilot",c=>{c.Timeout=TimeSpan.FromSeconds(15);c.MaxResponseContentBufferSize=65536;})
             .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
-        if(builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession"))
+        var liveAccounts=builder.Configuration.GetValue<bool>("Node:RequireLiveAccountSession");
+        if(liveAccounts)_=LiveAccountSession.Endpoint(opt.AuthUrl);
+        if(liveAccounts || kind==NodeKind.Orchestra)
         {
-            _=LiveAccountSession.Endpoint(opt.AuthUrl);
             builder.Services.AddHttpClient("mysticego-live-session",client=>client.Timeout=TimeSpan.FromSeconds(3))
                 .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false});
         }
@@ -136,6 +137,8 @@ public static class Bootstrap
             var endpoint=LiveAccountSession.Endpoint(node.AuthUrl);
             app.UseLiveAccountBoundary(endpoint);
         }
+        else if(node.Kind==NodeKind.Orchestra)
+            app.UseLiveAccountBoundary(LiveAccountSession.TrustedEndpoint(node.AuthUrl),personalConversationOnly:true);
         app.UseAuthorization();
         if(app.Configuration.GetValue<bool>("Node:RequireLiveDeviceValidation"))
             app.UseLiveDeviceBoundary(node.AuthUrl);

@@ -55,9 +55,11 @@ else
   export CLOUDDESK_DOTNET="$target/dotnet"
 fi
 
+. ../../desktop/electron-sandbox.sh
+
 if [[ ${1:-} == --check ]]; then
   "$CLOUDDESK_DOTNET" out/CloudDesk.dll </dev/null
-  "$electron" --disable-setuid-sandbox --version
+  "$electron" --version
   exit
 fi
 
@@ -87,7 +89,7 @@ install_apparmor_profile() {
 # Public DNS is the default; test override is explicit.
 ulimit -c 0 || true
 scratch=$(mktemp)
-if "$electron" --disable-setuid-sandbox . 2>"$scratch"; then
+if "$electron" --version >/dev/null 2>"$scratch" && "$electron" . 2>>"$scratch"; then
   cat "$scratch" >&2
   exit 0
 else
@@ -97,7 +99,7 @@ cat "$scratch" >&2
 if [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true) == 1 ]] &&
     grep -Eq 'No usable sandbox|Failed to move to new namespace' "$scratch"; then
   if install_apparmor_profile; then
-    "$electron" --disable-setuid-sandbox .
+    "$electron" .
     exit
   fi
 fi

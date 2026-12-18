@@ -3,9 +3,13 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - 'tests/DesktopGeometry/window-frame.cjs'
+      - 'services/Api.Local/Controllers/ClubDeploymentController.cs'
       - 'tools/MysticEgo.CloudDesk/desktop/**'
       - 'ops/desktop-releases/**'
       - 'frontend/visual/desktop-update-smoke.mjs'
+      - 'frontend/visual/station-launcher-smoke.mjs'
+      - 'frontend/packages/ui/src/avatar/AvatarStage.tsx'
       - '.github/workflows/desktop-anonymous-updates.yml'
   workflow_dispatch:
 permissions:
@@ -13,6 +17,7 @@ permissions:
 jobs:
   updater:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
@@ -22,6 +27,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --test desktop/desktop-updates.test.cjs desktop/interface-mcp.test.cjs
+      - run: node --test desktop/station/download-check.test.mjs desktop/station/personal-chat.test.mjs desktop/station/local-hearing.test.mjs desktop/station/cloud-voice.test.mjs desktop/station/speech-service.test.mjs desktop/control/window-frame.test.mjs tools/MysticEgo.CloudDesk/desktop/window-controls.test.cjs
       - run: node --check desktop/station/main.mjs
       - run: node --check desktop/local/main.mjs
       - run: node --check tools/MysticEgo.CloudDesk/desktop/main.cjs
@@ -32,3 +38,48 @@ jobs:
           npm --prefix frontend/visual install --ignore-scripts --no-audit --no-package-lock
           npm --prefix frontend/visual exec -- playwright install --with-deps chromium
           node frontend/visual/desktop-update-smoke.mjs
+          node frontend/visual/station-launcher-smoke.mjs
+          node desktop/local/inventory-smoke.mjs
+      - name: Verify Windows setup, interrupted repair and ownership guards
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe") -and !(Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          }
+          ./ops/desktop-releases/windows-installer-smoke.ps1
+      - name: Install pinned Electron for native window checks
+        run: |
+          npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
+          node desktop/node_modules/electron/install.js
+      - name: Test Windows desktop title controls
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: |
+          $process = Start-Process -FilePath desktop/node_modules/electron/dist/electron.exe -ArgumentList '--force-device-scale-factor=1.25','tests/DesktopGeometry/window-frame.cjs' -Wait -PassThru -NoNewWindow
+          exit $process.ExitCode
+      - name: Test Linux desktop title controls
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: |
+          sudo apt-get install -y --no-install-recommends openbox xvfb xauth
+          # Permit the Electron test binary to create its own user namespace on Noble.
+          # Keep the renderer sandbox and the runner's system-wide policy enabled.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+            profile="$RUNNER_TEMP/mysticego-electron.apparmor"
+            cat >"$profile" <<PROFILE
+          abi <abi/4.0>,
+          profile mysticego-electron "$PWD/desktop/node_modules/electron/dist/electron" flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            sudo apparmor_parser -r "$profile"
+          fi
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' bash -ec '
+            openbox & wm=$!
+            trap "kill $wm 2>/dev/null || true" EXIT
+            sleep 1
+            desktop/node_modules/electron/dist/electron --disable-setuid-sandbox --force-device-scale-factor=1.25 tests/DesktopGeometry/window-frame.cjs
+          '

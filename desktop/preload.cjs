@@ -1,5 +1,18 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
+ player:value=>ipcRenderer.invoke('avatar:player',value===true),
+ onPlayer:handler=>{
+  const listen=(_event,state)=>handler(state);
+  ipcRenderer.on('avatar:player-status',listen);
+  return ()=>ipcRenderer.removeListener('avatar:player-status',listen);
+ },
+ roaming:value=>ipcRenderer.invoke('avatar:roaming',value===true),
+ roamingDrag:(value,u,v)=>ipcRenderer.invoke('avatar:roaming-drag',value===true,u,v),
+ onRoamingMotion:handler=>{
+  const listen=(_event,motion)=>handler(motion);
+  ipcRenderer.on('avatar:roaming-motion',listen);
+  return ()=>ipcRenderer.removeListener('avatar:roaming-motion',listen);
+ },
  onEdge:(handler)=>{const fn=()=>handler();ipcRenderer.on('avatar:edge',fn);return()=>ipcRenderer.removeListener('avatar:edge',fn)},
  walk:value=>ipcRenderer.invoke('avatar:walk',value),
  openLink:value=>ipcRenderer.invoke('avatar:approved-link',value),

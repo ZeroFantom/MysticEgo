@@ -30,12 +30,14 @@
   .agent-entry-preferences {margin-inline-start:0}
   .agent-desktop-entry .row-actions>.btn {flex:1 1 100%;justify-content:center;min-height:44px;text-align:center}
 }
-@media (max-width:480px) {
+/* The sign-in column can be narrow even on a wide, zoomed desktop. */
+.panel-login-picker {container:panel-picker / inline-size}
+.panel-login-card span {min-width:0;overflow-wrap:anywhere}
+@container panel-picker (max-width:21rem) {
   .panel-login-card {align-items:flex-start;gap:6px;padding:10px 8px}
-  .panel-login-card span {min-width:0;overflow-wrap:anywhere}
   .panel-login-card svg {margin-top:2px}
 }
-@media (max-width:360px) {
+@container panel-picker (max-width:19rem) {
   .panel-login-card {flex-direction:column;gap:4px}
 }
 @media(prefers-reduced-motion:reduce) {.panel-login-card{transition:none}}

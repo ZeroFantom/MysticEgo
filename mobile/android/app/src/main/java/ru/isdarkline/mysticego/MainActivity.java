@@ -38,6 +38,7 @@ import com.google.zxing.integration.android.IntentResult;
 /** Minimal Android client. Auth remains inside the trusted first-party web application. */
 public final class MainActivity extends ComponentActivity {
     private WebView web;
+    private ChibiOverlay chibi;
     private AuditMessageNotices auditNotices;
     private RiftWifi rift;
     private static final int RIFT_PERMISSION=312;
@@ -213,6 +214,7 @@ public final class MainActivity extends ComponentActivity {
         progress.setVisibility(android.view.View.INVISIBLE);
         root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         web = new WebView(this);
+        chibi = new ChibiOverlay(this, web, () -> MobileWorkspace.AUDIT.equals(workspace));
         web.setBackgroundColor(MysticUi.BACK);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = web.getSettings();
@@ -227,7 +229,7 @@ public final class MainActivity extends ComponentActivity {
         settings.setSafeBrowsingEnabled(true);
         // Disabled in normal builds; server origin and domain association remain independent gates.
         PasskeyWebView.configure(this,settings);
-        settings.setUserAgentString(settings.getUserAgentString() + " MysticEgoAndroid/1 MysticModel/" + safeModel());
+        settings.setUserAgentString(settings.getUserAgentString() + " MysticEgoAndroid/1 MysticChibi/1 MysticModel/" + safeModel());
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         auditNotices = new AuditMessageNotices(this, web, () -> workspace);
@@ -235,6 +237,11 @@ public final class MainActivity extends ComponentActivity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 String url = request.getUrl().toString();
+                String skin=ChibiPolicy.skin(url);
+                if (skin!=null) {
+                    if (view==web && request.hasGesture() && hasWindowFocus()) chibi.request(skin);
+                    return true;
+                }
                 String localAction=MobileLocalActions.resolve(url);
                 if(localAction!=null){if(request.hasGesture()&&view==web&&hasWindowFocus()&&MobileRoutes.trustedPage(view.getUrl())) confirmLocalAction(localAction);return true;}
                 if (request.hasGesture() && "mysticego://spatial".equals(url)) { openSpatialBrowser(); return true; }
@@ -244,6 +251,7 @@ public final class MainActivity extends ComponentActivity {
                 return true;
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                chibi.close();
                 auditNotices.reset();
                 cancelDocument();
                 // Defense in depth for navigation paths not seen by shouldOverrideUrlLoading.
@@ -344,6 +352,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private void openSaved(){startActivity(new Intent(this,SavedActivity.class));}
     private void showOffline(){
+        chibi.close();
         web.setVisibility(android.view.View.GONE);
         offlinePanel.setVisibility(android.view.View.VISIBLE);
     }
@@ -521,7 +530,7 @@ public final class MainActivity extends ComponentActivity {
                 case 1:web.reload();break;
                 case 2:scanQr();break;
                 case 3:chooseInference();break;
-                case 4:startActivity(new Intent(this,MobileAgentActivity.class));break;
+                case 4:chibi.close();startActivity(new Intent(this,MobileAgentActivity.class));break;
                 case 5:startActivity(new Intent(this,DarkIdentityActivity.class));break;
                 case 6:showNetwork();break;
                 case 7:chooseRift();break;
@@ -536,15 +545,14 @@ public final class MainActivity extends ComponentActivity {
         String[] modes={MobileWorkspace.AUDIT,MobileWorkspace.ORCHESTRA,"agent"};
         String[] labels={"Audit","Orchestra","Agent / Local"};
         String[] details={"Общение, творчество и трансляции","Студия и инфраструктура",
-            wifiConnected()?"Локальные ПК · Wi-Fi подключён":"Локальные ПК · Wi-Fi не подключён"};
+            "Рабочий аккаунт и регистрация телефона на площадке"};
         for(int i=0;i<modes.length;i++){
             if(workspace.equals(modes[i]))labels[i]+=" · текущее";
         }
         MysticActions.show(this,"Пространство MysticEgo",labels,new String[]{"✦","◈","⌁"},details,index->{
+            chibi.close();
             if(index==2){
-                new android.app.AlertDialog.Builder(this).setTitle("Agent · Local")
-                    .setMessage((wifiConnected()?"Wi-Fi подключён.":"Wi-Fi не подключён.")+" Для управления PC Agent необходима проверенная связь с Local и отдельные права на станции. Этот локальный канал ещё не реализован; команды не отправляются.")
-                    .setPositiveButton("Закрыть",null).show();
+                startActivity(new Intent(this, MobileWorkplaceActivity.class));
                 return;
             }
             workspace=MobileWorkspace.normalize(modes[index]);
@@ -589,6 +597,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if(chibi!=null)chibi.close();
         setIntent(intent);
         if(initialized()&&web!=null)openIntent(intent);
     }
@@ -597,9 +606,11 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onStart() {
         super.onStart();
         if(auditNotices!=null)auditNotices.setStopped(false);
+        if(chibi!=null)chibi.returnToApp();
     }
     @Override protected void onPause(){if(rift!=null)rift.stop();super.onPause();}
     @Override protected void onStop() {
+        if(chibi!=null)chibi.leaveApp();
         if(auditNotices!=null)auditNotices.setStopped(true);
         if(localActionDialog!=null)localActionDialog.dismiss();
         denyMediaPermission();
@@ -608,6 +619,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        if(chibi!=null)chibi.close();
         if(auditNotices!=null)auditNotices.reset();
         cancelDocument();
         if(rift!=null)rift.stop();

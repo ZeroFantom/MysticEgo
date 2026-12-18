@@ -1,55 +1,224 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>AuditDesktop</title>
-<link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"></head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; media-src blob:">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>MysticEgo</title>
+<link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css"></head>
 <body>
-<div id="embedded" class="embedded-toolbar" hidden><button id="back" data-interface-id="back" class="secondary">← Приложение</button><strong>MysticEgo</strong><button id="embedded-update" class="secondary embedded-update" type="button" hidden>Обновление</button></div>
-<div id="workspace">
-<header class="desktop-header"><img id="product-icon" class="product-icon" src="audit-icon.png" alt=""><div><h1 id="product-title">AuditDesktop</h1><p id="product-subtitle">Личный профиль MysticEgo</p></div><span id="state" class="status">Ожидание подключения</span></header>
-<main>
+<header class="window-frame">
+<div class="window-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt="" draggable="false"><svg aria-hidden="true" class="audit-star" viewBox="0 0 40 40" fill="none">
+<path fill="currentColor" fill-rule="evenodd" d="M20 0C22 14 26 18 40 20C26 22 22 26 20 40C18 26 14 22 0 20C14 18 18 14 20 0ZM20 12 23 20 20 28 17 20Z"/>
+<path stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="m6 6 8 4M6 6l4 8M34 34l-8-4m8 4-4-8M6 34l8-4m-8 4 4-8M34 6l-8 4m8-4-4 8"/>
+</svg><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div>
+<button type="button" class="frame-menu" id="mcp-menu">MCP</button>
+<button type="button" id="hearing-stop" hidden>Микрофон · Стоп</button>
+<div class="window-actions"></div>
+</header>
+
+<div id="workspace" class="station-shell">
+<aside class="station-rail">
+  <nav class="station-nav" aria-label="Разделы приложения">
+<button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M3 10 12 3 21 10V20H15V14H9V20H3Z"/></svg></span><span>Обзор</span></button>
+<button type="button" data-screen="chat" aria-controls="screen-chat" hidden><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M6 4H18Q21 4 21 7V15Q21 18 18 18H10L5 21V18Q3 18 3 15V7Q3 4 6 4ZM7 9H17M7 13H13"/></svg></span><span>Диалог</span></button>
+<button type="button" data-screen="tools" aria-controls="screen-tools"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M8 21H16"/></svg></span><span>Инструменты</span></button>
+<button type="button" data-screen="account" aria-controls="screen-account"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8M4 20Q5 14 12 14T20 20"/></svg></span><span>Учётная запись</span></button>
+<button type="button" data-screen="journal" aria-controls="screen-journal"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M5 3H19V21H5ZM9 8H15M9 12H15M9 16H13"/></svg></span><span>Журнал</span></button>
+<button type="button" data-screen="appearance" aria-controls="screen-appearance" data-interface-id="appearance"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 3A9 9 0 0 0 12 21Z"/></svg></span><span>Оформление</span></button>
+  </nav>
+  <div class="rail-session"><span class="session-mark" aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8M4 20Q5 14 12 14T20 20"/></svg></span><div><strong id="rail-owner"></strong><span id="product-subtitle"></span></div></div>
+</aside>
+<main class="station-main">
+<header class="station-bar"><h1 tabindex="-1" id="screen-title">Обзор</h1><span id="state" class="status"></span></header>
 <div id="desktop-update-root"></div><section class="desktop-card release-highlights" id="release-highlights" hidden aria-label="Что нового"><details><summary><h2>Что нового</h2></summary><pre></pre><div class="actions"><button type="button" class="secondary">Ознакомился</button></div></details></section>
-<div class="desktop-columns">
+
+<div id="screen-overview" class="station-screen">
+  <section id="audit-hero" class="audit-hero" hidden>
+    <img class="hero-traveller" src="ether-chibi-traveller-read.webp" alt="">
+    <div class="hero-copy"><h2>Личный ассистент</h2><p>Продолжайте один разговор на ПК и телефоне с вашей учётной записью Audit.</p>
+      <div class="actions"><button type="button" id="personal-assistant" data-open-screen="chat" hidden>Открыть ассистента</button><button type="button" data-open-screen="account" id="audit-sign-in">Войти в аккаунт</button><button type="button" class="secondary" id="audit-companion" aria-describedby="avatar-hint" hidden disabled>Аватар на рабочем столе</button></div>
+      <p id="avatar-hint" hidden>Для аватара запустите личный Audit на этом ПК.</p>
+      <button class="plain" id="home" hidden>Открыть личный Audit</button>
+    </div>
+  </section>
+  <section id="device-card" class="station-node" hidden>
+    <div class="node-summary"><div><h2>Станция Agent</h2><p id="current"></p></div>
+      <div class="node-link" aria-hidden="true"><span>Agent</span><i></i><span id="club-parent"></span></div>
+    </div>
+    <div class="node-enrollment">
+<dl class="station-checks">
+  <div><dt>Профиль Local</dt><dd id="check-profile"></dd></div>
+  <div><dt>Служба Agent</dt><dd id="check-service"></dd></div>
+  <div><dt>Связь с клубом</dt><dd id="check-network"></dd></div>
+  <div><dt>Учётная запись</dt><dd id="check-account"></dd></div>
+</dl>
+<p id="agent-step" role="status"></p>
+<form id="join-form" hidden><label>Приглашение из панели Local<textarea id="invitation" rows="3" maxlength="65536" required spellcheck="false" autocomplete="off"></textarea></label><button>Получить профиль по сети</button></form>
+<div class="actions"><button type="button" data-open-screen="account" id="agent-sign-in" hidden>Войти в аккаунт</button><button id="import" class="secondary">Открыть файл приглашения</button><button id="start" disabled>Запустить</button><button id="stop" disabled class="secondary">Остановить</button></div>
+<div class="actions"><button id="companion" disabled class="plain">Открыть аватар</button></div>
+
+    </div>
+  </section>
+  <div class="overview-actions">
+    <button type="button" data-open-screen="tools" id="tools-shortcut" hidden><span class="shortcut-icon" aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M8 21H16"/></svg></span><strong>Инструменты ПК</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="account"><span class="shortcut-icon" aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8M4 20Q5 14 12 14T20 20"/></svg></span><strong>Учётная запись</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M5 3H19V21H5ZM9 8H15M9 12H15M9 16H13"/></svg></span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+  </div>
+</div>
+<div id="screen-chat" class="station-screen" hidden>
+  <section class="desktop-card conversation">
+    <div class="chat-info">
+      <img src="ether-chibi-traveller-read.webp" alt="">
+      <div><h2>Личный ассистент</h2><p class="muted">Orchestra хранит этот диалог для ваших устройств Audit.</p></div>
+      <button id="chat-refresh" class="secondary">Обновить</button>
+    </div>
+    <details id="hearing-panel">
+      <summary>Голосовое участие</summary>
+      <p>Начните фразу со слова «Мистик». Whisper на этом ПК распознаёт речь. В чат Orchestra отправляется только запрос. По умолчанию сворачивание выключает микрофон.</p>
+      <label class="checkbox"><input type="checkbox" id="hearing-questions">Отвечать и на короткие вопросы без имени</label>
+      <label class="checkbox"><input type="checkbox" id="hearing-background">Слушать при сворачивании до отключения в трее</label>
+      <div class="actions"><button type="button" class="secondary" id="hearing-start">Включить на этот сеанс</button><small id="hearing-state" role="status"></small></div>
+    </details>
+    <div id="chat-history" role="log" aria-live="polite" aria-label="Диалог" tabindex="0"></div>
+    <form id="chat-form">
+      <textarea id="chat-input" aria-label="Сообщение" placeholder="Напишите сообщение…" maxlength="4000" rows="2" required autocomplete="off"></textarea>
+      <div class="row"><button id="chat-clear" type="button" class="plain">Очистить историю</button><button id="chat-send" type="submit">Отправить</button></div>
+    </form>
+    <div id="chat-confirm" hidden>
+      <p>Удалить историю на всех ваших устройствах Audit?</p>
+      <div class="actions"><button id="chat-cancel" class="secondary">Отмена</button><button id="chat-delete">Удалить историю</button></div>
+    </div>
+    <div id="chat-status" role="status" class="muted"></div>
+    <details id="voice-output" hidden>
+      <summary>Озвучивание ответов</summary>
+      <div class="actions">
+        <label>Источник голоса
+          <select id="voice-mode">
+            <option value="system">Голос на этом ПК</option>
+            <option value="local" disabled>Локальный сервер</option>
+            <option value="orchestra" disabled>Пакет Orchestra</option>
+            <option value="cloud" disabled>Мой облачный сервис</option>
+          </select>
+        </label>
+        <button id="voice-toggle" type="button" class="secondary" disabled>Включить</button>
+      </div>
+      <p class="muted" id="voice-info"></p>
+      <span role="status" id="voice-status"></span>
+    </details>
+  </section>
+</div>
+
+<div id="screen-account" class="station-screen" hidden>
 <section class="desktop-card account-card">
 <div id="identity" hidden><div class="row"><h2 id="identity-name"></h2><button class="plain" id="logout">Выйти</button></div>
-<div class="actions"><button class="secondary" id="home">Открыть личный Audit</button><button class="plain" id="audit-companion" disabled>Аватар Audit</button><button class="plain" id="audit-stop" disabled>Остановить Audit</button><select id="global-panel" aria-label="Панель Global"><option value="">Мои организации Global</option></select></div>
+<div class="actions"><select id="global-panel" aria-label="Global в браузере"><option value="">Мои организации Global</option></select></div>
 <div id="team" hidden>
   <h3>Команда разработки</h3>
   <p id="team-status" role="status"></p>
   <div class="actions">
     <button id="team-apply" class="secondary" hidden>Подать заявку</button>
-    <button id="orchestra" class="secondary" hidden>Открыть Orchestra</button>
+    <button id="orchestra" class="secondary" hidden>Orchestra в браузере</button>
   </div>
 </div></div>
 <div id="login-box">
+<div class="audit-landscape">
+<div class="landscape-copy"><strong>Личный ассистент</strong><p>Продолжайте один разговор на ПК и телефоне с вашей учётной записью Audit.</p></div>
+</div>
+<div class="entry-form">
 <h2 id="login-title">Войдите в MysticEgo</h2>
 <form id="login-form">
 <label>Адрес Оркестра<input id="central" type="url" required value="https://orchestra.isdarkline.ru"></label>
 <label class="checkbox"><input type="checkbox" id="portal-lan"> Тестовый HTTP в локальной сети</label>
-<div class="desktop-columns"><label>Логин<input id="login" autocomplete="username" required></label><label>Пароль<input id="password" type="password" autocomplete="current-password" required></label></div>
+<div class="desktop-columns"><label>Логин<input id="login" autocomplete="username" required></label><div class="station-password"><label>Пароль<input id="password" type="password" autocomplete="current-password" required></label>
+<button type="button" class="plain" id="toggle-password" aria-label="Показать пароль" aria-controls="password"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12"/></svg></button></div></div>
 <label id="nickname-label" hidden>Игровой никнейм<input id="nickname" maxlength="60"></label>
 <fieldset id="registration-document-box" hidden>
   <legend>Документы регистрации</legend>
   <div class="actions">
     <button type="button" class="secondary" id="terms-document">Условия</button>
     <button type="button" class="secondary" id="privacy-document">Обработка данных</button>
-    <button type="button" class="secondary" id="license-document">License</button>
+    <button type="button" class="secondary" id="license-document">Лицензия</button>
   </div>
-  <label><input id="accept-terms" type="checkbox"> I accept the terms, privacy notice and license</label>
-  <fieldset><legend>Assistant permissions</legend><p>Choose optional features; each device requires separate local approval.</p><div id="registration-scopes"></div></fieldset>
+  <label><input id="accept-terms" type="checkbox"> <span>Принимаю условия использования<span>. </span>Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.</span></label>
+  <details><summary>Разрешения ассистента</summary><p>Выберите возможности. Разрешение конкретного устройства потребуется отдельно.</p><div id="registration-scopes"></div></details>
 </fieldset>
 <div class="actions"><button id="login-button">Войти</button><button class="plain" type="button" id="register">Создать аккаунт</button></div>
 </form>
-<button class="plain" id="portal">Открыть портал Audit</button>
-<button class="plain" id="account-security" type="button">Безопасность аккаунта · браузер</button>
+
+<button class="plain" id="account-security" type="button">Безопасность аккаунта <svg class="station-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5H19V18"/></svg></button>
+</div>
 </div>
 </section>
-<section id="device-card" class="desktop-card"><div class="row"><h2>Клубная станция</h2><span id="agent-badge" class="status">● Agent</span></div>
-<p id="current">Agent подключается из комплекта Local. Для Global и Local используется конфигурация администратора.</p>
-<form id="join-form" hidden><label>Приглашение из панели Local<textarea id="invitation" rows="3" maxlength="65536" required spellcheck="false" autocomplete="off"></textarea></label><button>Получить профиль по сети</button></form>
-<div class="actions"><button id="import" class="secondary">Открыть файл приглашения</button><button id="start" disabled>Запустить</button><button id="stop" disabled class="secondary">Остановить</button></div>
-<div class="actions"><button id="panel" disabled class="plain">Открыть панель роли</button><button id="companion" disabled class="plain">Открыть аватар</button></div>
+
+<section class="desktop-card" id="cloud-voice" aria-labelledby="cloud-voice-title" hidden>
+  <div class="row">
+    <h2 id="cloud-voice-title">Облачная озвучка</h2>
+    <button class="secondary" type="button" id="cloud-voice-status">Обновить статус</button>
+  </div>
+  <p>Разовая оплата через Т-Банк без автосписаний. Вводите данные карты только на странице банка.</p>
+  <div id="cloud-voice-details" hidden>
+    <dl>
+      <div><dt>Остаток, ед.</dt><dd id="cloud-voice-remaining"></dd></div>
+      <div><dt>Пакет Orchestra</dt><dd id="cloud-voice-offer"></dd></div>
+      <div><dt>Т-Банк</dt><dd id="cloud-voice-card"></dd></div>
+    </dl>
+    <p>Одна единица — один успешно озвученный ответ до 2 000 символов. Пакет действует только в Orchestra.</p>
+  </div>
+  <p id="cloud-voice-note" role="status"></p>
+  <div class="actions">
+    <button type="button" id="cloud-voice-bind" hidden>Привязать карту</button>
+    <button type="button" id="cloud-voice-checkout" hidden>Оплатить один раз</button>
+    <button type="button" class="secondary" id="cloud-voice-verify" hidden>Проверить в банке</button>
+    <button type="button" class="plain" id="cloud-voice-unbind" hidden>Отвязать карту</button>
+  </div>
 </section>
 </div>
+<div id="screen-tools" class="station-screen" hidden>
+<section class="desktop-card" id="peripherals" aria-labelledby="peripheral-title" hidden>
+  <div class="row">
+    <h2 id="peripheral-title">Мышь и клавиатура</h2>
+    <button type="button" class="secondary" id="peripheral-start" aria-controls="peripheral-pad">Начать проверку</button>
+    <button type="button" class="secondary" id="peripheral-stop" hidden>Завершить</button>
+  </div>
+  <p>Проверка проходит на этом ПК. Результаты сбрасываются при выходе из раздела.</p>
+  <div id="peripheral-pad" tabindex="0" role="group" aria-labelledby="peripheral-title" aria-describedby="peripheral-hint" hidden>
+    <p id="peripheral-hint">В этом поле нажмите три кнопки мыши, прокрутите колесо в обе стороны и нажмите четыре стрелки.</p>
+    <div class="peripheral-indicators">
+      <div><strong>Кнопки мыши</strong>
+        <div class="peripheral-keys">
+          <span data-input="mouse-0">Левая</span>
+          <span data-input="mouse-1">Средняя</span>
+          <span data-input="mouse-2">Правая</span>
+        </div>
+      </div>
+      <div><strong>Колесо</strong>
+        <div class="peripheral-keys">
+          <span data-input="wheel-up" role="img" aria-label="Прокрутка вверх">↑</span>
+          <span data-input="wheel-down" role="img" aria-label="Прокрутка вниз">↓</span>
+        </div>
+      </div>
+      <div><strong>Клавиши со стрелками</strong>
+        <div class="peripheral-keys">
+          <span data-input="ArrowLeft" role="img" aria-label="Стрелка влево">←</span>
+          <span data-input="ArrowUp" role="img" aria-label="Стрелка вверх">↑</span>
+          <span data-input="ArrowDown" role="img" aria-label="Стрелка вниз">↓</span>
+          <span data-input="ArrowRight" role="img" aria-label="Стрелка вправо">→</span>
+        </div>
+      </div>
+    </div>
+    <div id="peripheral-status" role="status" aria-atomic="true"></div>
+  </div>
+</section>
+<section class="desktop-card" id="downloads-card" hidden aria-labelledby="downloads-title">
+  <h2 id="downloads-title">Проверка загрузок · CS2 и Dota 2</h2>
+  <p>Выберите программы, скрипты или архивы. Agent сравнит только имена на этом ПК. Совпадение требует проверки и не доказывает нарушение.</p>
+  <p id="downloads-count" class="muted"></p>
+  <input id="downloads-input" type="file" multiple hidden>
+  <div class="actions">
+    <button type="button" id="downloads-pick" class="secondary">Выбрать файлы</button>
+    <button type="button" id="downloads-clear" class="plain" hidden>Очистить результаты</button>
+  </div>
+  <p role="status" id="downloads-status"></p>
+  <ul id="downloads-list"></ul>
+</section>
+  <section class="desktop-card" id="audit-controls" hidden><h2>Личный Audit</h2><div class="actions"><button class="plain" id="audit-stop" disabled>Остановить Audit</button></div></section>
 <section class="desktop-card" id="apps" hidden><h2>Приложения для ассистента</h2>
  <label>Псевдоним приложения<input id="app-alias" placeholder="Например, warp или notepad"></label>
  <div class="actions"><button id="app-add" class="secondary">Выбрать установленное приложение</button><button id="app-remove" class="plain">Удалить псевдоним</button></div>
@@ -69,9 +238,16 @@
  <p id="duplicate-status" class="message" role="status"></p>
  <div id="duplicate-results"></div>
 </section>
-<section class="desktop-card"><div class="row"><h2>Журнал запуска</h2><button id="folder" class="plain">Открыть папку</button></div><pre id="logs"></pre></section>
-<details class="desktop-card"><summary data-interface-id="appearance">Оформление</summary><div id="presentation-controls"></div><p id="presentation-status" role="status"></p><div id="design"></div></details>
+<section class="desktop-card" id="personal-diagnostics" hidden aria-labelledby="personal-diagnostics-title">
+ <h2 id="personal-diagnostics-title">Ресурсы моего ПК</h2>
+ <button id="diagnostics-read" type="button" class="secondary">Показать ресурсы</button>
+ <p id="diagnostics-result" class="message" role="status"></p>
+</section>
+
+</div>
+<div id="screen-journal" class="station-screen" hidden><section class="desktop-card"><div class="row"><h2>Журнал запуска</h2><button id="folder" class="plain">Открыть папку</button></div><p id="empty-log" class="muted">Событий запуска пока нет.</p><pre id="logs" hidden></pre></section></div>
+<div id="screen-appearance" class="station-screen" hidden><section class="desktop-card">
+<div id="presentation-controls"></div><p id="presentation-status" role="status"></p><div id="design"></div>
+</section></div>
 <p id="message" class="message" role="status"></p>
 </main></div><script type="module" src="view.js"></script></body></html>
-
-

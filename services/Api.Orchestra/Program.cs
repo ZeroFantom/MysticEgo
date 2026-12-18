@@ -1,4 +1,5 @@
 using MysticEgo.Api.Orchestra.Development;
+using MysticEgo.Api.Orchestra.Funding;
 using Microsoft.AspNetCore.Authorization;
 using MysticEgo.Api.Orchestra;
 using MysticEgo.Avatar;
@@ -17,6 +18,12 @@ builder.Services.AddWorldAi();
 builder.Services.AddWorldAiQueue();
 builder.Services.AddControllers().AddApplicationPart(typeof(WorldAiController).Assembly);
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(AuditCloud.Client, client=>{
+    client.Timeout=TimeSpan.FromSeconds(25);
+    client.MaxResponseContentBufferSize=AuditCloud.Limit;
+}).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false});
+builder.Services.AddSingleton(sp=>AuditCloud.Configure(sp.GetRequiredService<NodeState>(),
+    builder.Configuration,sp.GetRequiredService<IHttpClientFactory>()));
 builder.Services.AddScoped<MysticEgo.Api.Orchestra.Controllers.CollectiveVoice>();
 builder.Services.AddHttpClient("voice-transcription", client =>
 {
@@ -113,6 +120,8 @@ builder.Services.AddHttpClient("panel-github",client=>{
 }).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
 builder.Services.AddHttpClient("panel-model",client=>client.Timeout=TimeSpan.FromSeconds(55))
     .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false});
+if (builder.Configuration.GetValue<bool>("Preview:AuditStations"))
+    PreviewAuditStationController.Configure(builder, options);
 var app=builder.Build();
 Models.Autorization.Security.WebSecurityHeaders.UseMysticWebSecurity(app);
 app.UsePanelSocialPreviews();
@@ -145,6 +154,7 @@ app.Use(async (context,next)=>
        !context.Request.Path.StartsWithSegments("/api/v1/collective") &&
        !context.Request.Path.StartsWithSegments("/api/v1/faq") &&
        !context.Request.Path.StartsWithSegments("/api/v1/avatars/account") &&
+       !path.StartsWithSegments("/api/v1/audit/cloud") &&
        !context.Request.Path.StartsWithSegments("/api/v1/assistant/workbench") &&
        !context.Request.Path.StartsWithSegments("/api/v1/assistant/persona") &&
        !context.Request.Path.Equals("/api/v1/assistant/polish", StringComparison.OrdinalIgnoreCase) &&

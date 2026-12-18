@@ -441,6 +441,15 @@ body{background:var(--canvas);color:var(--ink);accent-color:var(--accent)}
 .auth-visual{position:relative;min-width:0;overflow:hidden;padding:clamp(24px,5vw,68px);display:grid;grid-template-rows:auto minmax(200px,1fr) auto;gap:18px;
  background:radial-gradient(ellipse at 45% 46%,color-mix(in srgb,var(--accent-deep) 75%,transparent),transparent 58%),
  radial-gradient(ellipse at 92% -14%,color-mix(in srgb,var(--alt) 35%,transparent),transparent 51%),linear-gradient(145deg,#181427,#251e3b 52%,#121322);}
+/* Keep the entry art anchored to the viewport when the form grows taller. */
+@media(min-width:781px){
+ .auth-experience .auth-visual{position:sticky;top:0;align-self:start;height:100svh;min-height:min-content}
+}
+@media(min-width:781px) and (max-width:1100px){
+ .auth-experience:has(.auth-visual){grid-template-columns:minmax(0,1fr) minmax(0,1.08fr)}
+ .auth-experience .auth-form-side{padding-inline:clamp(16px,2.4vw,32px)}
+ .auth-experience .auth-form-card{padding:clamp(16px,2.2vw,24px)}
+}
 .auth-brand{display:flex;align-items:center;gap:10px;color:#f6edfe;font-weight:700;font-size:23px;letter-spacing:-.7px}
 .auth-brand svg{color:var(--accent);flex:none}
 .auth-role{color:#fffbff;min-width:0}.auth-role h1{margin:10px 0 0;font-size:clamp(30px,4.2vw,62px);letter-spacing:-.05em;line-height:1;max-width:14ch;overflow-wrap:anywhere}

@@ -9,15 +9,18 @@ public enum LiveSessionResult { Active, Rejected, Unavailable }
 /// Only a provisioned HTTPS Auth origin is trusted; the caller never controls the URL.</summary>
 public static class LiveAccountSession
 {
-    public static Uri Endpoint(string authUrl)
+    public static Uri? TrustedEndpoint(string authUrl)
     {
         if(!Uri.TryCreate(authUrl,UriKind.Absolute,out var origin)||
            origin.Scheme!=Uri.UriSchemeHttps||string.IsNullOrEmpty(origin.Host)||
            !string.IsNullOrEmpty(origin.UserInfo)||!string.IsNullOrEmpty(origin.Query)||
            !string.IsNullOrEmpty(origin.Fragment)||origin.AbsolutePath!="/")
-            throw new InvalidOperationException("Live session validation requires a configured HTTPS Auth origin");
+            return null;
         return new Uri(origin,"/api/auth/sessions/validate");
     }
+
+    public static Uri Endpoint(string authUrl) => TrustedEndpoint(authUrl) ??
+        throw new InvalidOperationException("Live session validation requires a configured HTTPS Auth origin");
 
     public static async Task<LiveSessionResult> CheckAsync(HttpClient client,Uri endpoint,
         string? authorization,CancellationToken ct)
