@@ -40,6 +40,16 @@ jobs:
           node frontend/visual/desktop-update-smoke.mjs
           node frontend/visual/station-launcher-smoke.mjs
           node desktop/local/inventory-smoke.mjs
+      - name: Verify Windows setup, interrupted repair and ownership guards
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe") -and !(Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          }
+          ./ops/desktop-releases/windows-installer-smoke.ps1
       - name: Install pinned Electron for native window checks
         run: |
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
