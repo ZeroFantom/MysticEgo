@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {Monitor} from 'lucide-react';
 import type {Session} from './context';
 import {useLocale} from './presentation';
 import {browserKind,readConsent} from './browserPolicy';
@@ -60,5 +61,11 @@ export function DesktopSignIn({session,authUrl,onLogin,disabled,onBusy}:{session
   finally{if(active.current===controller){active.current=null;setPending(false);onBusy(false)}}
  }
  if(!eligible)return null;
- return <section className="panel" aria-label={t('Вход из Desktop')}><h3>{t('Продолжить из Desktop')}</h3><p>{t('Проверьте запущенные настольные приложения для входа.')}</p><div className="row-actions"><button type="button" className="btn secondary" disabled={disabled||pending||checking} onClick={()=>void discover()}>{t(checking?'Проверяем…':'Найти приложения Desktop')}</button>{offers.map(p=><button type="button" className="btn secondary" key={p} disabled={disabled||pending||checking} onClick={()=>void pair(p)}>{t('Войти через')} {p}</button>)}</div><p role="status" className="footnote" style={{minHeight:'1.5em'}}>{message||(!checking&&checked&&!offers.length?t('Нет доступных приложений Desktop. Запустите нужное приложение и повторите проверку.'):'')}</p></section>
+ return <section className="auth-desktop" aria-label={t('Вход из Desktop')}>
+  <button type="button" className="btn secondary" title={t('Найти приложения Desktop')} disabled={disabled||pending||checking} onClick={()=>void discover()}>
+   <Monitor size={17} aria-hidden="true"/>{t(checking?'Проверяем…':'Продолжить из Desktop')}
+  </button>
+  {offers.map(p=><button type="button" className="btn secondary" key={p} disabled={disabled||pending||checking} onClick={()=>void pair(p)}>{t('Войти через')} {p}</button>)}
+  <p role="status" className="footnote">{message||(!checking&&checked&&!offers.length?t('Нет доступных приложений Desktop. Запустите нужное приложение и повторите проверку.'):'')}</p>
+ </section>;
 }

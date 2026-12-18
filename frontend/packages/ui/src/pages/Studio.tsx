@@ -10,7 +10,8 @@ import editorialImage from './media/club-editorial.webp';
 import officeConcept from './media/studio-office.webp';
 import clubConcept from './media/studio-club.webp';
 import barConcept from './media/studio-bar.webp';
-import {EtherArtGallery} from './EtherArtGallery';
+import {ProjectArt} from './ProjectArt';
+import etherLandscape from './media/ether-causeway.webp';
 import './studio.css';
 
 const repository = 'https://github.com/ZeroFantom/MysticEgo';
@@ -125,24 +126,24 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
       <section className="studio-hero studio-hero-cover landing-hero" aria-labelledby="studio-title">
         <span className="appearance-art-outgoing" aria-hidden="true" hidden/>
         <div className="landing-hero-copy">
-          <p className="landing-kicker">{t("MysticEgo / Независимая студия")}</p>
-          <h1 id="studio-title">{t("Студия")}<br/>MysticEgo</h1>
-          <p>{t("Единая экосистема инфраструктуры, личных цифровых ассистентов и живых миров. От управления компьютерными площадками до персонального VRM, который сопровождает человека на компьютере и телефоне.")}</p>
+          <p className="landing-kicker">{t("Независимая студия")}</p>
+          <h1 id="studio-title">MysticEgo</h1>
+          <p>{t("Проектируем сети компьютерных клубов, создаём личного ассистента с голосом и аватаром и строим мир, который помнит решения игроков.")}</p>
           <div className="studio-actions">
-            <a className="studio-button primary" href="#join">{t("Присоединиться к проекту")} <ArrowDownRight size={17} aria-hidden="true"/></a>
-            <a className="studio-button" href="#partners">{t("Предложить партнёрство")}</a>
-            <a className="studio-button" href="#spaces">{t("Будущие пространства")}</a>
+            <a className="studio-button primary" href="#projects">{t("Исследовать проекты")} <ArrowDownRight size={17} aria-hidden="true"/></a>
+            <a className="studio-button" href="/game">{t("Ether and Chaos")} <ArrowUpRight size={16} aria-hidden="true"/></a>
+
           </div>
-          <a className="landing-scroll" href="#projects">{t("Исследовать проекты")} <ArrowDownRight size={19} aria-hidden="true"/></a>
+
         </div>
-        <span className="landing-index" aria-hidden="true">01 / 04</span>
+        <div className="landing-petals" aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i}/>)}</div>
       </section>
 
       <nav className="studio-section landing-section-nav" aria-label={t("На этой странице")}>
-        <a className="studio-button" href="#projects">{t("Проекты")}</a>
+        <a className="studio-button" href="#join">{t("Присоединиться к проекту")}</a>
         <a className="studio-button" href="#spaces">{t("Пространства")}</a>
         <a className="studio-button" href="#architecture">{t("Архитектура")}</a>
-        <a className="studio-button" href="/developer">{t("Автор проекта")}</a>
+        <a className="studio-button" href="#partners">{t("Предложить партнёрство")}</a>
       </nav>
       <section id="projects" className="studio-section landing-projects" aria-labelledby="studio-direction">
         <h2 id="studio-direction">{t("Над чем работаем")}</h2>
@@ -158,6 +159,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             </div>
           </article>
           <article className="studio-card landing-project">
+            <ProjectArt kind="cloud"/>
             <div className="landing-project-copy">
               <span className="landing-kicker">{t("02 / Инструменты разработки")}</span>
               <Monitor size={24} aria-hidden="true"/>
@@ -167,18 +169,19 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             </div>
           </article>
           <article className="studio-card landing-project">
+            <ProjectArt kind="companion"/>
             <div className="landing-project-copy">
               <span className="landing-kicker">{t("03 / ИИ · Экспериментальная разработка")}</span>
               <Bot size={24} aria-hidden="true"/>
               <h3>MysticEgo Assistant</h3>
               <p>{t("Персональный ассистент с VRM-аватаром, голосом, эмоциями, анимациями и локальными моделями. Цель — «вторые руки»: помощь в браузере и приложениях без перехвата физического ввода.")}</p>
-              <p>{t("В разработке: локальный MCP, управление интерфейсами, переход аватара Web → Desktop, VRMA и процедурная генерация. Бесшовный переход, независимый курсор и нейросетевая генерация остаются целями.")}</p>
+
               <p className="studio-note">{t("Windows и KDE Plasma X11 — приоритетные среды. Прототип требует испытаний; не все функции входят в опубликованные релизы.")}</p>
               <a href={repository+'/pull/72'}>{t("Экспериментальная разработка")} <ArrowUpRight size={16} aria-hidden="true"/></a>
             </div>
           </article>
           <article className="studio-card landing-project">
-            <div className="landing-world-image" aria-hidden="true"/>
+            <img className="landing-project-image" src={etherLandscape} alt="" loading="lazy" decoding="async"/>
             <div className="landing-project-copy">
             <span className="landing-kicker">{t("04 / Игровой замысел")}</span>
             <Compass size={24} aria-hidden="true"/>
@@ -186,7 +189,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             <p>{t("Концепция живого мира, где игроки и самостоятельные персонажи участвуют в общих событиях. Решения порождают локальные истории, а открытия развивают цивилизации в рамках законов мира.")}</p>
             <p>{t("Одна из идей — непрерывная история мира с возможностью его перерождения после гибели.")}</p>
             <a href="/game">{t("Исследовать мир Ether and Chaos →")}</a>
-            <a href="#ether-art">{t('Галерея «Грани эфира»')} <ArrowDownRight size={16} aria-hidden="true"/></a>
+
             </div>
           </article>
         </div>
@@ -202,7 +205,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
         </div>
         <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>{t("Архитектура")} <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/blob/main/docs/architecture-examples.md'}>{t("Примеры сценариев")}</a></div>
       </section>
-      <EtherArtGallery/>
+
       <StudioSpaces/>
 
       <section className="studio-section landing-scene" aria-labelledby="scene-title">
@@ -255,7 +258,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             <Building2 size={21} aria-hidden="true"/>
             <h3>{t(item.title)}</h3>
             <p>{t(item.description)}</p>
-            <a href={item.title === 'Инвестиции' ? '/investors' : discussion(t(item.title) + ' · MysticEgo')}>{t("Начать обсуждение")} <ArrowUpRight size={15} aria-hidden="true"/></a>
+            <a href={item.title === 'Инвестиции' ? '/finance#partners' : discussion(t(item.title) + ' · MysticEgo')}>{t("Начать обсуждение")} <ArrowUpRight size={15} aria-hidden="true"/></a>
           </article>)}
         </div>
         <p className="studio-note">{t("Для первого сообщения достаточно описать формат сотрудничества. Для коммерческих разрешений или непубличного обсуждения напишите")} <a href="mailto:zero.dark.lie@gmail.com">DarkLie:Zero</a>.</p>

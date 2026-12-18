@@ -11,7 +11,7 @@ for(const role of Object.keys(roles)){
     assert.equal((html.match(/property="og:image"/g)||[]).length,1);
     assert(html.includes('<!-- mysticego-social-start -->'));
     assert(html.includes('<h1>')&&html.includes('<meta name="description"'),'Initial HTML must contain text without JavaScript');
-    if(page==='root'){
+    if(page!=='share'){
       assert(html.includes('class="mystic-entry-boot"'));
       assert(html.includes('id="mystic-entry-style"'));
       const browserHtml=html.replace(/<noscript>[\s\S]*?<\/noscript>/g,'');
@@ -19,7 +19,7 @@ for(const role of Object.keys(roles)){
       assert(html.includes('<noscript>')&&html.includes('</noscript>'));
       assert(html.includes('prefers-reduced-motion:reduce'));
     }else{
-      assert(!html.includes('class="mystic-entry-boot"'),'Public pages retain their visible initial text');
+      assert(!html.includes('class="mystic-entry-boot"'),'Share page retains its visible initial text');
     }
     if(role==='orchestra'&&Object.hasOwn(publicPages,page)){assert(html.includes('<h1>'));assert(html.includes('index,follow,max-image-preview:large'));assert(html.includes('href="/desktop-downloads"'));}
     else assert(html.includes('noindex,follow'));
