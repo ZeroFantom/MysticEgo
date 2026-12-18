@@ -18,6 +18,11 @@ const speech=mountSpeechOutput(api,t);
 const peripherals=mountPeripheralCheck(t);
 const downloads=mountDownloadCheck(t);
 $('mcp-menu').onclick=()=>run(api['mcp-menu']);
+function showPassword(visible){
+  $('password').type=visible?'text':'password';
+  $('toggle-password').setAttribute('aria-label',t(visible?'Скрыть пароль':'Показать пароль'));
+}
+$('toggle-password').onclick=()=>showPassword($('password').type==='password');
 const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
 function showScreen(name, focusHeading=true){
   const selected=screens.find(item=>item.dataset.screen===name&&!item.hidden);
@@ -30,7 +35,9 @@ function showScreen(name, focusHeading=true){
     else item.removeAttribute('aria-current');
   }
   $('screen-title').textContent=selected.lastElementChild.textContent;
-  if(focusHeading)$('screen-title').focus();
+  if(name!=='account')showPassword(false);
+  $('workspace').scrollTop=0;
+  if(focusHeading)$('screen-title').focus({preventScroll:true});
   chat.visible(name==='chat');
   speech.visible(name==='chat');
   if(name!=='tools'){peripherals.reset();downloads.reset()}
@@ -43,7 +50,8 @@ let initialized=false,centralEdited=false,register=false;
 let documents=null;
 let documentRequest=0;
 const effects=initEffects($('design'),{onChange:patch=>void savePref(patch)});
-let prefs={language:'en',font:'modern'},owner=null,serverGeneration=0,preferenceGeneration=0,saveChain=Promise.resolve();
+const guestLanguage=languages.find(([code])=>code.split('-')[0]===navigator.language.split('-')[0])?.[0]??'en';
+let prefs={language:guestLanguage,font:'modern'},owner=null,serverGeneration=0,preferenceGeneration=0,saveChain=Promise.resolve();
 let duplicateBusy=false;
 let diagnosticsRequest=0;
 try{prefs={...prefs,...JSON.parse(localStorage.getItem('mysticego.desktop.guest.presentation')||'{}')}}catch{}
@@ -55,7 +63,7 @@ for(const [caption,input] of [['Язык',languageSelect],['Шрифт',fontSele
  const label=document.createElement('label');label.textContent=caption;label.append(input);host.append(label);
 }
 captureStatic(document.body);
-function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
+function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);showPassword($('password').type==='text');languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
 applyPrefs();
 async function savePref(patch){
  const generation=preferenceGeneration,expected=serverGeneration;prefs={...prefs,...patch};applyPrefs();
@@ -73,7 +81,7 @@ async function bindOwner(next,expected){
  diagnosticsRequest++;
  $('diagnostics-result').textContent='';
  $('duplicate-results').replaceChildren();$('duplicate-status').textContent='';
- prefs={language:'en',font:'modern'};applyPrefs();$('presentation-status').textContent='';
+ prefs={language:guestLanguage,font:'modern'};applyPrefs();$('presentation-status').textContent='';
  if(!next){languageSelect.disabled=fontSelect.disabled=false;$('design').inert=false;try{prefs={...prefs,...JSON.parse(localStorage.getItem('mysticego.desktop.guest.presentation')||'{}')}}catch{}applyPrefs();return}
  languageSelect.disabled=fontSelect.disabled=true;$('design').inert=true;
  try{const result=await api.presentation(expected);if(generation===preferenceGeneration){prefs={...prefs,...result};applyPrefs()}}
@@ -112,9 +120,12 @@ async function refresh(){
   $('register').hidden=state.isAgent;
   $('personal-assistant').hidden=state.isAgent||!authorized;
   $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent||!authorized;
+  if(!initialized&&!authorized&&!state.isAgent)showScreen('account',false);
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
+  const signedInNow=authorized&&!$('login-box').hidden;
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';
+  if(!state.isAgent&&signedInNow&&!$('screen-account').hidden)showScreen('overview');
   if(state.isAgent)renderStation(state,t);
   else{
     $('state').textContent=t(state.personalOnline?'В сети':state.personalRunning?'Узел запускается':'Ожидание подключения');
@@ -190,6 +201,7 @@ for(const [button,kind] of [['terms-document','terms'],['privacy-document','priv
   $(button).onclick=()=>void run(()=>api['registration-document-open'](kind,$('central').value,$('portal-lan').checked));
 }
 $('register').onclick=()=>{
+  showPassword(false);
   register=!register;$('nickname-label').hidden=!register;$('nickname').required=register;
   $('login-title').textContent=register?t("Создайте аккаунт Audit"):t("Войдите в MysticEgo");
   $('login-button').textContent=register?t("Создать аккаунт"):t("Войти");
@@ -207,7 +219,7 @@ $('login-form').onsubmit=event=>{
         central:$('central').value,lan:$('portal-lan').checked,
         termsVersion:documents?.terms?.version,privacyVersion:documents?.privacy?.version,licenseVersion:documents?.license?.version,permissionPolicyVersion:documents?.permissionPolicyVersion,enabledScopes:Array.from($('registration-scopes').querySelectorAll('input:checked'),el=>el.value)});
     }
-    finally{$('password').value='';$('login-button').disabled=false}
+    finally{showPassword(false);$('password').value='';$('login-button').disabled=false}
   });
 };
 $('join-form').onsubmit=event=>{

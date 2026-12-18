@@ -4,7 +4,10 @@
 <link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css"></head>
 <body>
 <header class="window-frame">
-<div class="window-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt="" draggable="false"><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div>
+<div class="window-brand"><img id="product-icon" class="product-icon" src="audit-icon.png" alt="" draggable="false"><svg aria-hidden="true" class="audit-star" viewBox="0 0 40 40" fill="none">
+<path fill="currentColor" fill-rule="evenodd" d="M20 0C22 14 26 18 40 20C26 22 22 26 20 40C18 26 14 22 0 20C14 18 18 14 20 0ZM20 12 23 20 20 28 17 20Z"/>
+<path stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="m6 6 8 4M6 6l4 8M34 34l-8-4m8 4-4-8M6 34l8-4m-8 4 4-8M34 6l-8 4m8-4-4 8"/>
+</svg><span class="brand-name">MysticEgo</span><strong id="product-title">AuditDesktop</strong></div>
 <button type="button" class="frame-menu" id="mcp-menu">MCP</button>
 <button type="button" id="hearing-stop" hidden>Микрофон · Стоп</button>
 <div class="window-actions"></div>
@@ -13,14 +16,14 @@
 <div id="workspace" class="station-shell">
 <aside class="station-rail">
   <nav class="station-nav" aria-label="Разделы приложения">
-<button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true">⌂</span><span>Обзор</span></button>
-<button type="button" data-screen="chat" aria-controls="screen-chat" hidden><span aria-hidden="true">◌</span><span>Диалог</span></button>
-<button type="button" data-screen="tools" aria-controls="screen-tools"><span aria-hidden="true">⌘</span><span>Инструменты</span></button>
-<button type="button" data-screen="account" aria-controls="screen-account"><span aria-hidden="true">◎</span><span>Учётная запись</span></button>
-<button type="button" data-screen="journal" aria-controls="screen-journal"><span aria-hidden="true">≋</span><span>Журнал</span></button>
-<button type="button" data-screen="appearance" aria-controls="screen-appearance" data-interface-id="appearance"><span aria-hidden="true">◒</span><span>Оформление</span></button>
+<button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M3 10 12 3 21 10V20H15V14H9V20H3Z"/></svg></span><span>Обзор</span></button>
+<button type="button" data-screen="chat" aria-controls="screen-chat" hidden><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M6 4H18Q21 4 21 7V15Q21 18 18 18H10L5 21V18Q3 18 3 15V7Q3 4 6 4ZM7 9H17M7 13H13"/></svg></span><span>Диалог</span></button>
+<button type="button" data-screen="tools" aria-controls="screen-tools"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M8 21H16"/></svg></span><span>Инструменты</span></button>
+<button type="button" data-screen="account" aria-controls="screen-account"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8M4 20Q5 14 12 14T20 20"/></svg></span><span>Учётная запись</span></button>
+<button type="button" data-screen="journal" aria-controls="screen-journal"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M5 3H19V21H5ZM9 8H15M9 12H15M9 16H13"/></svg></span><span>Журнал</span></button>
+<button type="button" data-screen="appearance" aria-controls="screen-appearance" data-interface-id="appearance"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 3A9 9 0 0 0 12 21Z"/></svg></span><span>Оформление</span></button>
   </nav>
-  <div class="rail-session"><span class="session-mark" aria-hidden="true">◎</span><div><strong id="rail-owner"></strong><span id="product-subtitle"></span></div></div>
+  <div class="rail-session"><span class="session-mark" aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8M4 20Q5 14 12 14T20 20"/></svg></span><div><strong id="rail-owner"></strong><span id="product-subtitle"></span></div></div>
 </aside>
 <main class="station-main">
 <header class="station-bar"><h1 tabindex="-1" id="screen-title">Обзор</h1><span id="state" class="status"></span></header>
@@ -54,9 +57,9 @@
     </div>
   </section>
   <div class="overview-actions">
-    <button type="button" data-open-screen="tools" id="tools-shortcut" hidden><span class="shortcut-icon" aria-hidden="true">⌘</span><strong>Инструменты ПК</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
-    <button type="button" data-open-screen="account"><span class="shortcut-icon" aria-hidden="true">◎</span><strong>Учётная запись</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
-    <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true">≋</span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="tools" id="tools-shortcut" hidden><span class="shortcut-icon" aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M8 21H16"/></svg></span><strong>Инструменты ПК</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="account"><span class="shortcut-icon" aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8M4 20Q5 14 12 14T20 20"/></svg></span><strong>Учётная запись</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
+    <button type="button" data-open-screen="journal"><span class="shortcut-icon" aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M5 3H19V21H5ZM9 8H15M9 12H15M9 16H13"/></svg></span><strong>Журнал запуска</strong><span class="shortcut-arrow" aria-hidden="true">→</span></button>
   </div>
 </div>
 <div id="screen-chat" class="station-screen" hidden>
@@ -115,26 +118,32 @@
   </div>
 </div></div>
 <div id="login-box">
+<div class="audit-landscape">
+<div class="landscape-copy"><strong>Личный ассистент</strong><p>Продолжайте один разговор на ПК и телефоне с вашей учётной записью Audit.</p></div>
+</div>
+<div class="entry-form">
 <h2 id="login-title">Войдите в MysticEgo</h2>
 <form id="login-form">
 <label>Адрес Оркестра<input id="central" type="url" required value="https://orchestra.isdarkline.ru"></label>
 <label class="checkbox"><input type="checkbox" id="portal-lan"> Тестовый HTTP в локальной сети</label>
-<div class="desktop-columns"><label>Логин<input id="login" autocomplete="username" required></label><label>Пароль<input id="password" type="password" autocomplete="current-password" required></label></div>
+<div class="desktop-columns"><label>Логин<input id="login" autocomplete="username" required></label><div class="station-password"><label>Пароль<input id="password" type="password" autocomplete="current-password" required></label>
+<button type="button" class="plain" id="toggle-password" aria-label="Показать пароль" aria-controls="password"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12"/></svg></button></div></div>
 <label id="nickname-label" hidden>Игровой никнейм<input id="nickname" maxlength="60"></label>
 <fieldset id="registration-document-box" hidden>
   <legend>Документы регистрации</legend>
   <div class="actions">
     <button type="button" class="secondary" id="terms-document">Условия</button>
     <button type="button" class="secondary" id="privacy-document">Обработка данных</button>
-    <button type="button" class="secondary" id="license-document">License</button>
+    <button type="button" class="secondary" id="license-document">Лицензия</button>
   </div>
-  <label><input id="accept-terms" type="checkbox"> I accept the terms, privacy notice and license</label>
-  <fieldset><legend>Assistant permissions</legend><p>Choose optional features; each device requires separate local approval.</p><div id="registration-scopes"></div></fieldset>
+  <label><input id="accept-terms" type="checkbox"> <span>Принимаю условия использования<span>. </span>Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.</span></label>
+  <details><summary>Разрешения ассистента</summary><p>Выберите возможности. Разрешение конкретного устройства потребуется отдельно.</p><div id="registration-scopes"></div></details>
 </fieldset>
 <div class="actions"><button id="login-button">Войти</button><button class="plain" type="button" id="register">Создать аккаунт</button></div>
 </form>
 
-<button class="plain" id="account-security" type="button">Безопасность аккаунта · браузер</button>
+<button class="plain" id="account-security" type="button">Безопасность аккаунта <svg class="station-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5H19V18"/></svg></button>
+</div>
 </div>
 </section>
 
