@@ -321,6 +321,17 @@ try {
         await page.locator('#agent-sign-in').click();
       }else await nav('account').click();
       assert(await page.locator('#login-form').isVisible());
+      assert.equal(await page.locator('#portal-lan').count(),0);
+      assert(await page.locator('#local-presence').isHidden());
+      if(!isAgent){
+        const central=await page.locator('#central').inputValue();
+        await page.evaluate(()=>{window.fixture.nearbyLocal=true});
+        await page.locator('#local-presence').waitFor();
+        assert.match(await page.locator('#local-presence').innerText(),/MysticEgo/);
+        assert.equal(await page.locator('#central').inputValue(),central);
+        await page.evaluate(()=>{window.fixture.nearbyLocal=false});
+        await page.locator('#local-presence').waitFor({state:'hidden'});
+      }
       assert.deepEqual(errors, []);
       await page.close();
       console.log('PASS ' + role + ' launcher at ' + width + 'px');

@@ -158,3 +158,5 @@ var dockerInstaller=Read("tools/MysticEgo.Installer/Program.cs");
 Check(dockerInstaller.Contains("create_host_path: false")&&dockerInstaller.Contains("agent-execution.enabled")&&dockerInstaller.Contains("--initialize-execution-ledger")&&dockerInstaller.Contains("--validate-execution-ledger"),"Docker execution ledger bind and explicit initialization");
 var stationLauncher=Read("tools/MysticEgo.Installer/LabHost.cs");
 Check(stationLauncher.Contains("VerifyLedgerBinary")&&stationLauncher.Contains("MYSTICEGO_EXECUTION_LEDGER_V1_OK")&&stationLauncher.Contains("Existing station execution ledger missing"),"Station ledger sticky activation and binary support gate");
+
+LocalDiscoveryChecks.Run(Check);

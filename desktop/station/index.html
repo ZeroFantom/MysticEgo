@@ -15,6 +15,49 @@
 
 <div id="workspace" class="station-shell">
 <aside class="station-rail">
+  <svg class="rail-horizon" viewBox="0 0 220 140" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="rail-dawn" x2="0" y2="1">
+        <stop stop-color="var(--station-accent)" stop-opacity="0"/>
+        <stop offset=".72" stop-color="var(--station-accent)" stop-opacity=".26"/>
+        <stop offset="1" stop-color="var(--station-accent)" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="rail-crystal" x2=".77" y2="1">
+        <stop stop-color="#fff5ec"/><stop offset=".47" stop-color="#f6c6ff"/>
+        <stop offset="1" stop-color="#9988ff"/>
+      </linearGradient>
+      <path id="rail-glint" d="M0-5Q.5-.6 4 0Q.5.6 0 5Q-.5.6-4 0Q-.5-.6 0-5" fill="currentColor"/>
+    </defs>
+    <rect width="220" height="140" fill="url(#rail-dawn)"/>
+    <g fill="none" stroke="currentColor" stroke-width=".7">
+      <circle cx="110" cy="68" r="44" opacity=".43"/>
+      <circle cx="110" cy="68" r="49" stroke-dasharray=".8 5" opacity=".58"/>
+      <ellipse cx="110" cy="68" rx="72" ry="15" transform="rotate(-16 110 68)" opacity=".58"/>
+      <ellipse cx="110" cy="68" rx="72" ry="15" transform="rotate(16 110 68)" opacity=".29"/>
+    </g>
+    <g fill="currentColor">
+      <circle cx="31" cy="46" r="1"/><circle cx="183" cy="22" r="1"/>
+      <circle cx="140" cy="28" r="1.1"/><circle cx="191" cy="72" r="1.1"/>
+      <circle cx="22" cy="84" r=".7"/><circle cx="96" cy="34" r=".8"/>
+      <circle cx="69" cy="68" r="1"/><circle cx="54" cy="25" r=".8"/>
+      <circle cx="156" cy="79" r="1"/><circle cx="36" cy="21" r=".65"/>
+    </g>
+    <g class="rail-twinkle">
+      <use href="#rail-glint" x="48" y="58"/><use href="#rail-glint" x="172" y="38"/>
+      <use href="#rail-glint" x="110" y="24"/><use href="#rail-glint" x="75" y="41"/>
+      <use href="#rail-glint" x="143" y="96"/>
+    </g>
+    <g class="rail-jewel">
+      <path d="M110 33Q116 64 144 68Q116 72 110 103Q104 72 76 68Q104 64 110 33Z" fill="url(#rail-crystal)"/>
+      <path d="M110 33Q116 64 144 68H110V103Q104 72 76 68H110Z" fill="#7950bc" opacity=".64"/>
+      <path d="M110 54 116 68 110 82 104 68Z" fill="#fff8ff"/>
+      <path d="M110 60 113 68 110 76 107 68Z" fill="#6c458e"/>
+    </g>
+    <path d="M0 94 32 86 55 96 63 94 93 108 112 112 154 94 174 99 220 75V140H0Z" fill="currentColor" opacity=".15"/>
+    <path d="M0 84 26 96 39 94 70 106 88 109 110 118 140 107 155 108 173 98 180 100 220 84V140H0Z" fill="var(--body)" opacity=".64"/>
+    <path d="M0 99 19 107 31 104 78 120 108 124 146 117 163 118 203 103 220 105V140H0Z" fill="var(--body)"/>
+    <path d="M91 117H129M102 121H121M99 125H119M106 129H115" stroke="currentColor" stroke-linecap="round" opacity=".51"/>
+  </svg>
   <nav class="station-nav" aria-label="Разделы приложения">
 <button type="button" data-screen="overview" aria-controls="screen-overview" aria-current="page"><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M3 10 12 3 21 10V20H15V14H9V20H3Z"/></svg></span><span>Обзор</span></button>
 <button type="button" data-screen="chat" aria-controls="screen-chat" hidden><span aria-hidden="true"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M6 4H18Q21 4 21 7V15Q21 18 18 18H10L5 21V18Q3 18 3 15V7Q3 4 6 4ZM7 9H17M7 13H13"/></svg></span><span>Диалог</span></button>
@@ -125,7 +168,7 @@
 <h2 id="login-title">Войдите в MysticEgo</h2>
 <form id="login-form">
 <label>Адрес Оркестра<input id="central" type="url" required value="https://orchestra.isdarkline.ru"></label>
-<label class="checkbox"><input type="checkbox" id="portal-lan"> Тестовый HTTP в локальной сети</label>
+<small id="local-presence" role="status" hidden></small>
 <div class="desktop-columns"><label>Логин<input id="login" autocomplete="username" required></label><div class="station-password"><label>Пароль<input id="password" type="password" autocomplete="current-password" required></label>
 <button type="button" class="plain" id="toggle-password" aria-label="Показать пароль" aria-controls="password"><svg aria-hidden="true" class="station-icon" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12"/></svg></button></div></div>
 <label id="nickname-label" hidden>Игровой никнейм<input id="nickname" maxlength="60"></label>

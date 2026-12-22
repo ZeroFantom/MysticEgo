@@ -122,7 +122,10 @@ async function refresh(){
   $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent||!authorized;
   if(!initialized&&!authorized&&!state.isAgent)showScreen('account',false);
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
-  if(!centralEdited&&state.central){$('central').value=state.central;$('portal-lan').checked=state.lan}
+  if(!centralEdited&&state.central)$('central').value=state.central;
+  const nearby=$('local-presence');
+  nearby.hidden=!state.nearbyLocal||authorized;
+  if(!nearby.hidden)nearby.textContent=t("В сети есть клуб MysticEgo. Вход остаётся личным.");
   const signedInNow=authorized&&!$('login-box').hidden;
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';
   if(!state.isAgent&&signedInNow&&!$('screen-account').hidden)showScreen('overview');
@@ -171,7 +174,10 @@ async function refresh(){
 async function run(action){
   $('message').textContent='';
   try{const result=await action();if(typeof result==='string')$('message').textContent=result;await refresh()}
-  catch(error){$('message').textContent=error.message}
+  catch(error){
+    const secure='Для входа нужен защищённый адрес HTTPS.';
+    $('message').textContent=error.message?.endsWith(secure)?t(secure):error.message;
+  }
 }
 async function loadRegistrationDocuments(){
   const request=++documentRequest;
@@ -180,7 +186,7 @@ async function loadRegistrationDocuments(){
   $('accept-terms').checked=false;$('registration-scopes').replaceChildren();
   if(!register)return;
   await run(async()=>{
-    const result=await api['registration-documents']($('central').value,$('portal-lan').checked);
+    const result=await api['registration-documents']($('central').value);
     if(request!==documentRequest||!register)return;
     documents=result;
     for(const scope of result.scopes){const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=scope;label.append(check,document.createTextNode(t('permission.'+scope)));$('registration-scopes').append(label)}
@@ -193,12 +199,12 @@ $('central').oninput=()=>{
   $('registration-document-box').hidden=true;
   documentRequest++;
 };
-$('central').onchange=$('portal-lan').onchange=()=>{
+$('central').onchange=()=>{
   centralEdited=true;
   void loadRegistrationDocuments();
 };
 for(const [button,kind] of [['terms-document','terms'],['privacy-document','privacy'],['license-document','license']]){
-  $(button).onclick=()=>void run(()=>api['registration-document-open'](kind,$('central').value,$('portal-lan').checked));
+  $(button).onclick=()=>void run(()=>api['registration-document-open'](kind,$('central').value));
 }
 $('register').onclick=()=>{
   showPassword(false);
@@ -216,7 +222,7 @@ $('login-form').onsubmit=event=>{
       if(register&&!documents)throw Error('Дождитесь загрузки документов регистрации.');
       if(register&&documents?.required&&!$('accept-terms').checked)throw Error('Примите условия использования.');
       return await api.auth({login:$('login').value,password:$('password').value,register,nickname:$('nickname').value,
-        central:$('central').value,lan:$('portal-lan').checked,
+        central:$('central').value,
         termsVersion:documents?.terms?.version,privacyVersion:documents?.privacy?.version,licenseVersion:documents?.license?.version,permissionPolicyVersion:documents?.permissionPolicyVersion,enabledScopes:Array.from($('registration-scopes').querySelectorAll('input:checked'),el=>el.value)});
     }
     finally{showPassword(false);$('password').value='';$('login-button').disabled=false}

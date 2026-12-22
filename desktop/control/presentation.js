@@ -855,10 +855,15 @@ const catalog={
     "Orchestra 地址",
     "Orchestra 주소"
   ],
-  "Тестовый HTTP в локальной сети": [
-    "Test HTTP on local network",
-    "局域网 HTTP 测试",
-    "로컬 네트워크 HTTP 테스트"
+  "В сети есть клуб MysticEgo. Вход остаётся личным.": [
+    "A MysticEgo club is nearby. Your sign-in remains personal.",
+    "当前网络中有 MysticEgo 俱乐部。您仍将登录个人账号。",
+    "네트워크에 MysticEgo 클럽이 있습니다. 개인 계정으로 로그인합니다."
+  ],
+  "Для входа нужен защищённый адрес HTTPS.": [
+    "A secure HTTPS address is required to sign in.",
+    "登录需要安全的 HTTPS 地址。",
+    "로그인하려면 보안 HTTPS 주소가 필요합니다."
   ],
   "Документы регистрации": [
     "Registration documents",

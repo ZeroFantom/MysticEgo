@@ -1,3 +1,4 @@
+import {localPresence} from './local-presence.mjs';
 import {downloadNames} from './download-check.mjs';
 import {createHearing} from './local-hearing.mjs';
 import {createSpeechService} from './speech-service.mjs';
@@ -91,7 +92,7 @@ function address(value,lan=false){
   const url=new URL(value);
   if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||
     !(url.protocol==='https:'||url.protocol==='http:'&&(lan||['127.0.0.1','localhost','[::1]'].includes(url.hostname))))
-    throw Error('Введите HTTPS-адрес или включите HTTP для доверенной локальной сети.');
+    throw Error('Для входа нужен защищённый адрес HTTPS.');
   return url.origin;
 }
 function parseProfile(entry){
@@ -157,8 +158,8 @@ async function topology(){
   return playerGlobals;
 }
 let lastTopology=0;
-async function registrationDocuments(central, lan){
-  const base=address(central,lan===true);
+async function registrationDocuments(central){
+  const base=address(central);
   const response=await fetch(base+'/api/auth/audit/registration-documents',{
     cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)
   });
@@ -176,7 +177,7 @@ async function registrationDocuments(central, lan){
 }
 
 async function userSession(input){
-  const base=address(input?.central, input?.lan===true);
+  const base=address(input?.central);
   const login=String(input?.login??'').trim(),password=String(input?.password??'');
   if(login.length<2||login.length>100||password.length<1||password.length>128)throw Error('Проверьте логин и пароль.');
   if(input.register===true){
@@ -190,11 +191,11 @@ async function userSession(input){
   stopHearing();
   duplicateSearch.cancel();
   speechOutput?.reset();accountGeneration++;
-  actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
+  actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base};
   if(!isAgent)await topology().catch(()=>{});
   teamStatus=null;teamChecked=0;
   void refreshTeam();
-  await fs.writeFile(path.join(home,'connection.json'),JSON.stringify({central:base,lan:actor.lan}),{mode:0o600});
+  await fs.writeFile(path.join(home,'connection.json'),JSON.stringify({central:base}),{mode:0o600});
   if(!isAgent)await activateHome().catch(error=>log(error.message));
   return 'Вход выполнен';
 }
@@ -558,8 +559,12 @@ async function open(){
     catch(error){if(error.code!=='ENOENT')log(error.message)}
   }
   try{features={...features,...JSON.parse(await fs.readFile(path.join(home,'preferences.json'),'utf8'))}}catch{}
-  let lastConnection={central:'',lan:false};
-  try{lastConnection=JSON.parse(await fs.readFile(path.join(home,'connection.json'),'utf8'))}catch{}
+  const nearby=localPresence();
+  let lastCentral='';
+  try{
+    const saved=JSON.parse(await fs.readFile(path.join(home,'connection.json'),'utf8'));
+    lastCentral=address(saved.central);
+  }catch{} // Ignore legacy LAN HTTP profiles, keep the default Orchestra address.
   if(isAgent)try{
     const kit=await fs.readFile(path.join(home,'club-assignment.json'),'utf8').catch(()=>fs.readFile(path.join(root,'club-assignment.json'),'utf8'));
     assignment=parseInvitation(kit);
@@ -612,8 +617,8 @@ async function open(){
       agentPaused,hasInvitation:!!assignment,invitationExpired:!!assignment&&Date.parse(assignment.validUntil)<=Date.now(),
       clubAvailable:isAgent&&online&&clubAvailable,clubSource:isAgent&&online&&clubAvailable?clubSource:null,
       downloadNames:isAgent&&actor&&online&&clubAvailable?profile?.downloadNames:null,
-      actor:actor?.login,accountGeneration,team:actor?teamStatus:null,globals:playerGlobals.map(({id,name})=>({id,name})),central:current()?.central||assignment?.orchestraUrl||lastConnection.central,
-      lan:profile?.endpoints.allowLanHttp===true||assignment?.allowLanHttp===true||lastConnection.lan,platform:process.platform,logs:[...logs]};
+      actor:actor?.login,accountGeneration,team:actor?teamStatus:null,globals:playerGlobals.map(({id,name})=>({id,name})),central:current()?.central||assignment?.orchestraUrl||lastCentral,
+      nearbyLocal:!isAgent&&!actor&&nearby(),platform:process.platform,logs:[...logs]};
   });
   pairing.installBrowserPairing({product,window:()=>window,
     getSession:()=>actor?.refreshToken&&Date.now()<actor.expiration?{origin:actor.central,login:actor.login,identity:actor.token,refreshToken:actor.refreshToken}:null,
@@ -692,12 +697,12 @@ async function open(){
   handle('global',async id=>{
     await authorized();const org=playerGlobals.find(node=>node.id===id);
     if(!org)throw Error('Организация ещё не готова.');
-    return shell.openExternal(address(org.publicUrl,actor.lan));
+    return shell.openExternal(address(org.publicUrl));
   });
   handle('registration-documents',registrationDocuments);
-  handle('registration-document-open',async(kind,central,lan)=>{
+  handle('registration-document-open',async(kind,central)=>{
     if(!['terms','privacy','license'].includes(kind))throw Error('Неизвестный документ.');
-    const documents=await registrationDocuments(central,lan);
+    const documents=await registrationDocuments(central);
     if(documents.required)await shell.openExternal(documents[kind].url);
   });
   handle('account-security',async value=>{
