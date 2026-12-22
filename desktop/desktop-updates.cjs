@@ -156,13 +156,17 @@ async function confirmUpdate({product,dialog,win,candidate}){
  return result.response===0;
 }
 // State is owned by the main process. Renderers cannot choose URLs, files, tags or commands.
-function createUpdateController({app,root,product,platform=process.platform,arch=process.arch,window,canRestart=()=>true,
+function createUpdateController({app,root,product,platform=process.platform,arch=process.arch,window,serviceActive,canRestart=()=>true,
  fetcher=fetch,stageFile=stage,verifyFile=verified,installFile=async(file)=>platform==='win32'?run(file,['/S'],{timeout:20*60_000,windowsHide:true}):run('/bin/bash',[file,'--install-only'],{timeout:20*60_000}),relaunch=launchAfterExit,now=Date.now}){
  const local=arch==='x64'?installation(root,product,platform):null;
  const folder=path.join(app.getPath('userData'),'verified-updates',product);
  let phase=local?'idle':'unsupported',candidate=null,file=null,target=null,bytes=0,error='',busy=false,restarting=false,autoAt=0,stopped=false;
  let installedTarget=false,cancelLaunch=null,checkingPublication=false,nextSignalCheck=0;
- const safe=()=>{const win=window?.();return !stopped&&!restarting&&!!win&&!win.isDestroyed()&&canRestart()};
+ const safe=()=>{
+  const win=window?.();
+  const active=product==='LocalDesktop'&&serviceActive?serviceActive():!!win&&!win.isDestroyed();
+  return !stopped&&!restarting&&active&&canRestart();
+ };
  const status=()=>({phase,installed:local?.installed??null,tag:candidate?.tag??null,notes:candidate?.notes??'',bytes,total:candidate?.size??0,error,canRestart:safe(),automatic:automaticProducts.has(product)});
  const fail=(e)=>{error=String(e?.message??e).slice(0,240);phase=installedTarget?'restart-ready':'error';autoAt=0;};
  async function check(){

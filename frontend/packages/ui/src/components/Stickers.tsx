@@ -3,14 +3,22 @@ import {ImagePlus,Sparkles,Sticker as StickerIcon,Trash2} from 'lucide-react';
 import {useApp,useRemote} from '../app/context';
 import {useLocale} from '../app/presentation';
 import {etherStickerPacks,findEtherSticker} from '../art/ether/catalog';
+import {EtherMotion} from '../art/ether/EtherMotion';
 import {ErrorBanner} from './primitives';
 import {createSticker,stickerAccents,type StickerAccent} from './createSticker';
 type Sticker={id:string;title:string;width:number;height:number};
 
+function StockSticker({item,label}:{item:NonNullable<ReturnType<typeof findEtherSticker>>;label?:string}){
+  const gesture=item.gesture;
+  if(gesture==='dance'||gesture==='listen'||gesture==='perch'||gesture==='cheer')
+    return <EtherMotion variant={gesture} label={label}/>;
+  return <img className="sticker-image" src={item.src} alt={label??''} loading={label?undefined:'lazy'} decoding="async" draggable={false}/>;
+}
+
 export function StickerImage({id,title='Стикер'}:{id:string;title?:string}){
   const t=useLocale();
   const sticker=findEtherSticker(id);
-  return sticker?<img className="sticker-image" src={sticker.src} alt={t(sticker.title)} draggable={false}/>:
+  return sticker?<StockSticker item={sticker} label={t(sticker.title)}/>:
     <PersonalStickerImage id={id} title={title}/>;
 }
 
@@ -46,7 +54,7 @@ export function StickerPicker({send}:SendSticker){
     {pack?<div key={pack.id} className="sticker-grid ether-sticker-grid" role="group" aria-label={t(pack.title)}>
       {pack.stickers.map(item=><button key={item.id} type="button" className="sticker-send"
           aria-label={t(item.title)} title={t(item.title)} onClick={()=>send(item.id)}>
-        <img className="sticker-image" src={item.src} alt="" loading="lazy" decoding="async" draggable={false}/>
+        <StockSticker item={item}/>
       </button>)}
     </div>:<PersonalStickerLibrary send={send}/>}
   </section>;

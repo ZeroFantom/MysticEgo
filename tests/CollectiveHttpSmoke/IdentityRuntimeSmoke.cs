@@ -33,7 +33,7 @@ internal static class IdentityRuntimeSmoke
     {
         protected override bool IsController(TypeInfo type)=>type.AsType()==controller;
     }
-    private static void Controllers(WebApplicationBuilder builder,Type controller)
+    internal static void Controllers(WebApplicationBuilder builder,Type controller)
         =>builder.Services.AddControllers().ConfigureApplicationPartManager(m=>{
             m.ApplicationParts.Clear();m.ApplicationParts.Add(new AssemblyPart(controller.Assembly));
             m.FeatureProviders.Clear();m.FeatureProviders.Add(new OnlyController(controller));

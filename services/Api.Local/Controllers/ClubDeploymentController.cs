@@ -2,6 +2,8 @@ using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MysticEgo.Distributed;
@@ -31,12 +33,16 @@ public sealed class ClubDeploymentController(NodeOptions node, IdentityTokenSour
         return new ContentResult { Content = await response.Content.ReadAsStringAsync(ct), StatusCode = (int)response.StatusCode, ContentType = "application/json" };
     }
 
-    [Authorize, HttpPost("club/distribution/{platform}")]
+    /// <summary>Выпускает приглашение или комплект для станции с необязательными подсказками текущей площадки.</summary>
+    [Authorize, HttpPost("club/distribution/{platform}"), RequestSizeLimit(24576)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public async Task<IActionResult> Download(string platform, CancellationToken ct)
+    public async Task<IActionResult> Download(string platform, CancellationToken ct,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ClubDownloadNames? names = null)
     {
         if (!access.Admin(User) || !node.Managed) return Forbid();
         if (platform is not ("windows" or "linux" or "assignment")) return BadRequest();
+        if (names is { Valid: false })
+            return BadRequest(new { error = "Проверьте названия для CS2 и Dota 2. Допустимо до 32 названий без путей и повторов на игру." });
         var root = config["Managed:PackageRoot"];
         var launcher = platform == "windows" ? "AgentDesktop.cmd" : "agent-desktop";
         var executable = platform == "windows" ? "runtime/electron/electron.exe" : "runtime/electron-linux/electron";
@@ -51,6 +57,13 @@ public sealed class ClubDeploymentController(NodeOptions node, IdentityTokenSour
         var assignment = await response.Content.ReadAsByteArrayAsync(ct);
         if (!response.IsSuccessStatusCode)
             return new ContentResult { Content = System.Text.Encoding.UTF8.GetString(assignment), StatusCode = (int)response.StatusCode, ContentType = "application/json" };
+        // Add the advisory snapshot at Local only. The upstream invitation and its authority are unchanged.
+        if (names is not null && (names.Cs2.Length != 0 || names.Dota2.Length != 0))
+        {
+            var kit = JsonNode.Parse(assignment)!.AsObject();
+            kit["downloadNames"] = JsonSerializer.SerializeToNode(names, JsonSerializerOptions.Web);
+            assignment = JsonSerializer.SerializeToUtf8Bytes(kit);
+        }
         if (platform == "assignment") return File(assignment, "application/json", "club-assignment.json");
 
         var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".zip");
@@ -61,8 +74,12 @@ public sealed class ClubDeploymentController(NodeOptions node, IdentityTokenSour
             {
                 await using (var entry = archive.CreateEntry("club-assignment.json").Open()) await entry.WriteAsync(assignment, ct);
                 var includes = new List<string> { "desktop/station", "desktop/control/center.mjs", "desktop/control/style.css", "desktop/control/effects.js",
-                    "desktop/launch-runtime.mjs", "desktop/main.mjs", "desktop/preload.cjs", "desktop/package.json", "desktop/dist",
-                    "runtime/app/bin", "runtime/app/settings", "runtime/app/web/agent", "runtime/app/web/audit", "runtime/vision", "runtime/avatars" };
+                    "desktop/control/window-frame.mjs", "desktop/control/window-frame.js", "desktop/control/window-frame.css",
+                    "desktop/control/desktop-update-view.js", "desktop/control/desktop-update.css", "desktop/control/release-highlights.js",
+                    "desktop/control/presentation.js", "desktop/control/appearance-art",
+                    "desktop/interface-mcp.cjs", "desktop/browser-pairing.cjs", "desktop/desktop-updates.cjs",
+                    "desktop/launch-runtime.mjs", "desktop/main.mjs", "desktop/desktop-roaming.mjs", "desktop/player-status.mjs", "desktop/roaming-pointer.mjs", "desktop/preload.cjs", "desktop/package.json", "desktop/dist",
+                    "runtime/app/bin", "runtime/app/settings", "runtime/vision", "runtime/avatars" };
                 if (platform == "windows") includes.AddRange(["AgentDesktop.cmd", "runtime/electron", "runtime/win-x64"]);
                 else includes.AddRange(["agent-desktop", "desktop/launch-linux.sh", "runtime/electron-linux", "runtime/linux-x64.tar.gz"]);
                 foreach (var include in includes)

@@ -47,6 +47,7 @@ import {PlayerPrivacyPage,PlayerPrivacyNotice} from '../pages/PlayerPrivacy';
 import {AuditCalls} from '../pages/AuditCalls';
 import {AuditCallNotice} from './AuditCallNotice';
 import {StreamDirectory} from '../pages/StreamDirectory';
+import {GlobalSites} from '../pages/GlobalSites';
 import {NetworkPage,OrchestraOverview} from '../pages/Network';
 import {Deployment,OrganizationRequests} from '../pages/Deployment';
 import {Overview} from '../pages/Overview';
@@ -57,6 +58,7 @@ import {AgentSystem} from '../pages/AgentSystem';
 import {AccountSecurity} from '../pages/AccountSecurity';
 import {Settings,initPalette,ThemeToggle,applyAccountAppearance} from '../pages/Settings';
 import {SignIn} from '../pages/SignIn';
+import {MobileWorkplace} from '../pages/MobileWorkplace';
 import {AgentDesktopEntry,PanelDirectory} from '../pages/PanelDirectory';
 import {Identities} from '../pages/Identities';
 import {Users} from '../pages/Users';
@@ -71,6 +73,8 @@ import {SoftwarePage} from '../pages/Software';
 import {NotificationsPage} from '../pages/Notifications';
 import {GuestPortal} from '../pages/GuestPortal';
 import {AvatarStudio} from '../pages/AvatarStudio';
+import {WebCompanion} from '../avatar/WebCompanion';
+import {MobileCompanion} from '../avatar/MobileCompanion';
 import {AssistantCompanion} from '../avatar/AssistantCompanion';
 import {AuditSystem} from '../pages/AuditSystem';
 import {Faq} from '../pages/Faq';
@@ -156,7 +160,7 @@ function NavigationGroups({sections,pathname,onSelect}:{sections:Section[];pathn
 
 function AccountMenu({logout}:{logout:()=>void}){
   const t=useLocale();
-  const {personal,session}=useApp();
+  const {personal,session,mode,preferenceScope}=useApp();
   const {pathname}=useLocation();
   const [open,setOpen]=useState(false);
   const box=useRef<HTMLDivElement>(null);
@@ -179,6 +183,8 @@ function AccountMenu({logout}:{logout:()=>void}){
       <Link to="/profile" onClick={()=>setOpen(false)}><UserRound size={17}/>{t("Мой профиль")}</Link>
       <Link to="/player-privacy" onClick={()=>setOpen(false)}>Приватность профиля</Link>
       <Link to="/account-security" onClick={()=>setOpen(false)}>{t("Безопасность аккаунта")}</Link>
+      {browserKind()!=='android'&&['orchestra','global','local'].includes(mode)&&
+        <WebCompanion key={preferenceScope} dismissMenu={()=>setOpen(false)}/>}
       <button type="button" onClick={logout}><LogOut size={17}/>{t("Выйти")}</button>
     </div>
   </div>;
@@ -286,7 +292,7 @@ function Workspace({logout}:{logout:()=>void}){
         <div className="top-actions"><InterfaceControl/><MaintenanceNotices enabled={mode==='orchestra'&&developer.value?.owner===true}/><ThemeToggle scope={preferenceScope}/><AccountMenu logout={logout}/><NotificationsFloat/></div>
       </header>
       <main className="content">{mode==='audit'&&<AuditCallNotice key={preferenceScope}/>}<PlayerPrivacyNotice key={preferenceScope}/>{mode==='audit'&&<RiftWifiReceiver key={'rift-'+preferenceScope}/>}{mode==='audit'&&pathname!=='/nearby'&&<NearbyNotice key={preferenceScope}/>}<DeviceActions key={preferenceScope}/>{android&&pathname==='/'&&<section className="mobile-home-hero"><span>MYSTICEGO / MOBILE</span><h1>{t('Личное пространство')}</h1><p>{t('Ваши устройства, коллектив и персональный ассистент.')}</p><Link to="/assistant" className="btn"><Sparkles size={17}/>{t('Ассистент')}</Link></section>}<AnimatedArea><Routes>
-        <Route path="/" element={mode==='orchestra'||mode==='global'||mode==='local'?<OrchestraOverview/>:mode==='audit'?<AuditHome/>:<Overview/>}/>
+        <Route path="/" element={mode==='global'?<GlobalSites key={preferenceScope}/>:mode==='orchestra'||mode==='local'?<OrchestraOverview/>:mode==='audit'?<AuditHome/>:<Overview/>}/>
         {['audit','orchestra'].includes(mode)&&<Route path="/development-team" element={<DevelopmentTeam/>}/>}
         {mode==='orchestra'&&<Route path="/development-workspace" element={cloudDownloads?<DevelopmentWorkspace/>:<p>{t('Development team access required.')}</p>}/>}
         {mode==='orchestra'&&<Route path="/model-workers" element={<Navigate to="/assistant?tab=models" replace/>}/>}
@@ -336,6 +342,7 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="*" element={<div className="empty"><p>{t("Страница не найдена")}</p><Link className="btn secondary" to="/">{t("К обзору")}</Link></div>}/>
       </Routes></AnimatedArea></main>
       {android&&<nav className="mobile-bottom-nav" aria-label={t('Главная навигация')}>{mobileNav.map(item=><NavLink key={item.to} to={item.to} end={item.to==='/'} className={({isActive})=>isActive?'active':''}><item.icon size={22} aria-hidden="true"/><span>{t(item.label)}</span></NavLink>)}</nav>}
+      {android&&mode==='audit'&&<MobileCompanion key={preferenceScope}/>}
       {!android&&(mode==='agent'||mode==='audit')&&pathname!=='/assistant'&&<AssistantCompanion/>}
     </div>
   </div>;
@@ -343,6 +350,7 @@ function Workspace({logout}:{logout:()=>void}){
 
 export function MysticApp(props:{mode:NodeMode;title:string;defaultApi:string}){
  const path=location.pathname.replace(/\/+$/,'');
+ if (props.mode==='local' && path==='/mobile-workplace') return <MobileWorkplace/>;
  const publicPage=path==='/share'||path==='/audit-portal/share'||props.mode==='orchestra'&&['/studio','/developer','/game','/finance','/investors','/desktop-downloads','/license'].includes(path);
  return <BrowserPreferences publicPage={publicPage}><MysticAppContent {...props} publicPath={path}/>{!publicPage&&<ReleaseHighlights mode={props.mode} portal={path==='/audit-portal'||path.startsWith('/audit-portal/')}/>}</BrowserPreferences>;
 }

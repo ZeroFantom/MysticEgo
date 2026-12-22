@@ -11,7 +11,7 @@ internal sealed class AgentStationUpdates(string location, StationEndpoints endp
     private string ActiveFile => Path.Combine(Folder, "current.json");
     private string PendingFile => Path.Combine(location, "agent", "update-staging", "pending.json");
     private string FailedFile => Path.Combine(Folder, "rejected.json");
-    private static readonly Version Bundled = Version.Parse("0.8.0");
+    internal static readonly Version Bundled = Version.Parse("0.8.0");
     public Release? Active => Read(ActiveFile);
     internal sealed record Release(string Version, string Folder, string Sha256);
     private static Release? Read(string file)

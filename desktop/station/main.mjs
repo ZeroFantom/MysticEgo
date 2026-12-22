@@ -1,5 +1,12 @@
+import {localPresence} from './local-presence.mjs';
+import {downloadNames} from './download-check.mjs';
+import {createHearing} from './local-hearing.mjs';
+import {createSpeechService} from './speech-service.mjs';
+import {createCloudVoice} from './cloud-voice.mjs';
+import {createPersonalChat} from './personal-chat.mjs';
+import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
-import {app,BrowserWindow,WebContentsView,dialog,ipcMain,Menu,shell,Tray} from 'electron';
+import {app,BrowserWindow,screen,dialog,ipcMain,Menu,nativeImage,Notification,powerMonitor,shell,Tray} from 'electron';
 import pairing from '../browser-pairing.cjs';
 import updater from '../desktop-updates.cjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -13,6 +20,7 @@ import path from 'node:path';
 import {launch,json} from '../control/center.mjs';
 import {developmentTeam} from './development-team.mjs';
 import {createDuplicateSearch} from './duplicate-scan.mjs';
+import {readPersonalDiagnostics} from './personal-diagnostics.mjs';
 import {getDotnet} from '../launch-runtime.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -32,7 +40,7 @@ const runtime=path.join(root,'runtime','app','bin');
 const installer=path.join(runtime,'MysticEgo.Installer.dll');
 const layout=path.join(here,'index.html');
 const launcher=pathToFileURL(layout).href;
-const roles={audit:'Audit',agent:'Agent',global:'Global',local:'Local'};
+const roles={audit:'Audit',agent:'Agent'};
 const ports={audit:5350,agent:5300,global:5100,local:5200};
 const dotnet=getDotnet(root);
 const execute=promisify(execFile);
@@ -52,10 +60,25 @@ async function refreshTeam(force=false){
   return teamRefresh;
 }
 let tray,quitRequested=false,agentPaused=false;
-let window,embedded,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+const speechOutput=isAgent?null:createSpeechService({
+  env:process.env,account:()=>actor&&!closing?accountGeneration:null,session:()=>actor,
+  confirmCloud:async(origin,kind)=>{
+    const choice=await dialog.showMessageBox(window,{
+      type:'question',title:'AuditDesktop · Озвучивание',
+      message:'Озвучивать новые ответы через '+origin+'?',
+      detail:'Текст каждого нового ответа будет отправлен для озвучивания до отключения или выхода из диалога. '+
+        (kind==='orchestra'?'Один ответ расходует одну единицу пакета Orchestra.':'Провайдер может взимать плату.'),
+      buttons:['Отмена','Включить'],defaultId:0,cancelId:0
+    });
+    return choice.response===1;
+  }
+});
+// Keep provider credentials out of child processes.
+delete process.env.MYSTICEGO_AUDIT_TTS_CLOUD_KEY;
+delete process.env.MYSTICEGO_AUDIT_TTS_LOCAL_KEY;
 let personalProfile, personalFile, personalRunner, openingAudit;
-let embeddedRole='';
-let beacon='',clubAvailable=false,playerGlobals=[],features={allow:true,processes:'notepad, mspaint, calc',apps:{}};
+let beacon='',clubAvailable=false,clubSource=null,playerGlobals=[],features={allow:true,processes:'notepad, mspaint, calc',apps:{}};
 
 function log(line){logs.push(new Date().toLocaleTimeString('ru-RU')+'  '+String(line).slice(0,1200));if(logs.length>150)logs.shift()}
 function current(entry=profile){
@@ -69,7 +92,7 @@ function address(value,lan=false){
   const url=new URL(value);
   if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||
     !(url.protocol==='https:'||url.protocol==='http:'&&(lan||['127.0.0.1','localhost','[::1]'].includes(url.hostname))))
-    throw Error('Введите HTTPS-адрес или включите HTTP для доверенной локальной сети.');
+    throw Error('Для входа нужен защищённый адрес HTTPS.');
   return url.origin;
 }
 function parseProfile(entry){
@@ -79,6 +102,7 @@ function parseProfile(entry){
     ||!/^[0-9a-f-]{36}$/i.test(credentials[0]?.identityId)||!links||links.mode!=='native')
     throw Error('Конфигурация должна содержать одну нативную роль.');
   for(const field of ['authUrl','orchestraUrl','publicUrl'])address(links[field],links.allowLanHttp===true);
+  if(credentials[0].kind==='agent')entry.downloadNames=downloadNames(entry.downloadNames);
   return entry;
 }
 async function readProfile(file){
@@ -134,8 +158,8 @@ async function topology(){
   return playerGlobals;
 }
 let lastTopology=0;
-async function registrationDocuments(central, lan){
-  const base=address(central,lan===true);
+async function registrationDocuments(central){
+  const base=address(central);
   const response=await fetch(base+'/api/auth/audit/registration-documents',{
     cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)
   });
@@ -153,7 +177,7 @@ async function registrationDocuments(central, lan){
 }
 
 async function userSession(input){
-  const base=address(input?.central, input?.lan===true);
+  const base=address(input?.central);
   const login=String(input?.login??'').trim(),password=String(input?.password??'');
   if(login.length<2||login.length>100||password.length<1||password.length>128)throw Error('Проверьте логин и пароль.');
   if(input.register===true){
@@ -164,14 +188,15 @@ async function userSession(input){
   }
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
+  stopHearing();
   duplicateSearch.cancel();
-  accountGeneration++;
-  actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base,lan:input?.lan===true};
+  speechOutput?.reset();accountGeneration++;
+  actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base};
   if(!isAgent)await topology().catch(()=>{});
   teamStatus=null;teamChecked=0;
   void refreshTeam();
-  await fs.writeFile(path.join(home,'connection.json'),JSON.stringify({central:base,lan:actor.lan}),{mode:0o600});
-  if(!isAgent)await activateHome();
+  await fs.writeFile(path.join(home,'connection.json'),JSON.stringify({central:base}),{mode:0o600});
+  if(!isAgent)await activateHome().catch(error=>log(error.message));
   return 'Вход выполнен';
 }
 async function start(options={},passive=false){
@@ -189,7 +214,7 @@ async function start(options={},passive=false){
   started.done.catch(error=>log(error.message)).finally(()=>{if(runner===started)runner=null});
 }
 function launchStation(node,file,{sharedModel=false}={}){
-  const argv=[installer,'--join',file,'--parent-stdin','--root',root,'--output',path.join(node.kind==='agent'&&file.startsWith(legacyHome+path.sep)?legacyHome:home,node.id)];
+  const argv=[installer,'--join',file,'--no-browser','--parent-stdin','--root',root,'--output',path.join(node.kind==='agent'&&file.startsWith(legacyHome+path.sep)?legacyHome:home,node.id)];
   if(sharedModel)argv.push('--no-lm');
   return launch(dotnet,argv,root,line=>log(node.kind+': '+line),{
     MYSTICEGO_DOTNET:dotnet,MYSTICEGO_GUI_SESSION:'1',
@@ -202,39 +227,6 @@ function stop(){return stopRunner(runner)}
 async function stopRunner(process){
   if(!process)return;
   process.child.stdin.end('stop\n');await process.done.catch(()=>{});
-}
-function fitPanel(){
-  if(!embedded)return;
-  const [width,height]=window.getContentSize();
-  embedded.setBounds({x:0,y:57,width,height:Math.max(0,height-57)});
-}
-function closePanel(){
-  const old=embedded;if(!old)return;
-  embedded=null;
-  embeddedRole='';
-  window.contentView.removeChildView(old);
-  old.webContents.close();
-}
-async function openPanel(url,role=''){
-  const target=new URL(url);
-  closePanel();
-  const view=new WebContentsView({webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
-  embedded=view;
-  embeddedRole=role;
-  window.contentView.addChildView(view);
-  fitPanel();
-  view.webContents.setWindowOpenHandler(({url:next})=>{
-    try{
-      const value=new URL(next);
-      const known=playerGlobals.some(node=>new URL(node.publicUrl).origin===value.origin);
-      if(known)void openPanel(value.href);
-      else if(['https:','http:'].includes(value.protocol)&&!value.username&&!value.password)void shell.openExternal(value.href);
-    }catch{}
-    return {action:'deny'};
-  });
-  view.webContents.on('will-navigate',(event,next)=>{if(new URL(next).origin!==target.origin)event.preventDefault()});
-  try{await view.webContents.loadURL(target.href)}
-  catch(error){if(embedded===view)closePanel();throw error}
 }
 function activateHome(){
   if(isAgent)throw Error('Для личного профиля запустите AuditDesktop.');
@@ -267,11 +259,11 @@ async function openPersonal(){
   const deadline=Date.now()+16000;
   while(!await health(node)){
     if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
-    if(Date.now()>deadline||!personalRunner)throw Error('Audit пока запускается. Откройте панель после готовности.');
+    if(Date.now()>deadline||!personalRunner)throw Error('Audit пока запускается. Проверьте журнал запуска.');
     await new Promise(resolve=>setTimeout(resolve,500));
   }
   if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
-  return openPanel(node.url,'audit');
+  return 'Личный узел Audit запущен.';
 }
 async function followClub(){
   if(!isAgent||discovering||closing||savingInvitation)return;
@@ -280,8 +272,10 @@ async function followClub(){
     if(current()?.kind==='agent'){
       if(!agentPaused&&!runner&&!await health())await start({},true);
       try{
-        const status=await json(current().url+'/api/v1/guest/availability',{signal:AbortSignal.timeout(2000)});
-        clubAvailable=status.available===true;
+        // The Agent can spend up to two seconds on each parent, Local first.
+        const status=await json(current().url+'/api/v1/guest/availability',{signal:AbortSignal.timeout(5000)});
+        clubAvailable=status.available===true&&status.localId===profile.endpoints.localId&&status.globalId===profile.endpoints.globalId;
+        clubSource=clubAvailable&&['local','global'].includes(status.source)?status.source:null;
         beacon=clubAvailable?'Подключён к клубу':'Local или Global временно недоступен';
       }catch{clubAvailable=false;beacon=agentPaused?'Agent приостановлен':runner?'Запускает Agent':'Ожидает клубную сеть'}
       return;
@@ -290,18 +284,20 @@ async function followClub(){
     const local=address(assignment.localUrl,assignment.allowLanHttp===true);
     const info=await json(local+'/api/v1/public/club',{signal:AbortSignal.timeout(2000)});
     if(info.localId!==assignment.localId||info.globalId!==assignment.globalId)throw Error('Адрес отвечает за другую площадку.');
-    beacon='Обнаружен Local · '+info.name;
+    beacon='Обнаружен Local';
     const entry=parseProfile(await json(local+'/api/v1/public/club/enroll',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({invitationId:assignment.invitationId,code:assignment.code,machine:await fingerprint(),name:os.hostname()})}));
     if(entry.credentials[0].kind!=='agent'||entry.endpoints.localId!==assignment.localId||entry.endpoints.globalId!==assignment.globalId)
       throw Error('Ответ площадки относится к другой конфигурации.');
     if(address(entry.endpoints.localUrl,assignment.allowLanHttp===true)!==local||closing)
       throw Error('Local вернул профиль с другим адресом.');
+    // Local attaches optional advisory names. Never copy the invitation code to the station profile.
+    entry.downloadNames=assignment.downloadNames;
     const file=path.join(home,'station.json');await storeProfile(entry,file);profile=entry;profileFile=file;
     assignment=undefined;
     await fs.rm(path.join(home,'club-assignment.json'),{force:true}).catch(()=>{});
     await start({},true);log('Agent зарегистрирован · '+info.name);
-  }catch(error){clubAvailable=false;beacon='Local: '+error.message;}
+  }catch{clubAvailable=false;beacon='Проверьте подключение к клубу';}
   finally{discovering=false;tray?.setToolTip((product+' · '+(beacon||'Ожидает подключения')).slice(0,120))}
 }
 function parseInvitation(text){
@@ -315,6 +311,7 @@ function parseInvitation(text){
   const url=new URL(address(kit.localUrl,kit.allowLanHttp===true));
   if(url.protocol==='http:'&&!/^(?:10[.]|192[.]168[.]|172[.](?:1[6-9]|2[0-9]|3[01])[.])/.test(url.hostname))
     throw Error('Для HTTP укажите частный IPv4 Local. Для DNS-имени используйте HTTPS.');
+  kit.downloadNames=downloadNames(kit.downloadNames);
   return kit;
 }
 let savingInvitation=false;
@@ -357,6 +354,66 @@ async function grantStatus(auth,scope){
   const allowed=!!saved&&consent.grants?.some(g=>g.deviceId===identity.deviceId&&g.scope===scope&&g.grantId===saved.grantId&&g.policyVersion===consent.permissionPolicyVersion&&saved.policyVersion===g.policyVersion);
   return {identity,consent,allowed,enabled:true};
 }
+// A separate tray lives for exactly one microphone session. The Agent tray and
+// the station's ordinary close/quit behavior must remain independent.
+function createMicIndicator(){
+  const contents=window.webContents;
+  let icon,notice,timer;
+  function active(){return !!icon&&!icon.isDestroyed()&&!contents.isDestroyed()}
+  function close(){
+    clearInterval(timer);
+    if(!contents.isDestroyed())contents.setBackgroundThrottling(true);
+    notice?.close();
+    if(icon&&!icon.isDestroyed())icon.destroy();
+  }
+  try{
+    // White stop square in a red disc, at twice the usual panel resolution.
+    const pixels=Buffer.alloc(32*32*4);
+    for(let i=0;i<32*32;i++){
+      const x=Math.abs(i%32-15.5),y=Math.abs(Math.floor(i/32)-15.5);
+      if(x*x+y*y<=240)pixels.writeUInt32LE(x<6&&y<6?0xffffffff:0xffdc2545,i*4);
+    }
+    const image=nativeImage.createFromBitmap(pixels,{width:32,height:32});
+    icon=new Tray(image);
+    icon.setToolTip('AuditDesktop · Микрофон включён');
+    icon.setContextMenu(Menu.buildFromTemplate([
+      {label:'Отключить микрофон',click:stopHearing},
+      {label:'Открыть AuditDesktop',click:showStation}
+    ]));
+    icon.on('click',stopHearing);
+    if(!active()||!Notification.isSupported())throw Error();
+    notice=new Notification({title:'AuditDesktop · Микрофон включён',
+      body:'Распознавание продолжится при сворачивании. Нажмите здесь или на красный значок в трее, чтобы остановить.',icon:image});
+    notice.on('click',stopHearing);
+    notice.on('failed',()=>{if(active())stopHearing()});
+    notice.show();
+    contents.setBackgroundThrottling(false);
+    timer=setInterval(()=>{if(!active()||powerMonitor.getSystemIdleState(1)==='locked')stopHearing()},1500);
+    return {active,close};
+  }catch{close();return null}
+}
+const hearing=createHearing({
+  indicator:createMicIndicator,
+  allowed:generation=>!isAgent&&!closing&&actor?.central?.startsWith('https://')&&generation===accountGeneration,
+  authorize:async generation=>{
+    const auth=await authorized();
+    return generation===accountGeneration&&(await accountSecurityRequest(auth,'sessions/current')).ok;
+  },
+  confirm:async (questions,background)=>{
+    const {response}=await dialog.showMessageBox(window,{type:'question',title:'AuditDesktop · Микрофон',
+      message:background?'Разрешить доступ к микрофону и при свёрнутом AuditDesktop?':'Включить голосовое участие до остановки или сворачивания?',
+      detail:(background?'Для остановки нажмите красный значок в трее. При блокировке компьютера микрофон отключится. ':'')+
+        'Речь распознаёт локальная служба Whisper на 127.0.0.1:1237. Убедитесь, что она ваша, и получите согласие собеседников. '+
+        (questions?'В личный чат Orchestra попадут обращения к Мистику и короткие вопросы без имени.':'В личный чат Orchestra попадут только фразы после обращения «Мистик».'),
+      buttons:['Отмена','Включить микрофон'],defaultId:0,cancelId:0});
+    return response===1;
+  }
+});
+function stopHearing(){
+  const notify=hearing.active;
+  hearing.stop();
+  if(notify&&window&&!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('station:hearing-ended');
+}
 const duplicateSearch = createDuplicateSearch({
   async authorize() {
     if (isAgent || closing || process.platform !== 'linux') throw Error('Поиск доступен в AuditDesktop на Linux.');
@@ -394,9 +451,10 @@ async function approveAvatarGrant(auth,generation){
 }
 async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
+  stopHearing();
   duplicateSearch.cancel();
-  accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
-  closePanel();if(recording)recording.child.stdin.end('\n');
+  speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
+  if(recording)recording.child.stdin.end('\n');
   if(companion)companion.child.kill();companionGrant=null;
   await stopRunner(personalRunner);
   personalProfile=undefined;personalFile=undefined;
@@ -409,12 +467,14 @@ async function checkAccountSecurity(){
     const auth=await authorized();
     const response=await accountSecurityRequest(auth,'sessions/current');
     if(generation!==accountGeneration)return;
+    if(!response.ok)stopHearing();
     if(response.status===401||response.status===403){await clearRevokedAccount(generation);return;}
     if(duplicateSearch.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&
         generation===accountGeneration)duplicateSearch.cancel();
     if(companionGrant&&companion&&(!response.ok||!(await grantStatus(auth,companionGrant)).allowed)){companion.child.kill();companionGrant=null;}
   }catch{
     if(generation===accountGeneration){
+      stopHearing();
       duplicateSearch.cancel();
       if(companionGrant&&companion){companion.child.kill();companionGrant=null;}
     }
@@ -462,7 +522,7 @@ async function pollAvatarHandoff(){
 let activeOperations=0;
 function handle(name,action){
   ipcMain.handle('station:'+name,async(event,...args)=>{
-    if(event.sender!==window.webContents||event.senderFrame?.url!==launcher)throw Error('Недопустимый источник запроса.');
+    if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame?.url!==launcher)throw Error('Недопустимый источник запроса.');
     if(name==='snapshot'||name==='release-highlights-dismiss')return action(...args);
     if(updatesController?.restarting())throw Error('Приложение перезапускается.');
     activeOperations++;try{return await action(...args)}finally{activeOperations--}
@@ -499,18 +559,42 @@ async function open(){
     catch(error){if(error.code!=='ENOENT')log(error.message)}
   }
   try{features={...features,...JSON.parse(await fs.readFile(path.join(home,'preferences.json'),'utf8'))}}catch{}
-  let lastConnection={central:'',lan:false};
-  try{lastConnection=JSON.parse(await fs.readFile(path.join(home,'connection.json'),'utf8'))}catch{}
+  const nearby=localPresence();
+  let lastCentral='';
+  try{
+    const saved=JSON.parse(await fs.readFile(path.join(home,'connection.json'),'utf8'));
+    lastCentral=address(saved.central);
+  }catch{} // Ignore legacy LAN HTTP profiles, keep the default Orchestra address.
   if(isAgent)try{
     const kit=await fs.readFile(path.join(home,'club-assignment.json'),'utf8').catch(()=>fs.readFile(path.join(root,'club-assignment.json'),'utf8'));
     assignment=parseInvitation(kit);
-    beacon='Ищем Local · '+assignment.name;
+    beacon='Ищем Local';
   }catch(error){if(error.code!=='ENOENT')log(error.message)}
-  window=new BrowserWindow({title:product+' · MysticEgo',icon:path.join(here,isAgent?'agent-icon.png':'audit-icon.png'),width:1090,height:795,minWidth:670,minHeight:620,backgroundColor:'#15131e',
+  window=new BrowserWindow({title:product+' · MysticEgo',icon:path.join(here,isAgent?'agent-icon.png':'audit-icon.png'),...frameOptions(screen,1090,795),backgroundColor:'#15131e',
     webPreferences:{preload:path.join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  installWindowFrame(window,ipcMain,launcher);
   setupAgentTray();
-  window.on('resize',fitPanel);
+  window.on('minimize',()=>speechOutput?.reset());
+  window.webContents.on('did-start-loading',()=>speechOutput?.reset());
+  if(!isAgent){
+    const minimize=()=>{if(!hearing.inBackground)stopHearing()};
+    window.on('minimize',minimize);
+    window.on('hide',minimize);
+    powerMonitor.on('lock-screen',stopHearing);
+    powerMonitor.on('suspend',stopHearing);
+    window.webContents.on('render-process-gone',stopHearing);
+    window.webContents.on('did-start-loading',stopHearing);
+    const micAllowed=(contents,permission,details)=>permission==='media'&&hearing.active&&
+      contents===window.webContents&&details.isMainFrame&&contents.getURL()===launcher;
+    window.webContents.session.setPermissionCheckHandler((contents,permission,_origin,details)=>
+      micAllowed(contents,permission,details)&&details.mediaType==='audio');
+    window.webContents.session.setPermissionRequestHandler((contents,permission,callback,details)=>{
+      const media=details.mediaTypes;
+      callback(micAllowed(contents,permission,details)&&media?.length===1&&media[0]==='audio');
+    });
+  }
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  window.webContents.on('will-attach-webview',event=>event.preventDefault());
   window.webContents.on('will-navigate',event=>event.preventDefault());
   const discovery=setInterval(()=>void followClub(),6000);
   const handoffs=setInterval(()=>void pollAvatarHandoff(),2500);
@@ -518,7 +602,7 @@ async function open(){
   window.on('close',async event=>{
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
-    event.preventDefault();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);closePanel();
+    event.preventDefault();stopHearing();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -529,9 +613,12 @@ async function open(){
     void refreshTeam();
     if(actor&&Date.now()-lastTopology>18000){lastTopology=Date.now();void topology().catch(()=>{})}
     const [online,personalOnline]=await Promise.all([health(),personalProfile?health(current(personalProfile)):false]);
-    return {releaseHighlights:highlights.get(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,beacon,clubAvailable,embedded:!!embedded,
-      actor:actor?.login,accountGeneration,team:actor?teamStatus:null,globals:playerGlobals.map(({id,name})=>({id,name})),central:current()?.central||assignment?.orchestraUrl||lastConnection.central,
-      lan:profile?.endpoints.allowLanHttp===true||assignment?.allowLanHttp===true||lastConnection.lan,platform:process.platform,logs:[...logs]};
+    return {releaseHighlights:highlights.get(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,
+      agentPaused,hasInvitation:!!assignment,invitationExpired:!!assignment&&Date.parse(assignment.validUntil)<=Date.now(),
+      clubAvailable:isAgent&&online&&clubAvailable,clubSource:isAgent&&online&&clubAvailable?clubSource:null,
+      downloadNames:isAgent&&actor&&online&&clubAvailable?profile?.downloadNames:null,
+      actor:actor?.login,accountGeneration,team:actor?teamStatus:null,globals:playerGlobals.map(({id,name})=>({id,name})),central:current()?.central||assignment?.orchestraUrl||lastCentral,
+      nearbyLocal:!isAgent&&!actor&&nearby(),platform:process.platform,logs:[...logs]};
   });
   pairing.installBrowserPairing({product,window:()=>window,
     getSession:()=>actor?.refreshToken&&Date.now()<actor.expiration?{origin:actor.central,login:actor.login,identity:actor.token,refreshToken:actor.refreshToken}:null,
@@ -549,9 +636,10 @@ async function open(){
   });
   handle('auth',userSession);
   handle('logout',async()=>{
+    stopHearing();
     duplicateSearch.cancel();
-    accountGeneration++;
-    const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;closePanel();
+    speechOutput?.reset();accountGeneration++;
+    const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
     await stopRunner(personalRunner);
@@ -571,15 +659,27 @@ async function open(){
   handle('club-join',acceptInvitation);
   handle('start',async options=>{await authorized();agentPaused=false;return start(options)});
   handle('stop',async()=>{await authorized();if(isAgent)agentPaused=true;return stop()});
-  handle('panel',async()=>{
-    const node=current();if(!node||!await health())throw Error('Дождитесь запуска выбранной роли.');
-    if(node.kind!=='agent')await authorized();
-    return openPanel(node.url,node.kind);
-  });
   handle('home',activateHome);
+  if(!isAgent){
+    const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
+    handle('hearing-start',hearing.start);
+    handle('hearing-stop',stopHearing);
+    handle('hearing-segment',hearing.hear);
+    handle('chat-history',chat.history);
+    handle('chat-send',(text,generation)=>speechOutput.send(chat.send,text,generation));
+    handle('tts-options',speechOutput.options);
+    handle('tts-enable',speechOutput.enable);
+    handle('tts-disable',speechOutput.disable);
+    handle('tts-speak',speechOutput.speak);
+    handle('chat-clear',chat.clear);
+    handle('cloud-voice',createCloudVoice({
+      isAgent,authorized,json,generation:()=>!closing&&actor?accountGeneration:null,
+      confirm:options=>dialog.showMessageBox(window,options),
+      openExternal:url=>shell.openExternal(url)
+    }));
+  }
   handle('audit-stop',async()=>{
     await authorized();
-    if(embeddedRole==='audit')closePanel();
     return stopRunner(personalRunner);
   });
   handle('team-apply',async()=>{
@@ -592,32 +692,35 @@ async function open(){
     const session=await authorized();
     const target=await development.orchestra(session);
     if(!actor||accountGeneration!==generation)throw Error('Учётная запись изменилась. Повторите действие.');
-    return openPanel(target);
+    return shell.openExternal(address(target));
   });
   handle('global',async id=>{
     await authorized();const org=playerGlobals.find(node=>node.id===id);
     if(!org)throw Error('Организация ещё не готова.');
-    return openPanel(address(org.publicUrl,actor.lan));
+    return shell.openExternal(address(org.publicUrl));
   });
   handle('registration-documents',registrationDocuments);
-  handle('registration-document-open',async(kind,central,lan)=>{
+  handle('registration-document-open',async(kind,central)=>{
     if(!['terms','privacy','license'].includes(kind))throw Error('Неизвестный документ.');
-    const documents=await registrationDocuments(central,lan);
+    const documents=await registrationDocuments(central);
     if(documents.required)await shell.openExternal(documents[kind].url);
   });
-  handle('portal',(value,lan)=>openPanel(address(value,lan===true)+'/audit-portal/'));
   handle('account-security',async value=>{
     const base=address(value,false);
     if(new URL(base).protocol!=='https:')throw Error('Для безопасности аккаунта требуется HTTPS.');
     await shell.openExternal(base+(isAgent?'/account-security':'/audit-portal/account-security'));
   });
-  handle('back',closePanel);
   handle('companion',async role=>{
-    const node=(role||embeddedRole)==='audit'?(personalProfile?current(personalProfile):null):current();
+    const node=role==='audit'?(personalProfile?current(personalProfile):null):current();
     if(!node||!['audit','agent'].includes(node.kind)||!await health(node))throw Error('Для аватара требуется Audit или Agent.');
-    if(node.kind==='audit')await authorized();
-    if(companion)return;
+    const generation=accountGeneration;
+    const auth=node.kind==='audit'?await authorized():null;
+    if(companion||closing||generation!==accountGeneration)return;
+    const personalOwner=!isAgent&&role==='audit'&&auth&&personalProfile?.endpoints.ownerLogin===auth.login&&
+      personalProfile.endpoints.orchestraUrl===auth.central;
     companion=launch(process.execPath,[path.join(root,'desktop')],root,log,{
+      MYSTICEGO_PERSONAL_COMPANION:personalOwner?'1':'0', MYSTICEGO_COMPANION_OWNER:personalOwner?auth.login:'',
+      MYSTICEGO_PERSONAL_AUTH:personalOwner?auth.central:'',
       MYSTICEGO_DOTNET:dotnet,MYSTICEGO_DESKTOP_API_URL:node.url,MYSTICEGO_DESKTOP_AUTH_URL:node.url,MYSTICEGO_DESKTOP_SCOPE:node.kind
     });
     companion.done.catch(error=>log(error.message)).finally(()=>{companion=null});
@@ -653,11 +756,27 @@ async function open(){
     return 'Запись включена. Перейдите в выбранное приложение.';
   });
   handle('finish-record',async()=>{await authorized();if(recording){recording.child.stdin.end('\n');await recording.done;return 'Запись завершена.'}});
+  if (!isAgent) {
+    handle('personal-diagnostics', expected => readPersonalDiagnostics(
+      expected,
+      () => actor && !closing ? accountGeneration : null,
+      async () => {
+        const session = await accountSecurityRequest(await authorized(), 'sessions/current');
+        return session.ok && (await session.json()).active === true;
+      }
+    ));
+  }
   handle('duplicate-scan',()=>duplicateSearch.start());
   handle('duplicate-cancel',()=>duplicateSearch.cancel());
   handle('folder',async()=>{await authorized();const result=await shell.openPath(current()?path.join(home,current().id):home);if(result)throw Error(result)});
+  updatesController=updater.startDesktopUpdates({app,root,product,window:()=>window,canRestart:()=>!closing&&!activeOperations&&!recording&&!savingInvitation&&!discovering&&!openingAudit&&!handoffBusy&&!checkingAccount});
+  updater.registerUpdateIpc(ipcMain,()=>window,updatesController);
   await window.loadFile(layout);
   interfaceMcp.installInterfaceMcp(window,product,0,{updates:()=>updatesController});
+  const menu=Menu.getApplicationMenu()?.items.find(item=>item.label==='MCP')?.submenu;
+  window.setMenu(null);
+  window.setMenuBarVisibility(false);
+  handle('mcp-menu',()=>{menu?.popup({window})});
   void followClub();
 }
 if(!app.requestSingleInstanceLock())app.quit();
@@ -667,7 +786,8 @@ else{
   app.whenReady().then(async()=>{
     // Keep the launcher and updates available on all supported desktop environments.
     // The separate native executor enforces its own Windows/X11 restriction.
-    await open();updatesController=updater.startDesktopUpdates({app,root,product,window:()=>window,canRestart:()=>!closing&&!activeOperations&&!recording&&!savingInvitation&&!discovering&&!openingAudit&&!handoffBusy&&!checkingAccount});updater.registerUpdateIpc(ipcMain,()=>window,updatesController)}).catch(error=>{dialog.showErrorBox(product,error.message);app.quit()});
+    await open();
+  }).catch(error=>{dialog.showErrorBox(product,error.message);app.quit()});
   app.on('window-all-closed',()=>app.quit());
 }
 

@@ -29,7 +29,11 @@ for(const [css,assets,settings] of groups){
  for(const option of ['interfaceStyle','uiMotion','transition','system','simplified','immersive'])assert(controls.includes(option),settings+' missing '+option);
  assert(styles.includes('prefers-reduced-motion')&&styles.includes('data-ui-motion=off'),css+' motion override missing');
 }
-assert(read('desktop/local/index.html').includes('type="module" src="view.js"'));
+const localPage=read('desktop/local/index.html');
+assert(localPage.includes('type="module" src="view.js"'));
+assert(localPage.includes('name="viewport"')&&localPage.includes('href="local.css"'));
+assert.doesNotMatch(localPage,/window-frame|desktopFrame|LocalDesktop/);
+assert.doesNotMatch(read('desktop/local/main.mjs'),/BrowserWindow|ipcMain|installWindowFrame/);
 assert(read('desktop/local/view.js').includes("initEffects($('design'))"));
 const station=read('desktop/station/view.js');
 assert(station.includes("initEffects($('design'),{onChange:")&&station.includes('effects?.applyAccount(prefs)')&&station.includes('api.presentation(expected,patch)'));
@@ -128,6 +132,12 @@ for(const [name,width,height] of [
  assert.equal(art.subarray(0,4).toString(),'RIFF');assert.equal(art.subarray(8,12).toString(),'WEBP');
  assert.equal(art.subarray(12,16).toString(),'VP8 ');assert.equal(art.subarray(23,26).toString('hex'),'9d012a');
  assert.equal(art.readUInt16LE(26)&0x3fff,width);assert.equal(art.readUInt16LE(28)&0x3fff,height);
+ if(name.endsWith('-overview.webp')){
+   const rule=web.split('}').find(rule=>rule.includes(name));
+   const ratio=rule?.match(/--mystic-overview-ratio:\s*(\d+)\s*\/\s*(\d+)/);
+   assert.ok(ratio,'Missing aspect ratio for '+name);
+   assert.equal(width*Number(ratio[2]),height*Number(ratio[1]),'Distorted panorama: '+name);
+ }
 }
 
 const landing=read('frontend/packages/ui/src/pages/Studio.tsx');

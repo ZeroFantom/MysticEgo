@@ -4,7 +4,7 @@ from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import BoundedSemaphore
-import tempfile
+from io import BytesIO
 from faster_whisper import WhisperModel
 
 GATE = BoundedSemaphore(1)
@@ -44,10 +44,8 @@ class Handler(BaseHTTPRequestHandler):
             audio = parts[0].get_payload(decode=True)
             if not audio or len(audio) > 5 * 1024 * 1024:
                 return self.reply(413, {"error": "audio too large"})
-            with tempfile.NamedTemporaryFile() as file:
-                file.write(audio)
-                file.flush()
-                segments, _ = MODEL.transcribe(file.name, beam_size=1, vad_filter=True, clip_timestamps="0,120")
+            with BytesIO(audio) as file:
+                segments, _ = MODEL.transcribe(file, beam_size=1, vad_filter=True, clip_timestamps="0,120")
                 text = " ".join(segment.text.strip() for segment in segments)[:6000]
             self.reply(200, {"text": text})
         except Exception:

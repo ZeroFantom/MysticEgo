@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {defaultLeg, samplePose, seatOffset, transitionWeight} from '../packages/ui/src/avatar/avatarPose.ts';
+
+const sample = (motion, seconds, options={}) => samplePose({motion,seconds,strength:1,beat:0,...options});
+const near = (a,b) => assert.ok(Math.abs(a-b)<.00001,`${a} vs ${b}`);
+
+test('walk plants one foot and lifts the other for both short and long shins',()=>{
+ for (const leg of [defaultLeg,{thigh:.41,shin:.27},{thigh:.28,shin:.39}]) {
+  const {thigh,shin}=leg;
+  for (let frame=0;frame<100;frame++) {
+   const {joints,root}=sample('walk',1.08*frame/100,{leg});
+   for (const side of ['left','right']) {
+    const hip=joints[side+'UpperLeg'][0],knee=joints[side+'LowerLeg'][0];
+    const clearance=thigh+shin+root.y-thigh*Math.cos(hip)-shin*Math.cos(hip+knee);
+    assert.ok(knee>=0 && knee<1.6);
+    assert.ok(clearance>-.00001);
+    if ((side==='left')===(frame<50)) near(clearance,0);
+    else if (frame%50===25) assert.ok(clearance>.09);
+   }
+  }
+ }
+ const a=sample('walk',0).joints,b=sample('walk',.54).joints;
+ near(a.leftUpperLeg[0],b.rightUpperLeg[0]);
+ assert.ok(a.leftUpperArm[0]>a.rightUpperArm[0] && a.leftUpperLeg[0]<a.rightUpperLeg[0]);
+});
+
+test('dance responds to the same beat at fixed phase, alternates sides and bounds audio input',()=>{
+ const loud=sample('dance',.25,{beat:1}),quiet=sample('dance',.25);
+ assert.ok(loud.root.y<quiet.root.y);
+ assert.ok(loud.joints.leftLowerLeg[0]>quiet.joints.leftLowerLeg[0]);
+ assert.ok(loud.joints.leftUpperArm[2]>quiet.joints.leftUpperArm[2]);
+ near(loud.root.x,-sample('dance',.75).root.x);
+ assert.deepEqual(loud,sample('dance',.25,{beat:9}));
+ assert.deepEqual(quiet,sample('dance',.25,{beat:NaN}));
+});
+
+test('a bump recoils once with bent knees, catches balance and settles',()=>{
+ const hit=sample('bump',.22);
+ assert.ok(hit.root.z<-.06 && hit.joints.spine[0]<-.13);
+ assert.ok(hit.joints.leftLowerLeg[0]>.25);
+ assert.ok(sample('bump',.46).joints.spine[0]>0);
+ assert.deepEqual(sample('bump',.8),sample('idle',.8));
+});
+
+test('perch uses the fitted hip height, feet swing independently and sitting is steady',()=>{
+ for(const hip of [.67,.84,.96]){
+  const pose=sample('perch',.4,{seat:seatOffset(hip)});
+  near(pose.root.y+hip,.62);
+  assert.ok(pose.joints.leftUpperLeg[0]<-1.3);
+  near(pose.joints.leftLowerLeg[0]+pose.joints.rightLowerLeg[0],2.96);
+  assert.ok(pose.joints.leftLowerLeg[0]-pose.joints.rightLowerLeg[0]>.4);
+ }
+ near(sample('sit',0).joints.leftLowerLeg[0],sample('sit',.5).joints.leftLowerLeg[0]);
+});
+
+test('reduced motion is static with lowered arms, including when a gesture is requested',()=>{
+ for(const motion of ['idle','walk','dance','perch','sit','bump','lean','listen','wave','nod','talk']){
+  const a=sample(motion,0,{strength:0}),b=sample(motion,.23,{strength:0,beat:1});
+  assert.deepEqual(a,b);
+  assert.ok(a.joints.leftUpperArm[2]<-1 && a.joints.rightUpperArm[2]>1);
+ }
+});
+
+test('transitions have smooth endpoints and collisions respond faster than sitting',()=>{
+ for(const motion of ['perch','walk','bump']){
+  near(transitionWeight(0,motion),0);
+  near(transitionWeight(.00001,motion),0);
+  near(transitionWeight(.5,motion),1);
+ }
+ assert.ok(transitionWeight(.08,'bump')>.9);
+ assert.ok(transitionWeight(.08,'perch')<.15);
+});

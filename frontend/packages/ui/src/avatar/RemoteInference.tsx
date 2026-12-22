@@ -1,9 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 import {useApp,useRemote} from '../app/context';
-import {ANDROID_ORIGIN} from '../app/androidLaunch';
+import {sameAssistantOrigin} from '../app/androidLaunch';
 export function RemoteInference(){
  const {session}=useApp();
- const supported=location.origin===ANDROID_ORIGIN&&session.url.replace(/\/$/,'')===location.origin;
+ const supported=sameAssistantOrigin(location.origin,session.url);
  const providers=useRemote(()=>supported?fetch('/api/v1/assistant/mobile/providers',{headers:{Authorization:'Bearer '+session.token},cache:'no-store',redirect:'error',credentials:'omit'}).then(async r=>r.ok?await r.json() as {cloud:boolean;speech:boolean;cloudName?:string;speechName?:string}:null):Promise.resolve(null),[session.token,supported]);
  const [text,setText]=useState(''),[answer,setAnswer]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[recording,setRecording]=useState(false);
  const [cloudConsent,setCloudConsent]=useState(false),[speechConsent,setSpeechConsent]=useState(false);
@@ -25,7 +25,7 @@ export function RemoteInference(){
   }catch(e){if(id===epoch.current){cancel();setError('Не удалось записать звук: '+String(e))}}
  }
  if(!supported)return null;
- return <section className="panel stack"><h2>Вычисления на сервере / в облаке</h2><p>В Android выберите AI → Встроенная модель для автономного режима или AI → Локальный API для отдельного сервера на телефоне. Между режимами нет автоматической передачи диалога.</p><p>Обычный чат MysticEgo использует модель серверного узла. Дополнительный внешний провайдер выбирается явно; история диалога, файлы и инструменты устройств не отправляются.</p>
+ return <section className="panel stack"><h2>Вычисления на сервере / в облаке</h2><p>Для слабого ПК или телефона выберите настроенного провайдера и отправьте тестовое сообщение. Передаётся только текст, введённый ниже.</p><p>Обычный чат MysticEgo использует модель серверного узла. Дополнительный внешний провайдер выбирается явно; история диалога, файлы и инструменты устройств не отправляются.</p>
  <p>Облачная модель: {providers.value?.cloud?providers.value.cloudName:'не настроена'} · Речь: {providers.value?.speech?providers.value.speechName:'не настроена'}</p>
  <label><input type="checkbox" checked={cloudConsent} onChange={e=>setCloudConsent(e.target.checked)}/> Разрешаю передачу введённого текста настроенному внешнему провайдеру</label>
  <textarea maxLength={4000} value={text} onChange={e=>setText(e.target.value)} placeholder="Сообщение или распознанный текст"/>

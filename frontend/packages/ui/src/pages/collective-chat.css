@@ -39,7 +39,7 @@ button.chat-thread:active {transform:scale(.98)}
 .chat-room .chat-jump {position:absolute; inset:auto 1rem 5.4rem auto; box-shadow:0 4px 20px #0004}
 .chat-room .chat-compose {padding:.5rem;min-width:0;gap:.28rem}
 .chat-room .chat-compose textarea {min-width:0; border-radius:12px;grid-column:2;grid-row:1;align-self:end;width:100%;min-height:44px;background:var(--mystic-raised);color:var(--mystic-ink)}
-.chat-room .chat-compose button.btn {border-radius:50%; padding:.65rem; aspect-ratio:1}
+.chat-room .chat-compose > button.btn {border-radius:50%; padding:.65rem; aspect-ratio:1}
 .chat-room .chat-compose>button.btn {grid-column:3;grid-row:1;align-self:end;width:44px;height:44px;min-height:44px}
 .chat-room .chat-back {display:none}
 @keyframes mystic-message-in {from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:translateY(0)}}
@@ -126,8 +126,8 @@ button.chat-thread:active {transform:scale(.98)}
 :root[data-interface] .mystic-workspace .mystic-chats .chat-room .chat-compose{flex:none}
 :root[data-interface] .mystic-workspace .mystic-chats .chat-room .message-list{min-height:0}
 
-.sticker-pack-menu {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
-.sticker-pack-menu > .btn {flex:1 1 auto;justify-content:center;min-height:40px}
+.sticker-pack-menu {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:6px}
+.sticker-pack-menu > .btn {justify-content:center;min-width:0;min-height:40px;padding:6px 5px;white-space:normal;overflow-wrap:anywhere}
 .sticker-pack-menu > .btn[aria-pressed=true] {
   border-color:var(--accent);
   background:var(--raised);

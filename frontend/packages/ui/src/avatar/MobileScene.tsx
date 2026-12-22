@@ -1,32 +1,120 @@
-import {useEffect,useRef,useState} from 'react';
-import {AvatarStage,type AvatarMotion} from './AvatarStage';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {Camera,CameraOff,ScanLine,X} from 'lucide-react';
+import {AvatarStage} from './AvatarStage';
 import {usePersonalAvatar,useAvatarMedia,defaultAppearance,accountAvatar} from './PersonalAvatar';
 import {useApp} from '../app/context';
 import './mobile-scene.css';
 import {AvatarTransfer} from './AvatarTransfer';
 import {useIncomingAvatar,type Snapshot} from './avatarTransferState';
-const motions=['idle','wave','nod','dance','sit','walk'] as const satisfies readonly AvatarMotion[];
+import {MobileChibiPicker} from './MobileCompanion';
+import {stopOverlay} from './mobileOverlay';
+import {useMobileLabels} from './mobileLabels';
+import {createStarterVrm} from './createStarterVrm';
+
+const motions=['idle','wave','nod','dance','sit','walk'] as const satisfies readonly Snapshot['motion'][];
+type View='off'|'preview'|'waiting'|'camera';
 export function MobileScene(){
- const {mode,preferenceScope}=useApp();
+ const {preferenceScope}=useApp();
+ return <PersonalScene key={preferenceScope}/>;
+}
+
+function PersonalScene(){
+ const {mode}=useApp(),t=useMobileLabels();
  const library=usePersonalAvatar(mode==='audit');
  const selection=library.value?.selection;
- const media=useAvatarMedia(selection?.assetId??'bundled',selection?.motions,library.value?.assets,(library.value?.path??accountAvatar)+'/asset/',undefined,!library.loading);
- const [active,setActive]=useState(false),[motion,setMotion]=useState<AvatarMotion>('idle'),[play,setPlay]=useState(0),[error,setError]=useState('');
+ const [view,setView]=useState<View>('off');
+ const [motion,setMotion]=useState<Snapshot['motion']>('idle'),[play,setPlay]=useState(0);
+ const [blocked,setBlocked]=useState(false),[starter,setStarter]=useState(''),[failed,setFailed]=useState(false);
  const [imported,setImported]=useState<Snapshot|null>(null);
- useEffect(()=>{setImported(null);setMotion('idle')},[preferenceScope]);
  useIncomingAvatar('ar',value=>{setImported(value);setMotion(value.motion);setPlay(x=>x+1)});
  const playback=useRef(0);
- const [position,setPosition]=useState({x:50,y:52}),[scale,setScale]=useState(1);
+ const [position,setPosition]=useState({x:50,y:52}),[scale,setScale]=useState(.85);
  const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),generation=useRef(0);
- function stop(){generation.current++;stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;setActive(false);}
- useEffect(()=>{const hide=()=>{if(document.hidden)stop()};document.addEventListener('visibilitychange',hide);return()=>{document.removeEventListener('visibilitychange',hide);generation.current++;stream.current?.getTracks().forEach(t=>t.stop())}},[]);
- async function start(){if(!navigator.mediaDevices?.getUserMedia){setError('Камера недоступна.');return}const id=++generation.current;setError('');setActive(true);try{const camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});if(id!==generation.current){camera.getTracks().forEach(t=>t.stop());return}stream.current=camera;if(!video.current)throw Error();video.current.srcObject=camera;await video.current.play();}catch{if(id===generation.current){stop();setError('Не удалось открыть камеру. Проверьте разрешение.')}}}
- return <section className="panel stack"><h2>VRM · Камера (AR-превью)</h2><a className="btn secondary" href="mysticego://spatial">Пространственный AR в Chrome</a><p>Для пространственного режима нужен поддерживаемый ARCore телефон и Google Chrome; вход в браузере отдельный.</p><p>Персонаж отображается поверх изображения камеры. Кадры не отправляются на сервер. Это экранное размещение, без привязки к поверхности или пространственного трекинга.</p>
- {!active?<button className="btn" onClick={()=>void start()}>Открыть камеру</button>:<>
- <div className="mobile-ar" onPointerDown={e=>{const r=e.currentTarget.getBoundingClientRect();setPosition({x:Math.max(15,Math.min(85,(e.clientX-r.left)/r.width*100)),y:Math.max(20,Math.min(80,(e.clientY-r.top)/r.height*100))})}}>
- <video ref={video} playsInline muted autoPlay/><div className="mobile-ar-avatar" style={{left:position.x+'%',top:position.y+'%',width:Math.round(68*scale)+'%',height:Math.round(86*scale)+'%'}}><AvatarStage url={media.model?.url} mime={media.model?.mime} motion={motion} mood={imported?.mood??'neutral'} initialPhase={imported?.phaseSeconds??0} onPlayback={(_,seconds)=>{playback.current=seconds}} play={play} appearance={{...defaultAppearance,...selection?.appearance}} animations={media.clips}/></div>
- </div><label>Размер персонажа<input type="range" min={0.5} max={1.2} step={0.1} value={scale} onChange={e=>setScale(Number(e.target.value))}/></label>
- <div className="actions">{motions.map(m=><button className="btn secondary" key={m} aria-pressed={motion===m} onClick={()=>{setImported(null);setMotion(m);setPlay(x=>x+1)}}>{{idle:'Стоять',wave:'Приветствие',nod:'Кивок',dance:'Танец',sit:'Сесть',walk:'Шаги'}[m]}</button>)}</div><button className="btn secondary" onClick={stop}>Закрыть камеру</button></>}
- {!active&&<AvatarTransfer snapshot={()=>({motion:motion as Snapshot['motion'],mood:imported?.mood??'neutral',phaseSeconds:Math.min(3600,playback.current)})}/>}
- {error&&<p role="alert">{error}</p>}</section>;
+ const open=view!=='off';
+ useEffect(()=>{if(open)stopOverlay()},[open]);
+ const asset=selection?.assetId==='bundled'?undefined:selection?.assetId;
+ const media=useAvatarMedia(asset,selection?.motions,library.value?.assets,
+  (library.value?.path??accountAvatar)+'/asset/',undefined,open&&!library.loading);
+ // The mobile portal can be served without the desktop bundle. Build its fallback locally.
+ const demo=open&&!library.loading&&(!asset||!!media.error&&!media.model);
+ useEffect(()=>{
+  if(!demo)return;
+  let cancelled=false,url='';
+  setFailed(false);
+  void createStarterVrm('violet').then(file=>{
+   if(!cancelled){url=URL.createObjectURL(file);setStarter(url)}
+  }).catch(()=>{if(!cancelled)setFailed(true)});
+  return ()=>{cancelled=true;if(url)URL.revokeObjectURL(url);setStarter('')};
+ },[demo]);
+
+ const release=useCallback(()=>{
+  generation.current++;
+  stream.current?.getTracks().forEach(track=>track.stop());
+  stream.current=null;
+  if(video.current)video.current.srcObject=null;
+ },[]);
+ const stop=useCallback(()=>{release();setView('off')},[release]);
+ useEffect(()=>{
+  const hide=()=>{if(document.hidden)stop()};
+  document.addEventListener('visibilitychange',hide);
+  window.addEventListener('pagehide',stop);
+  return ()=>{
+   document.removeEventListener('visibilitychange',hide);
+   window.removeEventListener('pagehide',stop);
+   release();
+  };
+ },[release,stop]);
+ async function start(){
+  if(!navigator.mediaDevices?.getUserMedia||document.hidden){setBlocked(true);return}
+  const id=++generation.current;
+  setBlocked(false);setView('waiting');
+  try{
+   const camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+   if(id!==generation.current||document.hidden){camera.getTracks().forEach(track=>track.stop());return}
+   stream.current=camera;
+   const track=camera.getVideoTracks()[0];
+   if(!track||track.readyState==='ended'||!video.current)throw Error();
+   track.addEventListener('ended',()=>{if(id===generation.current)stop()},{once:true});
+   video.current.srcObject=camera;
+   await video.current.play();
+   if(id===generation.current)setView('camera');
+  }catch{if(id===generation.current){stop();setBlocked(true)}}
+ }
+ const width=72*scale,height=92*scale;
+ const bounded=(value:number,size:number)=>Math.max(size/2,Math.min(100-size/2,value));
+ const avatar=demo?starter:media.model?.url;
+ return <section className="panel stack mobile-scene">
+  <h2>{t('title')}</h2>
+  {!open?<>{mode==='audit'&&<MobileChibiPicker/>}
+   <h3>{t('camera')}</h3>
+   <p>{t('privacy')}</p>
+   <button type="button" className="btn" onClick={()=>void start()}><Camera size={18}/>{t('start')}</button>
+   <button type="button" className="btn secondary" onClick={()=>{setBlocked(false);setView('preview')}}><CameraOff size={18}/>{t('preview')}</button>
+   {blocked&&<p role="alert">{t('blocked')}</p>}
+   <details><summary>{t('spatial')}</summary><p>{t('chrome')}</p>
+    <a className="btn secondary" href="mysticego://spatial"><ScanLine size={17}/>{t('spatial')}</a>
+   </details>
+   <AvatarTransfer snapshot={()=>({motion,mood:imported?.mood??'neutral',phaseSeconds:Math.min(3600,playback.current)})}/>
+  </>:<>
+   <button className="btn secondary" type="button" onClick={stop}><X size={18}/>{t(view==='preview'?'close':'stop')}</button>
+   <div className="mobile-ar" data-scene={view} onPointerDown={e=>{
+    const rect=e.currentTarget.getBoundingClientRect();
+    setPosition({x:(e.clientX-rect.left)/rect.width*100,y:(e.clientY-rect.top)/rect.height*100});
+   }}>
+    {view!=='preview'&&<video ref={video} playsInline muted autoPlay/>}
+    {view==='waiting'?<span role="status">{t('busy')}</span>:failed&&demo?<span role="alert">{t('failed')}</span>:
+      avatar&&<div className="mobile-ar-avatar" style={{left:bounded(position.x,width)+'%',top:bounded(position.y,height)+'%',width:width+'%',height:height+'%'}}>
+       <AvatarStage url={avatar} mime={demo?'.vrm':media.model?.mime} motion={motion} mood={imported?.mood??'neutral'}
+        initialPhase={imported?.phaseSeconds??0} onPlayback={(_,seconds)=>{playback.current=seconds}} play={play}
+        appearance={{...defaultAppearance,...selection?.appearance}} animations={demo?undefined:media.clips}/>
+      </div>}
+    {demo&&<small>{t('demo')} · DarkLie:Zero</small>}
+   </div>
+   <small>{t('place')}</small>
+   <div className="mobile-scene-scale"><label>{t('size')}<input type="range" min={0.45} max={1} step={0.05} value={scale} onChange={e=>setScale(Number(e.target.value))}/></label>
+    <button className="btn secondary" type="button" onClick={()=>setPosition({x:50,y:52})}>{t('reset')}</button>
+   </div>
+   <div className="mobile-scene-motions">{motions.map(m=><button type="button" className="btn secondary" key={m} aria-pressed={motion===m} onClick={()=>{setImported(null);setMotion(m);setPlay(x=>x+1)}}>{t(m)}</button>)}</div>
+  </>}
+ </section>;
 }

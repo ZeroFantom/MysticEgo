@@ -1,3 +1,4 @@
+using MysticEgo.Api.Local;
 using MysticEgo.Avatar;
 using MysticEgo.Distributed;
 var builder=WebApplication.CreateBuilder(args);
@@ -5,6 +6,8 @@ builder.Host.UseWindowsService(o=>o.ServiceName="MysticEgo.Local");
 var node=Bootstrap.ConfigureNode(builder,NodeKind.Local);
 builder.Services.AddHttpClient();
 builder.Services.AddHostedService<NodeAnnouncer>();
+if (LocalDiscovery.ShouldAdvertise(node, builder.Configuration))
+    builder.Services.AddHostedService<LocalDiscovery>();
 builder.Services.AddSingleton<LangameSessionCache>();
 builder.Services.AddSingleton<ILangameService,LangameService>();
 builder.Services.AddAvatar(AvatarNode.Local);

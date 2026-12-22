@@ -92,9 +92,9 @@ function RemoteLaunch({selected,refresh}:{selected:NodeStatus;refresh:()=>void})
     <ErrorBanner text={error||check.error}/>
     <div className="deployment-methods">
       {node.mode==='native'&&<div className="stack install-option">
-        <h3>{node.kind==='local'?'Через LocalDesktop':'Профиль для нативного запуска'}</h3><p className="footnote">{node.kind==='local'?
-          'На компьютере площадки откройте LocalDesktop, укажите HTTPS-адрес этого Global и выберите площадку. Адрес Local должен быть доступен из сети клуба.':
-          'Передайте конфигурацию на целевой компьютер для нативного запуска.'}</p>
+        <h3>{node.kind==='local'?'Local в браузере':'Профиль облачного сервера'}</h3><p className="footnote">{node.kind==='local'?
+          'На станции администратора запустите Local. В браузере укажите HTTPS-адрес своего Global и выберите площадку. Адрес Local должен быть доступен из сети клуба.':
+          'Установите конфигурацию на сервере Global и откройте панель в браузере.'}</p>
         <button className="btn secondary" disabled={busy} onClick={()=>void download()}><Download size={17}/> Скачать конфигурацию узла</button>
       </div>}
       {node.kind==='global'&&<form className="stack install-option" onSubmit={deploy}>
@@ -119,6 +119,11 @@ function RemoteLaunch({selected,refresh}:{selected:NodeStatus;refresh:()=>void})
 }
 
 export function Deployment(){
+  const {mode}=useApp();
+  return mode==='local'?<ClubDistribution/>:<NodeDeployment/>;
+}
+
+function NodeDeployment(){
   const {api,mode}=useApp();
   const {context,topology}=useNetwork();
   const [params,setParams]=useSearchParams();
@@ -177,9 +182,8 @@ export function Deployment(){
   }
   const launchable=rows.filter(row=>(developer||row.node.ownerId===context.value?.actor)&&row.node.enabled&&
     (mode==='orchestra'||row.node.parentId===runtime.value?.nodeId));
-  if(mode==='local')return <ClubDistribution/>;
   return <>
-    <Header title={mode==='orchestra'?'Развёртывание Global':'Площадки Local'} description={mode==='orchestra'?'Заявки организаций и запуск Global на отдельном сервере.':'Сформируйте конфигурацию клуба для его сервера или ПК администратора.'}/>
+    <Header title={mode==='orchestra'?'Развёртывание Global':'Площадки Local'} description={mode==='orchestra'?'Заявки организаций и запуск Global на отдельном сервере.':'Создайте конфигурацию Local для станции администратора в сети клуба.'}/>
     <ErrorBanner text={error||context.error||topology.error}/>
     {mode==='orchestra'&&developer&&pending.length>0&&<Panel title="Заявки на Global">
       {pending.map(item=><div key={item.id} className="line request-row"><div className="grow"><strong>{item.name}</strong><small>{item.applicant} · {item.description}</small></div>
@@ -218,7 +222,7 @@ export function Deployment(){
         </form>
       </Panel>}
       <Panel title="Подготовленные узлы"><div className="deployment-node-list">
-        {launchable.length===0&&!topology.loading&&<p className="footnote">Создайте профиль, чтобы загрузить его в AuditDesktop или запустить узел по SSH.</p>}
+        {launchable.length===0&&!topology.loading&&<p className="footnote">{mode==='orchestra'?'Подготовьте конфигурацию Global для облачного сервера.':'Создайте площадку и откройте мастер Local в браузере на станции администратора.'}</p>}
         {launchable.map(row=><button className={'deployment-node '+(selected?.node.id===row.node.id?'selected':'')} key={row.node.id} onClick={()=>setParams({node:row.node.id})}>
           <HardDrive size={19}/><span><strong>{row.node.name}</strong><small>{kindNames[row.node.kind]} · {row.node.mode==='native'?'Без Docker':'Docker'}</small></span>
           <i className={online(row)?'network-dot online':'network-dot'}/>
@@ -236,6 +240,28 @@ export function Deployment(){
 }
 
 
+const genericNames=new Set(['setup','update','installer','steam','client','loader','windows','launcher','dota','dota2','game']);
+
+function parseClubNames(text:string){
+  const names:string[]=[], seen=new Set<string>();
+  let line=0;
+  for(const raw of text.split(/\r\n?|\n/)){
+    line++;
+    const name=raw.trim();
+    if(!name)continue;
+    if(names.length===32)return {names,error:'Допустимо до 32 названий на игру.'};
+    const key=name.toLowerCase().replace(/[ _-]/g,'');
+    if(!/^[a-zA-Zа-яА-ЯёЁ0-9][a-zA-Zа-яА-ЯёЁ0-9 _-]{2,46}[a-zA-Zа-яА-ЯёЁ0-9]$/.test(name)||
+       key.length<4||!/[a-zа-яё]/.test(key))
+      return {names,error:`Строка ${line}. Введите от 4 до 48 символов, включая хотя бы одну букву. Разделители допустимы только внутри названия и не входят в минимум.`};
+    if(genericNames.has(key))return {names,error:`Строка ${line}. Название слишком общее.`};
+    if(seen.has(key))return {names,error:`Строка ${line}. Такое название уже есть в списке игры.`};
+    seen.add(key);
+    names.push(name);
+  }
+  return {names,error:''};
+}
+
 function ClubDistribution(){
   const {api,session}=useApp();
   const runtime=useRemote(()=>api.request<{nodeId:string}>('/public/runtime'),[api]);
@@ -243,13 +269,26 @@ function ClubDistribution(){
   const [platform,setPlatform]=useState('windows'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
   const agents=topology.value?.filter(item=>item.node.kind==='agent'&&item.node.parentId===runtime.value?.nodeId)??[];
   const [invitation,setInvitation]=useState('');
+  const [lists,setLists]=useState({cs2:'',dota2:''});
+  const parsed={cs2:parseClubNames(lists.cs2),dota2:parseClubNames(lists.dota2)};
+  const invalid=Boolean(parsed.cs2.error||parsed.dota2.error);
+  const count=parsed.cs2.names.length+parsed.dota2.names.length;
+  function changeList(game:keyof typeof lists,text:string){
+    setLists(previous=>({...previous,[game]:text}));
+    setInvitation('');setStatus('');setError('');
+  }
   async function download(network=false){
+    if(busy||invalid)return;
     const format=network?'assignment':platform;
     setInvitation('');
     setBusy(true);setError('');setStatus('Формируем комплект Agent…');
     try{
+      const headers=new Headers({Authorization:'Bearer '+session.token});
+      if(count)headers.set('Content-Type','application/json');
       const response=await fetch(session.url.replace(/\/$/,'')+'/api/v1/club/distribution/'+format,{
-        method:'POST',headers:{Authorization:'Bearer '+session.token}});
+        method:'POST',headers,redirect:'error',cache:'no-store',
+        body:count?JSON.stringify({cs2:parsed.cs2.names,dota2:parsed.dota2.names}):undefined
+      });
       if(!response.ok){const details=await response.json().catch(()=>({}));throw Error(details.error||'Не удалось подготовить комплект, HTTP '+response.status)}
       if(network){setInvitation(await response.text());setStatus('Приглашение готово.');return;}
       const url=URL.createObjectURL(await response.blob());
@@ -262,11 +301,28 @@ function ClubDistribution(){
     <ErrorBanner text={error||runtime.error||topology.error}/>
     <div className="two-col">
       <Panel title="Распространить по ПК клуба"><div className="stack">
-        <label>Комплект<select value={platform} onChange={event=>setPlatform(event.target.value)}><option value="windows">Windows x64</option>
+        <label>Комплект<select disabled={busy} value={platform} onChange={event=>setPlatform(event.target.value)}><option value="windows">Windows x64</option>
           <option value="linux">Linux x64</option><option value="assignment">Файл приглашения для AgentDesktop</option></select></label>
         <p className="footnote">На ПК в сети клуба откройте AgentDesktop и вставьте приглашение. Приложение получит профиль у Local и запустит Agent.</p>
-        <button className="btn" disabled={busy} onClick={()=>void download()}><Download size={17}/>{busy?'Подготовка…':'Скачать комплект'}</button>
-        <button className="btn secondary" disabled={busy} onClick={()=>void download(true)}>Создать сетевое приглашение</button>
+        <details>
+          <summary>Подсказки для проверки загрузок · {invalid?'Исправьте список':count||'Необязательно'}</summary>
+          <div className="stack">
+            <p className="footnote">Названия дополнят встроенный список только в новом комплекте. Пользователь сам выбирает файлы для проверки в AgentDesktop. Имена файлов остаются на ПК. Фоновых проверок и блокировок нет.</p>
+            <small id="club-names-help">До 32 названий на игру, по одному в строке, без путей и расширений. От 4 до 48 символов. Разрешены русские и латинские буквы, цифры, пробелы, дефисы и подчёркивания.</small>
+            {(['cs2','dota2'] as const).map(game=><div key={game}>
+              <label>{game==='cs2'?'CS2':'Dota 2'}
+                <textarea rows={3} disabled={busy} spellCheck={false} autoComplete="off" value={lists[game]}
+                  aria-invalid={Boolean(parsed[game].error)} aria-describedby={'club-names-help '+game+'-feedback'}
+                  onChange={event=>changeList(game,event.target.value)}/>
+              </label>
+              <small id={game+'-feedback'} role="status" className={parsed[game].error?'error-banner':'muted'}>
+                {parsed[game].error||parsed[game].names.length+' / 32'}
+              </small>
+            </div>)}
+          </div>
+        </details>
+        <button className="btn" disabled={busy||invalid} onClick={()=>void download()}><Download size={17}/>{busy?'Подготовка…':'Скачать комплект'}</button>
+        <button className="btn secondary" disabled={busy||invalid} onClick={()=>void download(true)}>Создать сетевое приглашение</button>
         {invitation&&<label>Приглашение для AgentDesktop<textarea readOnly rows={3} value={invitation} onFocus={event=>event.currentTarget.select()}/></label>}
         {status&&<span className="success" role="status">{status}</span>}
       </div></Panel>

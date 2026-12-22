@@ -1,5 +1,5 @@
 import {SpatialAvatar} from '../avatar/SpatialAvatar';
-import {isAndroidBrowser} from '../app/androidLaunch';
+import {isAndroidBrowser,sameAssistantOrigin} from '../app/androidLaunch';
 import {MobileScene} from '../avatar/MobileScene';
 import {RemoteInference} from '../avatar/RemoteInference';
 import {browserKind} from '../app/browserPolicy';
@@ -70,12 +70,15 @@ export function AssistantPage(){
   const {api,session,mode,portal}=useApp();
   const [params,setParams]=useSearchParams();
   const access=useRemote(()=>mode==='orchestra'?api.request<{developer:boolean;owner:boolean}>('/managed/panel-assistant/access'):Promise.resolve(null),[api,mode]);
+  const android=browserKind()==='android';
+  const cloudPanel=(android||(mode==='audit'&&portal))&&sameAssistantOrigin(location.origin,session.url);
   const tabs=[
     {id:'chat',label:'Чат',icon:MessageSquare},
     ...(access.value?.developer?[{id:'developer',label:'Разработка',icon:Braces}]:[]),
     ...(access.value?.owner?[{id:'models',label:'Модели',icon:Server}]:[]),
     {id:'persona',label:'Характер',icon:Sparkles},
-    ...(browserKind()==='android'?[{id:'ar',label:'AR',icon:Sparkles},{id:'compute',label:'Модели и речь',icon:Server}]:[]),
+    ...(android?[{id:'ar',label:'AR',icon:Sparkles}]:[]),
+    ...(cloudPanel?[{id:'compute',label:'Модели и речь',icon:Server}]:[]),
     ...(mode==='audit'&&isAndroidBrowser(navigator.userAgent)?[{id:'spatial',label:'Пространственный AR',icon:Sparkles}]:[]),
   ];
   const requested=params.get('tab');
@@ -130,7 +133,7 @@ export function AssistantPage(){
     {active==='models'&&access.value?.owner&&<ModelWorkers/>}
     {active==='ar'&&<MobileScene/>}
     {active==='spatial'&&<SpatialAvatar/>}
-    {active==='compute'&&<RemoteInference/>}
+    {active==='compute'&&<RemoteInference key={session.token+session.url}/>}
     {active==='persona'&&<div className="assistant-persona">
       <Panel title="Характер ассистента" aside={<Sparkles size={18}/>}>
         <div className="stack">
