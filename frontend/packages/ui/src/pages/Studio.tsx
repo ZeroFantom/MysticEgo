@@ -1,16 +1,17 @@
 import {useLocale} from '../app/presentation';
-import {useEffect} from 'react';
+import {useEffect,useState} from 'react';
 import {PublicNavigation as SiteNavigation} from '../app/PublicNavigation';
-import {CinematicPreview} from '../app/CinematicPreview';
 import {
   ArrowDownRight, ArrowUpRight, Box, Building2, Compass, Github, Send, Users,
-  Server, ShieldCheck, Workflow, Bot, Monitor,
+  Server, Bot, Monitor,
 } from 'lucide-react';
 import editorialImage from './media/club-editorial.webp';
 import officeConcept from './media/studio-office.webp';
 import clubConcept from './media/studio-club.webp';
 import barConcept from './media/studio-bar.webp';
-import {EtherArtGallery} from './EtherArtGallery';
+import {ProjectArt} from './ProjectArt';
+import etherLandscape from './media/ether-causeway.webp';
+import waystation from './media/ether-waystation.webp';
 import './studio.css';
 
 const repository = 'https://github.com/ZeroFantom/MysticEgo';
@@ -117,6 +118,98 @@ function PublicFooter() {
   </footer>;
 }
 
+function NightSky(){
+  return <div className="studio-sky" aria-hidden="true">
+    <i className="sky-meteor"/><i className="sky-meteor"/>
+    <div className="sky-stars">{Array.from({length:18},(_,i)=>
+      <i key={i} style={{left:((19*i+7)%96)+'%',top:((31*i+11)%88)+'%',animationDelay:(-i*.83)+'s'}}/>
+    )}</div>
+    <div className="sky-water"/>
+  </div>;
+}
+
+const stories = [
+  {name:"В клубе", title:"Куда пропал двенадцатый?", opening:"До начала матча пять минут. На схеме клуба погасла одна станция. Для администратора есть большая разница между «компьютер выключен» и «мы давно ничего от него не слышали».", detail:"Поэтому мы разделили роли. Agent отправляет сведения с ПК, Local собирает картину зала, а Global позволяет сравнить её с другими площадками. Так проще решить, куда идти с проверкой.", image:clubConcept, href:'#architecture', action:'Архитектура'},
+  {name:"Дома", title:"Разговор продолжается", opening:"В дороге вы надиктовали идею для квеста. Дома за компьютером хотите развернуть её в диалог. Как напомнить ассистенту, на чём вы остановились, и при этом оставить запись на телефоне?", detail:"Это один из сценариев, которые мы проектируем для Audit. Хотим дать владельцу выбор, чем поделиться между своими устройствами. В клубе личная беседа должна оставаться недоступной администратору зала.", image:editorialImage, href:'/desktop-downloads', action:'Скачать приложения'},
+  {name:"В игре", title:"Кто помнит путника?", opening:"Вы просите комнату в незнакомом городе. Хозяйка ставит перед вами любимую кружку и спрашивает, удалось ли исправить ошибку. В вашей памяти этой встречи нет. В её памяти вы уже старые друзья.", detail:"В Ether and Chaos нас интересует ролевая игра на стыке тёмного фэнтези и научной фантастики. Прототип уже связывает события с распорядком жителей. В сюжетном эскизе можно примерить на себя роль странника.", image:waystation, href:'/game#journey', action:'Исследовать мир Ether and Chaos →'},
+] as const;
+
+function Storybook(){
+  const t=useLocale();
+  const [chapter,setChapter]=useState(0);
+  const item=stories[chapter];
+  return <section id="studio-stories" className="studio-section storybook" aria-labelledby="storybook-title">
+    <h2 className="landing-kicker" id="storybook-title">{t("Три истории студии")}</h2>
+    <div className="story-tabs" role="group" aria-labelledby="storybook-title">
+      {stories.map((story,i)=><button type="button" key={story.name} aria-pressed={i===chapter}
+        aria-controls="story-result" onClick={()=>setChapter(i)}>{t(story.name)}</button>)}
+    </div>
+    <div className="story-visual" aria-hidden="true">
+      <img key={item.image} src={item.image} alt="" loading="lazy" decoding="async"/>
+      <span>0{chapter+1} / 03</span>
+    </div>
+    <div id="story-result" aria-live="polite" aria-atomic="true">
+      <div key={item.title}>
+        <h3>{t(item.title)}</h3>
+        <p>{t(item.opening)}</p><p>{t(item.detail)}</p>
+        <a href={item.href}>{t(item.action)} {!item.action.endsWith('→')&&<ArrowUpRight size={17}/>}</a>
+      </div>
+    </div>
+  </section>;
+}
+
+// Source for the author's public portfolio: https://github.com/ZeroFantom/ZeroFantom
+const projects=[
+  ['Topaz','CodeTheCatsHack/Topaz',"В CodeTheCats я руководил командой и писал обе части прототипа для обработки замеров мобильной связи. На клиенте использовал Blazor, на сервере — C# и EF Core. Работал с таблицами Excel и сборкой в Docker."],
+  ['Amber','CodeTheCatsHack/Amber',"Участвовал в командном хакатоне по спутниковому мониторингу. В Amber мы работали с орбитальными данными и картами, а для передачи обновлений использовали ASP.NET Core и SignalR."],
+  ['VkNet','vknet/vk/pull/1258',"В .NET-библиотеке для VK API согласовал параметры и перегрузки методов удаления сообщений. Теперь у синхронного и асинхронного вызова одинаковая логика. Авторы приняли правку в проект."],
+  ['FileFinder-Lab','ZeroFantom/FileFinder-Lab',"Поиск файлов и дубликатов на C# — учебный проект. Ещё я экспериментировал с воспроизведением GIF в Avalonia в отдельном форке библиотеки."],
+] as const;
+
+function DeveloperJournal(){
+  const t=useLocale();
+  return <>
+    <section id="experience" className="studio-section journal-intro" aria-labelledby="journal-title">
+      <div>
+        <p className="landing-kicker">01 / {t("Как я работаю")}</p>
+        <h2 id="journal-title">{t("От рабочей станции к миру игры")}</h2>
+        <p>{t("Работа с компьютерным парком началась с практического вопроса: как администратору узнать, что происходит на конкретном ПК? Я связал агент станции с локальным API площадки. Общий сервис собирал сведения по сети и мог обратиться к агенту напрямую при недоступности локального узла.")}</p>
+        <p>{t("В MysticEgo я развиваю тот же подход к наблюдаемости. Для клуба важно понять, почему станция потеряла связь. Для игрового мира — восстановить, какое событие изменило состояние персонажа.")}</p>
+        <a href={repository+'/blob/main/docs/architecture-examples.md'}>{t('Сценарии проверок')} <ArrowUpRight size={16}/></a>
+      </div>
+      <div className="journal-figure" aria-hidden="true">
+        <img src={editorialImage} loading="lazy" alt=""/>
+        <img src={etherLandscape} loading="lazy" alt=""/>
+      </div>
+    </section>
+    <section className="studio-section journal-projects" aria-labelledby="portfolio-title">
+      <div>
+        <p className="landing-kicker">02 / {t("Практика / Разработка")}</p>
+        <h2 id="portfolio-title">{t("Команда и открытый код")}</h2>
+        <a href="https://github.com/CodeTheCatsHack">CodeTheCats <ArrowUpRight size={16}/></a>
+      </div>
+      <ol>
+        {projects.map(([name,repo,story])=><li key={name}>
+          <h3><a href={'https://github.com/'+repo}>{name} <ArrowUpRight size={21}/></a></h3>
+          <p>{t(story)}</p>
+          {name==='FileFinder-Lab'&&<a href="https://github.com/ZeroFantom/Avalonia.GIF">Avalonia.GIF <ArrowUpRight size={16}/></a>}
+        </li>)}
+      </ol>
+    </section>
+    <section className="studio-section journal-work" aria-labelledby="journal-work-title">
+      <p className="landing-kicker">03 / DarkLie-Zero</p>
+      <h2 id="journal-work-title">{t("Что я делаю в MysticEgo")}</h2>
+      <p>{t("Для CloudDesk я связал выпуск на GitHub с установкой по SSH. Мне важно, чтобы по журналу можно было выяснить, на каком шаге остановилось обновление, и повторить его на чистой машине.")}</p>
+      <p>{t("В Audit я работал с OpenRGB и Logitech G HUB, проверкой оборудования и командами MCP. Когда ассистент получает просьбу изменить подсветку, он должен понимать, о каком устройстве идёт речь и разрешено ли ему менять профиль.")}</p>
+      <p>{t("В Ether and Chaos я хочу дать персонажам собственное расписание. Если торговец отправился в путь, игроку придётся выяснить, где его искать. Для этого серверу нужно помнить, когда и почему торговец покинул город.")}</p>
+      <div className="studio-actions">
+        <a href="https://github.com/DarkLie-Zero">DarkLie-Zero <ArrowUpRight size={17}/></a>
+        <a href="/studio#studio-stories">{t("Подробнее о проектах студии")} <ArrowUpRight size={16}/></a>
+      </div>
+    </section>
+  </>;
+}
+
 export function StudioPage({scope=''}:{scope?:string}={}) {
   const t=useLocale();
   return <div className="studio-site studio-landing" data-landing="studio">
@@ -125,24 +218,24 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
       <section className="studio-hero studio-hero-cover landing-hero" aria-labelledby="studio-title">
         <span className="appearance-art-outgoing" aria-hidden="true" hidden/>
         <div className="landing-hero-copy">
-          <p className="landing-kicker">{t("MysticEgo / Независимая студия")}</p>
-          <h1 id="studio-title">{t("Студия")}<br/>MysticEgo</h1>
-          <p>{t("Единая экосистема инфраструктуры, личных цифровых ассистентов и живых миров. От управления компьютерными площадками до персонального VRM, который сопровождает человека на компьютере и телефоне.")}</p>
+          <p className="landing-kicker">{t("Независимая студия")}</p>
+          <h1 id="studio-title" lang="en">MysticEgo</h1>
+          <p>{t("Проектируем сети компьютерных клубов, создаём личного ассистента с голосом и аватаром и строим мир, который помнит решения игроков.")}</p>
           <div className="studio-actions">
-            <a className="studio-button primary" href="#join">{t("Присоединиться к проекту")} <ArrowDownRight size={17} aria-hidden="true"/></a>
-            <a className="studio-button" href="#partners">{t("Предложить партнёрство")}</a>
-            <a className="studio-button" href="#spaces">{t("Будущие пространства")}</a>
+            <a className="studio-button primary" href="#projects">{t("Исследовать проекты")} <ArrowDownRight size={17} aria-hidden="true"/></a>
+            <a className="studio-button" href="/game">{t("Ether and Chaos")} <ArrowUpRight size={16} aria-hidden="true"/></a>
+
           </div>
-          <a className="landing-scroll" href="#projects">{t("Исследовать проекты")} <ArrowDownRight size={19} aria-hidden="true"/></a>
+
         </div>
-        <span className="landing-index" aria-hidden="true">01 / 04</span>
+        <NightSky/>
       </section>
 
       <nav className="studio-section landing-section-nav" aria-label={t("На этой странице")}>
-        <a className="studio-button" href="#projects">{t("Проекты")}</a>
+        <a className="studio-button" href="#join">{t("Присоединиться к проекту")}</a>
         <a className="studio-button" href="#spaces">{t("Пространства")}</a>
         <a className="studio-button" href="#architecture">{t("Архитектура")}</a>
-        <a className="studio-button" href="/developer">{t("Автор проекта")}</a>
+        <a className="studio-button" href="#partners">{t("Предложить партнёрство")}</a>
       </nav>
       <section id="projects" className="studio-section landing-projects" aria-labelledby="studio-direction">
         <h2 id="studio-direction">{t("Над чем работаем")}</h2>
@@ -158,6 +251,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             </div>
           </article>
           <article className="studio-card landing-project">
+            <ProjectArt kind="cloud"/>
             <div className="landing-project-copy">
               <span className="landing-kicker">{t("02 / Инструменты разработки")}</span>
               <Monitor size={24} aria-hidden="true"/>
@@ -167,18 +261,19 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             </div>
           </article>
           <article className="studio-card landing-project">
+            <ProjectArt kind="companion"/>
             <div className="landing-project-copy">
               <span className="landing-kicker">{t("03 / ИИ · Экспериментальная разработка")}</span>
               <Bot size={24} aria-hidden="true"/>
               <h3>MysticEgo Assistant</h3>
               <p>{t("Персональный ассистент с VRM-аватаром, голосом, эмоциями, анимациями и локальными моделями. Цель — «вторые руки»: помощь в браузере и приложениях без перехвата физического ввода.")}</p>
-              <p>{t("В разработке: локальный MCP, управление интерфейсами, переход аватара Web → Desktop, VRMA и процедурная генерация. Бесшовный переход, независимый курсор и нейросетевая генерация остаются целями.")}</p>
+
               <p className="studio-note">{t("Windows и KDE Plasma X11 — приоритетные среды. Прототип требует испытаний; не все функции входят в опубликованные релизы.")}</p>
               <a href={repository+'/pull/72'}>{t("Экспериментальная разработка")} <ArrowUpRight size={16} aria-hidden="true"/></a>
             </div>
           </article>
           <article className="studio-card landing-project">
-            <div className="landing-world-image" aria-hidden="true"/>
+            <img className="landing-project-image" src={etherLandscape} alt="" loading="lazy" decoding="async"/>
             <div className="landing-project-copy">
             <span className="landing-kicker">{t("04 / Игровой замысел")}</span>
             <Compass size={24} aria-hidden="true"/>
@@ -186,35 +281,17 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             <p>{t("Концепция живого мира, где игроки и самостоятельные персонажи участвуют в общих событиях. Решения порождают локальные истории, а открытия развивают цивилизации в рамках законов мира.")}</p>
             <p>{t("Одна из идей — непрерывная история мира с возможностью его перерождения после гибели.")}</p>
             <a href="/game">{t("Исследовать мир Ether and Chaos →")}</a>
-            <a href="#ether-art">{t('Галерея «Грани эфира»')} <ArrowDownRight size={16} aria-hidden="true"/></a>
+
             </div>
           </article>
         </div>
       </section>
 
-      <section className="studio-section landing-band" aria-labelledby="identity-title">
-        <div className="studio-section-heading"><p className="landing-kicker">{t("Видение / Персональная экосистема")}</p><h2 id="identity-title">{t("Личность в центре системы")}</h2><p>{t("Целевая архитектура: мобильный ключ, собственный интеллект на устройствах и единое присутствие ассистента. Эти возможности развиваются поэтапно.")}</p></div>
-        <div className="studio-grid landing-identity-grid">
-          <article className="studio-card"><ShieldCheck size={24}/><h3>DarkIdentity</h3><p>{t("DarkCard и телефон — основные ключи восстановления. DarkRing — быстрый NFC-вход; полная потеря доступа требует ручной проверки разработчиками.")}</p></article>
-          <article className="studio-card"><Monitor size={24}/><h3>MysticEgo Mobile</h3><p>{t("Главный доверенный персональный узел: управление своими устройствами, подтверждение сессий, ассистент и VRM. Права ограничены ролью владельца.")}</p></article>
-          <article className="studio-card"><Bot size={24}/><h3>VRM Presence</h3><p>{t("Личный ассистент на Mobile, Audit и Agent, локальный LM Studio на каждом ПК, раздельные контексты и разрешённая синхронизация.")}</p></article>
-          <article className="studio-card"><Workflow size={24}/><h3>Distributed Labs</h3><p>{t("Цель CloudDesk — проверяемые временные топологии, отдельные базы, AI, голос и мониторинг с подтверждённой стоимостью и очисткой.")}</p></article>
-        </div>
-        <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>{t("Архитектура")} <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/blob/main/docs/architecture-examples.md'}>{t("Примеры сценариев")}</a></div>
-      </section>
-      <EtherArtGallery/>
+      <Storybook/>
+
       <StudioSpaces/>
 
-      <section className="studio-section landing-scene" aria-labelledby="scene-title">
-        <div className="studio-section-heading">
-          <p className="landing-kicker">{t("Атмосфера / Оформление")}</p>
-          <h2 id="scene-title">{t("Мир MysticEgo")}</h2>
-          <p>{t("Живой пейзаж, свет и движение. Воспроизведение по желанию.")}</p>
-        </div>
-        <CinematicPreview/>
-      </section>
-
-      <section id="architecture" className="studio-section landing-band" aria-labelledby="studio-workflow">
+      <section id="architecture" className="studio-section landing-band studio-architecture" aria-labelledby="studio-workflow">
         <div className="studio-section-heading">
           <h2 id="studio-workflow">{t("От инфраструктуры до личности")}</h2>
           <p>{t("Orchestra отвечает за установки и обновления. Global объединяет площадки, Local знает оборудование каждого клуба, Agent сообщает о состоянии конкретного ПК, а Audit связывает личный профиль и компьютер пользователя. Mobile становится главным персональным ключом, а не очередным интерфейсом.")}</p>
@@ -230,12 +307,12 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
         <p>{t("Приоритет пилота — измерить время подключения станции, восстановления после сбоя и обновления нескольких площадок. Для Ether And Chaos ближайшая цель — небольшой игровой прототип, где событие возникает из действий участников, а его последствия сохраняются.")}</p>
       </section>
 
-      <section className="studio-section"><h2>{t("Как студия проверяет свои идеи")}</h2><p>{t("Сначала воспроизводим задачу на одном ПК. Затем подключаем второй узел и проверяем, что произойдёт при потере связи. Так команда собирает материал для инструкции, которую можно повторить на другой площадке.")}</p><a href="/finance">{t("Бюджет и критерии пилота →")}</a></section>
+      <section className="studio-section editorial-split"><h2>{t("Как студия проверяет свои идеи")}</h2><p>{t("Сначала воспроизводим задачу на одном ПК. Затем подключаем второй узел и проверяем, что произойдёт при потере связи. Так команда собирает материал для инструкции, которую можно повторить на другой площадке.")}</p><a href="/finance">{t("Бюджет и критерии пилота →")}</a></section>
 
       <section id="join" className="studio-section" aria-labelledby="studio-recruitment">
         <h2 id="studio-recruitment">{t("Присоединиться к разработке")}</h2>
         <p>{t("Ищем участников для задач проекта и раннего прототипирования.")}</p>
-        <div className="studio-grid">
+        <div className="studio-grid studio-roles">
           {roles.map(role => <article className="studio-card" key={role.title}>
             <h3>{t(role.title)}</h3>
             <p>{t(role.description)}</p>
@@ -255,7 +332,7 @@ export function StudioPage({scope=''}:{scope?:string}={}) {
             <Building2 size={21} aria-hidden="true"/>
             <h3>{t(item.title)}</h3>
             <p>{t(item.description)}</p>
-            <a href={item.title === 'Инвестиции' ? '/investors' : discussion(t(item.title) + ' · MysticEgo')}>{t("Начать обсуждение")} <ArrowUpRight size={15} aria-hidden="true"/></a>
+            <a href={item.title === 'Инвестиции' ? '/finance#partners' : discussion(t(item.title) + ' · MysticEgo')}>{t("Начать обсуждение")} <ArrowUpRight size={15} aria-hidden="true"/></a>
           </article>)}
         </div>
         <p className="studio-note">{t("Для первого сообщения достаточно описать формат сотрудничества. Для коммерческих разрешений или непубличного обсуждения напишите")} <a href="mailto:zero.dark.lie@gmail.com">DarkLie:Zero</a>.</p>
@@ -274,15 +351,16 @@ export function DeveloperPage({scope=''}:{scope?:string}={}) {
         <span className="appearance-art-outgoing" aria-hidden="true" hidden/>
         <div className="landing-hero-copy">
           <p className="studio-role landing-kicker">Zero Fantom / C# · .NET</p>
-          <h1 id="developer-title">{t("Колыхалов")}<br/>{t("Дмитрий")}<br/>{t("Антонович")}</h1>
+          <h1 id="developer-title"><span>{t("Дмитрий")}</span> <span>{t("Колыхалов")}</span></h1>
           <p className="developer-meta">{t("C# / .NET · Серверные и настольные приложения")}</p>
-          <p>{t("Автор и разработчик MysticEgo. Проектирую распределённые C#/.NET-сервисы, веб-панели, настольные приложения и автоматизацию рабочих станций. Развиваю интеграцию локальных ИИ-моделей и VRM-персонажей с программным обеспечением.")}</p>
+          <p>{t("Я основал DarkLie-Zero. В студии занимаюсь MysticEgo, от серверных API до приложений для Windows и Linux. В команде CodeTheCats работал над прототипами для хакатонов.")}</p>
           <div className="studio-actions">
             <a className="studio-button primary" href="https://github.com/ZeroFantom"><Github size={18} aria-hidden="true"/>{t("Профиль GitHub")}</a>
             <a className="studio-button" href={repository}>{t("Код MysticEgo")} <ArrowUpRight size={17} aria-hidden="true"/></a>
           </div>
           <a className="landing-scroll" href="#experience">{t("Смотреть проекты")} <ArrowDownRight size={19} aria-hidden="true"/></a>
         </div>
+        <NightSky/>
         <span className="landing-index" aria-hidden="true">Zero / Developer</span>
       </section>
       <nav className="studio-section landing-section-nav" aria-label={t("На этой странице")}>
@@ -290,7 +368,7 @@ export function DeveloperPage({scope=''}:{scope?:string}={}) {
         <a className="studio-button" href="#developer-contact">{t("Контакты и стек")}</a>
         <a className="studio-button" href="https://github.com/ZeroFantom" rel="noreferrer">GitHub</a>
       </nav>
-      <section className="studio-section"><h2>{t("От рабочей станции к миру игры")}</h2><p>{t("Работа с компьютерным парком началась с практического вопроса: как администратору узнать, что происходит на конкретном ПК? Я связал агент станции с локальным API площадки. Общий сервис собирал сведения по сети и мог обратиться к агенту напрямую при недоступности локального узла.")}</p><p>{t("В MysticEgo я развиваю тот же подход к наблюдаемости. Для клуба важно понять, почему станция потеряла связь. Для игрового мира — восстановить, какое событие изменило состояние персонажа.")}</p></section>
+      <DeveloperJournal/>
       <section id="developer-contact" className="studio-section landing-contact" aria-labelledby="contact-title">
         <div className="studio-section-heading">
           <p className="landing-kicker">{t("Контакты / Стек")}</p>
@@ -304,47 +382,6 @@ export function DeveloperPage({scope=''}:{scope?:string}={}) {
           <h2>{t("Технический стек")}</h2>
           <ul className="studio-stack">{stack.map(tech => <li key={tech}>{tech}</li>)}</ul>
         </div>
-      </section>
-      <section id="experience" className="studio-section landing-band landing-experience">
-        <p className="landing-kicker">{t("Практика / Разработка")}</p>
-        <h2>{t("Проекты и опыт")}</h2>
-        <div className="studio-grid">
-          <article className="studio-card">
-            <Workflow size={24} aria-hidden="true"/>
-            <h3>{t("Распределённая система управления ПК")}</h3>
-            <p>{t("Спроектировал схему с агентами на рабочих станциях, локальным API площадки и глобальным API. Global агрегирует данные и при недоступности Local может обратиться к агентам напрямую.")}</p>
-          </article>
-          <article className="studio-card">
-            <Server size={24} aria-hidden="true"/>
-            <h3>MysticEgo CloudDesk</h3>
-            <p>{t("Настольный инструмент на C# и Electron для развёртывания, обновления и диагностики серверов. Работал с SSH, интеграцией GitHub Releases и журналами операций.")}</p>
-          </article>
-          <article className="studio-card">
-            <Bot size={24} aria-hidden="true"/>
-            <h3>{t("Персональный ИИ и VRM")}</h3>
-            <p>{t("Развиваю MCP-интеграцию, управление браузерным и настольным интерфейсом, передачу действий между Agent/Audit и интерактивным исполнителем. Работаю над общим VRM-рендерером, липсинком, анимациями и генерацией ресурсов. Экспериментальная ветка, испытания ещё предстоят.")}</p>
-          </article>
-          <article className="studio-card">
-            <ShieldCheck size={24} aria-hidden="true"/>
-            <h3>{t("Диагностика рабочих станций")}</h3>
-            <p>{t("Работал с проверкой устройств, журналированием, интеграциями OpenRGB и Logitech G HUB и диагностическими командами MCP для Audit.")}</p>
-          </article>
-        </div>
-      </section>
-      <section className="studio-section landing-band" aria-labelledby="developer-architecture-title">
-        <p className="landing-kicker">{t("Инженерный фокус")}</p><h2 id="developer-architecture-title">{t("Проектирование экосистем")}</h2>
-        <div className="studio-grid landing-identity-grid">
-          <article className="studio-card"><Workflow size={24}/><h3>{t("Распределённые системы")}</h3><p>{t("Разделение локального, организационного и центрального управления; API, SignalR, диагностика и отказоустойчивость.")}</p></article>
-          <article className="studio-card"><ShieldCheck size={24}/><h3>{t("Идентификация и мобильный клиент")}</h3><p>{t("Проектирую модель доверенных устройств, NFC-ключей, восстановления личности и разрешений. Это целевая архитектура, а не готовый механизм авторизации.")}</p></article>
-          <article className="studio-card"><Bot size={24}/><h3>{t("Персональный интеллект")}</h3><p>{t("Локальные модели и MCP-инструменты, изолированные контексты, VRM и связь между личными устройствами.")}</p></article>
-        </div>
-        <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>{t("Инженерная архитектура")} <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/blob/main/docs/architecture-examples.md'}>{t("Сценарии проверок")}</a></div>
-      </section>
-      <section className="studio-section studio-ideas">
-        <h2>{t("Идеи, которые хочу развивать")}</h2>
-        <p>{t("Инфраструктура с прозрачными правами доступа, персональный ИИ как параллельный помощник пользователя и живые цифровые персонажи. В играх — самостоятельные жители, локальные события и последствия, которые сохраняются после выхода игрока.")}</p>
-        <div className="studio-actions"><a className="studio-button primary" href={repository+'/blob/main/docs/architecture.md'}>{t("Архитектура проекта")} <ArrowUpRight size={17}/></a><a className="studio-button" href={repository+'/actions'}>{t("Проверки CI")}</a></div>
-        <a href="/studio">{t("Подробнее о проектах студии")} <ArrowUpRight size={16} aria-hidden="true"/></a>
       </section>
     </main>
     <PublicFooter/>

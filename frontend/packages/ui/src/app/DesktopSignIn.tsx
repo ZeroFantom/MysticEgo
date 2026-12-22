@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {Monitor} from 'lucide-react';
 import type {Session} from './context';
 import {useLocale} from './presentation';
 import {browserKind,readConsent} from './browserPolicy';
@@ -13,6 +14,7 @@ export function DesktopSignIn({session,authUrl,onLogin,disabled,onBusy}:{session
  const [checked,setChecked]=useState(false),[checking,setChecking]=useState(false);
  const discovery=useRef<AbortController|null>(null);
  const [offers,setOffers]=useState<Product[]>([]),[consent,setConsent]=useState(readConsent),[message,setMessage]=useState('');
+ const [confirming,setConfirming]=useState<Product|null>(null);
  const [pending,setPending]=useState(false);
  const active=useRef<AbortController|null>(null);
  const eligible=consent?.desktopDiscovery===true&&location.protocol==='https:'&&browserKind()!=='desktop'&&browserKind()!=='unsupported'&&
@@ -39,7 +41,7 @@ export function DesktopSignIn({session,authUrl,onLogin,disabled,onBusy}:{session
  }
  async function pair(product:Product){
   if(disabled||pending||!eligible)return;
-  const controller=new AbortController();active.current=controller;setPending(true);onBusy(true);setMessage('Подтвердите вход в '+product+'.');
+  const controller=new AbortController();active.current=controller;setPending(true);onBusy(true);setMessage('');setConfirming(product);
   try{
    const verifier=hex(crypto.getRandomValues(new Uint8Array(32)));
    const challenge=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
@@ -52,13 +54,19 @@ export function DesktopSignIn({session,authUrl,onLogin,disabled,onBusy}:{session
    if(!exchange.ok)throw Error('Одноразовый вход истёк или сеанс Desktop изменился.');
    const result=await exchange.json();
    if(typeof result.accessToken!=='string'||!result.accessToken||typeof result.refreshToken!=='string'||!result.refreshToken||typeof result.user?.login!=='string'||!result.user.login)throw Error('Сервер вернул неполный сеанс.');
-   if(controller.signal.aborted||!readConsent()?.desktopDiscovery||!window.confirm('Войти в браузере под аккаунтом '+result.user.login+'?')){
+   if(controller.signal.aborted||!readConsent()?.desktopDiscovery||!window.confirm(t('Войти в браузере под аккаунтом {login}?').replace('{login}',()=>result.user.login))){
     void fetch(location.origin+'/api/auth/logout',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken:result.refreshToken}),signal:AbortSignal.timeout(5000)}).catch(()=>{});return;
    }
    onLogin({...session,authUrl:location.origin,token:result.accessToken,refreshToken:result.refreshToken,username:result.user.login});
   }catch(e){if(!controller.signal.aborted)setMessage(e instanceof Error?e.message:'Не удалось подтвердить вход.')}
-  finally{if(active.current===controller){active.current=null;setPending(false);onBusy(false)}}
+  finally{if(active.current===controller){active.current=null;setConfirming(null);setPending(false);onBusy(false)}}
  }
  if(!eligible)return null;
- return <section className="panel" aria-label={t('Вход из Desktop')}><h3>{t('Продолжить из Desktop')}</h3><p>{t('Проверьте запущенные настольные приложения для входа.')}</p><div className="row-actions"><button type="button" className="btn secondary" disabled={disabled||pending||checking} onClick={()=>void discover()}>{t(checking?'Проверяем…':'Найти приложения Desktop')}</button>{offers.map(p=><button type="button" className="btn secondary" key={p} disabled={disabled||pending||checking} onClick={()=>void pair(p)}>{t('Войти через')} {p}</button>)}</div><p role="status" className="footnote" style={{minHeight:'1.5em'}}>{message||(!checking&&checked&&!offers.length?t('Нет доступных приложений Desktop. Запустите нужное приложение и повторите проверку.'):'')}</p></section>
+ return <section className="auth-desktop" aria-label={t('Вход из Desktop')}>
+  <button type="button" className="btn secondary" title={t('Найти приложения Desktop')} disabled={disabled||pending||checking} onClick={()=>void discover()}>
+   <Monitor size={17} aria-hidden="true"/>{t(checking?'Проверяем…':'Продолжить из Desktop')}
+  </button>
+  {offers.map(p=><button type="button" className="btn secondary" key={p} disabled={disabled||pending||checking} onClick={()=>void pair(p)}>{t('Войти через')} {p}</button>)}
+  <p role="status" className="footnote">{confirming?t('Подтвердите вход в {app}.').replace('{app}',confirming):t(message)||(!checking&&checked&&!offers.length?t('Нет доступных приложений Desktop. Запустите нужное приложение и повторите проверку.'):'')}</p>
+ </section>;
 }

@@ -1,13 +1,14 @@
 import {browserAuthRequest} from '../app/browserSession';
 import {MfaSignIn} from '../app/MfaSignIn';
 import {PasskeySignIn,passkeyPilotSupported} from '../app/PasskeySignIn';
+import {entryMessage} from '../app/entryLocale';
 import {useLocale} from '../app/presentation';
 import {useState,type FormEvent} from 'react';
 import {browserKind,browserLabels} from '../app/browserPolicy';
 import {DesktopSignIn} from '../app/DesktopSignIn';
 import {QrReceive} from '../app/QrSignIn';
 import {ExternalSignIn} from '../app/ExternalSignIn';
-import {ArrowRight,Boxes,Eye,EyeOff,KeyRound,Network,Shield,Sparkles,UserRound} from 'lucide-react';
+import {ArrowLeft,ArrowRight,ChevronDown,Eye,EyeOff,KeyRound,Network,Sparkles,UserRound} from 'lucide-react';
 import type {Session} from '../app/context';
 import {useRemote} from '../app/context';
 import {GuestEntry} from './GuestPortal';
@@ -15,8 +16,10 @@ import {ErrorBanner} from '../components/primitives';
 import {ThemeToggle} from './Settings';
 import {NoticeBell} from '../app/notifications';
 import {PanelLoginLinks} from './PanelDirectory';
-import {LicenseLink} from './Studio';
+import {PrivacyLink} from '../app/BrowserPreferences';
+import {MysticMark} from '../app/PublicNavigation';
 import {readRegistrationDocuments} from './registration-documents';
+import './sign-in.css';
 
 export type AuthLogin={accessToken:string;refreshToken?:string;browserSession?:boolean;user?:{login?:string};expiresAt:string};
 export async function signIn(authUrl:string,login:string,password:string):Promise<AuthLogin>{
@@ -57,6 +60,9 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
   try{const response=await fetch(session.url+'/api/v1/guest/availability');return response.ok&&(await response.json()).available===true}catch{return false}
  },[mode,session.url],6000);
  const [title,subtitle]=labels[mode]??labels.audit;
+ const portal=location.pathname==='/audit-portal'||location.pathname.startsWith('/audit-portal/');
+ const publicSite=mode==='orchestra'||portal?'':'https://orchestra.isdarkline.ru';
+ const showMethods=!register&&!guest&&!alternateMode;
  function selectMode(create:boolean){
   setRegister(create);
   setAcceptance('');setEnabledScopes([]);
@@ -78,37 +84,37 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
   }catch(error){setError(error instanceof Error?error.message:String(error))}
   finally{setBusy(false)}
  }
- return <main className="auth-experience" data-mobile-app={browserKind()==='android'?'true':undefined}>
+ return <main className="auth-experience auth-entry" data-mobile-app={browserKind()==='android'?'true':undefined}>
   <section className="auth-visual">
-   <div className="auth-brand"><Boxes size={24}/> MysticEgo</div>
-   <div className="auth-orbit" aria-hidden="true"><i/><i/><i/><span className="auth-emblem"><Shield size={48}/></span></div>
-   <div className="auth-role"><span><Network size={16}/>{t(title)}</span><h1>{t(subtitle)}</h1></div>
+   <div className="auth-brand"><MysticMark/> MysticEgo</div>
+   <div className="auth-starlight" aria-hidden="true"><i/><i/><i/><i/><i/><i/></div>
+   <div className="auth-role"><span><Network size={16} aria-hidden="true"/>{t(title)}</span><h1>{t(subtitle)}</h1></div>
   </section>
   <section className="auth-form-side">
-   <div className="auth-top-actions"><ThemeToggle/><NoticeBell placement="header"/></div>
+   <div className="auth-top-actions">
+    {(mode==='orchestra'||mode==='audit')&&<a className="auth-studio" href={publicSite+'/studio'} aria-label={t('Студия и команда')}>
+     <ArrowLeft size={16} aria-hidden="true"/>{t('Студия')}
+    </a>}
+    <ThemeToggle/><NoticeBell placement="header" formatLocal={text=>entryMessage(text,t)}/>
+   </div>
    <div className="auth-form-card">
-    <p className="auth-eyeline"><Sparkles size={17}/> {title}</p>
-    <small>{t('Браузер')}: {browserLabels[browserKind()]}</small>
     <h2>{guest?t("Гостевой сеанс"):register?t("Создать аккаунт"):t("Войти в MysticEgo")}</h2>
     {mode==='orchestra'&&!alternateMode&&<PanelLoginLinks/>}
-    {!register&&!guest&&!alternateMode&&<QrReceive session={session} authUrl={authUrl} disabled={busy||pairingBusy||externalBusy} onLogin={onLogin} onBusy={setQrBusy}/>}
-    {browserKind()!=='android'&&!alternateMode&&<DesktopSignIn session={session} authUrl={authUrl} onLogin={onLogin} disabled={busy||qrBusy||externalBusy||register||guest} onBusy={setPairingBusy}/>}
-    {mode==='audit'&&!register&&!guest&&!alternateMode&&<ExternalSignIn session={session} authUrl={authUrl} onLogin={onLogin} disabled={busy||pairingBusy||qrBusy} onBusy={setExternalBusy}/>}
     {mode==='audit'&&!alternateMode&&<div className="auth-tabs" role="group" aria-label={t("Режим авторизации")} data-register={register}>
-      <button type="button" aria-pressed={!register} disabled={pairingBusy||qrBusy||externalBusy} onClick={()=>selectMode(false)}>{t("Вход")}</button>
-      <button type="button" aria-pressed={register} disabled={pairingBusy||qrBusy||externalBusy} onClick={()=>selectMode(true)}>{t("Регистрация")}</button>
+      <button type="button" aria-pressed={!register} disabled={busy||pairingBusy||qrBusy||externalBusy} onClick={()=>selectMode(false)}>{t("Вход")}</button>
+      <button type="button" aria-pressed={register} disabled={busy||pairingBusy||qrBusy||externalBusy} onClick={()=>selectMode(true)}>{t("Регистрация")}</button>
     </div>}
-    {!register&&!guest&&!alternateMode&&mfaAvailable.value===true&&authUrl.replace(/\/$/,'')===location.origin&&<button className="btn secondary" type="button" disabled={busy||pairingBusy||qrBusy||externalBusy} onClick={()=>{setPassword('');setMfaMode(true)}}>{t('Вход')} · MFA</button>}
-    {!register&&!guest&&!alternateMode&&passkeyAvailable.value===true&&authUrl.replace(/\/$/,'')===location.origin&&<button className="btn secondary" type="button" disabled={busy||pairingBusy||qrBusy||externalBusy} onClick={()=>{setPassword('');setPasskeyMode(true)}}>{t('Вход')} · Passkey</button>}
-    {passkeyMode?<PasskeySignIn session={session} onLogin={onLogin} onCancel={()=>setPasskeyMode(false)}/>:mfaMode?<MfaSignIn session={session} onLogin={onLogin} onCancel={()=>setMfaMode(false)}/>:guest&&onGuest&&available.value?<GuestEntry apiUrl={session.url} onLogin={onGuest}/>:<form className="stack auth-form" onSubmit={submit}>
-     <div className="auth-field">
-      <label htmlFor="auth-login">{t("Логин")}</label>
-      <div className="auth-control"><UserRound size={17} aria-hidden="true"/><input id="auth-login" name="login" value={login} onChange={e=>setLogin(e.target.value)} required autoComplete="username"/></div>
+    {passkeyMode?<PasskeySignIn session={session} onLogin={onLogin} onCancel={()=>setPasskeyMode(false)}/>:mfaMode?<MfaSignIn session={session} onLogin={onLogin} onCancel={()=>setMfaMode(false)}/>:guest&&onGuest&&available.value?<GuestEntry apiUrl={session.url} onLogin={onGuest}/>:<form className="stack auth-form" id="auth-credentials" onSubmit={submit}>
+     <div className="auth-names">
+      <div className="auth-field">
+       <label htmlFor="auth-login">{t("Логин")}</label>
+       <div className="auth-control"><UserRound size={17} aria-hidden="true"/><input id="auth-login" name="login" value={login} onChange={e=>setLogin(e.target.value)} required autoComplete="username"/></div>
+      </div>
+      {register&&<div className="auth-field auth-field-new">
+       <label htmlFor="auth-nickname">{t("Игровой никнейм")}</label>
+       <div className="auth-control"><Sparkles size={17} aria-hidden="true"/><input id="auth-nickname" name="nickname" required minLength={2} maxLength={60} autoComplete="nickname" value={nickname} onChange={e=>setNickname(e.target.value)}/></div>
+      </div>}
      </div>
-     {register&&<div className="auth-field auth-field-new">
-      <label htmlFor="auth-nickname">{t("Игровой никнейм")}</label>
-      <div className="auth-control"><Sparkles size={17} aria-hidden="true"/><input id="auth-nickname" name="nickname" required minLength={2} maxLength={60} autoComplete="nickname" value={nickname} onChange={e=>setNickname(e.target.value)}/></div>
-     </div>}
      <div className="auth-field">
       <label htmlFor="auth-password">{t("Пароль")}</label>
       <div className="auth-control auth-password"><KeyRound size={17} aria-hidden="true"/>
@@ -120,29 +126,48 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
      {register&&policy&&<div className="registration-documents">
        <label><input type="checkbox" checked={acceptance===policyKey} required
           onChange={event=>setAcceptance(event.target.checked?policyKey:'')}/>
-        <span>{t("Принимаю")} <a href={policy.terms.url} target="_blank" rel="noreferrer">{t("условия использования")}</a>.</span>
+        <span>{t("Принимаю")} <a href={policy.terms.url} target="_blank" rel="noreferrer">{t("условия использования")}</a>. {t("Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.")}</span>
        </label>
-       <a href={policy.privacy.url} target="_blank" rel="noreferrer">{t("Как обрабатываются данные")}</a>
-       <a href={policy.license.url} target="_blank" rel="noreferrer">{t("Лицензия")}</a>
-       <p>{t("Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.")}</p>
-       <p>{t("Мобильное приложение: технический профиль устройства, сведения о сессии и отдельный выбор разрешений. Камера используется только для QR; отказ от необязательных прав не ограничивает обычный вход.")}</p>
-       <fieldset><legend>{t("Разрешения ассистента")}</legend>
-        <p>{t("Выберите возможности. Разрешение конкретного устройства потребуется отдельно.")}</p>
-        {policy.scopes.map(scope=><label key={scope}><input type="checkbox" checked={enabledScopes.includes(scope)} onChange={e=>setEnabledScopes(old=>e.target.checked?[...old,scope]:old.filter(x=>x!==scope))}/>{t('permission.'+scope)}</label>)}
-       </fieldset>
+       <div className="auth-legal">
+        <a href={policy.privacy.url} target="_blank" rel="noreferrer">{t("Как обрабатываются данные")}</a>
+        <a href={policy.license.url} target="_blank" rel="noreferrer">{t("Лицензия")}</a>
+       </div>
+       {browserKind()==='android'&&<p>{t("Мобильное приложение: технический профиль устройства, сведения о сессии и отдельный выбор разрешений. Камера используется только для QR; отказ от необязательных прав не ограничивает обычный вход.")}</p>}
+       {!!policy.scopes.length&&<details className="auth-permissions">
+        <summary>{t("Разрешения ассистента")} {enabledScopes.length>0&&<span>({enabledScopes.length})</span>}<ChevronDown size={14} aria-hidden="true"/></summary>
+        <fieldset><legend>{t("Выберите возможности. Разрешение конкретного устройства потребуется отдельно.")}</legend>
+         {policy.scopes.map(scope=><label key={scope}><input type="checkbox" checked={enabledScopes.includes(scope)} onChange={e=>setEnabledScopes(old=>e.target.checked?[...old,scope]:old.filter(x=>x!==scope))}/>{t('permission.'+scope)}</label>)}
+        </fieldset>
+       </details>}
      </div>}
      {register&&documents.loading&&<p className="footnote">{t("Загружаем документы регистрации…")}</p>}
      <ErrorBanner text={error||(register?documents.error:'')}/>
      <button className="btn auth-submit" type="submit" disabled={busy||pairingBusy||qrBusy||externalBusy||register&&(!documents.value||documents.loading||!!documents.error||!!policyKey&&acceptance!==policyKey)}>{busy?t("Подождите…"):register?t("Создать аккаунт"):t("Войти")}<ArrowRight size={17}/></button>
-     <details className="auth-connection"><summary>{t("Адрес авторизации")}</summary><div className="auth-field">
-      <label htmlFor="auth-url">{t("API авторизации")}</label><div className="auth-control"><Network size={17} aria-hidden="true"/>
-       <input id="auth-url" type="url" disabled={pairingBusy||qrBusy||externalBusy} value={authUrl} onChange={e=>setAuthUrl(e.target.value)} required/>
-      </div></div></details>
     </form>}
+    {showMethods&&<div className="auth-methods">
+     <QrReceive session={session} authUrl={authUrl} disabled={busy||pairingBusy||externalBusy} onLogin={onLogin} onBusy={setQrBusy}/>
+     {browserKind()!=='android'&&<DesktopSignIn session={session} authUrl={authUrl} onLogin={onLogin} disabled={busy||qrBusy||externalBusy} onBusy={setPairingBusy}/>}
+     {mode==='audit'&&<ExternalSignIn session={session} authUrl={authUrl} onLogin={onLogin} disabled={busy||pairingBusy||qrBusy} onBusy={setExternalBusy}/>}
+     {mfaAvailable.value===true&&authUrl.replace(/\/$/,'')===location.origin&&<button className="btn secondary" type="button" disabled={busy||pairingBusy||qrBusy||externalBusy} onClick={()=>{setPassword('');setMfaMode(true)}}>{t('Вход')} · MFA</button>}
+     {passkeyAvailable.value===true&&authUrl.replace(/\/$/,'')===location.origin&&<button className="btn secondary" type="button" disabled={busy||pairingBusy||qrBusy||externalBusy} onClick={()=>{setPassword('');setPasskeyMode(true)}}>{t('Вход')} · Passkey</button>}
+    </div>}
     {available.value&&onGuest&&!alternateMode&&<button className="btn secondary" disabled={pairingBusy||qrBusy||externalBusy} onClick={()=>setGuest(value=>!value)}>{guest?t("Войти в аккаунт"):t("Временный аккаунт гостя")}</button>}
     <footer className="auth-project">
-      {mode === 'orchestra' && <a href="/studio">{t("Студия и команда")}</a>}
-      <LicenseLink/>
+     {!alternateMode&&!guest&&<details className="auth-connection">
+      <summary title={t("Адрес авторизации")} aria-label={t("Адрес авторизации")}>
+       <span className="auth-url-long">{t("Адрес авторизации")}</span><span className="auth-url-short">API</span>
+       <ChevronDown size={14} aria-hidden="true"/>
+      </summary>
+      <div className="auth-field">
+       <label htmlFor="auth-url">{t("API авторизации")}</label>
+       <div className="auth-control"><Network size={17} aria-hidden="true"/>
+        <input id="auth-url" form="auth-credentials" type="url" disabled={busy||pairingBusy||qrBusy||externalBusy} value={authUrl} onChange={e=>setAuthUrl(e.target.value)} onInvalid={event=>{const box=event.currentTarget.closest('details');if(box)box.open=true}} required/>
+       </div>
+       <small>{t('Браузер')}: {t(browserLabels[browserKind()])}</small>
+      </div>
+     </details>}
+     <PrivacyLink/>
+     {!(register&&policy)&&<a className="auth-license" href={publicSite+'/license'} target="_blank" rel="noreferrer">{t("Лицензия")}</a>}
     </footer>
    </div>
   </section>

@@ -38,7 +38,7 @@ export function ExternalSignIn({session,authUrl,onLogin,disabled,onBusy}:{sessio
  async function run(work:()=>Promise<void>){
   if(disabled||pending||!eligible)return;
   setPending(true);onBusy(true);setProblem('');
-  try{await work()}catch{if(active.current)setProblem(t('Внешний вход недоступен или истёк. Войдите по паролю либо начните заново.'))}
+  try{await work()}catch{if(active.current)setProblem('Внешний вход недоступен или истёк. Войдите по паролю либо начните заново.')}
   finally{if(active.current){setPending(false);onBusy(false)}}
  }
  async function start(provider:ExternalProvider){
@@ -55,7 +55,7 @@ export function ExternalSignIn({session,authUrl,onLogin,disabled,onBusy}:{sessio
   if(!r.ok)throw Error();
   const d=await r.json();
   if(typeof d.accessToken!=='string'||!d.accessToken||typeof d.user?.login!=='string'||!d.user.login||'refreshToken' in d)throw Error();
-  if(!active.current||!window.confirm(t('Войти в MysticEgo под аккаунтом')+' '+d.user.login+'?')){
+  if(!active.current||!window.confirm(t('Войти в MysticEgo под аккаунтом {login}?').replace('{login}',()=>d.user.login))){
    await browserAuthRequest('logout').catch(()=>{});if(active.current)setReturned(false);return;
   }
   onLogin({...session,authUrl:location.origin,token:d.accessToken,refreshToken:undefined,browserSession:true,username:d.user.login});
@@ -64,6 +64,6 @@ export function ExternalSignIn({session,authUrl,onLogin,disabled,onBusy}:{sessio
  return <section className="panel stack" aria-label={t('Внешний вход')}>
   {returned?<><p>{t('Авторизация завершена. Подтвердите вход в свой аккаунт.')}</p><button type="button" className="btn" disabled={disabled||pending} onClick={()=>void run(resume)}>{t('Продолжить вход')}</button></>:
    <>{(['telegram','vk'] as const).filter(p=>enabled.includes(p)).map(provider=><button key={provider} type="button" className="btn secondary" disabled={disabled||pending} onClick={()=>void run(()=>start(provider))}>{t(provider==='vk'?'Войти через VK ID':'Войти через Telegram')}</button>)}</>}
-  {problem&&<p role="alert">{problem}</p>}
+  {problem&&<p role="alert">{t(problem)}</p>}
  </section>
 }

@@ -1,5 +1,155 @@
 // Public editorial copy and installation guidance. Russian source phrases are the locale keys.
 export const publicSiteCatalog = {
+  "Независимая студия. Управление компьютерными клубами, CloudDesk, личный ассистент и игровой мир Ether and Chaos.": [
+    "An independent studio building computer club management tools, CloudDesk, a personal VRM assistant and the world of Ether and Chaos.",
+    "独立工作室，开发网吧管理工具、CloudDesk、个人 VRM 助手及《Ether and Chaos》游戏世界。",
+    "PC방 관리 도구와 CloudDesk, 개인 VRM 비서, Ether and Chaos의 세계를 만드는 독립 스튜디오입니다."
+  ],
+  "Пилот MysticEgo для компьютерных клубов, модель затрат, риски и условия партнёрства.": [
+    "A MysticEgo pilot for gaming cafés, including costs, risks and partnership terms.",
+    "面向网吧的 MysticEgo 试点项目、成本模型、风险与合作条件。",
+    "PC방을 위한 MysticEgo 시범 운영과 비용 구조, 위험 요소, 협력 조건을 확인하세요."
+  ],
+  "Разработчик MysticEgo": [
+    "MysticEgo developer",
+    "MysticEgo 开发者",
+    "MysticEgo 개발자"
+  ],
+  "Автор MysticEgo, разработка распределённых систем, автоматизация, настольные приложения и интеграция ИИ.": [
+    "Meet the developer behind MysticEgo and explore his work on distributed systems, automation, desktop apps and AI integration.",
+    "了解 MysticEgo 的开发者及其在分布式系统、自动化、桌面应用与人工智能集成方面的工作。",
+    "MysticEgo 개발자의 분산 시스템, 자동화, 데스크톱 앱 및 AI 연동 작업을 소개합니다."
+  ],
+  "Настольные приложения и инструменты подключения к экосистеме MysticEgo.": [
+    "Desktop applications and tools for connecting to MysticEgo.",
+    "连接 MysticEgo 的桌面应用与工具。",
+    "MysticEgo에 연결하는 데스크톱 앱과 도구입니다."
+  ],
+  "PolyForm Noncommercial 1.0.0, условия использования, полный оригинальный текст и запрос коммерческого разрешения.": [
+    "PolyForm Noncommercial 1.0.0, usage terms, the full original text and commercial licensing requests.",
+    "PolyForm Noncommercial 1.0.0 使用条款、许可原文与商业授权申请。",
+    "PolyForm Noncommercial 1.0.0 이용 조건, 원문 및 상업적 사용 허가 신청 방법을 안내합니다."
+  ],
+  "Что я делаю в MysticEgo": [
+    "My work on MysticEgo",
+    "我在 MysticEgo 的工作",
+    "MysticEgo에서 하는 일"
+  ],
+  "Для CloudDesk я связал выпуск на GitHub с установкой по SSH. Мне важно, чтобы по журналу можно было выяснить, на каком шаге остановилось обновление, и повторить его на чистой машине.": [
+    "For CloudDesk, I connected GitHub releases to installation over SSH. I want the log to show exactly where an update stopped so the process can be reproduced on a clean machine.",
+    "我在 CloudDesk 中将 GitHub 发布与 SSH 安装连接起来。日志需要清楚说明更新停在哪一步，方便在全新机器上复现。",
+    "CloudDesk에서 GitHub 릴리스와 SSH 설치를 연결했습니다. 로그에서 업데이트가 멈춘 단계를 확인하고 새 PC에서 재현할 수 있어야 합니다."
+  ],
+  "В Audit я работал с OpenRGB и Logitech G HUB, проверкой оборудования и командами MCP. Когда ассистент получает просьбу изменить подсветку, он должен понимать, о каком устройстве идёт речь и разрешено ли ему менять профиль.": [
+    "In Audit I worked on OpenRGB and Logitech G HUB integrations, hardware checks and MCP commands. An assistant asked to change a light needs to know which device you mean and whether it has permission to edit the profile.",
+    "我在 Audit 中开发了 OpenRGB 和 Logitech G HUB 集成、设备检测与 MCP 命令。用户要求调整灯光时，助手必须先确认目标设备及其配置修改权限。",
+    "Audit에서 OpenRGB와 Logitech G HUB 연동, 장비 진단, MCP 명령을 다뤘습니다. 조명을 바꿔 달라는 요청을 받으면 도우미는 대상 장치와 프로필 수정 권한부터 확인해야 합니다."
+  ],
+  "В Ether and Chaos я хочу дать персонажам собственное расписание. Если торговец отправился в путь, игроку придётся выяснить, где его искать. Для этого серверу нужно помнить, когда и почему торговец покинул город.": [
+    "I want characters in Ether and Chaos to keep their own schedules. If a merchant sets out, players have to find out where to look. The server needs to remember when and why that merchant left town.",
+    "我希望 Ether and Chaos 中的角色有自己的作息。商人出发后，玩家要打听去哪里找他。服务器需要记住他何时离城以及原因。",
+    "Ether and Chaos의 등장인물에게 각자의 일과를 주고 싶습니다. 상인이 길을 떠나면 플레이어가 행방을 알아내야 합니다. 이를 위해 서버는 상인이 언제 왜 마을을 떠났는지 기억해야 합니다."
+  ],
+  "Три истории студии": [
+    "Three studio stories",
+    "工作室的三个故事",
+    "스튜디오 이야기 세 편"
+  ],
+  "В клубе": [
+    "At the club",
+    "在网吧",
+    "PC방에서"
+  ],
+  "Дома": [
+    "At home",
+    "在家",
+    "집에서"
+  ],
+  "В игре": [
+    "In the game",
+    "在游戏里",
+    "게임에서"
+  ],
+  "Куда пропал двенадцатый?": [
+    "What happened to PC 12?",
+    "12 号机怎么了？",
+    "12번 PC에 무슨 일이?"
+  ],
+  "До начала матча пять минут. На схеме клуба погасла одна станция. Для администратора есть большая разница между «компьютер выключен» и «мы давно ничего от него не слышали».": [
+    "Five minutes to the match. One station goes dark on the floor plan. For the operator, a machine being off and a machine that has stopped reporting are two very different things.",
+    "离比赛还有五分钟，平面图上的一台电脑暗了下来。对管理员来说，关机和长时间没有上报状态是两回事。",
+    "경기 5분 전, 배치도에서 PC 한 대가 꺼집니다. 전원이 꺼진 상태와 한동안 응답이 없는 상태는 관리자에게 전혀 다른 문제입니다."
+  ],
+  "Поэтому мы разделили роли. Agent отправляет сведения с ПК, Local собирает картину зала, а Global позволяет сравнить её с другими площадками. Так проще решить, куда идти с проверкой.": [
+    "That distinction shaped our architecture. Agent reports from each PC, Local assembles a picture of the room and Global compares venues. The operator can decide where to look first.",
+    "因此我们划分了职责。Agent 上报电脑状态，Local 汇总场馆情况，Global 对比不同场馆。管理员可以决定先检查哪里。",
+    "Agent는 각 PC의 상태를 보내고 Local은 매장 정보를 모으며 Global은 여러 매장을 비교합니다. 관리자는 먼저 점검할 곳을 알 수 있습니다."
+  ],
+  "Разговор продолжается": [
+    "The conversation continues",
+    "继续对话",
+    "이어서 대화하기"
+  ],
+  "В дороге вы надиктовали идею для квеста. Дома за компьютером хотите развернуть её в диалог. Как напомнить ассистенту, на чём вы остановились, и при этом оставить запись на телефоне?": [
+    "You dictate a quest idea on your way home. At your desk, you want to turn it into dialogue. How can the assistant pick up where you left off while the recording stays on your phone?",
+    "路上你口述了一个任务创意，回家后想在电脑上把它写成对白。如何让助手接着讨论，同时让录音留在手机里？",
+    "집에 가는 길에 퀘스트 아이디어를 녹음했습니다. 녹음은 휴대폰에 남겨 두고 PC에서 도우미와 대화를 이어가려면 어떻게 해야 할까요?"
+  ],
+  "Это один из сценариев, которые мы проектируем для Audit. Хотим дать владельцу выбор, чем поделиться между своими устройствами. В клубе личная беседа должна оставаться недоступной администратору зала.": [
+    "We are designing Audit around questions like this. The owner should choose what travels between devices. At a club, private conversations must stay beyond the reach of the operator.",
+    "这是我们为 Audit 设计的场景。用户可选择在设备间共享什么。在网吧，个人对话应对管理员保密。",
+    "Audit에서 구상 중인 기능입니다. 기기 간에 공유할 내용을 소유자가 선택하고, 매장 관리자는 개인 대화에 접근할 수 없어야 합니다."
+  ],
+  "Кто помнит путника?": [
+    "Who remembers the traveller?",
+    "谁还记得旅人？",
+    "누가 여행자를 기억할까?"
+  ],
+  "Вы просите комнату в незнакомом городе. Хозяйка ставит перед вами любимую кружку и спрашивает, удалось ли исправить ошибку. В вашей памяти этой встречи нет. В её памяти вы уже старые друзья.": [
+    "You ask for a room in a strange city. The innkeeper brings your favourite mug and asks whether you fixed that mistake. You have no memory of her. She remembers an old friend.",
+    "你在陌生的城市里要了一间房。老板娘拿来你最喜欢的杯子，问你是否弥补了那个错误。你毫无印象，而她记得一位老友。",
+    "낯선 도시에서 방을 구합니다. 여관 주인이 당신이 좋아하는 잔을 건네며 그 실수를 바로잡았느냐고 묻습니다. 당신은 기억하지 못하지만 그녀에게 당신은 오랜 친구입니다."
+  ],
+  "В Ether and Chaos нас интересует ролевая игра на стыке тёмного фэнтези и научной фантастики. Прототип уже связывает события с распорядком жителей. В сюжетном эскизе можно примерить на себя роль странника.": [
+    "Ether and Chaos explores a role-playing world where dark fantasy meets science fiction. The prototype already links events to daily routines. Step into the traveller’s shoes in our story sketch.",
+    "Ether and Chaos 是融合黑暗奇幻与科幻的角色扮演项目。原型已将事件与居民的作息联系起来。你可以在故事片段中扮演旅人。",
+    "Ether and Chaos는 다크 판타지와 SF를 잇는 롤플레잉 게임입니다. 프로토타입은 사건과 주민의 일과를 연결합니다. 짧은 이야기에서 여행자가 되어 보세요."
+  ],
+  "Я основал DarkLie-Zero. В студии занимаюсь MysticEgo, от серверных API до приложений для Windows и Linux. В команде CodeTheCats работал над прототипами для хакатонов.": [
+    "I founded DarkLie-Zero. At the studio, I work on MysticEgo, from server APIs to Windows and Linux apps. With CodeTheCats I built hackathon prototypes.",
+    "我创办了 DarkLie-Zero 工作室，负责 MysticEgo 的服务端 API 以及 Windows 和 Linux 应用。我还与 CodeTheCats 团队一起制作了黑客松原型。",
+    "DarkLie-Zero를 설립해 MysticEgo의 서버 API부터 Windows와 Linux 앱까지 개발합니다. CodeTheCats 팀에서는 해커톤 프로토타입을 만들었습니다."
+  ],
+  "Команда и открытый код": [
+    "Teams and open source",
+    "团队与开源",
+    "팀과 오픈 소스"
+  ],
+  "Как я работаю": [
+    "How I work",
+    "我的工作方式",
+    "작업 방식"
+  ],
+  "В CodeTheCats я руководил командой и писал обе части прототипа для обработки замеров мобильной связи. На клиенте использовал Blazor, на сервере — C# и EF Core. Работал с таблицами Excel и сборкой в Docker.": [
+    "I led the CodeTheCats team and developed both sides of a prototype for processing mobile network measurements. I used Blazor on the client and C# with EF Core on the server, working with Excel sheets and Docker builds.",
+    "我带领 CodeTheCats 团队开发移动通信测量数据处理原型，同时负责前后端。客户端使用 Blazor，服务端使用 C# 和 EF Core，还涉及 Excel 表格和 Docker 构建。",
+    "CodeTheCats 팀을 이끌며 이동통신 측정값 처리 프로토타입의 양쪽을 개발했습니다. 클라이언트는 Blazor, 서버는 C#과 EF Core를 썼고 Excel과 Docker를 다뤘습니다."
+  ],
+  "Участвовал в командном хакатоне по спутниковому мониторингу. В Amber мы работали с орбитальными данными и картами, а для передачи обновлений использовали ASP.NET Core и SignalR.": [
+    "I took part in a satellite monitoring hackathon. In Amber, our team worked with orbital data and maps, using ASP.NET Core and SignalR to deliver updates.",
+    "我参加了卫星监测黑客松。在 Amber 项目中，团队处理轨道数据和地图，使用 ASP.NET Core 和 SignalR 推送更新。",
+    "위성 모니터링 해커톤에 참여했습니다. Amber에서 팀은 궤도 데이터와 지도를 다루고 ASP.NET Core와 SignalR로 업데이트를 보냈습니다."
+  ],
+  "В .NET-библиотеке для VK API согласовал параметры и перегрузки методов удаления сообщений. Теперь у синхронного и асинхронного вызова одинаковая логика. Авторы приняли правку в проект.": [
+    "In the .NET client for the VK API I aligned the parameters and overloads for deleting messages. Synchronous and asynchronous calls now behave consistently. The maintainers merged my contribution.",
+    "我在 VK API 的 .NET 库中统一了删除消息方法的参数和重载，使同步与异步调用行为一致。维护者合并了这项改动。",
+    "VK API용 .NET 라이브러리에서 메시지 삭제 메서드의 매개변수와 오버로드를 맞췄습니다. 동기와 비동기 호출이 일관되게 작동하며 변경 사항은 병합됐습니다."
+  ],
+  "Поиск файлов и дубликатов на C# — учебный проект. Ещё я экспериментировал с воспроизведением GIF в Avalonia в отдельном форке библиотеки.": [
+    "I built a file and duplicate finder in C# as a learning project. I also experimented with GIF playback in a fork of the Avalonia library.",
+    "我用 C# 做了一个文件和重复项搜索练习项目，还在 Avalonia 库的独立分支中尝试播放 GIF。",
+    "학습용으로 C# 파일 및 중복 검색기를 만들었습니다. Avalonia 라이브러리의 포크에서 GIF 재생도 실험했습니다."
+  ],
   "Некоммерческое изучение, эксперименты, тестирование, хобби и личные проекты.": ["Noncommercial study, experiments, testing, hobbies, and personal projects.", "非商业学习、实验、测试、爱好和个人项目。", "비상업적 학습, 실험, 테스트, 취미 및 개인 프로젝트."],
   "Разрешено в пределах условий лицензии. При распространении необходимо сохранить текст условий или ссылку на него и обязательные уведомления.": ["Changes and distribution are allowed under the license terms. When distributing the software, retain the terms or a link to them and the required notices.", "可按许可条款修改和分发。分发时须保留许可条款正文或其链接，以及规定的通知。", "라이선스 조건에 따라 수정 및 배포할 수 있습니다. 배포 시 조건 전문 또는 링크와 필수 고지를 유지해야 합니다."],
   "Коммерческое применение": ["Commercial use", "商业用途", "상업적 이용"],

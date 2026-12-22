@@ -173,16 +173,20 @@ try{
           page.setDefaultTimeout(8000);
           await isolate(page,origin);
           await check(page,'orchestra-public-links-and-reload-signed-out',async()=>{
-            const destinations=[['game','Ether and Chaos'],['finance','На что нужны средства'],['investors','Инвесторам и партнёрам']];
+            const destinations=[['game','Ether and Chaos'],['finance','Финансы и партнёрство']];
             for(const source of ['studio','developer']){
               for(const [route,title] of destinations){
                 await page.goto(origin+'/'+source,{waitUntil:'domcontentloaded'});
                 const menu=page.locator('.mystic-public-navigation');
                 if(source==='studio'&&route==='game')
                   await page.getByRole('dialog',{name:'Настройки приватности'}).getByRole('button',{name:'Только необходимые'}).click();
+                await page.evaluate(()=>{window.originalPage=document});
                 await menu.locator('.public-nav-toggle').click();
+                assert.equal(await menu.locator('a[href="/investors"]').count(),0);
+                assert.equal(await menu.locator('a[href="/desktop-downloads"]').count(),1);
                 await menu.locator(`nav a[href="/${route}"]`).click();
-                assert.equal(new URL(page.url()).pathname,'/'+route);
+                await page.waitForURL('**/'+route);
+                assert(await page.evaluate(()=>window.originalPage===document),'Public navigation reloaded the document');
                 const heading=page.getByRole('heading',{name:title,level:1,exact:true});
                 await visible(heading);
                 if(source==='studio'){
@@ -212,7 +216,7 @@ try{
               assert(options.x>=0&&options.x+options.width<=320);
               await selector.locator(`button[lang="${language}"]`).click();
               await page.waitForFunction(([locale,title])=>document.documentElement.lang===locale&&document.title===title,[language,studioTitle]);
-              for(const [route,title] of [['studio',studioTitle],['developer',null],['license',licenseTitle],['desktop-downloads',downloadsTitle]]){
+              for(const [route,title] of [['studio',studioTitle],['developer',null],['game','Ether and Chaos'],['finance',null],['license',licenseTitle],['desktop-downloads',downloadsTitle]]){
                 if(route!=='studio')await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
                 const main=page.locator('#root main');
                 await visible(main.getByRole('heading',{level:1}));
@@ -223,7 +227,22 @@ try{
                   assert.equal(await main.locator('.license-document').getAttribute('lang'),'en');
                   await visible(main.locator('.license-toc a[href="#copyright-license"][lang="en"]'));
                 }
-                if(language!=='ru')assert.doesNotMatch(await main.innerText(),/\p{Script=Cyrillic}/u,language+' '+route);
+                const assertTranslated=async()=>{
+                  if(language==='ru')return;
+                  const content=await main.evaluate(el=>[el.innerText,document.title,
+                    document.querySelector('meta[name="description"]')?.content,
+                    ...Array.from(el.querySelectorAll('img[alt],[aria-label]'),n=>n.getAttribute('alt')||n.getAttribute('aria-label'))
+                  ].join(' '));
+                  assert.doesNotMatch(content,/\p{Script=Cyrillic}/u,language+' '+route);
+                };
+                await assertTranslated();
+                if(route==='game'||route==='studio'){
+                  const choices=route==='game'?'.ej-choices button,.ej-realms button':'.story-tabs button';
+                  for(const button of await main.locator(choices).all()){
+                    await button.click();
+                    await assertTranslated();
+                  }
+                }
                 await noHorizontalOverflow(page);
               }
               const button=page.locator('[data-product="audit"]').getByRole('button',{name:guide,exact:true});
@@ -276,6 +295,11 @@ async function assertModalCentered(locator,viewport){
             const typography=await page.locator('.auth-visual :is(.auth-brand,.auth-role)').evaluateAll(items=>items.map(el=>{const c=getComputedStyle(el);return {bg:c.backgroundColor,border:c.borderTopWidth,padding:c.paddingTop,color:c.color}}));
             assert.equal(typography.length,2);
             for(const item of typography){assert.equal(item.bg,'rgba(0, 0, 0, 0)');assert.equal(item.border,'0px');assert.equal(item.padding,'0px');assert.equal(item.color,'rgb(255, 249, 255)')}
+            if(role==='orchestra'||role==='audit'){
+              await visible(page.locator('.auth-studio'));
+              assert.equal(await page.locator('.auth-experience a[href*="desktop-downloads"]').count(),0);
+              assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+1),'Sign-in should fit on screen');
+            }
             await noHorizontalOverflow(page);await capture(page,prefix+'-login-'+theme+'-'+style);
           });
           await check(page,prefix+'-login-notifications',async()=>{
@@ -292,6 +316,7 @@ async function assertModalCentered(locator,viewport){
                 const cards=await page.locator('.panel-login-picker .panel-login-card').evaluateAll(items=>
                   items.map(item=>{const box=item.getBoundingClientRect();return {top:Math.round(box.top),left:box.left,right:box.right};}));
                 assert.equal(cards.length,4);
+                assert.equal(new Set(cards.map(card=>card.left)).size,2,'Narrow screens should use two columns');
                 assert.deepEqual(cards.map(card=>card.top),[cards[0].top,cards[0].top,cards[2].top,cards[2].top]);
                 assert(cards.every(card=>card.left>=0&&card.right<=width));
               }
@@ -350,7 +375,7 @@ async function assertModalCentered(locator,viewport){
                 await menu.waitFor({state:'hidden'});
                 assert.equal(await headerLanguage.locator('button[aria-pressed=true]').getAttribute('lang'),lang);
                 assert.equal(await selector.locator('button[aria-pressed=true]').getAttribute('lang'),lang);
-                assert.match(await trigger.innerText(),new RegExp(label));
+                assert.match(await trigger.getAttribute('aria-label'),new RegExp(label));
                 assert.match(await selector.locator('summary').innerText(),new RegExp(label));
                 const geometry=await trigger.evaluate(el=>{const r=el.getBoundingClientRect(),g=el.closest('.appearance-quick').getBoundingClientRect();return {aligned:Math.abs((r.top+r.bottom-g.top-g.bottom)/2)<3,within:r.left>=g.left-1&&r.right<=g.right+1}});
                 assert(geometry.aligned&&geometry.within,JSON.stringify(geometry));
@@ -757,9 +782,11 @@ async function assertModalCentered(locator,viewport){
               await switchAppearance(page,theme,style);
               const layout=await screen.evaluate(el=>{
                 const r=el.getBoundingClientRect(),hero=el.querySelector('.desktop-download-hero').getBoundingClientRect(),footer=el.querySelector('footer').getBoundingClientRect();
-                return {width:r.width,left:r.left,heroWidth:hero.width,height:r.height,footerBottom:footer.bottom,viewportWidth:document.documentElement.clientWidth,viewportHeight:innerHeight};
+                const clear=el.querySelector('.desktop-download-kicker').getBoundingClientRect().top>=el.querySelector('.mystic-public-navigation').getBoundingClientRect().bottom;
+                return {clear,width:r.width,left:r.left,heroWidth:hero.width,height:r.height,footerBottom:footer.bottom,viewportWidth:document.documentElement.clientWidth,viewportHeight:innerHeight};
               });
               assert(Math.abs(layout.width-layout.viewportWidth)<=1&&Math.abs(layout.left)<=1,'Public downloads must fill viewport width '+JSON.stringify(layout));
+              assert(layout.clear,'Navigation must not cover the download heading');
               assert(Math.abs(layout.heroWidth-layout.viewportWidth)<=1,'Download hero must be full bleed');
               assert(layout.height>=layout.viewportHeight-1&&layout.footerBottom>=layout.viewportHeight-1,'Download page must fill viewport height');
               await checkArtwork(page,theme,style,'.desktop-downloads-public .desktop-download-hero','profile');
@@ -809,11 +836,11 @@ async function assertModalCentered(locator,viewport){
             await toc.getByRole('link',{name:'Copyright License',exact:true}).click();
             assert.equal(new URL(page.url()).hash,'#copyright-license');
           });
-          if(role==='orchestra')for(const [route,title] of [['game','Ether and Chaos'],['finance','На что нужны средства'],['investors','Инвесторам и партнёрам']]){
+          if(role==='orchestra')for(const [route,title] of [['game','Ether and Chaos'],['finance','Финансы и партнёрство'],['investors','Финансы и партнёрство']]){
             await check(page,prefix+'-public-'+route,async()=>{
               await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
               await visible(page.getByRole('heading',{name:title,level:1}));
-              assert.equal(await page.locator('.mystic-public-navigation [aria-current=page]').getAttribute('href'),'/'+route);
+              assert.equal(await page.locator('.mystic-public-navigation [aria-current=page]').getAttribute('href'),route==='investors'?'/finance':'/'+route);
               if(viewport.width===390){
                 const toggle=page.locator('.public-nav-toggle');
                 await toggle.click();
@@ -825,8 +852,14 @@ async function assertModalCentered(locator,viewport){
                 await page.locator('.world-cover img').evaluate(img=>img.decode());
                 await page.locator('a[href="#journey"]').click();
                 assert.equal(new URL(page.url()).hash,'#journey');
+                await page.locator('.ej-choices button').last().click();
+                await page.locator('.ej-realms button').first().click();
+                await visible(page.getByRole('heading',{name:'За краем океана',exact:true}));
+                await page.locator('.ej-realms button').last().click();
+                await visible(page.getByRole('heading',{name:'Под корнями Башен',exact:true}));
               }
-              if(route==='finance'){
+              if(route==='finance'||route==='investors'){
+                await visible(page.locator('#partners'));
                 await page.getByRole('spinbutton',{name:'Платящих площадок'}).fill('0');
                 await visible(page.getByText('Не окупается',{exact:true}));
                 await page.getByRole('button',{name:'Сбросить пример'}).click();
@@ -855,19 +888,15 @@ async function assertModalCentered(locator,viewport){
             await visible(page.locator('#'+target));
             if(route==='studio'){
               assert.equal(await page.locator('#model').count(),0);await visible(page.locator('#partners'));
-              await page.locator('a[href="#ether-art"]').click();
-              assert.equal(new URL(page.url()).hash,'#ether-art');
-              const gallery=page.locator('#ether-art');
-              for(const [selector,count] of [['.ether-art-portraits img',4],['.ether-art-costumes img',3],['.ether-art-glyphs img',4]]){
-                const artwork=gallery.locator(selector);
-                assert.equal(await artwork.count(),count);
-                for(const image of await artwork.all()){
-                  await image.scrollIntoViewIfNeeded();
-                  await image.evaluate(img=>img.decode());
-                }
+              assert.equal(await page.locator('#ether-art,a[href="#ether-art"]').count(),0);
+              assert.equal(await page.locator('#projects .landing-project').count(),4);
+              for(const art of await page.locator('#projects .landing-project :is(img,.project-art)').all()){
+                await art.scrollIntoViewIfNeeded();
+                await visible(art);
+                await art.evaluate(node=>node instanceof HTMLImageElement?node.decode():null);
               }
               await noHorizontalOverflow(page);
-              await capture(page,prefix+'-ether-art-gallery');
+              await capture(page,prefix+'-project-art');
               const spaces=page.locator('#spaces .landing-space-figure img');assert.equal(await spaces.count(),3);
               // Lazy images must enter the viewport before decode(), particularly on mobile.
               const images=[];
@@ -886,7 +915,7 @@ async function assertModalCentered(locator,viewport){
               }
               assert.equal(new Set(images.map(i=>i.src)).size,3);
               for(const img of images){assert.deepEqual([img.width,img.height],[1672,941]);assert(Math.abs(img.ratio-1672/941)<.02);assert.equal(img.fit,'contain')}
-              await hero.locator('a[href="#spaces"]').click();assert.equal(new URL(page.url()).hash,'#spaces');
+              await page.locator('.landing-section-nav a[href="#spaces"]').click();assert.equal(new URL(page.url()).hash,'#spaces');
               await capture(page,prefix+'-studio-spaces');
             }
             else await visible(page.locator('#developer-contact'));
@@ -932,40 +961,50 @@ async function assertModalCentered(locator,viewport){
             assert.equal(await lastRow.locator('.loss').evaluate(element=>new DOMMatrix(getComputedStyle(element).transform).a),1);
             assert.equal(await lastRow.locator('.loss').evaluate(element=>getComputedStyle(element).transitionDuration),'0s');
           });
-          if(role==='orchestra'&&viewport.width===1440)await check(page,prefix+'-cinematic',async()=>{
+          if(role==='orchestra'&&viewport.width===1440)await check(page,prefix+'-editorial',async()=>{
             await page.goto(origin+'/studio',{waitUntil:'domcontentloaded'});
-            const scene=page.locator('.cinematic-live');
-            await visible(scene);
-            await scene.scrollIntoViewIfNeeded();
-            const mediaIdentity=await scene.evaluate(el=>{el.dataset.testIdentity='stable';return el.dataset.testIdentity});
-            assert.equal(await scene.getAttribute('data-playing'),'false');
-            assert.equal(await page.locator('.cinematic-effects').count(),0);
-            await page.emulateMedia({reducedMotion:'no-preference'});
-            for(const [theme,style] of combinations){
-              await switchAppearance(page,theme,style);
-              await scene.scrollIntoViewIfNeeded();
-              assert.equal(await scene.getAttribute('data-test-identity'),mediaIdentity,'Theme changes must not detach the media DOM node');
-              await checkArtwork(page,theme,style,'.studio-hero-cover','overview');
-              const image=await scene.locator('img').evaluate(async img=>{await img.decode();const rect=img.getBoundingClientRect();return {src:img.currentSrc,ratio:rect.width/rect.height,fit:getComputedStyle(img).objectFit}});
-              assert(image.src.includes(style+'-'+theme+'-hero'));
-              assert(Math.abs(image.ratio-21/9)<.08&&image.fit==='contain');
-              await page.getByRole('button',{name:'Смотреть сцену',exact:true}).click();
-              await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
-              await page.waitForFunction(()=>document.querySelector('.cinematic-live')?.getAttribute('data-running')==='true');
-              await page.getByRole('button',{name:'Пауза',exact:true}).click();
-              assert.equal(await scene.getAttribute('data-running'),'false');
-              await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-              // The scene pauses off-screen. Clicking its controls can scroll the artwork out of view.
-              await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
-              await page.waitForFunction(()=>document.querySelector('.cinematic-live')?.getAttribute('data-running')==='true');
-              await page.getByRole('button',{name:'Остановить',exact:true}).click();
-              assert.equal(await page.locator('.cinematic-effects').count(),0);
-              await capture(page,prefix+'-cinematic-'+theme+'-'+style);
+            await visible(page.locator('#studio-title'));
+            assert.equal(await page.locator('.cinematic-preview,.landing-scene,video').count(),0);
+            const tabs=page.locator('.story-tabs button');
+            const stories=new Set();
+            for(const index of [1,2,0]){
+              const button=tabs.nth(index);
+              await button.focus();
+              await button.press('Enter');
+              assert.equal(await button.getAttribute('aria-pressed'),'true');
+              stories.add(await page.locator('#story-result h3').innerText());
             }
-            await page.getByRole('button',{name:'Смотреть сцену',exact:true}).click();
-            await page.emulateMedia({reducedMotion:'reduce'});
-            await page.waitForFunction(()=>!document.querySelector('.cinematic-effects'));
-            assert.equal(await page.getByRole('button',{name:'Смотреть сцену',exact:true}).count(),0);
+            assert.equal(stories.size,3);
+            // The old fixed copy column broke the last letter at large widths.
+            for(const route of ['studio','developer']){
+              if(route==='developer')await page.goto(origin+'/developer',{waitUntil:'domcontentloaded'});
+              const title=page.locator(route==='studio'?'#studio-title':'#developer-title span');
+              await visible(title.first());
+              for(const width of [320,821,1724,2560]){
+                await page.setViewportSize({width,height:900});
+                for(const font of ['mono','editorial','system','modern']){
+                  await page.evaluate(f=>document.documentElement.dataset.font=f,font);
+                  assert(await title.evaluateAll(nodes=>nodes.every(el=>{
+                    const r=document.createRange();r.selectNodeContents(el);
+                    return r.getClientRects().length===1 && el.scrollWidth<=el.clientWidth+1;
+                  })),route+' split or clipped at '+width+' '+font);
+                }
+              }
+            }
+            await page.setViewportSize(viewport);
+            for(const [route,action] of [['game','.ej-entry'],['finance','.funding-cover .funding-action']]){
+              await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
+              for(const theme of ['dark','light']){
+                await switchAppearance(page,theme,'immersive');
+                for(const selector of [action,'a.public-login']){
+                  const cta=page.locator(selector);
+                  await page.mouse.move(0,0);
+                  const ink=await cta.evaluate(el=>getComputedStyle(el).color);
+                  await cta.hover();
+                  assert.equal(await cta.evaluate(el=>getComputedStyle(el).color),ink,route+' '+selector+' hover ink');
+                }
+              }
+            }
           });
           await check(page,prefix+'-runtime',async()=>assert.deepEqual(errors,[],'uncaught browser exceptions'));
         }catch(error){results.push({label:prefix+'-setup',passed:false,error:String(error)});await page.screenshot({path:resolve(output,prefix+'-setup-failure.png'),timeout:5000}).catch(()=>{})}

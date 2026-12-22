@@ -12,6 +12,7 @@ import './typography.css';
 import './cinematic.css';
 import {SharePage} from '../pages/SharePage';
 import {ServerUpdateProvider,useServerUpdate} from './serverUpdate';
+import {usePublicRoute} from './publicRoute';
 import {BrowserPreferences,PrivacyLink} from './BrowserPreferences';
 import {ReleaseHighlights} from './ReleaseHighlights';
 import {CloudDeskDownloads,PublicDesktopDownloads} from '../pages/DesktopDownloads';
@@ -335,8 +336,9 @@ export function MysticApp(props:{mode:NodeMode;title:string;defaultApi:string}){
  const publicPage=path==='/share'||path==='/audit-portal/share'||props.mode==='orchestra'&&['/studio','/developer','/game','/finance','/investors','/desktop-downloads','/license'].includes(path);
  return <BrowserPreferences publicPage={publicPage}><MysticAppContent {...props} publicPath={path}/>{!publicPage&&<ReleaseHighlights mode={props.mode} portal={path==='/audit-portal'||path.startsWith('/audit-portal/')}/>}</BrowserPreferences>;
 }
-function MysticAppContent({mode,defaultApi,publicPath}:{mode:NodeMode;title:string;defaultApi:string;publicPath:string}){
+function MysticAppContent({mode,defaultApi,publicPath:initialPath}:{mode:NodeMode;title:string;defaultApi:string;publicPath:string}){
   const t=useLocale();
+  const publicPath=usePublicRoute(mode==='orchestra',initialPath);
   const runtime=window.__MYSTIC_CONFIG__??{};
   const portal=location.pathname==='/audit-portal'||location.pathname.startsWith('/audit-portal/');
   const storageKey='mysticego.session.v1.'+mode+(portal?'.portal':'');
@@ -358,7 +360,7 @@ function MysticAppContent({mode,defaultApi,publicPath}:{mode:NodeMode;title:stri
   if (mode === 'orchestra') {
     if (publicPath === '/license') return <LicensePage scope={scope}/>;
     if (publicPath === '/studio') return <StudioPage scope={scope}/>;
-    for (const page of ['game','finance','investors'] as const) if (publicPath === '/'+page) return <PublicProject page={page} scope={scope}/>;
+    for (const page of ['game','finance','investors'] as const) if (publicPath === '/'+page) return <PublicProject key={page} page={page} scope={scope}/>;
     if (publicPath === '/developer') return <DeveloperPage scope={scope}/>;
     if (publicPath === '/desktop-downloads') return <PublicDesktopDownloads scope={scope}/>;
   }
@@ -370,9 +372,9 @@ function MysticAppContent({mode,defaultApi,publicPath}:{mode:NodeMode;title:stri
       {restoreError&&<button className="btn" onClick={retryRestore}>{t("Повторить")}</button>}
       <button className="btn secondary" onClick={logout}>{t("Войти заново")}</button>
     </div>
-  </section></main><NoticeBell/></NotificationProvider>;
+  </section></main><NoticeBell formatLocal={t}/></NotificationProvider>;
   if(!session.token){
-    if(mode==='agent'&&guestToken)return <NotificationProvider><GuestPortal apiUrl={session.url} token={guestToken} onExit={()=>setGuestToken('')}/><NoticeBell/></NotificationProvider>;
+    if(mode==='agent'&&guestToken)return <NotificationProvider><GuestPortal apiUrl={session.url} token={guestToken} onExit={()=>setGuestToken('')}/><NoticeBell formatLocal={t}/></NotificationProvider>;
     return <NotificationProvider><SignIn mode={mode} session={session} onLogin={setSession} onGuest={setGuestToken}/></NotificationProvider>;
   }
   return <CTX.Provider value={{mode,session,setSession,api,portal,preferenceScope:scope,personal:profile.value?.scope===scope?profile.value.account:null,profileError:profile.error,reloadProfile:profile.reload}}>
