@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797601250
+      "last_seen": 1797924622
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2329,6 +2329,11 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-kubuntu-launch-f7fe865",
       "time": 1797601250
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1797924622
     }
   ],
   "schema": 1,
