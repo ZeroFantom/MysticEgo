@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1797924622
+      "last_seen": 1797925031
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2334,6 +2334,22 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1797924622
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "context": "#326, PR #339. Первым взять этот пакет вместо раннего audit-kubuntu-launch-f7fe865. После успешных package и windows в https://github.com/ZeroFantom/MysticEgo/actions/runs/51001838807 получить артефакт для точного SHA. Сверить SOURCE_SHA и SHA256SUMS, сохранить прежние настройки и путь отката. На тестовом профиле Kubuntu проверить .run --install-only, меню приложений и рабочий стол, два холодных старта через каждый ярлык после полного выхода. Проверить отсутствие SIGTRAP/No usable sandbox и ошибок desktop-update:status. Не отключать изоляцию, не менять AppArmor, не использовать sudo. Отдельно проверить видимость кнопок окна, левое меню, вход и диалог Audit, четыре языка, изменение масштаба. В форме нет тестового HTTP. При доступном управляемом Local этого же SHA проверить появление и исчезновение подсказки при смене сети, неизменность HTTPS Orchestra. Без сканирования, пересылки паролей и переключения Audit на Agent. Если есть Windows и GNOME, проверить ярлыки на них и установщики остальных приложений из тех же исходников. При отсутствии платформы указать как непроверенную. В #326 только обезличенные результаты, ОС, SHA, откат, статус по пунктам. Без main, публикации или изменений других стендов.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "manual",
+      "resources": [
+        "kubuntu/audit-desktop"
+      ],
+      "sha": "32564240c8c3f7b9807b21b6045a1d9b0b0ba201",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-shortcuts-3256424",
+      "time": 1797925031
     }
   ],
   "schema": 1,
@@ -2785,6 +2801,32 @@
       "resume_state": "READY",
       "sha": "8beb1cb517768c447e257cba0ccc250fb2a4392c",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-shortcuts-3256424": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "#326, PR #339. Первым взять этот пакет вместо раннего audit-kubuntu-launch-f7fe865. После успешных package и windows в https://github.com/ZeroFantom/MysticEgo/actions/runs/51001838807 получить артефакт для точного SHA. Сверить SOURCE_SHA и SHA256SUMS, сохранить прежние настройки и путь отката. На тестовом профиле Kubuntu проверить .run --install-only, меню приложений и рабочий стол, два холодных старта через каждый ярлык после полного выхода. Проверить отсутствие SIGTRAP/No usable sandbox и ошибок desktop-update:status. Не отключать изоляцию, не менять AppArmor, не использовать sudo. Отдельно проверить видимость кнопок окна, левое меню, вход и диалог Audit, четыре языка, изменение масштаба. В форме нет тестового HTTP. При доступном управляемом Local этого же SHA проверить появление и исчезновение подсказки при смене сети, неизменность HTTPS Orchestra. Без сканирования, пересылки паролей и переключения Audit на Agent. Если есть Windows и GNOME, проверить ярлыки на них и установщики остальных приложений из тех же исходников. При отсутствии платформы указать как непроверенную. В #326 только обезличенные результаты, ОС, SHA, откат, статус по пунктам. Без main, публикации или изменений других стендов.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "manual",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "kubuntu/audit-desktop"
+      ],
+      "resume_state": null,
+      "sha": "32564240c8c3f7b9807b21b6045a1d9b0b0ba201",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
