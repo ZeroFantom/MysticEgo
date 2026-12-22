@@ -1,6 +1,7 @@
 import {browserAuthRequest} from '../app/browserSession';
 import {MfaSignIn} from '../app/MfaSignIn';
 import {PasskeySignIn,passkeyPilotSupported} from '../app/PasskeySignIn';
+import {entryMessage} from '../app/entryLocale';
 import {useLocale} from '../app/presentation';
 import {useState,type FormEvent} from 'react';
 import {browserKind,browserLabels} from '../app/browserPolicy';
@@ -94,7 +95,7 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
     {(mode==='orchestra'||mode==='audit')&&<a className="auth-studio" href={publicSite+'/studio'} aria-label={t('Студия и команда')}>
      <ArrowLeft size={16} aria-hidden="true"/>{t('Студия')}
     </a>}
-    <ThemeToggle/><NoticeBell placement="header"/>
+    <ThemeToggle/><NoticeBell placement="header" formatLocal={text=>entryMessage(text,t)}/>
    </div>
    <div className="auth-form-card">
     <h2>{guest?t("Гостевой сеанс"):register?t("Создать аккаунт"):t("Войти в MysticEgo")}</h2>
@@ -162,7 +163,7 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
        <div className="auth-control"><Network size={17} aria-hidden="true"/>
         <input id="auth-url" form="auth-credentials" type="url" disabled={busy||pairingBusy||qrBusy||externalBusy} value={authUrl} onChange={e=>setAuthUrl(e.target.value)} onInvalid={event=>{const box=event.currentTarget.closest('details');if(box)box.open=true}} required/>
        </div>
-       <small>{t('Браузер')}: {browserLabels[browserKind()]}</small>
+       <small>{t('Браузер')}: {t(browserLabels[browserKind()])}</small>
       </div>
      </details>}
      <PrivacyLink/>

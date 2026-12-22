@@ -1,5 +1,6 @@
 import {useId, useState} from 'react';
 import {ArrowDown, ArrowUpRight, DoorOpen, Gem, Sparkle} from 'lucide-react';
+import {useLocale} from '../app/presentation';
 import landscape from './media/ether-causeway.webp';
 import waystation from './media/ether-waystation.webp';
 import './ether-journey.css';
@@ -26,33 +27,34 @@ const scenes = {
 };
 
 function Waystation() {
+  const t = useLocale();
   const [scene,setScene] = useState<keyof typeof scenes>('arrival');
   const current = scenes[scene];
   return <section id="journey" className="ej-chapter" aria-labelledby="ej-scene">
     <div className="ej-spread" data-scene={scene}>
       <figure className="ej-inn">
         <img src={waystation} width={1080} height={720} loading="lazy"
-          alt="В трактире путник показывает хозяйке сияющий осколок. В окне видна Башня Маны."/>
+          alt={t('В трактире путник показывает хозяйке сияющий осколок. В окне видна Башня Маны.')}/>
         <span key={scene} className="ej-glint" aria-hidden="true"/>
       </figure>
       <div className="ej-dialogue">
-        <p className="ej-kicker"><Sparkle size={15} aria-hidden="true"/> Интерактивный эпизод</p>
+        <p className="ej-kicker"><Sparkle size={15} aria-hidden="true"/> {t('Интерактивный эпизод')}</p>
         <div role="status" aria-atomic="true">
           <div className="ej-result" key={scene}>
-            <h2 id="ej-scene">{current.title}</h2>
-            <blockquote>{current.quote}</blockquote>
-            <p>{current.story}</p>
+            <h2 id="ej-scene">{t(current.title)}</h2>
+            <blockquote>{t(current.quote)}</blockquote>
+            <p>{t(current.story)}</p>
           </div>
         </div>
-        <div className="ej-choices" role="group" aria-label="Как вы поступите?">
+        <div className="ej-choices" role="group" aria-label={t('Как вы поступите?')}>
           <button type="button" aria-pressed={scene==='memory'} onClick={()=>setScene(scene==='memory'?'arrival':'memory')}>
-            <Gem size={18} aria-hidden="true"/> Отдать осколок
+            <Gem size={18} aria-hidden="true"/> {t('Отдать осколок')}
           </button>
           <button type="button" aria-pressed={scene==='portal'} onClick={()=>setScene(scene==='portal'?'arrival':'portal')}>
-            <DoorOpen size={18} aria-hidden="true"/> Войти в портал
+            <DoorOpen size={18} aria-hidden="true"/> {t('Войти в портал')}
           </button>
         </div>
-        <p className="ej-caption">Сюжетный эскиз. Можно попробовать оба пути без сохранения в игре.</p>
+        <p className="ej-caption">{t('Сюжетный эскиз. Можно попробовать оба пути без сохранения в игре.')}</p>
       </div>
     </div>
   </section>;
@@ -126,20 +128,21 @@ function RealmChart({realm}:{realm:typeof realms[number]['id']}) {
 }
 
 function Atlas() {
+  const t = useLocale();
   const [realm,setRealm]=useState<typeof realms[number]>(realms[1]);
   return <section className="ej-myth" aria-labelledby="ej-atlas" data-realm={realm.id}>
     <div className="ej-spread">
       <div>
-        <h2 className="ej-kicker" id="ej-atlas"><Sparkle size={15} aria-hidden="true"/> Три мира в ранних эскизах</h2>
-        <div className="ej-realms" role="group" aria-label="Выберите мир">
+        <h2 className="ej-kicker" id="ej-atlas"><Sparkle size={15} aria-hidden="true"/> {t('Три мира в ранних эскизах')}</h2>
+        <div className="ej-realms" role="group" aria-label={t('Выберите мир')}>
           {realms.map(item=><button type="button" key={item.id} aria-pressed={realm===item}
-              onClick={()=>setRealm(item)}>{item.label}</button>)}
+              onClick={()=>setRealm(item)}>{t(item.label)}</button>)}
         </div>
         <div role="status" aria-atomic="true">
           <div className="ej-result" key={realm.id}>
-            <h3>{realm.title}</h3>
-            <p>{realm.place}</p>
-            <p>{realm.legend}</p>
+            <h3>{t(realm.title)}</h3>
+            <p>{t(realm.place)}</p>
+            <p>{t(realm.legend)}</p>
           </div>
         </div>
       </div>
@@ -149,14 +152,15 @@ function Atlas() {
 }
 
 export function EtherJourney() {
+  const t = useLocale();
   return <article className="ether-journey">
     <header className="world-cover ej-sky">
-      <img src={landscape} alt="Путник с фонарём стоит на краю разрушенного моста. Над городом парят острова, в небе затмение."/>
+      <img src={landscape} alt={t('Путник с фонарём стоит на краю разрушенного моста. Над городом парят острова, в небе затмение.')}/>
       <div className="ej-intro">
-        <p className="ej-kicker"><Sparkle size={16} aria-hidden="true"/> Ролевая игра в разработке</p>
+        <p className="ej-kicker"><Sparkle size={16} aria-hidden="true"/> {t('Ролевая игра в разработке')}</p>
         <h1 lang="en"><span>Ether</span> <span><i>and</i> Chaos</span></h1>
-        <p className="ej-lede">Вы впервые в этом городе. Почему же хозяйка постоялого двора помнит вас уже третью жизнь?</p>
-        <a href="#journey" className="ej-entry">Сыграть эпизод <ArrowDown size={18} aria-hidden="true"/></a>
+        <p className="ej-lede">{t('Вы впервые в этом городе. Почему же хозяйка постоялого двора помнит вас уже третью жизнь?')}</p>
+        <a href="#journey" className="ej-entry">{t('Сыграть эпизод')} <ArrowDown size={18} aria-hidden="true"/></a>
       </div>
     </header>
     <Waystation/>
@@ -164,16 +168,16 @@ export function EtherJourney() {
     <section className="ej-prototype" aria-labelledby="ej-play">
       <div className="ej-spread">
         <div>
-          <p className="ej-kicker"><Sparkle size={15} aria-hidden="true"/> Что есть в прототипе</p>
-          <h2 id="ej-play">Путешествие души</h2>
+          <p className="ej-kicker"><Sparkle size={15} aria-hidden="true"/> {t('Что есть в прототипе')}</p>
+          <h2 id="ej-play">{t('Путешествие души')}</h2>
         </div>
         <div>
-          <p>Пока вы ищете дорогу, житель, у которого вы взяли задание, может уйти с площади. У каждого свой распорядок дня, и от времени встречи зависит, застанете ли вы его на месте.</p>
-          <p>На сервере с включённым игровым миром откройте «Путешествие души» в Audit. Там можно читать летопись, следить за вкладом отряда и, если у вас есть доступ, брать и завершать задания.</p>
+          <p>{t('Пока вы ищете дорогу, житель, у которого вы взяли задание, может уйти с площади. У каждого свой распорядок дня, и от времени встречи зависит, застанете ли вы его на месте.')}</p>
+          <p>{t('На сервере с включённым игровым миром откройте «Путешествие души» в Audit. Там можно читать летопись, следить за вкладом отряда и, если у вас есть доступ, брать и завершать задания.')}</p>
         </div>
         <div className="ej-links">
-          <a href={documents+'releases/beta7-r3.2.45.md'}>Возможности прототипа <ArrowUpRight size={16} aria-hidden="true"/></a>
-          <a href={documents+'spiritual-connection.md'}>Правила духовной связи <ArrowUpRight size={16} aria-hidden="true"/></a>
+          <a href={documents+'releases/beta7-r3.2.45.md'}>{t('Возможности прототипа')} <ArrowUpRight size={16} aria-hidden="true"/></a>
+          <a href={documents+'spiritual-connection.md'}>{t('Правила духовной связи')} <ArrowUpRight size={16} aria-hidden="true"/></a>
         </div>
       </div>
     </section>

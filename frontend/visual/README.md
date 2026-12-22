@@ -31,7 +31,15 @@ GitHub Actions сохраняет PNG и `results.json` даже при ошиб
 
 Снимки сделаны в Chromium на тестовых данных. При проверке первого экрана обращайте внимание на читаемость текста на фоне иллюстрации и отступ от плавающего меню.
 
-![Студия MysticEgo, 1366 × 768](../../docs/design/screens/studio-home.jpg)
+Проверка editorial переключает язык в содержимом страниц, проверяет контраст кнопок при наведении и разрыв названия MysticEgo на узком и широком экране. При ручной приёмке сравните также заголовок вкладки, описание страницы и подписи полей с выбранным языком.
+
+![Студия MysticEgo, 1724 × 846](../../docs/design/screens/studio-home.jpg)
+
+| Истории студии | Разработчик |
+| --- | --- |
+| ![В клубе](../../docs/design/screens/studio-stories.jpg) | ![Путь разработчика](../../docs/design/screens/developer.jpg) |
+
+![Страница игры на упрощённом китайском](../../docs/design/screens/game-zh.jpg)
 
 ![Первый экран Ether and Chaos](../../docs/design/screens/ether-and-chaos.jpg)
 

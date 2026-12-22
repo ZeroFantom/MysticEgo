@@ -216,7 +216,7 @@ try{
               assert(options.x>=0&&options.x+options.width<=320);
               await selector.locator(`button[lang="${language}"]`).click();
               await page.waitForFunction(([locale,title])=>document.documentElement.lang===locale&&document.title===title,[language,studioTitle]);
-              for(const [route,title] of [['studio',studioTitle],['developer',null],['license',licenseTitle],['desktop-downloads',downloadsTitle]]){
+              for(const [route,title] of [['studio',studioTitle],['developer',null],['game','Ether and Chaos'],['finance',null],['license',licenseTitle],['desktop-downloads',downloadsTitle]]){
                 if(route!=='studio')await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
                 const main=page.locator('#root main');
                 await visible(main.getByRole('heading',{level:1}));
@@ -227,7 +227,22 @@ try{
                   assert.equal(await main.locator('.license-document').getAttribute('lang'),'en');
                   await visible(main.locator('.license-toc a[href="#copyright-license"][lang="en"]'));
                 }
-                if(language!=='ru')assert.doesNotMatch(await main.innerText(),/\p{Script=Cyrillic}/u,language+' '+route);
+                const assertTranslated=async()=>{
+                  if(language==='ru')return;
+                  const content=await main.evaluate(el=>[el.innerText,document.title,
+                    document.querySelector('meta[name="description"]')?.content,
+                    ...Array.from(el.querySelectorAll('img[alt],[aria-label]'),n=>n.getAttribute('alt')||n.getAttribute('aria-label'))
+                  ].join(' '));
+                  assert.doesNotMatch(content,/\p{Script=Cyrillic}/u,language+' '+route);
+                };
+                await assertTranslated();
+                if(route==='game'||route==='studio'){
+                  const choices=route==='game'?'.ej-choices button,.ej-realms button':'.story-tabs button';
+                  for(const button of await main.locator(choices).all()){
+                    await button.click();
+                    await assertTranslated();
+                  }
+                }
                 await noHorizontalOverflow(page);
               }
               const button=page.locator('[data-product="audit"]').getByRole('button',{name:guide,exact:true});
@@ -946,40 +961,50 @@ async function assertModalCentered(locator,viewport){
             assert.equal(await lastRow.locator('.loss').evaluate(element=>new DOMMatrix(getComputedStyle(element).transform).a),1);
             assert.equal(await lastRow.locator('.loss').evaluate(element=>getComputedStyle(element).transitionDuration),'0s');
           });
-          if(role==='orchestra'&&viewport.width===1440)await check(page,prefix+'-cinematic',async()=>{
+          if(role==='orchestra'&&viewport.width===1440)await check(page,prefix+'-editorial',async()=>{
             await page.goto(origin+'/studio',{waitUntil:'domcontentloaded'});
-            const scene=page.locator('.cinematic-live');
-            await visible(scene);
-            await scene.scrollIntoViewIfNeeded();
-            const mediaIdentity=await scene.evaluate(el=>{el.dataset.testIdentity='stable';return el.dataset.testIdentity});
-            assert.equal(await scene.getAttribute('data-playing'),'false');
-            assert.equal(await page.locator('.cinematic-effects').count(),0);
-            await page.emulateMedia({reducedMotion:'no-preference'});
-            for(const [theme,style] of combinations){
-              await switchAppearance(page,theme,style);
-              await scene.scrollIntoViewIfNeeded();
-              assert.equal(await scene.getAttribute('data-test-identity'),mediaIdentity,'Theme changes must not detach the media DOM node');
-              await checkArtwork(page,theme,style,'.studio-hero-cover','overview');
-              const image=await scene.locator('img').evaluate(async img=>{await img.decode();const rect=img.getBoundingClientRect();return {src:img.currentSrc,ratio:rect.width/rect.height,fit:getComputedStyle(img).objectFit}});
-              assert(image.src.includes(style+'-'+theme+'-hero'));
-              assert(Math.abs(image.ratio-21/9)<.08&&image.fit==='contain');
-              await page.getByRole('button',{name:'Смотреть сцену',exact:true}).click();
-              await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
-              await page.waitForFunction(()=>document.querySelector('.cinematic-live')?.getAttribute('data-running')==='true');
-              await page.getByRole('button',{name:'Пауза',exact:true}).click();
-              assert.equal(await scene.getAttribute('data-running'),'false');
-              await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-              // The scene pauses off-screen. Clicking its controls can scroll the artwork out of view.
-              await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
-              await page.waitForFunction(()=>document.querySelector('.cinematic-live')?.getAttribute('data-running')==='true');
-              await page.getByRole('button',{name:'Остановить',exact:true}).click();
-              assert.equal(await page.locator('.cinematic-effects').count(),0);
-              await capture(page,prefix+'-cinematic-'+theme+'-'+style);
+            await visible(page.locator('#studio-title'));
+            assert.equal(await page.locator('.cinematic-preview,.landing-scene,video').count(),0);
+            const tabs=page.locator('.story-tabs button');
+            const stories=new Set();
+            for(const index of [1,2,0]){
+              const button=tabs.nth(index);
+              await button.focus();
+              await button.press('Enter');
+              assert.equal(await button.getAttribute('aria-pressed'),'true');
+              stories.add(await page.locator('#story-result h3').innerText());
             }
-            await page.getByRole('button',{name:'Смотреть сцену',exact:true}).click();
-            await page.emulateMedia({reducedMotion:'reduce'});
-            await page.waitForFunction(()=>!document.querySelector('.cinematic-effects'));
-            assert.equal(await page.getByRole('button',{name:'Смотреть сцену',exact:true}).count(),0);
+            assert.equal(stories.size,3);
+            // The old fixed copy column broke the last letter at large widths.
+            for(const route of ['studio','developer']){
+              if(route==='developer')await page.goto(origin+'/developer',{waitUntil:'domcontentloaded'});
+              const title=page.locator(route==='studio'?'#studio-title':'#developer-title span');
+              await visible(title.first());
+              for(const width of [320,821,1724,2560]){
+                await page.setViewportSize({width,height:900});
+                for(const font of ['mono','editorial','system','modern']){
+                  await page.evaluate(f=>document.documentElement.dataset.font=f,font);
+                  assert(await title.evaluateAll(nodes=>nodes.every(el=>{
+                    const r=document.createRange();r.selectNodeContents(el);
+                    return r.getClientRects().length===1 && el.scrollWidth<=el.clientWidth+1;
+                  })),route+' split or clipped at '+width+' '+font);
+                }
+              }
+            }
+            await page.setViewportSize(viewport);
+            for(const [route,action] of [['game','.ej-entry'],['finance','.funding-cover .funding-action']]){
+              await page.goto(origin+'/'+route,{waitUntil:'domcontentloaded'});
+              for(const theme of ['dark','light']){
+                await switchAppearance(page,theme,'immersive');
+                for(const selector of [action,'a.public-login']){
+                  const cta=page.locator(selector);
+                  await page.mouse.move(0,0);
+                  const ink=await cta.evaluate(el=>getComputedStyle(el).color);
+                  await cta.hover();
+                  assert.equal(await cta.evaluate(el=>getComputedStyle(el).color),ink,route+' '+selector+' hover ink');
+                }
+              }
+            }
           });
           await check(page,prefix+'-runtime',async()=>assert.deepEqual(errors,[],'uncaught browser exceptions'));
         }catch(error){results.push({label:prefix+'-setup',passed:false,error:String(error)});await page.screenshot({path:resolve(output,prefix+'-setup-failure.png'),timeout:5000}).catch(()=>{})}

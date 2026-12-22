@@ -372,9 +372,9 @@ function MysticAppContent({mode,defaultApi,publicPath:initialPath}:{mode:NodeMod
       {restoreError&&<button className="btn" onClick={retryRestore}>{t("Повторить")}</button>}
       <button className="btn secondary" onClick={logout}>{t("Войти заново")}</button>
     </div>
-  </section></main><NoticeBell/></NotificationProvider>;
+  </section></main><NoticeBell formatLocal={t}/></NotificationProvider>;
   if(!session.token){
-    if(mode==='agent'&&guestToken)return <NotificationProvider><GuestPortal apiUrl={session.url} token={guestToken} onExit={()=>setGuestToken('')}/><NoticeBell/></NotificationProvider>;
+    if(mode==='agent'&&guestToken)return <NotificationProvider><GuestPortal apiUrl={session.url} token={guestToken} onExit={()=>setGuestToken('')}/><NoticeBell formatLocal={t}/></NotificationProvider>;
     return <NotificationProvider><SignIn mode={mode} session={session} onLogin={setSession} onGuest={setGuestToken}/></NotificationProvider>;
   }
   return <CTX.Provider value={{mode,session,setSession,api,portal,preferenceScope:scope,personal:profile.value?.scope===scope?profile.value.account:null,profileError:profile.error,reloadProfile:profile.reload}}>

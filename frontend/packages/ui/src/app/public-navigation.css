@@ -55,7 +55,7 @@
   background:var(--nav-accent);color:var(--mystic-on-primary);padding-inline:19px;
   font-weight:680;gap:9px;
 }
-.mystic-public-navigation nav a.public-login:hover {filter:brightness(1.09)}
+.mystic-public-navigation nav a.public-login:is(:hover,:focus-visible) {color:var(--mystic-on-primary);filter:brightness(1.09)}
 .mystic-public-navigation :is(a,button,summary):focus-visible {outline:2px solid var(--nav-accent);outline-offset:3px}
 .mystic-public-navigation .public-preferences {flex:none}
 .mystic-public-navigation .public-nav-toggle {display:none}

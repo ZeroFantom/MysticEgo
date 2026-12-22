@@ -1,5 +1,6 @@
 import {useEffect, useLayoutEffect, useState} from 'react';
 import {flushSync} from 'react-dom';
+import {usePresentation,t} from './presentation';
 import pages from './publicPages.json';
 
 const clean=(path:string)=>path.replace(/\/+$/,'');
@@ -8,6 +9,7 @@ const isPage=(path:string)=>path.startsWith('/')&&Object.hasOwn(pages,path.slice
 // The site shares an origin with authenticated panels. Only intercept links
 // between these known editorial pages. Sign-in, downloads and OAuth stay native.
 export function usePublicRoute(orchestra:boolean,initialPath:string) {
+  const {value:{language}}=usePresentation();
   const [path,setPath]=useState(initialPath);
   const editorial=orchestra&&isPage(initialPath);
   useLayoutEffect(()=>{
@@ -17,11 +19,11 @@ export function usePublicRoute(orchestra:boolean,initialPath:string) {
     const url=new URL(canonical,location.origin).href;
     document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href',url);
     for(const element of document.querySelectorAll<HTMLMetaElement>('meta[property="og:url"]'))element.content=url;
-    for(const element of document.querySelectorAll<HTMLMetaElement>('meta[property="og:title"],meta[name="twitter:title"]'))element.content=metadata.title;
-    for(const element of document.querySelectorAll<HTMLMetaElement>('meta[property="og:description"],meta[name="description"],meta[name="twitter:description"]'))element.content=metadata.description;
+    for(const element of document.querySelectorAll<HTMLMetaElement>('meta[property="og:title"],meta[name="twitter:title"]'))element.content=t(metadata.title,language);
+    for(const element of document.querySelectorAll<HTMLMetaElement>('meta[property="og:description"],meta[name="description"],meta[name="twitter:description"]'))element.content=t(metadata.description,language);
     for(const element of document.querySelectorAll<HTMLMetaElement>('meta[property="og:image"],meta[name="twitter:image"]'))
       element.content=new URL(path==='/desktop-downloads'?'/og/agent.png':'/og/orchestra.png',location.origin).href;
-  },[editorial,path]);
+  },[editorial,path,language]);
   useEffect(()=>{
     if(!editorial)return;
     let generation=0;

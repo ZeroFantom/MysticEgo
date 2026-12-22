@@ -46,7 +46,7 @@ export function useNotice(text:string,tone:NoticeTone='error'){
   return !!notify;
 }
 
-export function NoticeBell({server=[],onRead,placement='floating'}:{server?:Notice[];onRead?:(id:string)=>void;placement?:'floating'|'header'}){
+export function NoticeBell({server=[],onRead,placement='floating',formatLocal=text=>text}:{formatLocal?:(text:string)=>string;server?:Notice[];onRead?:(id:string)=>void;placement?:'floating'|'header'}){
   const t=useLocale(),{value}=usePresentation();
   const feed=useNoticeFeed();
   const [open,setOpen]=useState(false);
@@ -69,12 +69,12 @@ export function NoticeBell({server=[],onRead,placement='floating'}:{server?:Noti
   const Icon=icons[noticeTone(recent??{})];
   return <div className="notification-float" data-placement={placement} ref={container}>
     {!open&&recent&&<div className="notification-drawer notification-preview" data-tone={noticeTone(recent)} role="status">
-      <Icon size={19} aria-hidden="true"/><p>{recent.text}</p>
+      <Icon size={19} aria-hidden="true"/><p>{formatLocal(recent.text)}</p>
       <button className="icon-btn" onClick={()=>feed?.read(recent.id)} aria-label={t('Скрыть уведомление')}><X size={16}/></button></div>}
     <section id={drawerId} className="notification-drawer motion-disclosure" data-motion-open={open} inert={!open} aria-hidden={!open} aria-label={t('Уведомления')}>
       <header><h2>{t('Уведомления')}</h2><button ref={close} type="button" className="icon-btn" onClick={()=>{setOpen(false);trigger.current?.focus()}} aria-label={t('Закрыть уведомления')}><X size={20}/></button></header>
       {all.length===0&&<p className="footnote">{t('Новых уведомлений нет.')}</p>}
-      {all.map(item=><article key={item.id} data-tone={noticeTone(item)}><div><p>{item.text}</p><time>{new Date(item.at).toLocaleString(value.language)}</time></div>
+      {all.map(item=><article key={item.id} data-tone={noticeTone(item)}><div><p>{local.includes(item)?formatLocal(item.text):item.text}</p><time>{new Date(item.at).toLocaleString(value.language)}</time></div>
         {!item.read&&<button className="icon-btn" onClick={()=>local.some(row=>row.id===item.id)?feed?.read(item.id):onRead?.(item.id)}
           aria-label={t('Отметить прочитанным')}>✓</button>}
       </article>)}

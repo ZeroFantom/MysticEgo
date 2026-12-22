@@ -12,7 +12,7 @@ export function PublicProject({page,scope}:{page:'game'|'finance'|'investors';sc
   useEffect(()=>{const old=document.title;document.title=title;return ()=>{document.title=old}},[title]);
   return <div className="studio-site studio-landing project-site" data-landing={game?'game':'finance'}>
     <PublicNavigation current={game?'/game':'/finance'} scope={scope}/>
-    <main lang="ru" className="studio-content">{game?<EtherJourney/>:<ProjectFunding/>}</main>
+    <main className="studio-content">{game?<EtherJourney/>:<ProjectFunding/>}</main>
     <footer className="studio-footer"><a href="/studio">{t('Студия MysticEgo')}</a><a href="/developer">{t('Разработчик')}</a><a href="/license">{t('Лицензия')}</a></footer>
   </div>;
 }
