@@ -74,7 +74,14 @@ public sealed class MessengerPollingWorker(IConfiguration configuration,IService
             while(!ct.IsCancellationRequested)
             {
                 StepResult step;try{step=await Step(provider,state,ct);}catch(OperationCanceledException) when(ct.IsCancellationRequested){break;}catch(Exception){step=StepResult.Error;}
-                if(step is StepResult.Error or StepResult.Conflict or StepResult.Resync){failures=Math.Min(failures+1,6);if(failures is 1 or 6)logger.LogWarning("Messenger polling {Provider}: {State}; retry with backoff.",provider,step);}else failures=0;
+                if(step is StepResult.Error or StepResult.Conflict or StepResult.Resync)
+                {
+                    failures=Math.Min(failures+1,6);
+                    // A server can move independently of an explicit failed=2. Refresh only the key/server, preserving committed cursor.
+                    if(provider=="vk"&&step==StepResult.Error&&failures>=3)state.Vk=null;
+                    if(failures is 1 or 6)logger.LogWarning("Messenger polling {Provider}: {State}; retry with backoff.",provider,step);
+                }
+                else failures=0;
                 var delay=step switch{StepResult.Success=>500,StepResult.Inactive or StepResult.Waiting=>5000,_=>Math.Min(60000,1000*(1<<failures))};
                 await Task.Delay(delay+Random.Shared.Next(250,1000),ct);
             }

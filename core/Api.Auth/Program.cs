@@ -150,7 +150,9 @@ public static class Program
         builder.Services.AddScoped<Api.Auth.Controllers.MessengerDispatch>();
         builder.Services.AddScoped<MessengerPollCursor>();
         builder.Services.AddSingleton<MessengerPollingClient>();
-        builder.Services.AddHostedService<Api.Auth.Controllers.MessengerPollingWorker>();
+        // Restored rehearsal and dedicated identity workers must never contact messenger providers.
+        if(restored is null&&!builder.Configuration.GetValue<bool>("Authorization:IdentityWorker:Enabled"))
+            builder.Services.AddHostedService<Api.Auth.Controllers.MessengerPollingWorker>();
         builder.Services.AddHealthChecks();
         builder.Services.AddTrafficProtection(builder.Configuration);
         builder.Services.AddRateLimiter(options=>

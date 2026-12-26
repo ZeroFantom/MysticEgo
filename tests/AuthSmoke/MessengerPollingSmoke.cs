@@ -31,7 +31,12 @@ internal static class MessengerPollingSmoke
                 return new HttpResponseMessage(status){Content=new StringContent(JsonSerializer.Serialize(body),Encoding.UTF8,"application/json")};
             });
         }
-        public void Block()=>replies.Enqueue(async(_,ct)=>{await Task.Delay(Timeout.Infinite,ct);throw new InvalidOperationException();});
+        public Task Block()
+        {
+            var started=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            replies.Enqueue(async(_,ct)=>{started.SetResult();await Task.Delay(Timeout.Infinite,ct);throw new InvalidOperationException();});
+            return started.Task;
+        }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
         {Calls++;Check(replies.Count!=0,"unexpected network request (fixture only)");return replies.Dequeue()(request,ct);}
         public bool Empty=>replies.Count==0;
@@ -91,6 +96,7 @@ internal static class MessengerPollingSmoke
             Open("200","third-key");VkPoll("200",new{ts="201",updates=Array.Empty<object>()});Check(await worker.Step("vk",vs,default)==MessengerPollingWorker.StepResult.Success&&(await Row(vk))?.Cursor=="201","VK recovery new cursor");
             await Release(vk,vs.Owner);vs=new();Open("999","restart-key");VkPoll("201",new{ts="202",updates=new[]{Vk("/link "+vc)}});
             Check(await worker.Step("vk",vs,default)==MessengerPollingWorker.StepResult.Success&&(await Row(vk))?.Cursor=="202"&&await Receipts()==1,"VK restart retains cursor and dedup");
+            VkPoll("202",new{failed=99});Check(await worker.Step("vk",vs,default)==MessengerPollingWorker.StepResult.Error&&(await Row(vk))?.Cursor=="202","unknown VK failure preserves checkpoint");
             Open("100",server:"https://lp.vk.com.evil.invalid/wh");Check(await client.OpenVk(vk,new string('v',32),default) is null,"deny lookalike poll host");
             foreach(var bad in new[]{"http://lp.vk.com/wh","https://127.0.0.1/wh","https://lp.vk.com:444/wh","https://x@lp.vk.com/wh","https://lp.vk.com/wh?a=x","https://lp.vk.com/%2fwh"})Check(MessengerPollingClient.VkServer(bad) is null,"deny unsafe VK long poll URI");
             TgPoll("allowed_updates=",new{ok=true,result=new[]{Tg("/start "+tc),Tg("/start "+tc),Tg("/link "+tc,8,"group")}});
@@ -108,8 +114,12 @@ internal static class MessengerPollingSmoke
             await Release(tg,ts.Owner);ts=new();TgPoll("offset=10",new{ok=false},HttpStatusCode.Conflict);
             Check(await worker.Step("telegram",ts,default)==MessengerPollingWorker.StepResult.Conflict&&(await Row(tg))?.Cursor=="10","existing webhook conflict no deletion; restart offset preserved");
             TgPoll("offset=10",new{ok=true,result=new[]{Tg("/status",9)}});Check(await worker.Step("telegram",ts,default)==MessengerPollingWorker.StepResult.Success&&replies.Calls==1,"old offset event rejected");
-            provider.Block();using(var cancel=new CancellationTokenSource(TimeSpan.FromMilliseconds(50)))
-            {try{await worker.Step("telegram",ts,cancel.Token);throw new Exception("Polling did not respect cancellation");}catch(OperationCanceledException) when(cancel.IsCancellationRequested){}}
+            var started=provider.Block();using(var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            {
+                var pending=worker.Step("telegram",ts,cancel.Token);
+                await started.WaitAsync(TimeSpan.FromSeconds(5));cancel.Cancel();
+                try{await pending;throw new Exception("Polling did not respect cancellation");}catch(OperationCanceledException) when(cancel.IsCancellationRequested){}
+            }
             Check((await Row(tg))?.Cursor=="10","cancellation does not advance cursor");config["Messenger:Telegram:AccessToken"]="124:"+new string('t',32);
             Check(await worker.Step("telegram",ts,default)==MessengerPollingWorker.StepResult.Inactive,"wrong Telegram token rejected");Check(provider.Empty&&replies.Empty,"all fixture calls only");
             Console.WriteLine("PASS: VK and Telegram native polling synthetic provider, fixed HTTPS, exact realm, persistent cursor/lease, failure1/2/3, restart/dedup, no webhook mutation, independent reply, cancellation");
