@@ -5,6 +5,12 @@ using System.Xml.Linq;
 using MysticEgo.Api.Orchestra;
 using MysticEgo.Distributed;
 
+if (args is ["--auth-gateway-contract"])
+{
+    await AuthGatewayRouteSmoke.RunAsync();
+    return;
+}
+
 void Check(bool result,string message){if(!result)throw new Exception(message);}
 var time=DateTimeOffset.Parse("2026-01-01T00:00:00+00:00");
 DiagnosticReport.Table[] data = [
@@ -41,6 +47,7 @@ Check(ServiceLoadMonitor.KnownUnit("mysticego-lmstudio.service")&&!ServiceLoadMo
 Check(ServiceLoadMonitor.ParseSystemdTime("Thu 2026-01-01 00:00:00 UTC")==time,"Systemd timestamp parsing");
 Check(ServiceLoadMonitor.ParseSystemdTime("n/a")==null,"Missing accounting time remains unknown");
 await McpRouteSmoke.RunAsync();
+await AuthGatewayRouteSmoke.RunAsync();
 await MobilePcMcpSmoke.RunAsync();
 Console.WriteLine("PASS: JSON, TXT, XLSX, formula safety and bounded check history");
 await CapacityMcpReadSmoke.RunAsync();

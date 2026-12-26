@@ -30,6 +30,12 @@
 
 Для #316 команда `node --test desktop/interface-mcp-catalog.test.cjs` проверяет ответы штатного HTTP-моста на `initialize` и `tools/list` для LocalDesktop, AgentDesktop, AuditDesktop и отдельной поставки CloudDesk. В каждом профиле проверяются версия протокола, точный набор имён и признак `readOnlyHint` с доступным и отсутствующим контроллером обновлений. Удалённое, добавленное или повторяющееся имя приводит к ошибке CI. Диалог согласия и окно Electron в тесте заменены адаптером. Приёмка на устройствах, сбор ASP.NET EndpointDataSource и сверка серверных ролей остаются открытыми.
 
+## Контракт минимального Auth gateway (#316)
+
+`dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release -- --auth-gateway-contract` строит `WebApplication` с фактическим `MapAuthGateway` для каждого из пяти `NodeKind` (Orchestra, Global, Local, Agent, AuditOrchestra), читает `EndpointDataSource`, но не запускает HTTP listener или переадресацию. Проверяет точные развёрнутые пути и методы всех action-циклов, анонимность/`RequireAuthorization`, два защищённых MCP-запроса Auth и регистрацию Audit только на соответствующих хостах. Удалённый/повторный путь и ошибочная анонимность вызывают отказ, включая отрицательные синтетические проверки. Тест также входит в обычный `DiagnosticReportSmoke` CI.
+
+Эта проверка не объявляет gateway-инструменты разрешёнными для каждого пользователя и не проверяет upstream Auth, текущую сессию, провайдеры, реальные команды или полный REST/MCP каталог. Права и отзыв на Auth проверяются отдельными тестами; BrowserSessionGateway, прямые Auth API, прочие хостовые маршруты и фактический runtime inventory/CI evidence остаются отдельными этапами.
+
 ## Следующие этапы
 
 1. Runtime inventory per host + command/IPC/MCP catalog; связать с source candidates.
