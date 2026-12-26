@@ -7,6 +7,6 @@ public class MobileQrTest {
   assertEquals(friend,MobileQr.resolve(friend));
   String login=MobileRoutes.ORIGIN+"/audit-portal/account-security#qr="+"a".repeat(64);
   assertEquals(login,MobileQr.resolve(login));
-  for(String value:new String[]{null,friend+"&token=secret",friend.replace("isdarkline.ru","isdarkline.ru.evil"),friend.replace("https:","http:"),friend+"#bad",MobileRoutes.ORIGIN+"/audit-portal/commands"})assertNull(MobileQr.resolve(value));
+  for(String value:new String[]{null,friend+"&token=secret",friend.replace(MobileRoutes.ORIGIN, MobileRoutes.ORIGIN + ".evil"),friend.replace("https:","http:"),friend+"#bad",MobileRoutes.ORIGIN+"/audit-portal/commands"})assertNull(MobileQr.resolve(value));
  }
 }
