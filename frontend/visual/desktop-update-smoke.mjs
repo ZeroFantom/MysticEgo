@@ -32,6 +32,12 @@ try{
    const install=card.getByRole('button',{name:'Установить и перезапустить'});
    await install.waitFor({state:'visible'});
    assert(await install.isDisabled());
+   await page.evaluate(()=>window.state={...window.state,phase:'downloading',bytes:25});
+   const progress=card.getByRole('progressbar',{name:'Прогресс обновления приложения'});
+   await progress.waitFor({state:'visible'});
+   assert.equal(await progress.evaluate(el=>el.value),25);
+   await page.evaluate(()=>window.state={...window.state,phase:'ready',bytes:100});
+   await install.waitFor({state:'visible'});
    assert((await card.boundingBox()).height<165,'Collapsed update should be compact at '+width);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    assert.equal(await card.locator('details').getAttribute('open'),null);
