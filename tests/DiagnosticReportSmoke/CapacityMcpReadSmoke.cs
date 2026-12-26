@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -93,6 +94,29 @@ internal static class CapacityMcpReadSmoke
         auth.Reset(HttpStatusCode.ServiceUnavailable);
         Check(await Request(account, "tools/list") is StatusCodeResult { StatusCode: 503 } &&
               auth.Calls == 1, "an Auth outage blocks tool discovery");
+        async Task<IActionResult> PanelCatalog(ClaimsPrincipal caller)
+        {
+            var panel = new PanelAssistant(team, null!, null!, config, auth, null!)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext { User = caller, RequestServices = services }
+                }
+            };
+            panel.Request.Headers.Authorization = "Bearer fixture.jwt.signature";
+            return await panel.Mcp(new JsonObject { ["id"] = 1, ["method"] = "tools/list", ["jsonrpc"] = "2.0" }, default);
+        }
+        auth.Reset(HttpStatusCode.NoContent);
+        Check(await PanelCatalog(Principal(owner, session: false)) is UnauthorizedResult && auth.Calls == 0,
+            "a legacy token cannot read the panel catalog in strict mode");
+        Check(await PanelCatalog(account) is OkObjectResult && auth.Calls == 2, "panel catalog checks the live account twice");
+        auth.Reset(HttpStatusCode.NoContent, HttpStatusCode.Unauthorized);
+        Check(await PanelCatalog(account) is StatusCodeResult { StatusCode: 401 } && auth.Calls == 2,
+            "panel catalog is suppressed after account revocation");
+        auth.Reset(HttpStatusCode.ServiceUnavailable);
+        Check(await PanelCatalog(account) is StatusCodeResult { StatusCode: 503 } && auth.Calls == 1,
+            "panel catalog fails closed on Auth errors");
+        Console.WriteLine("PASS: panel assistant MCP session renewal, revocation and Auth failure");
         Console.WriteLine("PASS: Orchestra capacity MCP read allowlist, owner isolation, live session revocation and Auth failure");
     }
 

@@ -163,7 +163,7 @@ public sealed class InterfaceControlController(InterfaceAutomation service,IAssi
     [HttpGet("sessions")] public IActionResult List()=>Run(owner=>service.List(owner));
     public sealed record TutorialInput(string LessonId,int Index);
     [HttpPost("sessions/{id:guid}/tutorial")] public IActionResult Tutorial(Guid id,TutorialInput input)=>Run(owner=>service.TutorialStep(owner,id,input.LessonId,input.Index));
-    [HttpPost("mcp")]
+    [HttpPost("mcp"), RequireCurrentAccount]
     public IActionResult Mcp(JsonObject request)
     {
         var owner=Owner();if(owner is null)return Forbid();
