@@ -21,6 +21,8 @@ internal static class DistributedRevocationSmoke
     {
         public HttpStatusCode Status=HttpStatusCode.NoContent;
         public int Calls;
+        public string[] RetryAfter=[];
+        public Uri? FinalEndpoint;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
@@ -28,7 +30,12 @@ internal static class DistributedRevocationSmoke
                req.Method!=HttpMethod.Get||req.Headers.Authorization?.Scheme!="Bearer"||req.Content!=null||
                req.Headers.Contains("Cookie"))throw new Exception("Invalid live-session transport");
             Interlocked.Increment(ref Calls);
-            return Task.FromResult(new HttpResponseMessage(Status));
+            var response=new HttpResponseMessage(Status)
+            {
+                RequestMessage=FinalEndpoint is null?req:new HttpRequestMessage(HttpMethod.Get,FinalEndpoint)
+            };
+            if(RetryAfter.Length>0)response.Headers.TryAddWithoutValidation("Retry-After",RetryAfter);
+            return Task.FromResult(response);
         }
     }
 
@@ -68,13 +75,17 @@ internal static class DistributedRevocationSmoke
         await app.StartAsync();
         using var http=new HttpClient(new HttpClientHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false})
             {BaseAddress=new Uri(app.Urls.Single())};
-        async Task Expect(string route,string? token,HttpStatusCode expected,bool denied=false)
+        async Task Expect(string route,string? token,HttpStatusCode expected,bool denied=false,int? retryAfter=null)
         {
             using var request=new HttpRequestMessage(HttpMethod.Get,route);
             if(token!=null)request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
             using var response=await http.SendAsync(request);
             Require(response.StatusCode==expected,"Unexpected live-boundary status "+response.StatusCode+" expected "+expected);
             if(denied)Require(response.Headers.CacheControl?.NoStore==true,"Missing no-store on boundary denial");
+            var expectedRetry=retryAfter?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var actualRetry=response.Headers.TryGetValues("Retry-After",out var values)?values.ToArray():[];
+            Require(expectedRetry is null?actualRetry.Length==0:actualRetry.SequenceEqual([expectedRetry]),
+                "Unexpected live-boundary Retry-After");
         }
         foreach(var token in new string?[]{null,"invalid.jwt.signature",Token(permission),Token(permission,sid,sid),
             Token(permission,new Claim("mystic_session","invalid")),Token(permission,sid,new Claim("token_use","device")),
@@ -92,6 +103,34 @@ internal static class DistributedRevocationSmoke
         probe.Status=HttpStatusCode.ServiceUnavailable;
         await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
         Require(probe.Calls==4&&executed==1,"Revocation or outage reached execution");
+        var callsBefore=probe.Calls;
+        probe.Status=HttpStatusCode.TooManyRequests;
+        probe.RetryAfter=["60"];
+        await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true,60);
+        probe.Status=HttpStatusCode.ServiceUnavailable;
+        await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true,60);
+        probe.Status=HttpStatusCode.TooManyRequests;
+        foreach(var invalid in new[]{new[]{"0"},new[]{"-1"},new[]{"301"},new[]{"999999999999999999"},
+            new[]{"invalid"},new[]{"60, 120"},new[]{"60","120"},new[]{"Wed, 21 Oct 2015 07:28:00 GMT"}})
+        {
+            probe.RetryAfter=invalid;
+            await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
+        }
+        probe.RetryAfter=["60"];
+        probe.FinalEndpoint=new Uri("https://other.invalid/api/auth/sessions/validate");
+        await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
+        probe.FinalEndpoint=null;
+        foreach(var status in new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden})
+        {
+            probe.Status=status;
+            await Expect("/strict",valid,HttpStatusCode.Unauthorized,true);
+        }
+        probe.Status=HttpStatusCode.InternalServerError;
+        await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
+        Require(probe.Calls==callsBefore+14&&executed==1,"Throttled or invalid upstream response retried or reached execution");
+        probe.Status=HttpStatusCode.NoContent;
+        await Expect("/strict",valid,HttpStatusCode.NoContent);
+        Require(probe.Calls==callsBefore+15&&executed==2,"Live validation did not recover");
         await app.StopAsync();
 
         // Denied peer must be rejected before registry lookup or SignalR send.

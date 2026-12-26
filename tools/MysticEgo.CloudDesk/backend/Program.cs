@@ -245,7 +245,7 @@ sealed partial class CloudDesk {
             case "dns.inventory": return await DnsInventory(a);
             case "dns.delete": return await DeleteDns(a);
             case "naming.selftest": return NamingSelftest();
-            case "dns.selftest": return DnsSelftest();
+            case "dns.selftest": return await DnsSelftest();
             case "dns.delete.selftest": return await DnsDeleteSelftest();
             case "domains.list": return await Domains();
             case "dns.check": return await DnsPrepare(a,true);

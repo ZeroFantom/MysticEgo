@@ -25,6 +25,7 @@ jobs:
       - run: node ops/desktop-releases/clouddesk-smoke.mjs dotnet "${{ runner.temp }}/clouddesk/CloudDesk.dll"
       - run: node ops/desktop-releases/clouddesk-recovery-smoke.mjs
       - run: bash ops/desktop-releases/clouddesk-reset-postcheck-smoke.sh
+      - run: bash ops/desktop-releases/clouddesk-install-postcheck-smoke.sh
       - run: node --check tools/MysticEgo.CloudDesk/desktop/main.cjs
       - run: bash -n ops/orchestra-updater/recover-maintenance.sh
       - run: bash -n tools/MysticEgo.CloudDesk/profiles/orchestra-reset.sh && bash -n tools/MysticEgo.CloudDesk/profiles/orchestra-r3.sh

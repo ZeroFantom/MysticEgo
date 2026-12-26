@@ -43,7 +43,7 @@ public sealed class AccountSessionsController(AuthDbContext db) : BaseApiControl
     // Strict check for services using a validated, forwarded account bearer token.
     // No arbitrary session lookup and no response identity/metadata.
     [HttpGet("validate")]
-    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("auth-sensitive")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("auth-session-validation")]
     [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
     [Models.Commands.SkipTool]
     public async Task<IActionResult> ValidateCurrent(CancellationToken ct)
