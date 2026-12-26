@@ -34,7 +34,13 @@
 
 `dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release -- --auth-gateway-contract` строит `WebApplication` с фактическим `MapAuthGateway` для каждого из пяти `NodeKind` (Orchestra, Global, Local, Agent, AuditOrchestra), читает `EndpointDataSource`, но не запускает HTTP listener или переадресацию. Проверяет точные развёрнутые пути и методы всех action-циклов, анонимность/`RequireAuthorization`, два защищённых MCP-запроса Auth и регистрацию Audit только на соответствующих хостах. Удалённый/повторный путь и ошибочная анонимность вызывают отказ, включая отрицательные синтетические проверки. Тест также входит в обычный `DiagnosticReportSmoke` CI.
 
-Эта проверка не объявляет gateway-инструменты разрешёнными для каждого пользователя и не проверяет upstream Auth, текущую сессию, провайдеры, реальные команды или полный REST/MCP каталог. Права и отзыв на Auth проверяются отдельными тестами; BrowserSessionGateway, прямые Auth API, прочие хостовые маршруты и фактический runtime inventory/CI evidence остаются отдельными этапами.
+Эта проверка не объявляет gateway-инструменты разрешёнными для каждого пользователя и не проверяет upstream Auth, текущую сессию, провайдеры, реальные команды или полный REST/MCP каталог. Права и отзыв на Auth проверяются отдельными тестами; BrowserSessionGateway, прочие хостовые маршруты и фактический runtime inventory/CI evidence остаются отдельными этапами.
+
+### Прямые MCP маршруты Auth
+
+`dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release -- --direct-auth-mcp-contract` строит MVC-регистрацию фактической сборки Api.Auth отдельно от проксирующих хостов. Два пути — POST `/api/auth/device-actions/mcp` (8192 байта) и POST `/api/auth/mobile-agent/mcp` (4096 байт). Сверяются контроллер/метод, `Authorize` без `AllowAnonymous`, граница пользовательского `SkipPermission`, метаданные `auth-sensitive` и NoStore, лимиты тела. Восемь синтетических мутаций проверяют пропуск/дубликат маршрута, HTTP-метод, анонимность, размер запроса, отключение/смену rate limit и кэширование. Обычный DiagnosticReportSmoke также включает проверку.
+
+Это доказательство регистрации/метаданных, не фактического HTTP-ответа, работы middleware/фильтров, полномочий сессий или обработки запросов. Полные прямые REST/SignalR/MCP каталоги и проверка прав/отзыва на живом стенде остаются открытыми. Сборка не запускает Auth, БД или внешние службы.
 
 ## Следующие этапы
 
