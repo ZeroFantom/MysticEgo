@@ -84,6 +84,7 @@ internal static class MessengerWebhookHttpSmoke
             builder.Services.AddSingleton(new ChatRpMembership(new ProviderFixture()));
             builder.Services.AddSingleton(new ChatRpOutbound(new ProviderFixture()));
             builder.Services.AddScoped<ChatRpGroupDispatch>();
+            builder.Services.AddScoped<MessengerDispatch>();
             await using var app = builder.Build();
             app.UseRouting(); app.UseRateLimiter(); app.UseAuthorization(); app.MapControllers();
             string tgCode, vkCode;
@@ -160,6 +161,11 @@ internal static class MessengerWebhookHttpSmoke
                 Check(await db.MessengerWorldCommands.CountAsync()==0&&await db.ChatRpDeliveries.CountAsync()==0,"disabled world and group gates");
             }
             Check(provider.TelegramCalls==1&&provider.VkCalls==1,"no unconfigured world or group reply");
+            builder.Configuration["Messenger:Vk:Transport"]="LongPoll";
+            builder.Configuration["Messenger:Telegram:Transport"]="LongPoll";
+            Check((await Post("vk",Vk("/status","event-4"))).Status==HttpStatusCode.NotFound,"VK callback disabled in polling mode");
+            Check((await Post("telegram",Telegram("/status",4),secretTg)).Status==HttpStatusCode.NotFound,"Telegram callback disabled in polling mode");
+            Check(provider.TelegramCalls==1&&provider.VkCalls==1,"mutually exclusive transport");
             await app.StopAsync();
             Console.WriteLine("PASS: Telegram/VK actual loopback webhook, disabled/secret/realm, VK confirmation, two-channel explicit link, dedup and fake private reply; world and group remain off");
         }
