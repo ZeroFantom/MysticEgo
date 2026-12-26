@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -43,17 +44,21 @@ public static class LiveAccountBoundary
                 metadata?.GetMetadata<IAllowAnonymous>()!=null);
             if(decision==Decision.Skip){await next(context);return;}
             var result=LiveSessionResult.Rejected;
+            int? retryAfter=null;
             if(decision==Decision.Validate)
             {
                 using var client=context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("mysticego-live-session");
                 var authorization=context.Request.Headers.Authorization;
-                result=await LiveAccountSession.CheckAsync(client,endpoint,authorization.Count==1?authorization[0]:null,context.RequestAborted);
+                (result,retryAfter)=await LiveAccountSession.CheckWithRetryAfterAsync(client,endpoint,
+                    authorization.Count==1?authorization[0]:null,context.RequestAborted);
             }
             if(result!=LiveSessionResult.Active)
             {
                 app.Logger.LogWarning("auth.session.remote-validation {Outcome}",result);
                 context.Response.Headers.CacheControl="no-store";
                 context.Response.StatusCode=result==LiveSessionResult.Rejected?StatusCodes.Status401Unauthorized:StatusCodes.Status503ServiceUnavailable;
+                if(result==LiveSessionResult.Unavailable&&retryAfter.HasValue)
+                    context.Response.Headers.RetryAfter=retryAfter.Value.ToString(CultureInfo.InvariantCulture);
                 return;
             }
             await next(context);
