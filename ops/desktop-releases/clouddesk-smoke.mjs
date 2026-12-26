@@ -7,4 +7,5 @@ const r=spawnSync(dotnet,[dll],{input,encoding:'utf8',timeout:120000,windowsHide
 assert.equal(r.status,0,r.error?.message||r.stderr);
 const results=r.stdout.trim().split('\n').map(JSON.parse);
 for(const action of actions){const response=results.find(x=>x.id===action&&typeof x.ok==='boolean');assert(response?.ok,action+': '+response?.error);}
+assert.equal(results.find(x=>x.id==='dns.selftest')?.result?.publicPassed,9,'Public DNS preflight regressions');
 console.log('CloudDesk IPC regressions passed on '+process.platform);

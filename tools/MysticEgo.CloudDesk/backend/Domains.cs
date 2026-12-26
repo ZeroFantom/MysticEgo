@@ -49,7 +49,7 @@ sealed partial class CloudDesk {
             if((r.type is "CNAME" or "HTTPS" or "SVCB" or "NS") || r.type=="A"&&(ipv4==""||!SameIp(r.value,ipv4)) || r.type=="AAAA"&&(ipv6==""||!SameIp(r.value,ipv6))) throw new Exception("DNS-имя уже занято или ведёт на другой адрес. Выберите другой поддомен. Существующие записи не изменены.");
         }
     }
-    static object DnsSelftest() {
+    static async Task<object> DnsSelftest() {
         int passed=0;
         void Test(List<(string type,string value)> rows,string a,string aaaa,bool blocked) {
             bool rejected=false; try { CheckDnsConflict(rows,a,aaaa); } catch { rejected=true; }
@@ -63,7 +63,7 @@ sealed partial class CloudDesk {
         Test([("AAAA","2001:db8::1")],"8.8.8.8","2001:db8:0:0:0:0:0:1",false);
         Test([("AAAA","2001:db8::1")],"8.8.8.8","",true);
         Test([("TXT","existing")],"8.8.8.8","",false);
-        return new {passed};
+        return new {passed,publicPassed=await PublicDnsSelftest()};
     }
     async Task<object> DnsPrepare(JsonObject a,bool checkOnly) {
         if(S(a,"confirm")!="DEPLOY") throw new Exception("Подтвердите развёртывание и DNS.");
