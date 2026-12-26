@@ -85,10 +85,13 @@ public static class ChatRpGroupProof
         "/rp_enable"=>ChatRpControl.GroupEnable,"/rp_disable"=>ChatRpControl.GroupDisable,
         "/rp_on"=>ChatRpControl.MemberOn,"/rp_off"=>ChatRpControl.MemberOff,_=>null
     };
-    public static ChatRpControlEvent? TelegramControl(MessengerRealm realm,string secret,string? header,JsonElement root,DateTimeOffset now)
+    public static ChatRpControlEvent? TelegramControl(MessengerRealm realm,string secret,string? header,JsonElement root,DateTimeOffset now) =>
+        MessengerWebhookProof.TelegramUpdate(realm,secret,header,root) is { } verified ? TelegramControl(verified,now) : null;
+
+    public static ChatRpControlEvent? TelegramControl(VerifiedMessengerUpdate verified,DateTimeOffset now)
     {
-        if(!realm.Valid||realm.Provider!="telegram"||!MessengerWebhookProof.SecretMatches(secret,header)||
-            !TelegramIdentityProof.UniqueObject(root)||!Obj(root,"message",out var m)||
+        var realm=verified.Realm; var root=verified.Root;
+        if(realm.Provider!="telegram"||!Obj(root,"message",out var m)||
             !Obj(m,"chat",out var chat)||Text(chat,"type") is not ("group" or "supergroup")||
             Num(chat,"id") is not long peer||peer>=0||m.TryGetProperty("message_thread_id",out _)||
             m.TryGetProperty("is_topic_message",out _)||m.TryGetProperty("forward_origin",out _)||
@@ -96,9 +99,13 @@ public static class ChatRpGroupProof
             Date(m,now) is not { } at||Control(Text(m,"text")) is not { } command)return null;
         return new(realm,peer.ToString(CultureInfo.InvariantCulture),sender.Id,at,command);
     }
-    public static ChatRpControlEvent? VkControl(MessengerRealm realm,string secret,JsonElement root,DateTimeOffset now)
+    public static ChatRpControlEvent? VkControl(MessengerRealm realm,string secret,JsonElement root,DateTimeOffset now) =>
+        MessengerWebhookProof.VkUpdate(realm,secret,root) is { } verified ? VkControl(verified,now) : null;
+
+    public static ChatRpControlEvent? VkControl(VerifiedMessengerUpdate verified,DateTimeOffset now)
     {
-        if(!MessengerWebhookProof.VkEnvelope(realm,secret,root)||Text(root,"type")!="message_new"||
+        var realm=verified.Realm; var root=verified.Root;
+        if(realm.Provider!="vk"||Text(root,"type")!="message_new"||
             !Obj(root,"object",out var obj)||!Obj(obj,"message",out var m)||Num(m,"out")!=0||
             Num(m,"peer_id") is not long peer||peer<2000000001||Id(m,"from_id") is not string sender||
             Date(m,now) is not { } at||!EventId(Text(root,"event_id"))||Control(Text(m,"text")) is not { } command)return null;
@@ -113,10 +120,13 @@ public static class ChatRpGroupProof
         return new(realm,peer,sender,id,command[3]=='a',callback);
     }
 
-    public static ChatRpDecision? TelegramDecision(MessengerRealm realm,string secret,string? header,JsonElement root,DateTimeOffset now)
+    public static ChatRpDecision? TelegramDecision(MessengerRealm realm,string secret,string? header,JsonElement root,DateTimeOffset now) =>
+        MessengerWebhookProof.TelegramUpdate(realm,secret,header,root) is { } verified ? TelegramDecision(verified,now) : null;
+
+    public static ChatRpDecision? TelegramDecision(VerifiedMessengerUpdate verified,DateTimeOffset now)
     {
-        if(!realm.Valid||realm.Provider!="telegram"||!MessengerWebhookProof.SecretMatches(secret,header)||
-            !TelegramIdentityProof.UniqueObject(root)||!Obj(root,"callback_query",out var q)||
+        var realm=verified.Realm; var root=verified.Root;
+        if(realm.Provider!="telegram"||!Obj(root,"callback_query",out var q)||
             !Obj(q,"message",out var m)||!Obj(m,"chat",out var chat)||Text(chat,"type") is not ("group" or "supergroup")||
             m.TryGetProperty("message_thread_id",out _)||m.TryGetProperty("is_topic_message",out _)||
             Num(chat,"id") is not long peer||!Obj(q,"from",out var from)||
@@ -127,9 +137,13 @@ public static class ChatRpGroupProof
     }
 
     // VK inline text buttons emit message_new; the command is scoped to the actual sender and peer.
-    public static ChatRpDecision? VkDecision(MessengerRealm realm,string secret,JsonElement root,DateTimeOffset now)
+    public static ChatRpDecision? VkDecision(MessengerRealm realm,string secret,JsonElement root,DateTimeOffset now) =>
+        MessengerWebhookProof.VkUpdate(realm,secret,root) is { } verified ? VkDecision(verified,now) : null;
+
+    public static ChatRpDecision? VkDecision(VerifiedMessengerUpdate verified,DateTimeOffset now)
     {
-        if(!MessengerWebhookProof.VkEnvelope(realm,secret,root))return null;
+        var realm=verified.Realm; var root=verified.Root;
+        if(realm.Provider!="vk")return null;
         if(Text(root,"type")=="message_event")
         {
             if(!Obj(root,"object",out var callback)||Num(callback,"peer_id") is not long callbackPeer||
@@ -146,10 +160,14 @@ public static class ChatRpGroupProof
     }
 
     public static ChatRpEvent? Telegram(MessengerRealm realm,string secret,string? header,JsonElement root,DateTimeOffset now,
+        Func<MessengerRealm,string,string?,ChatRpCustomAction?>? resolveCustom=null) =>
+        MessengerWebhookProof.TelegramUpdate(realm,secret,header,root) is { } verified ? Telegram(verified,now,resolveCustom) : null;
+
+    public static ChatRpEvent? Telegram(VerifiedMessengerUpdate verified,DateTimeOffset now,
         Func<MessengerRealm,string,string?,ChatRpCustomAction?>? resolveCustom=null)
     {
-        if(!realm.Valid||realm.Provider!="telegram"||!MessengerWebhookProof.SecretMatches(secret,header)||
-            !TelegramIdentityProof.UniqueObject(root)||!Obj(root,"message",out var m)||
+        var realm=verified.Realm; var root=verified.Root;
+        if(realm.Provider!="telegram"||!Obj(root,"message",out var m)||
             !Obj(m,"chat",out var chat)||Text(chat,"type") is not ("group" or "supergroup")||
             Num(chat,"id") is not long peer||peer>=0||m.TryGetProperty("message_thread_id",out _)||
             m.TryGetProperty("is_topic_message",out _)||!Obj(m,"reply_to_message",out var reply)||
@@ -162,9 +180,14 @@ public static class ChatRpGroupProof
     }
 
     public static ChatRpEvent? Vk(MessengerRealm realm,string secret,JsonElement root,DateTimeOffset now,
+        Func<MessengerRealm,string,string?,ChatRpCustomAction?>? resolveCustom=null) =>
+        MessengerWebhookProof.VkUpdate(realm,secret,root) is { } verified ? Vk(verified,now,resolveCustom) : null;
+
+    public static ChatRpEvent? Vk(VerifiedMessengerUpdate verified,DateTimeOffset now,
         Func<MessengerRealm,string,string?,ChatRpCustomAction?>? resolveCustom=null)
     {
-        if(!MessengerWebhookProof.VkEnvelope(realm,secret,root)||Text(root,"type")!="message_new"||
+        var realm=verified.Realm; var root=verified.Root;
+        if(realm.Provider!="vk"||Text(root,"type")!="message_new"||
             !Obj(root,"object",out var obj)||!Obj(obj,"message",out var m)||Num(m,"out")!=0||
             Num(m,"peer_id") is not long peer||peer<2000000001||!Obj(m,"reply_message",out var reply)||
             Num(reply,"peer_id")!=peer||Id(m,"from_id") is not string actor||Id(reply,"from_id") is not string target||

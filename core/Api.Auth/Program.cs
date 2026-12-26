@@ -147,6 +147,12 @@ public static class Program
         builder.Services.AddSingleton<ChatRpMembership>();
         builder.Services.AddSingleton<ChatRpOutbound>();
         builder.Services.AddScoped<Api.Auth.Controllers.ChatRpGroupDispatch>();
+        builder.Services.AddScoped<Api.Auth.Controllers.MessengerDispatch>();
+        builder.Services.AddScoped<MessengerPollCursor>();
+        builder.Services.AddSingleton<MessengerPollingClient>();
+        // Restored rehearsal and dedicated identity workers must never contact messenger providers.
+        if(restored is null&&!builder.Configuration.GetValue<bool>("Authorization:IdentityWorker:Enabled"))
+            builder.Services.AddHostedService<Api.Auth.Controllers.MessengerPollingWorker>();
         builder.Services.AddHealthChecks();
         builder.Services.AddTrafficProtection(builder.Configuration);
         builder.Services.AddRateLimiter(options=>

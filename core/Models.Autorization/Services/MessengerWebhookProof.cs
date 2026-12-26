@@ -16,6 +16,15 @@ public sealed class PrivateMessengerEvent
     public string Text { get; }
 }
 
+/// <summary>Authenticated transport envelope. Only server-side callback verification or the fixed polling client can construct it.</summary>
+public sealed class VerifiedMessengerUpdate
+{
+    internal VerifiedMessengerUpdate(MessengerRealm realm,JsonElement root,bool polling=false) { Realm=realm; Root=root.Clone(); Polling=polling; }
+    public MessengerRealm Realm { get; }
+    public bool Polling { get; }
+    internal JsonElement Root { get; }
+}
+
 public static class MessengerWebhookProof
 {
     public static bool ValidSecret(string? secret) => secret is { Length: >= 16 and <= 256 } &&
@@ -49,11 +58,20 @@ public static class MessengerWebhookProof
         return new(new(realm.Provider, realm.BotId, user, true), eventId, occurred, text);
     }
 
-    public static PrivateMessengerEvent? Telegram(MessengerRealm realm, string configuredSecret, string? header,
-        JsonElement root, DateTimeOffset now)
+    public static VerifiedMessengerUpdate? TelegramUpdate(MessengerRealm realm,string configuredSecret,string? header,JsonElement root) =>
+        realm.Valid && realm.Provider=="telegram" && SecretMatches(configuredSecret,header) && TelegramIdentityProof.UniqueObject(root)
+            ? new(realm,root) : null;
+
+    public static PrivateMessengerEvent? Telegram(MessengerRealm realm,string configuredSecret,string? header,JsonElement root,DateTimeOffset now) =>
+        TelegramUpdate(realm,configuredSecret,header,root) is { } verified ? Private(verified,now) : null;
+
+    public static PrivateMessengerEvent? Private(VerifiedMessengerUpdate verified,DateTimeOffset now) =>
+        verified.Realm.Provider=="telegram" ? TelegramPrivate(verified,now) : VkPrivate(verified,now);
+
+    private static PrivateMessengerEvent? TelegramPrivate(VerifiedMessengerUpdate verified,DateTimeOffset now)
     {
-        if (!realm.Valid || realm.Provider != "telegram" || !SecretMatches(configuredSecret,header) ||
-            !TelegramIdentityProof.UniqueObject(root) || !Object(root,"message",out var message) ||
+        var realm=verified.Realm; var root=verified.Root;
+        if (!Object(root,"message",out var message) ||
             !Object(message,"from",out var sender) || !Object(message,"chat",out var chat) ||
             !sender.TryGetProperty("is_bot",out var bot) || bot.ValueKind != JsonValueKind.False ||
             Text(chat,"type") != "private" || message.TryGetProperty("sender_chat",out _) ||
@@ -67,9 +85,16 @@ public static class MessengerWebhookProof
         realm.Valid && realm.Provider == "vk" && TelegramIdentityProof.UniqueObject(root) &&
         Id(root,"group_id")==realm.BotId && SecretMatches(configuredSecret,Text(root,"secret"));
 
-    public static PrivateMessengerEvent? Vk(MessengerRealm realm,string configuredSecret,JsonElement root,DateTimeOffset now)
+    public static VerifiedMessengerUpdate? VkUpdate(MessengerRealm realm,string configuredSecret,JsonElement root) =>
+        VkEnvelope(realm,configuredSecret,root) ? new(realm,root) : null;
+
+    public static PrivateMessengerEvent? Vk(MessengerRealm realm,string configuredSecret,JsonElement root,DateTimeOffset now) =>
+        VkUpdate(realm,configuredSecret,root) is { } verified ? Private(verified,now) : null;
+
+    private static PrivateMessengerEvent? VkPrivate(VerifiedMessengerUpdate verified,DateTimeOffset now)
     {
-        if(!VkEnvelope(realm,configuredSecret,root)||Text(root,"type")!="message_new"||
+        var realm=verified.Realm; var root=verified.Root;
+        if(realm.Provider!="vk"||Text(root,"type")!="message_new"||
             !Object(root,"object",out var payload)||!Object(payload,"message",out var message)||!Number(message,"out",0))
             return null;
         var user=Id(message,"from_id");

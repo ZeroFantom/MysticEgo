@@ -1,6 +1,6 @@
 # External Identity System — Telegram / VK
 
-Epic [#118](https://github.com/ZeroFantom/MysticEgo/issues/118). This increment is a persistence foundation, not a functioning login or bot integration.
+Epic [#118](https://github.com/ZeroFantom/MysticEgo/issues/118). This document records successive historical increments; later sections and current code supersede earlier implementation limits. For current deployment scope, exact flags, two-community limitation and isolated acceptance, use the [messenger staging runbook](messenger-staging-runbook.md). All provider integrations remain opt-in and live provider acceptance is separate.
 
 ## Model
 - Existing Auth UserId remains the only account identifier. `external_identities` stores Provider, Realm, Subject, UserId and LinkedUtc. The primary key prevents assigning a verified subject to two users. A unique index permits one association per account/provider/realm. Separate namespaces avoid collisions between providers or application-scoped IDs.
