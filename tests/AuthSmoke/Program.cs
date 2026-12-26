@@ -11,6 +11,7 @@ static async Task RunMessenger()
     await MessengerIdentitySmoke.Run();
     await MessengerIngressSmoke.Run();
     await MessengerWebhookHttpSmoke.Run();
+    await MessengerPollingSmoke.Run();
     await MessengerOutboundSmoke.Run();
     await MessengerWorldHandoffSmoke.Run();
     await ChatRpSmoke.Run();
