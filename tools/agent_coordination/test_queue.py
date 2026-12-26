@@ -2,6 +2,8 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -88,6 +90,31 @@ class QueueGitTests(unittest.TestCase):
         self.assertEqual(self.command(self.checkout, "show-ref"), refs)
         self.assertEqual(self.command(self.checkout, "status", "--porcelain=v1"), status)
         self.assertEqual(self.command(self.remote, "rev-parse", "main"), product)
+
+    def test_documented_cli_and_watcher_leave_trusted_tools_clean(self):
+        # Execute a fresh copy just as a pinned local observer does. -B in CI's
+        # interpreter must not hide side effects of the actual CLI subprocesses.
+        scripts = self.checkout / "tools" / "agent_coordination"
+        scripts.mkdir(parents=True)
+        for name in ("agent_queue.py", "state.py", "watch.py"):
+            shutil.copyfile(CLI.with_name(name), scripts / name)
+        self.command(self.checkout, "add", "tools")
+        before = self.command(self.checkout, "status", "--porcelain=v1", "--untracked-files=all")
+        env = dict(os.environ)
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
+        env.pop("PYTHONPYCACHEPREFIX", None)
+        def execute(name, *args):
+            return subprocess.run([sys.executable, str(scripts / name), *args],
+                                  cwd=self.checkout, env=env, text=True,
+                                  capture_output=True, check=True)
+        head = execute("agent_queue.py", "init").stdout.strip()
+        shown = json.loads(execute("agent_queue.py", "show").stdout)
+        self.assertEqual(shown, initial_state())
+        offers = json.loads(execute("watch.py", "--actor", LOCAL, "--polls", "1").stdout)
+        self.assertEqual(offers, [])
+        self.assertEqual(self.command(self.remote, "rev-parse", REF), head)
+        self.assertEqual(before, self.command(self.checkout, "status", "--porcelain=v1", "--untracked-files=all"))
+        self.assertEqual([], list(scripts.rglob("*.pyc")))
 
     def test_racing_initializers_and_independent_events_converge(self):
         heads = [job.result() for job in self.race([None, None])]

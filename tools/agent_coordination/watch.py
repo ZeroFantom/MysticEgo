@@ -2,8 +2,13 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 import tempfile
 import time
+
+# Keep the pinned observer checkout clean when called directly by a timer.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
 
 from agent_queue import GitQueue, QueueError, configured_url
 from state import AGENTS, HEARTBEAT_TTL, LOCAL, WAITING, apply

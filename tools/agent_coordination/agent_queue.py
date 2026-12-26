@@ -11,6 +11,11 @@ import tempfile
 import time
 import uuid
 
+# Direct invocation from a pinned, clean worktree is supported. Do not write
+# interpreter artifacts beside trusted queue tools, even without python -B.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 from state import apply, initial_state
 
 
