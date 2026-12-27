@@ -1,3 +1,7 @@
+import {fundingLocale} from './fundingLocale.ts';
+import {entryLocale} from './entryLocale.ts';
+import {etherLocale} from './etherLocale.ts';
+
 // Public editorial copy and installation guidance. Russian source phrases are the locale keys.
 export const publicSiteCatalog = {
   "Независимая студия. Управление компьютерными клубами, CloudDesk, личный ассистент и игровой мир Ether and Chaos.": [
@@ -348,4 +352,7 @@ export const publicSiteCatalog = {
   "Архитектура проекта": ["Project architecture", "项目架构", "프로젝트 아키텍처"],
   "Проверки CI": ["CI checks", "CI 检查", "CI 검사"],
   "Подробнее о проектах студии": ["More about the studio projects", "了解更多工作室项目", "스튜디오 프로젝트 자세히 보기"],
+  ...fundingLocale,
+  ...entryLocale,
+  ...etherLocale,
 } as const;

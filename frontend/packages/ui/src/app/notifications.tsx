@@ -46,8 +46,10 @@ export function useNotice(text:string,tone:NoticeTone='error'){
   return !!notify;
 }
 
-export function NoticeBell({server=[],onRead,placement='floating',formatLocal=text=>text}:{formatLocal?:(text:string)=>string;server?:Notice[];onRead?:(id:string)=>void;placement?:'floating'|'header'}){
+export function NoticeBell({server=[],onRead,placement='floating',formatLocal:formatMessage}:{formatLocal?:(text:string)=>string;server?:Notice[];onRead?:(id:string)=>void;placement?:'floating'|'header'}){
   const t=useLocale(),{value}=usePresentation();
+  // Guest and recovery notifications use the UI locale. Sign-in can also translate Auth codes.
+  const formatLocal=formatMessage??(placement==='floating'?t:(text:string)=>text);
   const feed=useNoticeFeed();
   const [open,setOpen]=useState(false);
   const drawerId=useId();
