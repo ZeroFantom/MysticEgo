@@ -1,10 +1,12 @@
 import {Link} from 'react-router-dom';
 import {UserRound,UsersRound,Boxes,Bot,ShieldCheck,Building2,Radio,Clapperboard,Globe,HardDrive} from 'lucide-react';
+import {useLocale} from '../app/presentation';
 import {useApp} from '../app/context';
 import {Panel,ErrorBanner} from '../components/primitives';
 import {DashboardHero} from '../components/DashboardHero';
 
 export function AuditHome(){
+ const t=useLocale();
  const {personal,profileError,reloadProfile,portal}=useApp();
  return <>
   <DashboardHero title="MysticEgo · Audit" eyebrow="AUDIT · ETHER AND CHAOS" description="Личное пространство игрока, зрителя и автора контента." action={<Link className="btn secondary" to="/profile">Мой профиль</Link>}/>
@@ -29,7 +31,7 @@ export function AuditHome(){
    <div className="two-col">
     <article className="panel stack"><h3><Radio size={18}/> Смотреть трансляции</h3><p>Каталог добровольных объявлений Twitch и YouTube текущей Orchestra. Статус эфира пока не подтверждается площадками.</p><Link className="btn secondary" to="/streams">Открыть трансляции</Link></article>
     <article className="panel stack"><h3><Clapperboard size={18}/> Вести трансляцию</h3><p>Опубликуйте объявление эфира. Автоматический запуск вещания ещё в разработке.</p><Link className="btn secondary" to="/streams">Объявить эфир</Link><Link className="btn secondary" to="/avatars">Подготовить аватар</Link></article>
-    <article className="panel stack"><h3><Radio size={18}/> Creator Hub</h3><p>Личные цели поддержки, заказы и ссылки OBS. Доступность проверяется сервером.</p><Link className="btn secondary" to="/creator-hub">Открыть кабинет автора</Link></article>
+    <article className="panel stack"><h3><Radio size={18}/> {t('Кабинет автора')}</h3><p>Личные цели поддержки, заказы и ссылки OBS. Доступность проверяется сервером.</p><Link className="btn secondary" to="/creator-hub">Открыть кабинет автора</Link></article>
     <article className="panel stack"><h3><Building2 size={18}/> Организации</h3><p>Текущие подключения и заявки. Это не каталог независимых студий федерации.</p><Link className="btn secondary" to="/organizations">Открыть организации</Link></article>
     <article className="panel stack"><h3><ShieldCheck size={18}/> Единый аккаунт</h3><p>Цель: один аккаунт для всех официальных студий. Пока действует авторизация текущего сервера; новая федеративная сессия не выдаётся.</p><Link className="btn secondary" to="/account-security">Безопасность аккаунта</Link></article>
    </div>

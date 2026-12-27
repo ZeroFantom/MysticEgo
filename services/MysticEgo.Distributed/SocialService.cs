@@ -306,17 +306,20 @@ public sealed class SocialService(NodeState state) : ISocialService
         finally { Writes.Release(); }
 
         // Notification failure must not turn a committed message into a retriable send.
-        try { await Notify(recipient, user, "message", "отправил сообщение", ct); }
+        try { await Notify(message.Recipient, message.Sender, "message", "отправил сообщение", ct, message.Id); }
         catch (Exception error) when (error is not OutOfMemoryException)
         { state.Log(user, "message.notification", id.ToString(), false, error.GetType().Name); }
         return message;
     }
-    private async Task Notify(string recipient, string sender, string kind, string action, CancellationToken ct)
+    private async Task Notify(string recipient, string sender, string kind, string action, CancellationToken ct,
+        Guid? messageId = null)
     {
         var name = (await FindProfile(sender, ct))?.GameNickname;
         await state.Data.PutAsync(new SocialNotification
         {
-            Id = Guid.NewGuid(), Recipient = recipient, Kind = kind, Text = $"{(string.IsNullOrEmpty(name) ? sender : name)} {action}"
+            Id = Guid.NewGuid(), Recipient = recipient, Kind = kind,
+            SenderId = messageId.HasValue ? sender : null, MessageId = messageId,
+            Text = $"{(string.IsNullOrEmpty(name) ? sender : name)} {action}"
         }, ct);
     }
 }

@@ -52,12 +52,15 @@ public sealed class SocialMessage
     public string? Transcript { get; set; }
     public DateTimeOffset At {get;set;}=DateTimeOffset.UtcNow;
 }
-[Entity("mysticego.social.notification",version:1)]
+[Entity("mysticego.social.notification",version:2)]
 public sealed class SocialNotification
 {
     [EntityKey]public Guid Id {get;set;}
     [EntityField(Required=true)]public string Recipient {get;set;}="";
     public string Kind {get;set;}="";
+    // Older notices and non-message events have no conversation reference.
+    public string? SenderId { get; set; }
+    public Guid? MessageId { get; set; }
     public string Text {get;set;}="";
     public bool Read {get;set;}
     public DateTimeOffset At {get;set;}=DateTimeOffset.UtcNow;

@@ -5,15 +5,11 @@ import type {Capability,DispatchResult,Parameter} from '@mysticego/sdk';
 import {useApp,useRemote} from '../app/context';
 import {Panel,Header,ErrorBanner,Badge} from '../components/primitives';
 import {useLocale} from '../app/presentation';
-import {categoryLabels,commandLabel,commandGroups,requiresApproval,operationKey} from '../app/commandWorkspace';
+import {categoryLabels,commandLabel,commandGroups,requiresApproval} from '../app/commandWorkspace';
+import {commandCatalog,commandPresets,targetSession} from '../commands/catalog';
+import {commandForm,isNumeric} from '../commands/arguments';
+import {prepareDispatch} from '../commands/dispatch';
 
-const presetDefaults=[
-  {id:'computer',name:'Сведения о ПК',commandId:'system.info',rawArgs:''},
-  {id:'health',name:'Проверка ресурсов',commandId:'system.details',rawArgs:''},
-  {id:'integrations',name:'Проверка интеграций',commandId:'integrations.status',rawArgs:''},
-  {id:'network',name:'Сетевые адаптеры',commandId:'network.interfaces',rawArgs:''},
-  {id:'color',name:'Фиолетовая подсветка',commandId:'rgb.set',rawArgs:'#8B5CF6'}
-];
 const commandIcons={system:Monitor,process:Cpu,app:AppWindow,network:Network,audio:Volume2,rgb:Palette,integrations:Plug,mobile:Smartphone,other:Activity};
 const resultLabels:Record<string,string>={host:'Компьютер',os:'Операционная система',version:'Версия',processors:'Процессоры',uptime:'Время работы',
   platform:'Платформа',name:'Название',available:'Доступен',total:'Всего',free:'Свободно',used:'Используется',duration:'Длительность',clicks:'Клики'};
@@ -57,108 +53,157 @@ function Argument({param,value,onChange}:{param:Parameter;value:string;onChange:
       <input type="color" aria-label="Палитра" value={/^#[\da-f]{6}$/i.test(value)?value:'#8b5cf6'} onChange={event=>onChange(event.target.value)}/>
       <input type="text" aria-label="HEX-цвет" value={value} required={param.required} pattern="#?[0-9A-Fa-f]{6}" onChange={event=>onChange(event.target.value)}/>
     </div>:param.format==='json'?<textarea value={value} rows={5} required={param.required} onChange={event=>onChange(event.target.value)} placeholder={param.example}/>:
-      param.clrType==='System.Boolean'?<select value={value} onChange={event=>onChange(event.target.value)}><option value="">По умолчанию</option><option value="true">Да</option><option value="false">Нет</option></select>:
-      <input type={/Int|Double|Decimal|Single/.test(param.clrType)?'number':'text'} step="any" value={value} required={param.required} onChange={event=>onChange(event.target.value)} placeholder={param.example}/>
+      param.clrType==='System.Boolean'?<select value={value} required={param.required} onChange={event=>onChange(event.target.value)}><option value="">По умолчанию</option><option value="true">Да</option><option value="false">Нет</option></select>:
+      <input type={isNumeric(param)?'number':'text'} step="any" value={value} required={param.required} onChange={event=>onChange(event.target.value)} placeholder={param.example}/>
   }</label>;
 }
 
 export function CommandCenter(){
-  const {api,mode}=useApp();
+  const {api,mode,preferenceScope}=useApp();
   const t=useLocale();
   const [params]=useSearchParams();
   const agents=useRemote(()=>api.agents(),[api],5000,true);
   const nodes=useRemote(()=>api.request<{node:{id:string;name:string}}[]>('/managed/topology'),[api]);
   const catalog=useRemote(()=>api.request<Capability[]>('/commands/catalog'),[api]);
-  const saved=useRemote(()=>['agent','audit'].includes(mode)?Promise.resolve([]):api.records('presets'),[api,mode]);
+  const canSave=['orchestra','global','local'].includes(mode);
+  const saved=useRemote(()=>canSave?api.records('presets'):Promise.resolve([]),[api,canSave]);
   const [target,setTarget]=useState(params.get('target')??'');
   const effective=target||(agents.value?.length===1?agents.value[0].clientId:'');
   const [id,setId]=useState('system.info');
   const [query,setQuery]=useState('');
+  const [presetArgs,setPresetArgs]=useState<string>();
   const [values,setValues]=useState<Record<string,string>>({});
   const [presetName,setPresetName]=useState('');
-  const [result,setResult]=useState<DispatchResult|null>(null);
+  const [outcome,setResult]=useState<{session:string;value:DispatchResult}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [approval,setApproval]=useState('');
   const [onlyAvailable,setOnlyAvailable]=useState(false);
-  const setConfirmed=(value:boolean)=>setApproval(value?approvalKey:'');
-  const capabilities=useRemote(()=>effective?api.capabilities(effective):Promise.resolve([]),[api,effective]);
-  const commands=useMemo(()=>{
-    const byId=new Map((catalog.value??[]).map(command=>[command.id,command]));
-    for(const command of capabilities.value??[]){
-      const source=byId.get(command.id);
-      byId.set(command.id,{...command,parameters:command.parameters?.length?command.parameters:source?.parameters??[]})
-    }
-    return Array.from(byId.values()).filter(x=>!x.id.startsWith('automation.'));
-  },[catalog.value,capabilities.value]);
+  const agent=agents.value?.find(a=>a.clientId===effective);
+  const session=targetSession(preferenceScope,effective,agent?.connectionId);
+  const result=outcome?.session===session ? outcome.value : null;
+  const capabilities=useRemote(async()=>({
+    session,items:effective?await api.capabilities(effective):[]
+  }),[api,session]);
+  const {commands,availableIds}=useMemo(
+    ()=>commandCatalog(catalog.value??[],capabilities.value,session),
+    [catalog.value,capabilities.value,session]
+  );
   const current=commands.find(command=>command.id===id);
-  const fields=current?.parameters??[];
-  const supported=capabilities.value?.some(command=>command.id===id)===true;
-  const needsConfirm=!!current&&requiresApproval(current);
-  const online=agents.value?.some(a=>a.clientId===effective&&a.online)===true&&!agents.error;
-  const approvalKey=operationKey(effective,id,argumentsFor());
-  const confirmed=approval===approvalKey;
-  const availableIds=new Set((capabilities.value??[]).map(c=>c.id));
+  const supported=availableIds.has(id);
+  const {inputs,args}=commandForm(current?.parameters??[],values,presetArgs);
+  const {needsConfirm,approvalKey,confirmed,request}=prepareDispatch({
+    targetId:effective,session,command:current,args,approval,busy,supported,
+    online:!!agent?.online&&!agents.error,loading:capabilities.loading,error:capabilities.error
+  });
+  const showAvailability=!!effective&&!capabilities.loading&&!capabilities.error;
   const groups=commandGroups(onlyAvailable?commands.filter(c=>availableIds.has(c.id)):commands,query,t);
-  const presets=[...presetDefaults,...(saved.value??[]).flatMap(row=>{
-    const data=row.data as {commandId?:string;rawArgs?:string}|null;
-    return data?.commandId?[{id:row.id,name:row.name,commandId:data.commandId,rawArgs:data.rawArgs??''}]:[];
-  })];
-  function pick(commandId:string,raw?:string){
-    setId(commandId);setResult(null);setConfirmed(false);setError('');
-    const parameters=commands.find(c=>c.id===commandId)?.parameters??[];
-    if(raw!==undefined&&parameters.length>1){try{const parsed=JSON.parse(raw);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error();const mapped:Record<string,string>={};for(const field of parameters){const value=parsed[field.name];if(value!==undefined&&value!==null)mapped[field.name]=typeof value==='object'?JSON.stringify(value):String(value)}setValues(mapped);return}catch{setError(t('Не удалось прочитать параметры пресета.'));setValues({});return}}
-    setValues(raw===undefined?{}:{_raw:raw});
+  const presets=commandPresets(saved.value??[]);
+
+  function selectTarget(targetId:string){
+    setTarget(targetId);
+    setApproval('');
+    setResult(null);
   }
-  function argumentsFor(){
-    const inputs=fields.map(field=>[field,values[field.name]??values._raw??field.default??''] as const);
-    const namedArgs=Object.fromEntries(inputs.filter(([,value])=>value!=='').map(([field,value])=>
-      [field.name,/Int|Double|Decimal|Single/.test(field.clrType)?Number(value):field.clrType==='System.Boolean'?value==='true':value]));
-    const rawArgs=inputs.length>1?JSON.stringify(namedArgs):inputs[0]?.[1]??values._raw??'';
-    return {rawArgs,namedArgs};
+  function pick(commandId:string,raw?:string){
+    setId(commandId);
+    setPresetArgs(raw);
+    setValues({});
+    setResult(null);
+    setApproval('');
+    setError('');
+  }
+  function edit(name:string,value:string){
+    setApproval('');
+    if(!args)setPresetArgs(undefined);
+    setValues(previous=>({...previous,[name]:value}));
   }
   async function execute(event:FormEvent){
-    event.preventDefault();if(busy||!effective||!online||!supported||capabilities.loading||!!capabilities.error||needsConfirm&&!confirmed)return;setError('');setResult(null);setBusy(true);setApproval('');
-    try{setResult(await api.dispatch({targetId:effective,commandId:id,...argumentsFor(),confirmedByHuman:confirmed,timeoutSeconds:45}))}
+    event.preventDefault();
+    if(!request)return;
+    setError('');setResult(null);setBusy(true);setApproval('');
+    try{setResult({session,value:await api.dispatch(request)})}
     catch(error){setError(String(error))}
     finally{setBusy(false)}
   }
   async function save(){
+    const name=presetName.trim();
+    if(!canSave||!current||!args||!name)return;
     setError('');
-    try{await api.create('presets',{name:presetName.trim(),data:{commandId:id,rawArgs:argumentsFor().rawArgs}});setPresetName('');saved.reload()}
-    catch(error){setError(String(error))}
+    try{
+      await api.create('presets',{name,data:{commandId:current.id,rawArgs:args.rawArgs}});
+      setPresetName('');
+      saved.reload();
+    }catch(error){setError(String(error))}
   }
   return <><Header title="Быстрые команды" description="Выберите компьютер и действие из каталога возможностей."/>
-    <ErrorBanner text={error||agents.error||catalog.error}/>
+    <ErrorBanner text={error||(!args?t('Не удалось прочитать параметры пресета.'):agents.error||catalog.error)}/>
     <div className="command-layout orchestra-commands">
       <div>
         <Panel title="Каталог команд" aside={<Sparkles size={18}/>}>
           <label className="search"><Search size={16}/><input value={query} placeholder={t('Найти команду')} onChange={event=>setQuery(event.target.value)}/></label>
-          <div className="command-filter-line"><span>{groups.reduce((n,g)=>n+g.commands.length,0)} / {commands.length}</span><label className="check-row"><input type="checkbox" checked={onlyAvailable} disabled={!effective||capabilities.loading||!!capabilities.error} onChange={e=>setOnlyAvailable(e.target.checked)}/>{t('Только доступные')}</label></div>
-          <div className="command-groups">{groups.map(group=>{const Icon=commandIcons[group.category as keyof typeof commandIcons]??Activity;return <section className="command-group" key={group.category}><h3><Icon size={17}/>{t(categoryLabels[group.category])}<small>{group.commands.length}</small></h3><div className="command-group-grid">{group.commands.map(command=><button type="button" aria-pressed={command.id===id} className={'example-card '+(command.id===id?'selected':'')} key={command.id} disabled={busy} onClick={()=>pick(command.id)}><span className="example-icon"><Icon size={18}/></span><span className="command-item-copy"><strong>{t(commandLabel(command))}</strong><small>{command.id}</small>{command.description&&<span className="command-description">{t(command.description)}</span>}{effective&&!capabilities.loading&&!capabilities.error&&<small className="command-availability">{availableIds.has(command.id)?t('Доступен'):t('Недоступен')}</small>}{requiresApproval(command)&&<small className="command-approval">{t('Требует подтверждения')}</small>}</span></button>)}</div></section>})}
-          {!groups.length&&<p className="footnote" role="status">{t('Команды не найдены')}</p>}</div>
+          <div className="command-filter-line">
+            <span>{groups.reduce((n,g)=>n+g.commands.length,0)} / {commands.length}</span>
+            <label className="check-row">
+              <input type="checkbox" checked={onlyAvailable} disabled={!showAvailability}
+                onChange={event=>setOnlyAvailable(event.target.checked)}/>
+              {t('Только доступные')}
+            </label>
+          </div>
+          <div className="command-groups">
+            {groups.map(group=>{
+              const Icon=commandIcons[group.category as keyof typeof commandIcons]??Activity;
+              return <section className="command-group" key={group.category}>
+                <h3><Icon size={17}/>{t(categoryLabels[group.category])}<small>{group.commands.length}</small></h3>
+                <div className="command-group-grid">
+                  {group.commands.map(command=>
+                    <button type="button" aria-pressed={command.id===id} className={'example-card '+(command.id===id?'selected':'')}
+                      key={command.id} disabled={busy} onClick={()=>pick(command.id)}>
+                      <span className="example-icon"><Icon size={18}/></span>
+                      <span className="command-item-copy">
+                        <strong>{t(commandLabel(command))}</strong><small>{command.id}</small>
+                        {command.description&&<span className="command-description">{t(command.description)}</span>}
+                        {showAvailability&&<small className="command-availability">{availableIds.has(command.id)?t('Доступен'):t('Недоступен')}</small>}
+                        {requiresApproval(command)&&<small className="command-approval">{t('Требует подтверждения')}</small>}
+                      </span>
+                    </button>)}
+                </div>
+              </section>;
+            })}
+            {!groups.length&&<p className="footnote" role="status">{t('Команды не найдены')}</p>}
+          </div>
         </Panel>
-        <Panel title="Пресеты"><div className="preset-buttons">{presets.map(preset=><button className="btn secondary" key={preset.id} onClick={()=>pick(preset.commandId,preset.rawArgs)}>
-          <Bookmark size={14}/>{t(preset.name)}</button>)}</div></Panel>
+        <Panel title="Пресеты">
+          <div className="preset-buttons">
+            {presets.map(preset=>
+              <button className="btn secondary" key={preset.id} disabled={busy} onClick={()=>pick(preset.commandId,preset.rawArgs)}>
+                <Bookmark size={14}/>{t(preset.name)}
+              </button>)}
+          </div>
+        </Panel>
       </div>
       <Panel title={current?t(commandLabel(current)):t('Параметры команды')}>
         <form className="stack" onSubmit={execute}>
-          <label>Исполнитель<select value={effective} disabled={busy} onChange={event=>{setTarget(event.target.value);setConfirmed(false);setResult(null)}} required>
+          <label>Исполнитель<select value={effective} disabled={busy} onChange={event=>selectTarget(event.target.value)} required>
             <option value="">Выберите компьютер</option>{agents.value?.map(agent=><option key={agent.clientId} value={agent.clientId}>
               {(nodes.value?.find(row=>row.node.id===agent.clientId)?.node.name||agent.host||agent.clientId.slice(0,12))+' · '+(agent.online?'в сети':'офлайн')}</option>)}
           </select></label>
           {current?.description&&<p className="footnote">{t(current.description)}</p>}
-          {fields.map(field=><Argument key={field.name} param={field} value={values[field.name]??values._raw??field.default??''}
-            onChange={value=>{setApproval('');setValues(current=>({...current,[field.name]:value}))}}/>)}
-          {current&&fields.length===0&&<p className="footnote">Команда запускается без аргументов.</p>}
+          {inputs.map(({field,value})=><Argument key={field.name} param={field} value={value}
+            onChange={next=>edit(field.name,next)}/>)}
+          {current&&inputs.length===0&&<p className="footnote">Команда запускается без аргументов.</p>}
           {effective&&!capabilities.loading&&!supported&&<p className="footnote">У выбранного исполнителя эта команда недоступна.</p>}
           {capabilities.error&&<ErrorBanner text={capabilities.error}/>}
-          {needsConfirm&&<label className="check-row"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> Подтверждаю изменение на выбранном компьютере</label>}
-          <button className="btn" disabled={busy||!effective||!online||!supported||capabilities.loading||!!capabilities.error||needsConfirm&&!confirmed}><Play size={16}/>{busy?'Выполняется…':'Выполнить'}</button>
+          {needsConfirm&&<label className="check-row">
+            <input type="checkbox" checked={confirmed} disabled={busy||!args}
+              onChange={event=>setApproval(event.target.checked?approvalKey:'')}/>
+            Подтверждаю изменение на выбранном компьютере
+          </label>}
+          <button className="btn" disabled={!request}><Play size={16}/>{busy?'Выполняется…':'Выполнить'}</button>
         </form>
-        {!['agent','audit'].includes(mode)&&current&&<details className="command-preset-save"><summary>Сохранить как пресет</summary>
+        {canSave&&current&&<details className="command-preset-save"><summary>Сохранить как пресет</summary>
           <div className="row-actions"><input value={presetName} maxLength={160} onChange={event=>setPresetName(event.target.value)} placeholder="Название пресета"/>
-            <button className="btn secondary" disabled={!presetName.trim()} onClick={()=>void save()}>Сохранить</button></div>
+            <button className="btn secondary" disabled={!args||!presetName.trim()} onClick={()=>void save()}>Сохранить</button></div>
         </details>}
         {result&&<ResultCard key={result.executionId} result={result}/>}
       </Panel>

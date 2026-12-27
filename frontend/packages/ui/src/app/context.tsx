@@ -25,7 +25,7 @@ export function useApp(){
   if(!value)throw new Error('Не удалось получить контекст приложения');
   return value;
 }
-export function useRemote<T>(load:()=>Promise<T>,deps:unknown[]=[],interval=0,keepWhileRefreshing=false){
+export function useRemote<T>(load:()=>Promise<T>,deps:unknown[]=[],interval=0,keepWhileRefreshing=false,pollWhileHidden=false){
   const [value,setValue]=useState<T|null>(null);
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(true);
@@ -45,7 +45,7 @@ export function useRemote<T>(load:()=>Promise<T>,deps:unknown[]=[],interval=0,ke
     let failures=0,timer:number|undefined;
     function schedule(){
       if(alive&&interval>0)timer=window.setTimeout(()=>{
-        if(document.visibilityState==='visible')void update();else schedule();
+        if(pollWhileHidden||document.visibilityState==='visible')void update();else schedule();
       },pollDelay(interval,failures));
     }
     async function update(){
@@ -64,6 +64,6 @@ export function useRemote<T>(load:()=>Promise<T>,deps:unknown[]=[],interval=0,ke
     }
     void update();
     return()=>{alive=false;window.clearTimeout(timer)};
-  },[tick,interval,...deps]);
+  },[tick,interval,pollWhileHidden,...deps]);
   return {value,error,loading,lastSuccess,stale:!!error&&lastSuccess!==null,reload:()=>setTick(v=>v+1)};
 }

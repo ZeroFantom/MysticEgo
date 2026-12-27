@@ -21,6 +21,24 @@ const subscribe=(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn
 function publish(){document.documentElement.lang=current.language;document.documentElement.dataset.font=current.font;revision++;listeners.forEach(fn=>fn())}
 export function t(source:string,language=current.language){const row=Object.hasOwn(catalog,source)?catalog[source]:undefined;return !row?source:language==='ru'?(row[3]??source):row[language==='en'?0:language==='zh-CN'?1:2]}
 export function useLocale(){useSyncExternalStore(subscribe,()=>revision,()=>0);return t}
+// A reload has no account scope until Auth verifies the session. Remember only
+// the language of this tab's workspace, never read an unverified profile.
+export function useRestoreLanguage(storageKey:string,restoring:boolean,signedIn:boolean):Language{
+ const key=storageKey+'.language';
+ const {value}=usePresentation();
+ useEffect(()=>{
+  if(restoring)return;
+  try{
+   if(signedIn)sessionStorage.setItem(key,current.language);
+   else sessionStorage.removeItem(key);
+  }catch{/* Storage is optional. */}
+ },[key,restoring,signedIn,value.language]);
+ if(restoring)try{
+  const saved=sessionStorage.getItem(key);
+  return languages.find(([id])=>id===saved)?.[0]??value.language;
+ }catch{/* Fall back to the guest selection. */}
+ return value.language;
+}
 export function usePresentation(){useLocale();return {value:current,problem}}
 let active: {scope:string;send:(patch:Record<string,unknown>)=>void}|undefined;
 export function changePresentation(patch:Partial<Presentation>){current=normalize({...current,...patch});publish();

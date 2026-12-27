@@ -38,6 +38,7 @@ import com.google.zxing.integration.android.IntentResult;
 /** Minimal Android client. Auth remains inside the trusted first-party web application. */
 public final class MainActivity extends ComponentActivity {
     private WebView web;
+    private AuditMessageNotices auditNotices;
     private RiftWifi rift;
     private static final int RIFT_PERMISSION=312;
     private TextView workspaceTitle;
@@ -153,7 +154,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void showWorkspace() {
         getSystemService(android.app.NotificationManager.class).createNotificationChannel(
-            new android.app.NotificationChannel("messages","Сообщения MysticEgo",android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            new android.app.NotificationChannel(AuditMessageNotices.CHANNEL,"Сообщения MysticEgo",android.app.NotificationManager.IMPORTANCE_DEFAULT));
         PhoneBook.refresh(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -229,6 +230,7 @@ public final class MainActivity extends ComponentActivity {
         settings.setUserAgentString(settings.getUserAgentString() + " MysticEgoAndroid/1 MysticModel/" + safeModel());
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        auditNotices = new AuditMessageNotices(this, web, () -> workspace);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
@@ -242,6 +244,7 @@ public final class MainActivity extends ComponentActivity {
                 return true;
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                auditNotices.reset();
                 cancelDocument();
                 // Defense in depth for navigation paths not seen by shouldOverrideUrlLoading.
                 if (!MobileRoutes.trustedPage(url)) {
@@ -591,8 +594,13 @@ public final class MainActivity extends ComponentActivity {
     }
 
 
+    @Override protected void onStart() {
+        super.onStart();
+        if(auditNotices!=null)auditNotices.setStopped(false);
+    }
     @Override protected void onPause(){if(rift!=null)rift.stop();super.onPause();}
     @Override protected void onStop() {
+        if(auditNotices!=null)auditNotices.setStopped(true);
         if(localActionDialog!=null)localActionDialog.dismiss();
         denyMediaPermission();
         if(web!=null)CookieManager.getInstance().flush();
@@ -600,6 +608,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        if(auditNotices!=null)auditNotices.reset();
         cancelDocument();
         if(rift!=null)rift.stop();
         denyMediaPermission();

@@ -34,10 +34,18 @@ public class MobileRoutesTest {
                 "mysticego://user@open/assistant", "mysticego://open:443/assistant", "mysticego://open/unknown"})
             assertEquals(MobileRoutes.HOME, MobileRoutes.resolve(input));
     }
+    @Test public void releaseAndStandardDebugKeepCanonicalOrigin() {
+        if (!BuildConfig.DEBUG || !BuildConfig.APPLICATION_ID.startsWith("ru.isdarkline.mysticego.debug.lab")) {
+            assertEquals("https://orchestra.isdarkline.ru", MobileRoutes.ORIGIN);
+        } else {
+            assertFalse(MobileRoutes.trustedPage("https://orchestra.isdarkline.ru/profile"));
+            assertTrue(BuildConfig.APPLICATION_ID.matches("ru[.]isdarkline[.]mysticego[.]debug[.]lab[a-f0-9]{32}"));
+        }
+    }
     @Test public void trustedOriginOnly() {
         assertTrue(MobileRoutes.trustedPage(MobileRoutes.HOME));
         assertTrue(MobileRoutes.trustedPage(MobileRoutes.ORIGIN + ":443/profile"));
-        for (String url : new String[]{"http://orchestra.isdarkline.ru", "https://orchestra.isdarkline.ru.example",
+        for (String url : new String[]{MobileRoutes.ORIGIN + ".evil.invalid/", MobileRoutes.ORIGIN + ":444/", "http://orchestra.isdarkline.ru", "https://orchestra.isdarkline.ru.example",
                 "https://orchestra.isdarkline.ru@evil.invalid", "https://evil@orchestra.isdarkline.ru",
                 "https://orchestra.isdarkline.ru:444", "file:///data", "javascript:alert(1)", "intent://open"})
             assertFalse(url, MobileRoutes.trustedPage(url));

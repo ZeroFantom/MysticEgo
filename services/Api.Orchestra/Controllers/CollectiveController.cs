@@ -265,13 +265,30 @@ public sealed class CollectiveController(
         return await social.SaveTranscript(actor, id, await voice.Transcribe(message, ct), ct);
     });
 
-    [HttpGet("notifications")]
-    public Task<IActionResult> Notifications(CancellationToken ct) =>
-        Run(() => social.Notifications(Actor().ToString(), ct));
+    private string NoticeOwner()
+    {
+        // Legacy account tokens may omit token_use. A service, device or
+        // ambiguous principal must never read another account's notice feed.
+        var kinds = User.FindAll("token_use").ToArray();
+        var owner = Actor();
+        // Auth emits both sub and NameIdentifier. Inbound JWT mapping can
+        // put both values under NameIdentifier, but they must name one owner.
+        if (kinds.Length > 1 || kinds.Any(kind => kind.Value != "account") ||
+            User.Claims.Where(claim => claim.Type is ClaimTypes.NameIdentifier or "sub")
+                .Any(claim => !Guid.TryParse(claim.Value, out var id) || id != owner))
+            throw new NodeApiException(401, "Войдите в личный аккаунт.");
+        return owner.ToString();
+    }
 
-    [HttpPost("notifications/{id:guid}/read")]
+    [HttpGet("notifications"), RequireCurrentAccount]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<IActionResult> Notifications(CancellationToken ct) =>
+        Run(() => social.Notifications(NoticeOwner(), ct));
+
+    [HttpPost("notifications/{id:guid}/read"), RequireCurrentAccount]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public Task<IActionResult> Read(Guid id, CancellationToken ct) =>
-        Run(() => social.ReadNotification(Actor().ToString(), id, ct));
+        Run(() => social.ReadNotification(NoticeOwner(), id, ct));
 
     private object Survey(SoulRecord soul)
     {

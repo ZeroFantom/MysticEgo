@@ -53,7 +53,7 @@ export function CreatorHub(){
   finally{overlayFlight.current=false;setOverlayBusy(false)}
  }
  return <>
-  <Header title="Creator Hub" description="Личные цели финансирования и поддержка авторов."/>
+  <Header title="Кабинет автора" description="Личные цели финансирования и поддержка авторов."/>
   <ErrorBanner text={error||goals.error}/>
   <Panel title="Поддержка автора" aside={<button type="button" className="btn secondary" disabled={goals.loading||busy} onClick={goals.reload}>Обновить</button>}>
    <p>Средства перечисляются напрямую автору через платёжного провайдера. MysticEgo не хранит деньги и не выполняет переводы.</p>
