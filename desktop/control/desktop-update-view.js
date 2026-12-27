@@ -1,13 +1,26 @@
 // Shared compact updater UI, used by all four products. No network or filesystem access.
+// A status request captures the revision at which it started. Visible actions
+// advance it at both start and completion, so an older asynchronous observation
+// cannot replace the actual action result. Coalesce one follow-up poll.
+function orderedStatusPoll(api,render){
+ let stopped=false,inFlight=false,queued=false,revision=0;
+ async function refresh(){
+  if(stopped)return;if(inFlight){queued=true;return;}
+  inFlight=true;const observed=revision;
+  try{const state=await api.status();if(!stopped&&observed===revision)render(state)}catch{}
+  finally{inFlight=false;if(queued&&!stopped){queued=false;void refresh()}}
+ }
+ return {refresh,invalidate:()=>{revision++},stop:()=>{stopped=true;queued=false;revision++}};
+}
 export function mountDesktopUpdate(host,api){
  if(!host||!api)return ()=>{};
- let stopped=false,timer,working=false,requesting=false,current=null;
+ let stopped=false,timer,working=false,current=null;
  const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text)el.textContent=text;return el};
  const card=make('section','desktop-update-card');card.hidden=true;card.setAttribute('aria-label','Обновление приложения');
  const row=make('div','desktop-update-row'),mark=make('span','desktop-update-mark','↻');mark.setAttribute('aria-hidden','true');
  const copy=make('div','desktop-update-copy'),title=make('strong'),detail=make('small');copy.append(title,detail);
  const button=make('button','desktop-update-action');button.type='button';
- const progress=make('progress','desktop-update-progress');progress.max=100;progress.hidden=true;
+ const progress=make('progress','desktop-update-progress');progress.max=100;progress.hidden=true;progress.setAttribute('aria-label','Прогресс обновления приложения');
  const details=make('details','desktop-update-details'),summary=make('summary','','Что нового'),notes=make('pre');details.append(summary,notes);
  row.append(mark,copy,button);card.append(row,progress,details);host.append(card);
  function render(state){
@@ -24,28 +37,38 @@ export function mountDesktopUpdate(host,api){
   const next=state.notes??'';details.hidden=!next;if(notes.textContent!==next){notes.textContent=next;details.open=false;}
   card.dataset.phase=p;
  }
- async function refresh(){if(stopped||requesting)return;requesting=true;try{render(await api.status())}catch{}finally{requesting=false}}
- button.onclick=async()=>{if(working||!current)return;working=true;button.disabled=true;try{render(await api.action(current.phase==='error'?'check':current.phase==='restart-ready'?'restart':'install'))}catch(e){detail.textContent=String(e.message??e)}finally{working=false;await refresh()}};
- void refresh();timer=setInterval(refresh,500);
- return ()=>{stopped=true;clearInterval(timer);card.remove()};
+ const poll=orderedStatusPoll(api,render);
+ button.onclick=async()=>{
+  if(stopped||working||!current||button.disabled||button.hidden)return;
+  working=true;button.disabled=true;poll.invalidate();
+  try{const state=await api.action(current.phase==='error'?'check':current.phase==='restart-ready'?'restart':'install');poll.invalidate();working=false;render(state)}
+  catch(e){poll.invalidate();working=false;if(!stopped){render(current);detail.textContent=String(e.message??e)}}
+  finally{working=false;await poll.refresh()}
+ };
+ void poll.refresh();timer=setInterval(poll.refresh,500);
+ return ()=>{stopped=true;poll.stop();clearInterval(timer);card.remove()};
 }
 
 // The embedded web panel is a separate WebContentsView. Its launcher toolbar
 // stays accessible without giving the remote page updater IPC privileges.
 export function mountToolbarUpdate(button,api){
  if(!button||!api)return ()=>{};
- let stopped=false,working=false,current=null,polling=false;
- async function refresh(){
-  if(stopped||polling)return;polling=true;
-  try{
-   const state=await api.status();if(stopped)return;current=state;
-   const p=state.phase,percent=state.total?Math.floor(state.bytes*100/state.total):0;
-   button.hidden=['idle','unsupported','checking'].includes(p);
-   button.textContent=({downloading:'Обновление · '+percent+'%',ready:'Установить обновление','restart-ready':'Перезапустить',installing:'Установка…',restarting:'Перезапуск…',error:'Повторить обновление'})[p]??'Обновление';
-   button.title=(state.tag??'')+(state.error?' · '+state.error:'')+(!state.canRestart?' · Дождитесь завершения операции':'');
-   button.disabled=working||!['ready','restart-ready','error'].includes(p)||p!=='error'&&!state.canRestart;
-  }catch{}finally{polling=false}
+ let stopped=false,working=false,current=null;
+ function render(state){
+  if(stopped||!state)return;current=state;
+  const p=state.phase,percent=state.total?Math.floor(state.bytes*100/state.total):0;
+  button.hidden=['idle','unsupported','checking'].includes(p);
+  button.textContent=({downloading:'Обновление · '+percent+'%',ready:'Установить обновление','restart-ready':'Перезапустить',installing:'Установка…',restarting:'Перезапуск…',error:'Повторить обновление'})[p]??'Обновление';
+  button.title=(state.tag??'')+(state.error?' · '+state.error:'')+(!state.canRestart?' · Дождитесь завершения операции':'');
+  button.disabled=working||!['ready','restart-ready','error'].includes(p)||p!=='error'&&!state.canRestart;
  }
- button.onclick=async()=>{if(working||!current)return;working=true;button.disabled=true;try{await api.action(current.phase==='error'?'check':current.phase==='restart-ready'?'restart':'install')}catch(e){button.title=String(e.message??e)}finally{working=false;void refresh()}};
- void refresh();const timer=setInterval(refresh,500);return ()=>{stopped=true;clearInterval(timer)};
+ const poll=orderedStatusPoll(api,render);
+ button.onclick=async()=>{
+  if(stopped||working||!current||button.disabled||button.hidden)return;
+  working=true;button.disabled=true;poll.invalidate();
+  try{const state=await api.action(current.phase==='error'?'check':current.phase==='restart-ready'?'restart':'install');poll.invalidate();working=false;render(state)}
+  catch(e){poll.invalidate();working=false;if(!stopped){render(current);button.title=String(e.message??e)}}
+  finally{working=false;await poll.refresh()}
+ };
+ void poll.refresh();const timer=setInterval(poll.refresh,500);return ()=>{stopped=true;poll.stop();clearInterval(timer)};
 }

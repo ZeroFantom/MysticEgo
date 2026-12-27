@@ -55,13 +55,20 @@ windows=MysticEgo-AuditDesktop-win-x64.exe
 (
   export HOME="$work/home"
   export XDG_DATA_HOME="$HOME/.local/share" XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
-  mkdir -p "$HOME"
+  mkdir -p "$XDG_CONFIG_HOME" "$HOME/Рабочий стол"
+  printf '%s\n' 'XDG_DESKTOP_DIR="$HOME/Рабочий стол"' > "$XDG_CONFIG_HOME/user-dirs.dirs"
   xvfb-run -a bash "$work/$linux" --install-only
   app="$XDG_DATA_HOME/mysticego/apps/AuditDesktop/$version"
   test "$(cat "$app/SOURCE_SHA")" = "$SOURCE_SHA"
   (cd "$app" && sha256sum --strict -c .launch.sha256)
   cmp "$app/desktop/station/main.mjs" desktop/station/main.mjs
+  cmp "$app/desktop/station/local-presence.mjs" desktop/station/local-presence.mjs
+  cmp "$app/desktop/launch-linux.sh" desktop/launch-linux.sh
   cmp "$app/desktop/dist/index.html" desktop/dist/index.html
+  cmp "$app/runtime/app/web/audit/index.html" frontend/apps/audit/dist/index.html
+  shortcut=org.mysticego.AuditDesktop.desktop
+  test -x "$HOME/Рабочий стол/$shortcut"
+  cmp "$HOME/Рабочий стол/$shortcut" "$XDG_DATA_HOME/applications/$shortcut"
   grep -Fxq "Exec=/usr/bin/env -C \"$app\" ./launch.sh" "$XDG_DATA_HOME/applications/org.mysticego.AuditDesktop.desktop"
 )
 

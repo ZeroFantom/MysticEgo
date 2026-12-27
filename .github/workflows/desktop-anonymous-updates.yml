@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test desktop/desktop-updates.test.cjs desktop/interface-mcp.test.cjs
+      - run: node --test desktop/desktop-updates.test.cjs desktop/interface-mcp.test.cjs desktop/control/desktop-update-view.test.mjs
       - run: node --test desktop/station/local-presence.test.mjs desktop/station/download-check.test.mjs desktop/station/personal-chat.test.mjs desktop/station/local-hearing.test.mjs desktop/station/cloud-voice.test.mjs desktop/station/speech-service.test.mjs desktop/control/window-frame.test.mjs tools/MysticEgo.CloudDesk/desktop/window-controls.test.cjs
       - run: node --check desktop/station/main.mjs
       - run: node --check desktop/local/main.mjs
