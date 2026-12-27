@@ -9,6 +9,7 @@ const generatedMotions:GeneratedMotion[]=['wave','nod','walk','sit','perch','idl
 import {createStarterVrm} from '../avatar/createStarterVrm';
 import {AvatarLicenseInspector} from '../avatar/AvatarLicenseInspector';
 import {inferVisualMood,useAvatarVoice,useMusicBeat} from '../avatar/avatarAudio';
+import {RecordingPreview} from '../avatar/voice/RecordingPreview';
 import {startVoiceInput} from '../avatar/avatarSpeechInput';
 import {useFaceTracking} from '../avatar/faceTracking';
 import {accountAvatar,avatarSaved,defaultAppearance,deviceAvatar,intensityByStyle,motions,styles,useAvatarMedia,usePersonalAvatar,
@@ -52,9 +53,12 @@ export function AvatarStudio(){
  const [appearance,setAppearance]=useState(defaultAppearance),[style,setStyle]=useState<MotionStyle>('calm');
  const [palette,setPalette]=useState<'scout'|'violet'|'amber'>('scout');
  const [generated,setGenerated]=useState<GeneratedMotion>('wave'),[tempo,setTempo]=useState(1);
- const [motion,setMotion]=useState<AvatarMotion>('idle'),[message,setMessage]=useState('Привет! Чем могу помочь?'),[play,setPlay]=useState(0);
+ const [manualMotion,selectMotion]=useState<AvatarMotion>('idle'),[message,setMessage]=useState('Привет! Чем могу помочь?'),[play,setPlay]=useState(0);
  const [error,setError]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
  const voice=useAvatarVoice(),music=useMusicBeat(),face=useFaceTracking();
+ const [talkWhilePlaying,setTalkWhilePlaying]=useState(false);
+ const motion=voice.speaking && talkWhilePlaying ? 'talk' : manualMotion;
+ function setMotion(next:AvatarMotion){setTalkWhilePlaying(false);selectMotion(next)}
  const media=useAvatarMedia(selection==='org'?venue.value?.theme?.modelId:selection,mapping,
    selection==='org'?venue.value?.assets:assets,selection==='org'?'/avatars/theme/assets/':organization?'/avatars/assets/':path+'/asset/');
 
@@ -139,10 +143,11 @@ export function AvatarStudio(){
            {Object.entries(motions).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
            <button className="btn secondary" onClick={()=>setPlay(value=>value+1)}><Play size={15}/> Повторить</button></div>
          <label>Фраза для проверки губ<textarea rows={2} value={message} maxLength={500} onChange={event=>setMessage(event.target.value)}/></label>
-         <div className="row-actions"><button className="btn" onClick={()=>{setMotion('talk');voice.say(message)}}>Озвучить</button>
+         <div className="row-actions"><button className="btn" onClick={()=>{setTalkWhilePlaying(true);voice.say(message)}}>Озвучить</button>
            <button className="btn secondary" onClick={()=>startVoiceInput(setMessage,setError)}>Распознать голос</button>
            <button className="btn secondary" onClick={()=>face.active?face.stop():void face.start()}>{face.active?'Выключить камеру':'Следить за лицом'}</button>
            <button className="btn secondary" onClick={()=>{voice.stop();music.stop();face.stop();setMotion(appearance.idleMotion)}}>Остановить</button></div>
+         {!organization&&<RecordingPreview voice={voice} onPlay={()=>setTalkWhilePlaying(true)}/>}
          <details><summary>Реакция на музыку</summary><div className="row-actions motion-actions">
            <button className="btn secondary" onClick={()=>{setMotion('dance');void music.start('mic').catch(problem=>setError(String(problem)))}}>Танец под микрофон</button>
            <button className="btn secondary" onClick={()=>{setMotion('listen');void music.start('shared').catch(problem=>setError(String(problem)))}}>Слушать звуковую вкладку</button>

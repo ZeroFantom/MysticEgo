@@ -8,6 +8,14 @@ This is a candidate notes file, not a release announcement. The final published 
 - VRM client frame receipt; no independent hardware attestation.
 - CloudDesk 17 planned topologies and offline lifecycle simulation, journal, checkpoints, fault matrix and report import; no paid cloud execution.
 
+## Client changes for review in #337
+
+- Audit session restoration, audio-first calls and private incoming message notifications. The Android lab endpoint is limited to debug builds. Test sign-in, offline recovery and notification delivery with the release configuration on a physical device.
+- The quick-command panel separates the station catalog, argument conversion and confirmation. A change of connection invalidates the previously reported capabilities and approval. Scenario playback remains in its own workspace.
+- Personal Avatar Studio can play a local recording with Rhubarb JSON mouth cues. Browser text-to-speech still estimates lip movement between word boundaries. Stopping audio capture while a permission prompt is open releases a late stream.
+
+For updates, retain the previous verified installer, back up configuration and data, and verify restore before replacing a server. Confirm the installed version, retained profile, login and reconnection. Stop rollout on regression. Restore a compatible desktop build or a consistent application and database backup. Android updates must keep the package and signing certificate with a higher version code. Use a corrected, higher signed build instead of wiping user data or forcing a downgrade.
+
 ## Required before candidate build
 
 - Final scope and all mandatory CI checks, including exact reviewed source, browser and security verification.
