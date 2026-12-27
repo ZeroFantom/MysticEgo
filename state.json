@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798370265
+      "last_seen": 1798370814
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2392,6 +2392,22 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-refactor-298e047",
       "time": 1798370265
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "development/design-assets",
+      "context": "Актуальная проверка локализации вместо повторения b269f2c. В отдельном каталоге проверить #360 на 4bda82f в Firefox и Chromium. Проверить четыре языка и масштаб 100/125/150 %, ширины 360–2560, заголовок MysticEgo, студию, игру, меню, темы, контраст при наведении. Отдельно гостевые уведомления и сообщения входа, переходы по прямой ссылке, reduced motion. Синтетический профиль. Указать браузер, масштаб, SHA, дефекты и снимки без личных данных в #326. Проверку статики #360 не заменять серверной сборкой 298e047 без этого веб-изменения, не менять VPS.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "manual",
+      "resources": [
+        "kubuntu/orchestra-locale"
+      ],
+      "sha": "4bda82f3669a9cbcd9073df387a31514c2b1edb4",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "orchestra-locales-4bda82f",
+      "time": 1798370814
     }
   ],
   "schema": 1,
@@ -3364,6 +3380,32 @@
       "resume_state": "READY",
       "sha": "9d4b41574b36f205cacf79d9a304ff9be4c6ddd2",
       "status": "BLOCKED",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "orchestra-locales-4bda82f": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "development/design-assets",
+      "budget": 3600,
+      "context": "Актуальная проверка локализации вместо повторения b269f2c. В отдельном каталоге проверить #360 на 4bda82f в Firefox и Chromium. Проверить четыре языка и масштаб 100/125/150 %, ширины 360–2560, заголовок MysticEgo, студию, игру, меню, темы, контраст при наведении. Отдельно гостевые уведомления и сообщения входа, переходы по прямой ссылке, reduced motion. Синтетический профиль. Указать браузер, масштаб, SHA, дефекты и снимки без личных данных в #326. Проверку статики #360 не заменять серверной сборкой 298e047 без этого веб-изменения, не менять VPS.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "manual",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "kubuntu/orchestra-locale"
+      ],
+      "resume_state": null,
+      "sha": "4bda82f3669a9cbcd9073df387a31514c2b1edb4",
+      "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
