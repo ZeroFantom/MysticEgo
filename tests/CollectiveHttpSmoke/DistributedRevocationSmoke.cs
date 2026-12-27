@@ -87,6 +87,41 @@ internal static class DistributedRevocationSmoke
             Require(expectedRetry is null?actualRetry.Length==0:actualRetry.SequenceEqual([expectedRetry]),
                 "Unexpected live-boundary Retry-After");
         }
+        async Task VerifyRetryAfterAsync()
+        {
+            probe.Status=HttpStatusCode.TooManyRequests;
+            probe.RetryAfter=["60"];
+            await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true,60);
+            probe.Status=HttpStatusCode.ServiceUnavailable;
+            await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true,60);
+            probe.Status=HttpStatusCode.TooManyRequests;
+            foreach(var invalid in new[]{new[]{"0"},new[]{"-1"},new[]{"301"},new[]{"999999999999999999"},
+                new[]{"invalid"},new[]{"60, 120"},new[]{"60","120"},new[]{"Wed, 21 Oct 2015 07:28:00 GMT"}})
+            {
+                probe.RetryAfter=invalid;
+                await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
+            }
+            probe.RetryAfter=["60"];
+            probe.FinalEndpoint=new Uri("https://other.invalid/api/auth/sessions/validate");
+            await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
+            probe.FinalEndpoint=null;
+            foreach(var status in new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden})
+            {
+                probe.Status=status;
+                await Expect("/strict",valid,HttpStatusCode.Unauthorized,true);
+            }
+            probe.Status=HttpStatusCode.InternalServerError;
+            await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
+            Require(probe.Calls==14&&executed==0,"Throttled or invalid upstream response retried or reached execution");
+            probe.Status=HttpStatusCode.NoContent;
+            await Expect("/strict",valid,HttpStatusCode.NoContent);
+            Require(probe.Calls==15&&executed==1,"Live validation did not recover");
+        }
+
+        await VerifyRetryAfterAsync();
+        // Start the revocation cases with clean counters and an unthrottled Auth response.
+        probe.RetryAfter=[];
+        probe.Calls=executed=0;
         foreach(var token in new string?[]{null,"invalid.jwt.signature",Token(permission),Token(permission,sid,sid),
             Token(permission,new Claim("mystic_session","invalid")),Token(permission,sid,new Claim("token_use","device")),
             Token(permission,sid,new Claim("token_use","service"))})
@@ -103,34 +138,6 @@ internal static class DistributedRevocationSmoke
         probe.Status=HttpStatusCode.ServiceUnavailable;
         await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
         Require(probe.Calls==4&&executed==1,"Revocation or outage reached execution");
-        var callsBefore=probe.Calls;
-        probe.Status=HttpStatusCode.TooManyRequests;
-        probe.RetryAfter=["60"];
-        await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true,60);
-        probe.Status=HttpStatusCode.ServiceUnavailable;
-        await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true,60);
-        probe.Status=HttpStatusCode.TooManyRequests;
-        foreach(var invalid in new[]{new[]{"0"},new[]{"-1"},new[]{"301"},new[]{"999999999999999999"},
-            new[]{"invalid"},new[]{"60, 120"},new[]{"60","120"},new[]{"Wed, 21 Oct 2015 07:28:00 GMT"}})
-        {
-            probe.RetryAfter=invalid;
-            await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
-        }
-        probe.RetryAfter=["60"];
-        probe.FinalEndpoint=new Uri("https://other.invalid/api/auth/sessions/validate");
-        await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
-        probe.FinalEndpoint=null;
-        foreach(var status in new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden})
-        {
-            probe.Status=status;
-            await Expect("/strict",valid,HttpStatusCode.Unauthorized,true);
-        }
-        probe.Status=HttpStatusCode.InternalServerError;
-        await Expect("/strict",valid,HttpStatusCode.ServiceUnavailable,true);
-        Require(probe.Calls==callsBefore+14&&executed==1,"Throttled or invalid upstream response retried or reached execution");
-        probe.Status=HttpStatusCode.NoContent;
-        await Expect("/strict",valid,HttpStatusCode.NoContent);
-        Require(probe.Calls==callsBefore+15&&executed==2,"Live validation did not recover");
         await app.StopAsync();
 
         // Denied peer must be rejected before registry lookup or SignalR send.
