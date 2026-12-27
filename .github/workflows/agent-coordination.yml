@@ -2,6 +2,7 @@ name: Очередь агентов
 on:
   pull_request:
     paths:
+      - '.agents/skills/**'
       - 'tools/agent_coordination/**'
       - '.github/workflows/agent-coordination.yml'
 permissions:
