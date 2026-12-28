@@ -253,12 +253,14 @@ def test_manual_launch(root):
         # state paths so the regression is caught even with a writable CI bundle.
         storage = root / "data" / "orchestra"
         token = session["accessToken"]
-        call("GET", "/api/v1/collective/me", token=token)
+        player = call("GET", "/api/v1/collective/me", token=token)["game"]["id"]
         quests = call("GET", "/api/v1/collective/shard/quests", token=token)
         avatar = call("GET", "/api/v1/avatars/account/profile", token=token)
         assert isinstance(quests, list) and quests and avatar["assets"] == []
-        assert any((storage / "souls").glob("*.json"))
+        soul, = (storage / "souls").glob("*.json")
+        before_restart = soul.read_bytes()
         assert (storage / "avatar-data").is_dir()
+        assert (storage / "world-ai-data").is_dir()
         profile = call("POST", "/api/v1/managed/home/connect", token=session["accessToken"], body=machine)
         home, = profile["credentials"]
         assert home["kind"] == "audit"
@@ -273,6 +275,8 @@ def test_manual_launch(root):
         refreshed = call("POST", "/api/auth/refresh", body={"refreshToken": session["refreshToken"]})
         profile = call("POST", "/api/v1/managed/home/connect", token=refreshed["accessToken"], body=machine)
         assert profile["credentials"][0]["identityId"] == home["identityId"]
+        assert call("GET", "/api/v1/collective/me", token=refreshed["accessToken"])["game"]["id"] == player
+        assert soul.read_bytes() == before_restart
         # Follow the public URLs advertised to LabHost. Only the test transport
         # substitutes the package's loopback listener for its external TLS origin.
         assert profile["endpoints"]["authUrl"] == profile["endpoints"]["orchestraUrl"] == "https://preview.invalid"
