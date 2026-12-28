@@ -5,10 +5,12 @@ contextBridge.exposeInMainWorld('station',Object.fromEntries(
 ));
 
 
-contextBridge.exposeInMainWorld('auditKnowledge',Object.freeze({
-  decisions:payload=>ipcRenderer.invoke('station:decisions',payload),
-  knowledge:payload=>ipcRenderer.invoke('station:knowledge',payload)
-}));
+if(process.argv.includes('--audit-private-memory')){
+  contextBridge.exposeInMainWorld('auditKnowledge',Object.freeze({
+    decisions:payload=>ipcRenderer.invoke('station:decisions',payload),
+    knowledge:payload=>ipcRenderer.invoke('station:knowledge',payload)
+  }));
+}
 
 contextBridge.exposeInMainWorld('desktopUpdates',Object.freeze({status:()=>ipcRenderer.invoke('desktop-update:status'),action:action=>ipcRenderer.invoke('desktop-update:action',action)}));
 

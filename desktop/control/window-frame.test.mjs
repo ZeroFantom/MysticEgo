@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {readFileSync} from 'node:fs';
@@ -70,4 +71,28 @@ test('station UI is bundled, browser destinations are external, and chat belongs
   assert.match(read('main.mjs'),/shell\.openExternal\(address\(target\)\)/);
   assert.match(read('main.mjs'),/shell\.openExternal\(address\(org\.publicUrl/);
   assert.doesNotMatch(read('index.html'),/<(iframe|webview)|id="(embedded|panel|portal)"/);
+});
+
+test('only personal Audit gets the private memory bridge and handlers by default',()=>{
+  const read=file=>readFileSync(new URL('../station/'+file,import.meta.url),'utf8');
+  const main=read('main.mjs');
+  assert.match(main,/const knowledgeEnabled=!isAgent&&process.env.MYSTICEGO_AUDIT_KNOWLEDGE!=='0'/);
+  assert.match(main,/additionalArguments:knowledgeEnabled\?\['--audit-private-memory'\]:\[\]/);
+  assert.match(main,/const knowledge=knowledgeEnabled\?createKnowledgeSession/);
+  assert.match(main,/if\(knowledgeEnabled\)handle\('knowledge'/);
+  assert.match(main,/actor\?\.id!=null&&actor.token&&Date.now\(\)<actor.expiration/);
+  function preload(argv) {
+    const bridge={};
+    const contextBridge={exposeInMainWorld:(name,value)=>{bridge[name]=value}};
+    const ipcRenderer={invoke:(channel,body)=>[channel,body]};
+    runInNewContext(read('preload.cjs'),{process:{argv},require:()=>({contextBridge,ipcRenderer})});
+    assert.equal(bridge.station.knowledge,undefined);
+    assert.equal(bridge.station.decisions,undefined);
+    return bridge.auditKnowledge;
+  }
+  assert.equal(preload([]),undefined);
+  assert.equal(preload(['--agent-desktop']),undefined);
+  const api=preload(['--audit-private-memory']);
+  assert.deepEqual(Object.keys(api).sort(),['decisions','knowledge']);
+  for(const name of Object.keys(api)) assert.deepEqual(api[name](42),['station:'+name,42]);
 });

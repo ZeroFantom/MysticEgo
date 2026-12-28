@@ -22,6 +22,7 @@ import {createCredentialStore} from './knowledge/credentials.mjs';
 import {createDecisionStore} from './knowledge/decision-store.mjs';
 import {createDecisions} from './knowledge/decisions.mjs';
 import {createKnowledgeSession} from './knowledge/session.mjs';
+import {createObsidian} from './knowledge/obsidian.mjs';
 import {developmentTeam} from './development-team.mjs';
 import {createDuplicateSearch} from './duplicate-scan.mjs';
 import {readPersonalDiagnostics} from './personal-diagnostics.mjs';
@@ -348,15 +349,38 @@ async function accountSecurityRequest(auth,route,body){
     body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(6000),redirect:'error',cache:'no-store'
   });
 }
-const knowledgeEnabled=!isAgent&&process.env.MYSTICEGO_AUDIT_KNOWLEDGE==='1';
+// Personal Audit only. The optional switch can disable memory, never grant it to a station.
+const knowledgeEnabled=!isAgent&&process.env.MYSTICEGO_AUDIT_KNOWLEDGE!=='0';
 const chat=isAgent?null:createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
-const memoryGeneration=()=>!isAgent&&!closing&&actor?.token&&Date.now()<actor.expiration?accountGeneration:null;
+const memoryGeneration=()=>!isAgent&&!closing&&actor?.id!=null&&actor.token&&Date.now()<actor.expiration?accountGeneration:null;
 const memoryOwner=()=>({id:actor.id,central:actor.central});
-// History deletion must also remove records made in an earlier pilot session.
-// Only the pilot exposes the journal's read/write IPC.
+const openObsidian=knowledgeEnabled?createObsidian({
+  hasHandler:()=>app.getApplicationNameForProtocol('obsidian:').trim(),
+  openExternal:uri=>shell.openExternal(uri),
+  openFolder:folder=>shell.openPath(folder),
+  showLocation:(folder,language)=>dialog.showMessageBox(window,{
+    type:'info',title:'Audit · Obsidian',detail:folder,
+    message:({ru:'Папка локальных заметок',en:'Local notes folder','zh-CN':'本地笔记文件夹',ko:'로컬 노트 폴더'})[language]
+  })
+}):null;
+// Clearing history also removes records made before memory was disabled.
 const decisions=isAgent?null:createDecisions({
   identity:memoryOwner, generation:memoryGeneration, history:chat.history,
   store:createDecisionStore({directory:path.join(home,'decisions'),safeStorage}),
+  openObsidian,
+  async chooseParent(language,count){
+    const labels={
+      ru:'Новая папка с незашифрованными заметками',
+      en:'New folder of unencrypted notes',
+      'zh-CN':'新建未加密的笔记文件夹',
+      ko:'암호화되지 않은 새 노트 폴더'
+    };
+    const result=await dialog.showOpenDialog(window,{
+      title:'Audit · '+labels[language]+' ('+count+')',
+      properties:['openDirectory','createDirectory','dontAddToRecent']
+    });
+    return result.canceled?undefined:result.filePaths[0];
+  },
   async chooseExport(){
     const result=await dialog.showSaveDialog(window,{
       defaultPath:'Audit-decision-'+Date.now()+'.json',
@@ -366,18 +390,18 @@ const decisions=isAgent?null:createDecisions({
   }
 });
 function resetPrivateMemory(){
-  knowledge.reset();
+  knowledge?.reset();
   decisions?.reset();
 }
-const knowledge=createKnowledgeSession({
-  credentials:knowledgeEnabled?createCredentialStore({safeStorage,directory:path.join(home,'lm-studio-keys')}):undefined,
-  identity:memoryOwner,
-  generation:()=>knowledgeEnabled?memoryGeneration():null,
+const knowledge=knowledgeEnabled?createKnowledgeSession({
+  credentials:createCredentialStore({safeStorage,directory:path.join(home,'lm-studio-keys')}),
+  identity:memoryOwner,openObsidian,
+  generation:memoryGeneration,
   async choose(){
     const result=await dialog.showOpenDialog(window,{properties:['openDirectory','dontAddToRecent']});
     return result.canceled?undefined:result.filePaths[0];
   }
-});
+}):null;
 
 async function grantStatus(auth,scope){
   const identity=await localGrantIdentity(auth,scope);
@@ -608,7 +632,8 @@ async function open(){
     beacon='Ищем Local';
   }catch(error){if(error.code!=='ENOENT')log(error.message)}
   window=new BrowserWindow({title:product+' · MysticEgo',icon:path.join(here,isAgent?'agent-icon.png':'audit-icon.png'),...frameOptions(screen,1090,795),backgroundColor:'#15131e',
-    webPreferences:{preload:path.join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+    webPreferences:{preload:path.join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,
+      additionalArguments:knowledgeEnabled?['--audit-private-memory']:[]}});
   installWindowFrame(window,ipcMain,launcher);
   setupAgentTray();
   window.on('minimize',()=>speechOutput?.reset());
@@ -653,7 +678,7 @@ async function open(){
     void refreshTeam();
     if(actor&&Date.now()-lastTopology>18000){lastTopology=Date.now();void topology().catch(()=>{})}
     const [online,personalOnline]=await Promise.all([health(),personalProfile?health(current(personalProfile)):false]);
-    return {releaseHighlights:highlights.get(),knowledgeReady:knowledge.ready(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,
+    return {releaseHighlights:highlights.get(),knowledgeReady:knowledge?.ready()===true,isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,
       agentPaused,hasInvitation:!!assignment,invitationExpired:!!assignment&&Date.parse(assignment.validUntil)<=Date.now(),
       clubAvailable:isAgent&&online&&clubAvailable,clubSource:isAgent&&online&&clubAvailable?clubSource:null,
       downloadNames:isAgent&&actor&&online&&clubAvailable?profile?.downloadNames:null,
