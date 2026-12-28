@@ -27,12 +27,15 @@ resources.set('/fixture.js', `
   const results = [{...source,relations}, source, {...source,relations:{outgoing:[], incoming:[], truncated:false}},
     {...source,relations:{outgoing:[], incoming:[], truncated:true}}];
   const api = {async knowledge(payload) {
-    calls.push(payload);
+    if (payload.op === 'setToken') {
+      const {token,...safe} = payload;
+      calls.push({...safe, exact:token === 'synthetic-only'});
+    } else calls.push(payload);
     if (payload.op === paused) return new Promise(resolve=>{window.finish = resolve});
     if (problem) return {ok:false, code:problem};
     if (payload.op === 'search') return {ok:true, results:payload.query==='missing' ? [] : results};
     if (payload.op === 'ask') return {ok:true, answer:'<button>Do not run</button> [1]'};
-    if (payload.op === 'forget') return {ok:true};
+    if (['forget','setToken','removeToken'].includes(payload.op)) return {ok:true};
     return folder;
   }};
   window.panel = mountKnowledge(document.getElementById('knowledge'),api);
@@ -64,13 +67,18 @@ try {
     return route.abort();
   });
   await page.goto('https://knowledge.invalid/');
-  const host = page.locator('#knowledge'), input = host.locator('input');
+  const host = page.locator('#knowledge'), input = host.locator('#knowledge-query');
+  const token = host.locator('#knowledge-token'), persist = host.locator('#knowledge-persist');
+  const settings = host.locator('.knowledge-credentials'), menu = settings.locator('summary');
   const op = key => host.locator('[data-op="' + key + '"]');
   const update = (language='ru', generation=7, visible=true) =>
     page.evaluate(state=>panel.update(state), {language,generation,visible});
   const search = async text => { await input.fill(text); await input.press('Enter'); };
   const clean = async () => {
-    assert.equal(await host.locator('li, details, img, a, script').count(), 0);
+    assert.equal(await host.locator('li, .knowledge-links, img, a, script').count(), 0);
+    assert.equal(await settings.evaluate(el=>el.open), false);
+    assert.equal(await token.inputValue(), '');
+    assert.equal(await persist.isChecked(), false);
     assert.equal(await input.inputValue(), '');
     assert.equal(await host.locator('.knowledge-folder').textContent(), '');
     assert.equal(await host.locator('.knowledge-reply p').textContent(), '');
@@ -89,7 +97,7 @@ try {
     {op:'select',generation:7}, {op:'search',generation:7,query:'план'}
   ]);
   // Links are inert local metadata. Inspecting them must not ask the model or navigate.
-  const details = host.locator('details');
+  const details = host.locator('.knowledge-links');
   const links = details.first(), toggle = links.locator('summary');
   assert.equal(await details.count(), 2);
   assert.equal(await links.evaluate(el=>el.open), false);
@@ -119,6 +127,11 @@ try {
   const headings = {ru:'Память ассистента', en:'Assistant memory', 'zh-CN':'助手记忆', ko:'도우미 메모리'};
   const relationTitles = {ru:'Связи заметки', en:'Note links', 'zh-CN':'笔记链接', ko:'노트 링크'};
   const translations = new Set();
+  await menu.click();
+  assert.equal(await token.getAttribute('type'), 'password');
+  assert.equal(await token.getAttribute('autocomplete'), 'off');
+  assert(await op('setToken').isDisabled());
+  assert(!await persist.isChecked());
   for (const [language, heading] of Object.entries(headings)) {
     await update(language);
     await update(language);
@@ -129,6 +142,11 @@ try {
     assert.equal(captions.length, 7);
     assert(captions.every(value=>value && !translations.has(value)));
     captions.forEach(value=>translations.add(value));
+    for (const loc of [menu, op('setToken'), op('removeToken'), settings.locator('.knowledge-persist')]) {
+      const text = await loc.innerText();
+      assert(text && !translations.has(text));
+      translations.add(text);
+    }
     assert((await details.last().innerText()).includes(captions.at(-1)));
     assert.equal(await host.locator('.knowledge-reply p').textContent(), '<button>Do not run</button> [1]');
     assert.equal(await input.inputValue(), '  план  ');
@@ -138,7 +156,7 @@ try {
       for (const width of [320,390,768,1440]) {
         await page.setViewportSize({width,height:800});
         const overflow = await host.evaluate(root => {
-          const elements = [document.documentElement, root, ...root.querySelectorAll('p,ol,li,button,bdi,details,summary,dl,dd')];
+          const elements = [document.documentElement, root, ...root.querySelectorAll('p,ol,li,button,bdi,details,summary,dl,dd,label,input')];
           return elements.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.tagName);
         });
         assert.deepEqual(overflow, [], language + ' ' + theme + ' ' + width);
@@ -146,6 +164,77 @@ try {
     }
   }
   assert.equal(await page.evaluate(()=>calls.length), 3);
+  const draft = async () => {
+    await token.fill('synthetic-only');
+    await persist.check();
+  };
+  await draft();
+  await menu.click();
+  assert.equal(await token.inputValue(), '');
+  assert(!await persist.isChecked());
+  await menu.click();
+  await draft();
+  await token.press('Escape');
+  assert.equal(await token.inputValue(), '');
+  assert(await menu.evaluate(el=>el===document.activeElement));
+  const feedback = host.getByRole('status');
+  for (const language of Object.keys(headings)) {
+    await update(language);
+    const expectMessage = async () => {
+      const text = await feedback.innerText();
+      assert(text && !translations.has(text));
+      translations.add(text);
+      assert.equal(await token.inputValue(), '');
+      assert(!await persist.isChecked());
+      assert(!await host.evaluate(el=>el.innerHTML.includes('synthetic-only')));
+    };
+    const before = await page.evaluate(()=>calls.length);
+    await page.evaluate(()=>window.problem='auth');
+    await op('ask').click();
+    assert(await settings.evaluate(el=>el.open));
+    assert(await token.evaluate(el=>el===document.activeElement));
+    await expectMessage();
+    await token.fill('X'.repeat(2049));
+    await op('setToken').click();
+    await expectMessage();
+    await page.evaluate(()=>window.problem='storage');
+    await draft();
+    await op('setToken').click();
+    await expectMessage();
+    assert(await token.isVisible());
+    await page.evaluate(()=>{window.problem='';window.paused='setToken'});
+    await token.fill('synthetic-only');
+    await op('setToken').click();
+    assert.equal(await token.inputValue(), '');
+    await page.evaluate(()=>{window.paused='';finish({ok:true})});
+    await expectMessage();
+    await menu.click();
+    await draft();
+    await op('setToken').click();
+    await expectMessage();
+    await menu.click();
+    await draft();
+    await op('removeToken').click();
+    await expectMessage();
+    assert.deepEqual(await page.evaluate(n=>calls.slice(n),before), [
+      {op:'ask', generation:7, query:'план'},
+      {op:'setToken', generation:7, exact:true, persist:true},
+      {op:'setToken', generation:7, exact:true, persist:false},
+      {op:'setToken', generation:7, exact:true, persist:true},
+      {op:'removeToken', generation:7}
+    ]);
+  }
+  await menu.click();
+  await draft();
+  await page.evaluate(()=>window.problem='token');
+  await op('setToken').click();
+  assert.equal(await token.inputValue(), '');
+  assert(!await persist.isChecked());
+  await draft();
+  await host.evaluate(el=>el.parentElement.hidden=true);
+  assert.equal(await token.inputValue(), '');
+  await host.evaluate(el=>el.parentElement.hidden=false);
+  assert(!await settings.evaluate(el=>el.open));
   await update();
   await page.evaluate(()=>window.problem='cancelled');
   await op('select').click();
@@ -220,10 +309,18 @@ try {
   await op('ask').click();
   await clean();
   assert.match(await host.getByRole('status').innerText(), /Audit/);
+  await menu.click();
+  await draft();
+  await update('ru',9);
+  await clean();
+  await menu.click();
+  await draft();
+  await update('ru',9,false);
+  await clean();
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]), [0,0]);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
-  console.log('Audit memory: keyboard, note links, 4 languages, 2 themes, 4 widths, explicit local prompt, stale results and account isolation passed.');
+  console.log('Audit memory: key handling, keyboard, note links, 4 languages, 2 themes, 4 widths, explicit local prompt, stale results and account isolation passed.');
 } finally {
   await browser.close();
 }

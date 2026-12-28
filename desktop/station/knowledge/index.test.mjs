@@ -168,3 +168,41 @@ test('Unicode normalization preserves a match after a long decomposed prefix', a
   assert.match(hit.excerpt, /Target/);
   assert.equal(hit.excerpt.length, 500);
 });
+
+test('the sample meeting question ranks evidence above titles containing a conjunction', async t => {
+  const {root, write} = await fixture(t);
+  await write('План.md', '# План\nВстреча в пятницу в 15:00.\nСм. [[Зал]].');
+  await write('Зал.md', '# Зал\nВстреча пройдёт в зале «Вега».');
+  for (const title of ['Квитанции', 'Конфиденциальное', 'Список'])
+    await write(title + '.md', '# ' + title + '\nЛичные данные');
+  const {notes} = await indexVault(root);
+  const hits = searchNotes(notes, 'Встреча — когда и где?');
+  assert.deepEqual(hits.map(hit => [hit.path, hit.line]), [['Зал.md', 2], ['План.md', 2]]);
+  assert.ok(hits.every(hit => hit.excerpt.startsWith('Встреча')));
+});
+
+test('direct terms, name and phrase matches survive filtering of common question words', async t => {
+  const {root, write} = await fixture(t);
+  for (const title of ['И', 'A', '会', '집', '7', 'Война и мир', 'Мир и война'])
+    await write(title + '.md', '# ' + title + '\nТекст');
+  const {notes} = await indexVault(root);
+  for (const term of ['И', 'A', '会', '집', '7', 'Мир и война'])
+    assert.equal(searchNotes(notes, term)[0].title, term);
+  assert.deepEqual(searchNotes(notes, '会 и 집 и 7').map(hit => hit.title), ['7', '会', '집']);
+});
+
+test('a nested heading citation includes its text and retains the original heading line', async t => {
+  const {root, write} = await fixture(t);
+  await write('Зал.md', '---\naliases: [Auditorium]\n---\n# Зал\n\n## Вход\n\nВторой этаж.\n## Цена\nБесплатно.');
+  const {notes} = await indexVault(root);
+  for (const term of ['Зал', 'Auditorium']) {
+    const [hit] = searchNotes(notes, term);
+    assert.equal(hit.line, 4);
+    assert.equal(hit.excerpt, '# Зал\n\n## Вход\n\nВторой этаж.');
+  }
+  const [entrance] = searchNotes(notes, 'Вход');
+  assert.equal(entrance.line, 6);
+  assert.equal(entrance.excerpt, '## Вход\n\nВторой этаж.');
+  const sibling = {title:'Пусто', path:'план.md', body:'## Пусто\n## Другое\nТекст.', links:[]};
+  assert.equal(searchNotes([sibling], 'Пусто')[0].excerpt, '## Пусто');
+});

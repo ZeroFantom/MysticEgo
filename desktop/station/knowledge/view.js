@@ -42,6 +42,29 @@ const labels = {
     '이 버튼을 누르면 질문과 발췌문 {refs}을 로컬 LM Studio(127.0.0.1:1234)로 전송합니다.'
   ],
   answer: ['Ответ LM Studio', 'LM Studio answer', 'LM Studio 的回答', 'LM Studio 답변'],
+  credentials: ['Ключ LM Studio', 'LM Studio key', 'LM Studio 密钥', 'LM Studio 키'],
+  tokenLabel: ['Ключ API для 127.0.0.1:1234', 'API key for 127.0.0.1:1234', '127.0.0.1:1234 的 API 密钥', '127.0.0.1:1234 API 키'],
+  persist: ['Запомнить в системном хранилище', 'Remember in system key storage', '保存在系统密钥库中', '시스템 키 저장소에 저장'],
+  useToken: ['Применить на этот сеанс', 'Use for this session', '仅本次使用', '이번 세션에만 사용'],
+  saveToken: ['Сохранить ключ', 'Save key', '保存密钥', '키 저장'],
+  removeToken: ['Забыть ключ', 'Forget key', '忘记密钥', '키 삭제'],
+  tokenPending: ['Обновляю ключ…', 'Updating key…', '正在更新密钥…', '키 업데이트 중…'],
+  temporary: ['Ключ задан на этот сеанс.', 'Key set for this session.', '密钥仅在本次会话中有效。', '이번 세션에 사용할 키를 설정했습니다.'],
+  saved: ['Ключ сохранён в системном хранилище.', 'Key saved in system key storage.', '密钥已保存至系统密钥库。', '시스템 키 저장소에 키를 저장했습니다.'],
+  removed: ['Ключ LM Studio удалён.', 'LM Studio key removed.', '已删除 LM Studio 密钥。', 'LM Studio 키를 삭제했습니다.'],
+  auth: [
+    'LM Studio отклонила запрос. Введите действующий ключ API и повторите вопрос.',
+    'LM Studio denied access. Enter a valid API key and ask again.',
+    'LM Studio 拒绝访问。请输入有效的 API 密钥，然后重新提问。',
+    'LM Studio가 요청을 거부했습니다. 유효한 API 키를 입력하고 다시 질문하세요.'
+  ],
+  storage: [
+    'Системное хранилище недоступно. Можно ввести ключ заново и применить его только на этот сеанс.',
+    'System key storage is unavailable. You can re-enter the key and use it for this session only.',
+    '系统密钥库不可用。您可以重新输入密钥，选择仅本次使用。',
+    '시스템 키 저장소를 사용할 수 없습니다. 키를 다시 입력하고 이번 세션에만 사용할 수 있습니다.'
+  ],
+  token: ['Проверьте формат ключа API.', 'Check the API key format.', '请检查 API 密钥格式。', 'API 키 형식을 확인하세요.'],
   reading: ['Читаю заметки…', 'Reading notes…', '正在读取笔记…', '노트 읽는 중…'],
   finding: ['Ищу в заметках…', 'Searching notes…', '正在搜索笔记…', '노트 검색 중…'],
   asking: ['Жду ответ LM Studio…', 'Waiting for LM Studio…', '正在等待 LM Studio 回复…', 'LM Studio 답변 대기 중…'],
@@ -61,7 +84,8 @@ const labels = {
   failed: ['Не удалось выполнить запрос. Повторите попытку.', 'Request failed. Please try again.', '请求失败，请重试。', '요청에 실패했습니다. 다시 시도하세요.']
 };
 
-const progress = {select:'reading', refresh:'reading', search:'finding', ask:'asking', forget:'clearing'};
+const progress = {select:'reading', refresh:'reading', search:'finding', ask:'asking', forget:'clearing',
+  setToken:'tokenPending', removeToken:'tokenPending'};
 
 function element(tag, parent, className = '') {
   const node = document.createElement(tag);
@@ -106,8 +130,31 @@ export function mountKnowledge(host, api) {
   input.autocapitalize = 'off';
   input.setAttribute('autocorrect', 'off');
   const search = button('search', row, '');
+  const keys = element('details', host, 'knowledge-credentials');
+  const keyMenu = element('summary', keys);
+  const keyLabel = element('label', keys);
+  const token = element('input', keys);
+  token.id = 'knowledge-token';
+  keyLabel.htmlFor = token.id;
+  token.type = 'password';
+  token.maxLength = 2049; // Reject overlong pastes instead of silently accepting a 2048-character prefix.
+  token.autocomplete = 'off';
+  token.spellcheck = false;
+  token.autocapitalize = 'off';
+  token.setAttribute('autocorrect', 'off');
+  const keyChoice = element('label', keys, 'knowledge-persist');
+  const persist = element('input', keyChoice);
+  persist.type = 'checkbox';
+  persist.id = 'knowledge-persist';
+  persist.autocomplete = 'off';
+  const remember = element('span', keyChoice);
+  const keyActions = element('div', keys, 'knowledge-row');
+  const applyKey = button('setToken', keyActions);
+  const forgetKey = button('removeToken', keyActions, 'plain');
   const feedback = element('p', host, 'knowledge-status');
   feedback.setAttribute('role', 'status');
+  feedback.id = 'knowledge-status';
+  token.setAttribute('aria-describedby', feedback.id);
   const evidence = element('div', host, 'knowledge-evidence');
   const sources = element('h3', evidence);
   sources.id = 'knowledge-sources';
@@ -123,6 +170,39 @@ export function mountKnowledge(host, api) {
   reply.setAttribute('aria-live', 'polite');
   const replyTitle = element('h3', reply);
   const answer = element('p', reply);
+
+  function renderKeyActions() {
+    applyKey.textContent = t(persist.checked ? 'saveToken' : 'useToken');
+    applyKey.disabled = !!pending || !token.value;
+  }
+  function discardKey() {
+    token.value = '';
+    persist.checked = false;
+    renderKeyActions();
+  }
+  function closeKeys() {
+    keys.open = false;
+    discardKey();
+  }
+  token.oninput = persist.onchange = renderKeyActions;
+  keys.onkeydown = event => {
+    if (event.key === 'Escape' && keys.open) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeKeys();
+      keyMenu.focus();
+    }
+  };
+  // Switching desktop screens hides an ancestor without changing the owner.
+  const visibility = new MutationObserver(() => {
+    if (!keys.open || host.closest('[hidden]')) closeKeys();
+  });
+  visibility.observe(keys, {attributes:true, attributeFilter:['open']});
+  for (let node = host; node; node = node.parentElement) {
+    visibility.observe(node, {attributes:true, attributeFilter:['hidden']});
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) closeKeys(); });
+  window.addEventListener('pagehide', closeKeys);
 
   function render() {
     host.lang = languages[language];
@@ -141,7 +221,7 @@ export function mountKnowledge(host, api) {
     forget.title = t('forgetHint');
     select.disabled = refresh.disabled = !!pending;
     refresh.hidden = !index;
-    forget.hidden = !index && !pending;
+    forget.hidden = !index && pending !== 'select';
     forget.disabled = pending === 'forget';
     form.hidden = !index?.count;
     input.disabled = ['select','refresh','forget'].includes(pending);
@@ -149,6 +229,12 @@ export function mountKnowledge(host, api) {
     input.placeholder = t('example');
     search.textContent = t('search');
     search.disabled = !!pending || !input.value.trim();
+    keyMenu.textContent = t('credentials');
+    keyLabel.textContent = t('tokenLabel');
+    remember.textContent = t('persist');
+    forgetKey.textContent = t('removeToken');
+    token.disabled = persist.disabled = forgetKey.disabled = !!pending;
+    renderKeyActions();
     feedback.textContent = pending ? t(progress[pending]) : message ? t(message) : '';
     evidence.hidden = !results.length;
     sources.textContent = t('sources');
@@ -228,11 +314,30 @@ export function mountKnowledge(host, api) {
     index = null;
     input.value = '';
     pending = message = '';
+    closeKeys();
     showResults([]);
   }
 
+  // The key stays out of long-lived request state, even while the system store is busy.
+  function invoke(payload, save) {
+    if (payload.op !== 'setToken') return api.knowledge(payload);
+    try { return api.knowledge({...payload, token:token.value, persist:save}); }
+    finally { discardKey(); }
+  }
+
   async function run(op) {
-    if (!active || host.hidden || (pending && op !== 'forget')) return;
+    if (!active || host.closest('[hidden]') || (pending && op !== 'forget')) return;
+    const keyAction = op === 'setToken' || op === 'removeToken';
+    if (keyAction && !keys.open) return;
+    const save = persist.checked;
+    if (op !== 'setToken') discardKey();
+    else if (!token.value || token.value.length > 2048) {
+      discardKey();
+      message = 'token';
+      render();
+      token.focus();
+      return;
+    }
     if (op === 'ask' && (!results.length || searched !== input.value.trim())) return;
     const payload = {op, generation};
     if (op === 'search' || op === 'ask') {
@@ -248,16 +353,21 @@ export function mountKnowledge(host, api) {
     if (op === 'ask') answer.textContent = '';
     render();
     let result;
-    try { result = await api.knowledge(payload); }
+    try { result = await invoke(payload, save); }
     catch { result = {ok:false, code:'failed'}; }
     if (current !== requestId) return;
     pending = '';
     if (edit !== editId && payload.query && result?.code !== 'session') return render();
+    const keyError = !result?.ok && ['auth','storage','token'].includes(result?.code);
     if (!result?.ok) {
       const code = result?.code;
       if (code === 'session') reset();
       if (code === 'stale' || op === 'refresh') showResults([]);
+      if (keyError && !host.closest('[hidden]') && !document.hidden) keys.open = true;
       if (code !== 'cancelled') message = Object.hasOwn(labels, code) ? code : 'failed';
+    } else if (keyAction) {
+      message = op === 'removeToken' ? 'removed' : save ? 'saved' : 'temporary';
+      closeKeys();
     } else if (op === 'select' || op === 'refresh') {
       if (op === 'select') reset();
       else showResults([]);
@@ -269,6 +379,8 @@ export function mountKnowledge(host, api) {
       answer.textContent = result.answer;
     }
     render();
+    if (keyError && keys.open) token.focus();
+    if (result?.ok && keyAction) keyMenu.focus();
     if (result?.ok && op === 'select' && index?.count) input.focus();
     if (result?.ok && op === 'forget') select.focus();
   }

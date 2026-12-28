@@ -216,3 +216,38 @@ test('loopback HTTP fixture delivers grounded text and rejects 307 without forwa
   assert.equal(JSON.parse(calls[1].body).model, 'qwen/qwen3-1.7b');
   assert.doesNotMatch(calls[1].body, /private/i);
 });
+
+test('LM Studio token stays in loopback authorization headers, including the catalog', async () => {
+  const token = 'synthetic.key-only-for-this-test';
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    assert.equal(new URL(url).origin, 'http://127.0.0.1:1234');
+    assert.equal(options.redirect, 'error');
+    assert.equal(new Headers(options.headers).get('authorization'), 'Bearer ' + token);
+    assert.ok(!JSON.stringify([url,options.body]).includes(token));
+    calls.push(options.method);
+    return response(options.method === 'GET' ? catalog : reply('Пятница [1]'));
+  };
+  assert.equal(await answerFromNotes(question, [source], {fetchImpl,token}), 'Пятница [1]');
+  assert.deepEqual(calls, ['GET','POST']);
+  for (const invalid of ['','bad token','Bearer key','key\r\nX: y']) {
+    await assert.rejects(answerFromNotes(question,[source],{fetchImpl,token:invalid}), {code:'token'});
+  }
+  assert.equal(calls.length, 2);
+});
+
+test('authorization failure stops immediately and does not echo diagnostics or retry anonymously', async () => {
+  for (const method of ['GET','POST']) for (const status of [401,403]) {
+    let calls = 0;
+    const fetchImpl = async (_, options) => {
+      calls++;
+      return options.method === method ? new Response('private key rejected', {status}) : response(catalog);
+    };
+    await assert.rejects(answerFromNotes(question,[source],{fetchImpl,token:'synthetic-token'}),
+      e => e.code === 'auth' && e.message === 'auth' && !e.cause);
+    assert.equal(calls, method === 'POST' ? 2 : 1);
+  }
+  const fetchImpl = async (_, options) => response(options.method === 'GET'
+    ? catalog : reply('A synthetic-token [1]'));
+  await assert.rejects(answerFromNotes(question,[source],{fetchImpl,token:'synthetic-token'}), {code:'answer'});
+});

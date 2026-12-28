@@ -1,3 +1,5 @@
+import {validToken} from './credentials.mjs';
+
 // Audit only. Never reuse the shared conversation, its credentials or tool pipeline.
 const base = 'http://127.0.0.1:1234/v1';
 const maxBytes = 256 * 1024;
@@ -45,24 +47,32 @@ async function readJson(response) {
   return JSON.parse(text);
 }
 
-async function request(fetchImpl, signal, data) {
+async function request(fetchImpl, signal, token, data) {
   if (signal?.aborted) throw failure('cancelled');
   const timeout = AbortSignal.timeout(data ? 120_000 : 5_000);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  let received = false;
+  let received = false, denied = false;
   try {
+    const headers = data ? {'Content-Type':'application/json'} : {};
+    if (token !== undefined) headers.Authorization = 'Bearer ' + token;
     const response = await fetchImpl(base + (data ? '/chat/completions' : '/models'), {
       method:data ? 'POST' : 'GET', signal:combined,
       credentials:'omit', cache:'no-store', redirect:'error', referrerPolicy:'no-referrer',
-      headers:data ? {'Content-Type':'application/json'} : {},
+      headers,
       body:data ? JSON.stringify(data) : undefined
     });
     received = true;
+    if (response.status === 401 || response.status === 403) {
+      denied = true;
+      await response.body?.cancel();
+      throw failure('auth');
+    }
     const value = await readJson(response);
     combined.throwIfAborted();
     return value;
   } catch {
     if (signal?.aborted) throw failure('cancelled');
+    if (denied) throw failure('auth');
     if (timeout.aborted) throw failure('timeout');
     if (!received) throw failure('offline');
     throw failure(data ? 'answer' : 'model');
@@ -101,13 +111,18 @@ function citedText(result, count) {
 }
 
 /** One explicit request with the approved fragments, no model tools, retries or cloud fallback. */
-export async function answerFromNotes(question, sources, {signal, fetchImpl = globalThis.fetch} = {}) {
+export async function answerFromNotes(question, sources, {signal, fetchImpl = globalThis.fetch, token, beforeSend} = {}) {
+  if (token !== undefined && !validToken(token)) throw failure('token');
   const content = prompt(question, sources);
   const count = sources.length;
-  const model = chooseModel(await request(fetchImpl, signal));
-  const result = await request(fetchImpl, signal, {
+  const model = chooseModel(await request(fetchImpl, signal, token));
+  // The catalog can take several seconds. Never send a withdrawn passage.
+  if (beforeSend) await beforeSend();
+  const result = await request(fetchImpl, signal, token, {
     model, stream:false, temperature:0.1, max_tokens:768,
     messages:[{role:'system', content:instruction}, {role:'user', content}]
   });
-  return citedText(result, count);
+  const text = citedText(result, count);
+  if (token !== undefined && text.includes(token)) throw failure('answer');
+  return text;
 }
