@@ -6,9 +6,11 @@ import {isAbsolute, join} from 'node:path';
 const MAX_BLOB = 32 * 1024;
 const linuxBackends = new Set(['kwallet', 'kwallet5', 'kwallet6', 'gnome_libsecret']);
 
-// RFC 6750 b64token, without the header prefix.
+// Accept RFC 6750 b64token and LM Studio's separate ID:secret format.
+// Only the provider-specific prefix permits a single colon.
 export function validToken(value) {
-  return typeof value === 'string' && value.length <= 2048 && /^[a-zA-Z0-9._~+/-]+=*$/.test(value);
+  return typeof value === 'string' && value.length <= 2048 &&
+    (/^[a-zA-Z0-9._~+/-]+=*$/.test(value) || /^sk-lm-[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+$/.test(value));
 }
 
 function requireValid(value) {

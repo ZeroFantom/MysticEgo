@@ -40,6 +40,19 @@ test('accepts only bounded RFC 6750 bearer values', () => {
     assert.equal(validToken(value), false);
 });
 
+test('accepts a bounded LM Studio identifier and secret without allowing arbitrary separators', async t => {
+  const pair = 'sk-lm-fixture_Id:synthetic-test_value';
+  assert.ok(validToken(pair));
+  for (const invalid of ['id:secret', 'sk-lm-:test', 'sk-lm-test:', 'sk-lm-a:b:c',
+      'sk-lm-a:b c', 'sk-lm-a:b\n', 'sk-lm-a:b\r\nX-Fake: test', 'Bearer ' + pair,
+      'sk-lm-a:' + 'b'.repeat(2041)])
+    assert.equal(validToken(invalid), false);
+  const {store} = await fixture(t);
+  await store.save(user, pair);
+  assert.equal(await store.read(user), pair);
+  await store.remove(user);
+});
+
 test('round trip, atomic replacement and removal use opaque names and private files', async t => {
   const {store, make, files, directory} = await fixture(t);
   assert.equal(await store.read(user), undefined);
