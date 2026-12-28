@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798455701
+      "last_seen": 1798455706
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2494,6 +2494,14 @@
       "summary": "Заменено задачей audit-refactor-298e047 и повторной проверкой ярлыков в audit-memory-7331fbb. Не ставить устаревший пакет. #326, комментарий 8148053786.",
       "task": "audit-shortcuts-3256424",
       "time": 1798455701
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Статика b269f2c заменена 4bda82f. Проверка в orchestra-locales-4bda82f. Не разворачивать устаревшую статику, состояние лабораторной площадки сверить отдельно.",
+      "task": "orchestra-locales-b269f2c",
+      "time": 1798455706
     }
   ],
   "schema": 1,
@@ -3572,9 +3580,9 @@
       "resources": [
         "timeweb/orchestra-lab"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "b269f2c7c72129e2fc4f2526b976e51fe4c654b4",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
