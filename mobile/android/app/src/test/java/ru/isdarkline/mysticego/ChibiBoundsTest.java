@@ -16,6 +16,45 @@ public class ChibiBoundsTest {
         assertTrue(b.height > 0 && b.top + b.height <= height);
     }
 
+    @Test public void onlyMiniClosesOnceAfterFiveSecondsWithOneStillFinger() {
+        ChibiBounds.Gesture g = portrait().new Gesture();
+        g.down(200, 300);
+        g.drag(203, 304, 8);
+        assertFalse(g.finishHold(4999));
+        assertTrue(g.finishHold(5000));
+        assertFalse(g.finishHold(5100));
+        assertFalse(g.up(200, 300, 8, 5100, 500));
+
+        g.down(200, 300);
+        assertFalse(g.up(200, 300, 8, 4999, 500));
+        assertFalse(g.finishHold(5000));
+        g.down(200, 300);
+        assertTrue(g.finishHold(5070));
+
+        ChibiBounds.Gesture sticker = new ChibiBounds(false).new Gesture();
+        sticker.down(200, 300);
+        assertFalse(sticker.finishHold(5000));
+    }
+
+    @Test public void dragSecondFingerOrCancelDisarmsHoldUntilNewDown() {
+        ChibiBounds.Gesture g = portrait().new Gesture();
+        g.down(200, 300);
+        g.drag(212, 300, 8);
+        g.drag(200, 300, 8);
+        assertFalse(g.finishHold(5010));
+        g.down(200, 300);
+        g.multiple();
+        g.pinch(80);
+        g.remaining(200, 300);
+        assertFalse(g.finishHold(5010));
+        g.down(200, 300);
+        g.cancel();
+        assertFalse(g.finishHold(5010));
+        g.down(200, 300);
+        assertTrue(g.up(200, 300, 8, 190, 500));
+        assertFalse(g.finishHold(5010));
+    }
+
     @Test public void initialSizeAndRotationUseTheInsetFittedOriginExactlyOnce() {
         ChibiBounds b = portrait();
         assertEquals(465, b.width);

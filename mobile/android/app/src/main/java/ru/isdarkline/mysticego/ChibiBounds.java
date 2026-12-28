@@ -2,6 +2,7 @@ package ru.isdarkline.mysticego;
 
 /** Coordinates relative to the window manager's inset-fitted frame, in pixels. */
 final class ChibiBounds {
+    static final int HOLD_MS = 5000;
     private final boolean resizable;
     private double x = 1, y = .5, scale = 1;
     private double density = 1;
@@ -112,6 +113,14 @@ final class ChibiBounds {
             boolean click = active && !moved && duration >= 0 && duration < longPress;
             cancel();
             return click;
+        }
+
+        boolean canHold() { return resizable && active && !moved; }
+
+        boolean finishHold(long elapsedMs) {
+            if (!canHold() || elapsedMs < HOLD_MS) return false;
+            cancel();
+            return true;
         }
 
         void cancel() {
