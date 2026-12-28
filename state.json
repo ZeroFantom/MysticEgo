@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798461522
+      "last_seen": 1798461963
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3000,6 +3000,13 @@
       "summary": "На Android 12 прошли Scout, 65 с наложения и обмен ПК с телефоном. Подтверждена потеря времени танца при кадрах длиннее 50 мс. В #393 на 109301d исправлены темп и закрытие удержанием 5 с, физический тест отдельной сборки прошёл. Нужна проверка интеграции.",
       "task": "android-mini-vrm-342",
       "time": 1798461907
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "claim",
+      "task": "android-mini-vrm-342",
+      "time": 1798461963,
+      "ttl": 1800
     }
   ],
   "schema": 1,
@@ -3007,27 +3014,32 @@
     "android-mini-vrm-342": {
       "attempts": {
         "local": 1,
-        "work": 1
+        "work": 2
       },
       "branch": "work/android-mini-vrm",
       "budget": 14400,
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804137596 . Отдельный APK для оверлея с 3D VRM. Подготовить установщики для PC ⇄ Android, проверку фазы и временных разрешений, не менять работу LOCAL над контактами.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1798463763,
+        "owner": "MYSTICEGO-CLOUD",
+        "retry_state": "FIX_REQUIRED",
+        "token": 324
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "android-mini",
       "require_local": true,
-      "reserved_seconds": 4950,
+      "reserved_seconds": 6750,
       "resources": [
         "android/mini",
         "desktop/companion-transfer"
       ],
       "resume_state": null,
       "sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
-      "status": "FIX_REQUIRED",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
