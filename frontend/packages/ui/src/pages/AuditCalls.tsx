@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useApp,useRemote} from '../app/context';
 import {Header,Panel,ErrorBanner} from '../components/primitives';
 import {localDescription,mediaError,MissingRoute,phaseText,timeouts,validTransport,type IceSettings,type Phase} from './auditCallMedia';
-type Contact={status:string;person:{id:string;displayName:string;nickname:string}};
+import {IncomingAuditCall,type CallContact as Contact} from '../app/IncomingAuditCall';
 type Call={id:string;peer:string;incoming:boolean;kind:'audio'|'video';phase:string;expires:string;remoteSdp?:string};
 type Status={enabled:boolean;call?:Call|null};
 const root='/collective/calls';
@@ -15,7 +15,7 @@ function contactName(person?:Contact['person']){
 export function AuditCalls(){
  const {api,preferenceScope}=useApp();
  const status=useRemote(()=>api.request<Status>(root),[api,preferenceScope],2000,true);
- const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts'),[api,preferenceScope],15000,true);
+ const contacts=useRemote(()=>api.request<Contact[]>('/collective/contacts',{cache:'no-store',redirect:'error'}),[api,preferenceScope],15000,true);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[connection,setConnection]=useState<Phase>('idle'),[muted,setMuted]=useState(false),[cameraOff,setCameraOff]=useState(false);
  const [sharing,setSharing]=useState(false),[shareBusy,setShareBusy]=useState(false);
  const localEl=useRef<HTMLVideoElement>(null),remoteEl=useRef<HTMLMediaElement|null>(null);
@@ -199,12 +199,13 @@ export function AuditCalls(){
  return <>
   <Header title="Звонки Audit" description="Личные аудио- и видеозвонки с подтверждёнными контактами."/>
   <ErrorBanner text={issue}/>
+  {ready&&call?.incoming&&call.phase==='ringing'&&<IncomingAuditCall call={call} contacts={contacts.error?null:contacts.value} busy={busy}
+   accept={()=>void command('/'+call.id+'/accept')} decline={()=>{reset();void command('/'+call.id+'/end')}}/>}
   <Panel title="Соединение">
    <p className="footnote">Микрофон и камера включаются только с вашего разрешения. При прямом соединении собеседнику может быть виден ваш сетевой адрес. Не закрывайте страницу во время звонка.</p>
-   {!ready?<p>{status.loading?'Проверка доступности…':'Звонки отключены или сервер недоступен.'}</p>:call?<div className="stack">
+   {!ready?<p>{status.loading?'Проверка доступности…':'Звонки отключены или сервер недоступен.'}</p>:call?.incoming&&call.phase==='ringing'?null:call?<div className="stack">
     <h3>{call.incoming?'Входящий':'Исходящий'} {call.kind==='video'?'видеозвонок':'аудиозвонок'} · {name}</h3>
-    <p role="status">{call.phase==='ringing'?(call.incoming?'Ответьте на звонок или отклоните его.':'Ожидаем ответа…'):phaseText[connection]}</p>
-    {call.incoming&&call.phase==='ringing'&&<button className="btn" disabled={busy} onClick={()=>void command('/'+call.id+'/accept')}>Принять</button>}
+    <p role="status">{call.phase==='ringing'?'Ожидаем ответа…':phaseText[connection]}</p>
     {call.phase==='accepted'&&<>
      {connection==='idle'&&<button className="btn" disabled={busy} onClick={()=>void join()}>Подключить {devices}</button>}
      <div className={call.kind==='video'?'two-col':'stack'} hidden={!active.current}>
@@ -218,7 +219,7 @@ export function AuditCalls(){
      {call.kind==='video'&&<><button className="btn secondary" disabled={sharing||shareBusy} onClick={()=>{const next=!cameraOff;active.current?.stream.getVideoTracks().forEach(t=>t.enabled=!next);setCameraOff(next)}}>{cameraOff?'Включить камеру':'Выключить камеру'}</button>
      {sharing?<div role="status" className="stack"><strong>Демонстрация экрана активна</strong><button className="btn" disabled={shareBusy} onClick={()=>{const m=active.current;if(m)void stopShare(m)}}>Остановить демонстрацию</button></div>:<><button className="btn secondary" disabled={shareBusy||connection!=='connected'||!navigator.mediaDevices?.getDisplayMedia} onClick={()=>void startShare()}>Поделиться экраном</button><p className="footnote">Выберите окно или экран в системном диалоге. Звук экрана не передаётся, камера после завершения остаётся выключенной. Если браузер не поддерживает захват, кнопка недоступна.</p></>}</>}</>}
     </>}
-    <button className="btn secondary" onClick={()=>{reset();void command('/'+call.id+'/end')}} disabled={busy}>{call.phase==='ringing'&&call.incoming?'Отклонить':'Завершить'}</button>
+    <button className="btn secondary" onClick={()=>{reset();void command('/'+call.id+'/end')}} disabled={busy}>Завершить</button>
    </div>:<p>Нет активных звонков.</p>}
   </Panel>
   <Panel title="Позвонить контакту">

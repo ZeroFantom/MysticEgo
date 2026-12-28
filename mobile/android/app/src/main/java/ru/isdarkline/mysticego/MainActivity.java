@@ -553,6 +553,10 @@ public final class MainActivity extends ComponentActivity {
         for(int i=0;i<MobileNavigation.MORE;i++)if(navigation[i].getVisibility()==android.view.View.GONE){
             sheet.add(navigation[i].getTooltipText().toString(),fallbackMarks[i],navigation[i]::performClick);
         }
+        if(BuildConfig.HAS_MINI)sheet.add("Мини-аватар","✦",()->{
+            chibi.close();
+            startActivity(new Intent(this,MiniVrmActivity.class));
+        });
         sheet.add("Главная","⌂",()->web.loadUrl(MobileWorkspace.home(workspace)));
         sheet.add("Профиль","◉",()->web.loadUrl(MobileNavigation.profile(workspace)));
         sheet.add("Организации","◇",()->web.loadUrl(MobileNavigation.organizations(workspace)));
