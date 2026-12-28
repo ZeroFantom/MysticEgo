@@ -50,6 +50,8 @@ try {
   const query = host.locator('#decisions-query'), role = host.locator('#decisions-role');
   const entries = host.locator('.decisions-entry:visible'), status = host.getByRole('status');
   const op = key => host.locator('[data-op="' + key + '"]');
+  const vault = op('obsidian');
+  const prompt = host.locator('#decisions-confirm-message');
   const draft = page.locator('#chat [data-op="draft"]');
   const update = (language='ru', generation=7, visible=true) =>
     page.evaluate(state=>{ panel.update(state); }, {language,generation,visible});
@@ -87,6 +89,7 @@ try {
   await draft.first().focus();
   await page.keyboard.press('Enter');
   await text.waitFor();
+  assert(await vault.isDisabled());
   assert.equal(await text.inputValue(), user.text);
   assert.equal(await days.inputValue(), '7');
   assert.equal(await text.getAttribute('maxlength'), '2000');
@@ -96,6 +99,26 @@ try {
   await op('cancel').click();
   assert(!await text.isVisible());
   assert.deepEqual(await calls(), [{op:'list',generation:7}]);
+
+  // An empty journal can start a vault, but opening the panel never does so.
+  await vault.focus();
+  await page.keyboard.press('Enter');
+  assert.match(await prompt.innerText(), /0/);
+  assert.match(await prompt.innerText(), /Markdown/);
+  assert(await op('dismiss').evaluate(el=>el === document.activeElement));
+  await page.keyboard.press('Escape');
+  assert(await vault.evaluate(el=>el === document.activeElement));
+  assert.equal((await calls()).length, 1);
+  await reply({ok:true,entries:[],opened:'folder'});
+  await vault.click();
+  await op('confirm').click();
+  assert.deepEqual((await calls()).at(-1), {generation:7,op:'obsidian',language:'ru',versions:[]});
+  assert.match(await status.innerText(), /Obsidian/);
+  assert.match(await status.innerText(), /Audit/);
+  await reply({ok:true,entries:[],opened:'choose'});
+  await vault.click();
+  await op('confirm').click();
+  assert.match(await status.innerText(), /выбор хранилища/);
 
   await draft.first().click();
   assert.equal(await text.inputValue(), user.text);
@@ -145,13 +168,18 @@ try {
     await update(language);
     assert.equal(await menu.innerText(), heading);
     assert.equal(await host.getAttribute('lang'), language);
-    for (const button of [menu, draft.first(), op('refresh'), op('edit').first(),
+    for (const button of [menu, vault, draft.first(), op('refresh'), op('edit').first(),
       op('export').first(), op('delete').first(), op('clear')]) {
       const label = (await button.innerText()).trim();
       assert(label && !labels.has(label), language + ' ' + label);
       labels.add(label);
     }
     assert.equal(await entries.count(), 2);
+    await vault.click();
+    assert.match(await prompt.innerText(), /2/);
+    assert.match(await prompt.innerText(), /Markdown/);
+    assert.equal(await op('confirm').getAttribute('aria-describedby'), 'decisions-confirm-message');
+    assert(await query.isDisabled());
     for (const theme of ['light','dark']) {
       await page.evaluate(value=>document.documentElement.dataset.theme=value, theme);
       for (const width of [320,390,768,1440]) {
@@ -164,9 +192,43 @@ try {
         assert.deepEqual(overflow, [], language + ' ' + theme + ' ' + width);
       }
     }
+    await op('dismiss').click();
   }
   await update();
   assert.equal((await calls()).length, before+1);
+
+  // Filters must never silently narrow or expand consent. Include versions only.
+  await query.fill('Перенести');
+  assert.equal(await entries.count(), 1);
+  await vault.click();
+  assert.match(await prompt.innerText(), /фильтр/i);
+  assert.match(await prompt.innerText(), /шифрован/i);
+  assert.equal((await calls()).length, before+1);
+  await reply({ok:true,entries:[second,edited],opened:'requested'});
+  await op('confirm').click();
+  assert.deepEqual((await calls()).at(-1), {generation:7,op:'obsidian',language:'ru',
+    versions:[second,edited].map(({entryId,version})=>({entryId,version}))});
+  assert.match(await status.innerText(), /Obsidian/);
+  assert.equal(await query.inputValue(), 'Перенести');
+  await query.fill('');
+  await update('ko');
+  await reply({ok:false,code:'cancelled'});
+  await vault.click();
+  await op('confirm').click();
+  assert.equal((await calls()).at(-1).language, 'ko');
+  assert(!await status.isVisible());
+  await update();
+  await reply({ok:true,entries:[second,edited],opened:'saved'});
+  await vault.click();
+  await op('confirm').click();
+  assert.match(await status.innerText(), /папк/i);
+  await reply({ok:false,code:'stale'});
+  await vault.click();
+  await op('confirm').click();
+  assert(await vault.isDisabled());
+  await reply({ok:true,entries:[second,edited]});
+  await op('refresh').click();
+  assert(await vault.isEnabled());
 
   // Both export and deletion need a second click. Never send text again during these actions.
   for (const action of ['export','delete']) {
@@ -224,6 +286,7 @@ try {
   await reply(null);
   await menu.click();
   await page.waitForFunction(()=>typeof window.finish==='function');
+  assert(await vault.isDisabled());
   assert.deepEqual((await calls()).at(-1), {generation:7,op:'list'});
   await update('ru',8);
   await clean();
@@ -276,6 +339,7 @@ try {
   await reply({ok:false,code:'storage'});
   await op('refresh').click();
   assert((await status.innerText()).trim());
+  assert(await vault.isDisabled());
   const count = (await calls()).length;
   await op('clear').click();
   await op('dismiss').click();
@@ -314,10 +378,36 @@ try {
   await update('ru',9);
   await clean();
   assert.equal(await draft.count(), 0);
+
+  // A failed list is not an empty journal. Expiry invalidates a prior confirmation.
+  await reply({ok:false,code:'failed'});
+  await menu.click();
+  await status.waitFor();
+  assert(await vault.isDisabled());
+  await reply({ok:true,entries:[edited]});
+  await op('refresh').click();
+  await vault.click();
+  const atConsent = (await calls()).length;
+  await page.clock.setFixedTime(new Date(edited.expiresAt));
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  assert.equal(await op('confirm').count(), 0);
+  assert.equal((await calls()).length, atConsent);
+  await page.clock.setFixedTime(new Date(now));
+  await reply({ok:true,entries:[second]});
+  await op('refresh').click();
+  await reply(null);
+  await vault.click();
+  await op('confirm').click();
+  assert.equal((await calls()).at(-1).op,'obsidian');
+  assert(await vault.isDisabled());
+  await update('ru',10);
+  await page.evaluate(entries=>finish({ok:true,entries,opened:'requested'}), [second]);
+  await clean();
+  assert.equal(await host.locator('.decisions-status').textContent(), '');
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]), [0,0]);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
-  console.log('Audit decisions: explicit saves, edits, filters, confirmation, 4 languages, 2 themes, 4 widths and account isolation passed.');
+  console.log('Audit decisions: saves, edits, filters, Obsidian consent and fallback, expiry, 4 languages, 2 themes, 4 widths and account isolation passed.');
 } finally {
   await browser.close();
 }

@@ -10,6 +10,47 @@ const labels = {
     '记录仅在此电脑上可见。Audit 不会自动将其发送给模型。首次保存时，Audit 会检查 Orchestra 中是否存在原始消息。',
     '기록은 이 PC에서만 볼 수 있습니다. Audit은 기록을 모델에 자동으로 보내지 않습니다. 처음 저장할 때 Orchestra에 원본 메시지가 있는지 확인합니다.'
   ],
+  obsidian: ['Открыть в Obsidian', 'Open in Obsidian', '在 Obsidian 中打开', 'Obsidian에서 열기'],
+  startVault: ['Создать хранилище Obsidian', 'Create an Obsidian vault', '创建 Obsidian 仓库', 'Obsidian 보관함 만들기'],
+  chooseFolder: ['Выбрать папку…', 'Choose folder…', '选择文件夹…', '폴더 선택…'],
+  emptyVault: [
+    'Решений в журнале — 0. Выберите, где создать папку со стартовой заметкой Markdown для Obsidian.',
+    'Your journal has 0 decisions. Choose where to create a folder with a starter Markdown note for Obsidian.',
+    '日志中有 0 条决策。请选择新建文件夹的位置，其中将包含一篇 Obsidian 入门 Markdown 笔记。',
+    '저장된 결정이 0개입니다. Obsidian용 첫 Markdown 노트가 담긴 새 폴더의 위치를 선택하세요.'
+  ],
+  obsidianWarning: [
+    'Решений в копии — {count}. В неё войдут все записи, включая скрытые фильтром. Выберите, где создать новую папку со связанными заметками Markdown.',
+    'The copy will include all {count} decisions, even those hidden by filters. Choose where to create a new folder of linked Markdown notes.',
+    '副本将包含全部 {count} 条决策，包括被筛选条件隐藏的记录。请选择新建文件夹的位置，用于保存相互链接的 Markdown 笔记。',
+    '필터로 숨긴 기록까지 총 {count}개의 결정을 복사합니다. 서로 연결된 Markdown 노트를 저장할 새 폴더의 위치를 선택하세요.'
+  ],
+  vaultPrivacy: [
+    'Файлы сохранятся без шифрования и останутся после удаления или истечения срока записей в Audit. Сторонние сервисы могут синхронизировать выбранную папку.',
+    'Files are unencrypted and remain after entries expire or are deleted in Audit. Other services may sync the chosen folder.',
+    '文件未经加密，即使记录在 Audit 中过期或被删除，文件仍会保留。其他服务可能会同步所选文件夹。',
+    '파일은 암호화되지 않으며 Audit에서 기록이 만료되거나 삭제되어도 남습니다. 다른 서비스가 선택한 폴더를 동기화할 수 있습니다.'
+  ],
+  vaultRequested: [
+    'Копия сохранена. Запрос на открытие отправлен в Obsidian.',
+    'Copy saved. An open request was sent to Obsidian.',
+    '已保存副本并向 Obsidian 发送打开请求。',
+    '사본을 저장하고 Obsidian에 열기 요청을 보냈습니다.'
+  ],
+  vaultChoose: [
+    'Копия сохранена. В Obsidian запрошен выбор хранилища.',
+    'Copy saved. Opening the Obsidian vault switcher.',
+    '副本已保存。正在打开 Obsidian 仓库选择窗口。',
+    '사본을 저장했습니다. Obsidian 보관함 선택 창을 여는 중입니다.'
+  ],
+  vaultFolder: ['Папка с копией открыта.', 'The folder containing the copy is open.', '已打开副本所在的文件夹。', '사본이 있는 폴더를 열었습니다.'],
+  vaultSaved: ['Копия сохранена в новой папке.', 'Copy saved in a new folder.', '副本已保存到新文件夹。', '새 폴더에 사본을 저장했습니다.'],
+  vaultHelp: [
+    'При первом запуске Obsidian выберите «Открыть папку как хранилище» и укажите новую папку. Для поиска в Audit выберите её в разделе «Память ассистента».',
+    'For first use, choose “Open folder as vault” in Obsidian and select the new folder. To search in Audit, select it under Assistant memory.',
+    '首次使用时，请在 Obsidian 中选择“打开文件夹作为仓库”，然后选择新建的文件夹。要在 Audit 中搜索，请在“助手记忆”中选择该文件夹。',
+    '처음 사용할 때는 Obsidian에서 “폴더를 보관함으로 열기”를 선택하고 새 폴더를 지정하세요. Audit에서는 도우미 메모리에서 해당 폴더를 선택해 검색하세요.'
+  ],
   draft: ['В черновик', 'Create draft', '创建草稿', '초안 만들기'],
   user: ['Ваше сообщение', 'Your message', '你的消息', '내 메시지'],
   assistant: ['Предположение ассистента', 'Assistant assumption', '助手的推测', '도우미의 추정'],
@@ -116,6 +157,7 @@ function field(parent, name, tag) {
 
 export function mountDecisions(host, api) {
   let language = 1, generation, active = false;
+  let journalLoaded = false;
   let revision = 0, pending = '', notice = '', requested = false;
   let entries = [], draft, confirmation, expiryTimer, storageUnavailable = false;
   const triggers = new Map();
@@ -127,7 +169,9 @@ export function mountDecisions(host, api) {
   const panel = add(host, 'details');
   const heading = add(panel, 'summary');
   const body = add(panel, 'div', 'decisions-body');
-  const intro = add(body, 'p', 'decisions-muted');
+  const vaultRow = add(body, 'div', 'decisions-vault');
+  const intro = add(vaultRow, 'p', 'decisions-muted');
+  const vault = button(vaultRow, 'obsidian', () => confirmAction('obsidian', null));
   const editor = add(body, 'div', 'decisions-editor');
   const source = add(editor, 'p', 'decisions-source');
   const warning = add(editor, 'p', 'decisions-warning');
@@ -171,6 +215,8 @@ export function mountDecisions(host, api) {
     host.lang = languages[language];
     heading.textContent = t('title');
     intro.textContent = t('intro');
+    vault.textContent = t(journalLoaded && !entries.length ? 'startVault' : 'obsidian');
+    vault.disabled = !journalLoaded || !!draft || !!pending || !!confirmation;
     for (const trigger of triggers.values()) {
       trigger.lang = host.lang;
       trigger.textContent = t('draft');
@@ -200,7 +246,8 @@ export function mountDecisions(host, api) {
     clear.hidden = !entries.length && !storageUnavailable;
     clearRow.hidden = clear.hidden;
     query.input.disabled = role.input.disabled = !!confirmation;
-    status.textContent = pending ? t('working') : notice ? t(notice) : '';
+    status.textContent = pending ? t('working') : notice && !confirmation ? t(notice) : '';
+    if (!pending && !confirmation && notice.startsWith('vault')) status.textContent += ' ' + t('vaultHelp');
     renderList();
   }
 
@@ -208,6 +255,7 @@ export function mountDecisions(host, api) {
     const top = list.scrollTop;
     list.replaceChildren();
     clearRow.querySelector('.decisions-confirm')?.remove();
+    vaultRow.querySelector('.decisions-confirm')?.remove();
     const filter = query.input.value.trim().toLocaleLowerCase(host.lang);
     const now = Date.now();
     for (const [index,entry] of entries.entries()) {
@@ -240,6 +288,7 @@ export function mountDecisions(host, api) {
       if (confirmation?.entry === entry) showWarning(item);
     }
     if (confirmation?.op === 'clear') showWarning(clearRow);
+    if (confirmation?.op === 'obsidian') showWarning(vaultRow);
     empty.textContent = !list.childElementCount && !pending && !draft && (entries.length || !notice)
       ? t(entries.length ? 'none' : 'empty') : '';
     list.hidden = !list.childElementCount;
@@ -248,25 +297,33 @@ export function mountDecisions(host, api) {
   }
 
   function showWarning(parent) {
-    const {op, entry} = confirmation;
+    const ticket = confirmation;
+    const {op, entry} = ticket;
     const prompt = add(parent, 'div', 'decisions-confirm');
-    const note = add(prompt, 'p');
-    note.textContent = t(op + 'Warning');
+    const note = add(prompt, 'div');
+    const message = op === 'obsidian' && !entries.length ? 'emptyVault' : op + 'Warning';
+    add(note, 'p').textContent = t(message).replace('{count}', entries.length);
+    if (op === 'obsidian') add(note, 'p', 'decisions-warning').textContent = t('vaultPrivacy');
     note.id = 'decisions-confirm-message';
     const row = add(prompt, 'div', 'decisions-row');
     const dismiss = button(row, 'dismiss', dismissAction);
     const confirm = button(row, 'confirm', () => {
-      if (confirmation?.op !== op || confirmation.entry !== entry) return;
+      if (confirmation !== ticket) return;
+      if (op === 'obsidian') {
+        if (entries.some(item => Date.parse(item.expiresAt) <= Date.now())) return expire();
+        return request(op, {language:host.lang,versions:entries.map(({entryId,version})=>({entryId,version}))});
+      }
       if (entry && !current(entry)) return;
       request(op, entry ? {sourceId:entry.sourceId, entryId:entry.entryId, version:entry.version} : {});
     }, '');
     dismiss.textContent = t('cancel');
-    confirm.textContent = t(op);
+    confirm.textContent = t(op === 'obsidian' ? 'chooseFolder' : op);
     for (const item of [dismiss,confirm]) item.setAttribute('aria-describedby', note.id);
   }
 
   function confirmAction(op, entry) {
     if (!active || pending || confirmation || (draft && op !== 'clear') || (entry && !current(entry))) return;
+    if (op === 'obsidian' && !journalLoaded) return;
     confirmation = {op,entry};
     render();
     panel.querySelector('[data-op=dismiss]')?.focus();
@@ -280,7 +337,7 @@ export function mountDecisions(host, api) {
       const index = entries.indexOf(entry);
       const item = [...list.children].find(node => node.value === index + 1);
       (item?.querySelector('[data-op=' + op + ']') ?? list).focus();
-    } else clear.focus();
+    } else (op === 'obsidian' ? vault : clear).focus();
   }
 
   // Expiry applies to the rendered copy, including an editor or confirmation
@@ -288,7 +345,13 @@ export function mountDecisions(host, api) {
   function expire() {
     clearTimeout(expiryTimer);
     const now = Date.now();
+    const previousCount = entries.length;
     entries = entries.filter(entry => Date.parse(entry.expiresAt) > now);
+    if (confirmation?.op === 'obsidian' && previousCount !== entries.length) {
+      confirmation = undefined;
+      notice = 'stale';
+      journalLoaded = false;
+    }
     // Missing rows during a wallet outage do not prove the entry was removed.
     // The original expiry still applies to an unsaved edit.
     if ((draft?.version != null && !validEdit(draft, now)) || (confirmation?.entry && !entries.includes(confirmation.entry))) {
@@ -371,6 +434,7 @@ export function mountDecisions(host, api) {
     discardDraft();
     confirmation = undefined;
     requested = storageUnavailable = false;
+    journalLoaded = false;
     role.input.value = 'all';
     query.input.value = pending = notice = '';
     render();
@@ -390,6 +454,7 @@ export function mountDecisions(host, api) {
     if (ticket !== revision) return;
     pending = '';
     if (result?.ok && Array.isArray(result.entries)) {
+      journalLoaded = true;
       storageUnavailable = false;
       entries = result.entries;
       if (op === 'save' || op === 'edit' || op === 'clear') {
@@ -399,8 +464,18 @@ export function mountDecisions(host, api) {
         list.scrollTop = 0;
       }
       notice = {save:'saved',edit:'saved',delete:'deleted',export:'exported',clear:'cleared'}[op] || '';
+      if (op === 'obsidian') {
+        switch (result.opened) {
+          case 'requested': notice = 'vaultRequested'; break;
+          case 'choose': notice = 'vaultChoose'; break;
+          case 'folder': notice = 'vaultFolder'; break;
+          case 'saved': notice = 'vaultSaved'; break;
+          default: notice = 'failed';
+        }
+      }
     } else {
       const code = result?.code;
+      if (op === 'list' || code === 'storage' || code === 'stale') journalLoaded = false;
       if (code === 'session') {
         active = false;
         host.hidden = true;
@@ -418,7 +493,8 @@ export function mountDecisions(host, api) {
       if (code !== 'cancelled') notice = ['session','storage','stale','input','limit','duplicate'].includes(code) ? code : 'failed';
     }
     expire();
-    if (panel.open && op !== 'list') (draft ? text.input : list.hidden ? heading : list).focus();
+    if (panel.open && op === 'obsidian') (vault.disabled ? refresh : vault).focus();
+    else if (panel.open && op !== 'list') (draft ? text.input : list.hidden ? heading : list).focus();
   }
 
   function attach(article, message) {

@@ -1,11 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import {open, unlink} from 'node:fs/promises';
 import {extname, isAbsolute} from 'node:path';
+import {writeSnapshot} from './obsidian-snapshot.mjs';
 
 const day=86_400_000, limit=200;
 const fields={
   list:[], clear:[], save:['sourceId','text','days'], edit:['entryId','sourceId','version','text','days'],
-  delete:['entryId','sourceId','version'], export:['entryId','sourceId','version']
+  delete:['entryId','sourceId','version'], export:['entryId','sourceId','version'],
+  obsidian:['language','versions']
 };
 const error=code=>({ok:false,code});
 const empty=()=>({ok:true,entries:[]});
@@ -28,6 +30,12 @@ function input(payload) {
   if (typeof op!=='string' || !Object.hasOwn(fields,op)) return false;
   const keys=fields[op];
   if (Object.keys(payload).length!==keys.length+2 || !keys.every(key=>Object.hasOwn(payload,key))) return false;
+  if (op==='obsidian') {
+    const {versions,language}=payload;
+    return ['ru','en','zh-CN','ko'].includes(language) && Array.isArray(versions) &&
+      versions.length<=limit && Array.from(versions).every(row=>row && entryId(row.entryId) &&
+        version(row.version) && Object.keys(row).length===2);
+  }
   return (!keys.includes('entryId') || entryId(payload.entryId)) &&
     (!keys.includes('sourceId') || id(sourceId)) &&
     (!keys.includes('version') || version(payload.version)) &&
@@ -53,7 +61,7 @@ async function exportJson(path,entry,valid) {
 }
 
 /** Personal Audit journal. No chat prompt, vault access, model key or tools. */
-export function createDecisions({generation,identity,history,store,chooseExport,now=Date.now}) {
+export function createDecisions({generation,identity,history,store,chooseExport,chooseParent,openObsidian,now=Date.now}) {
   let epoch=0, pending=Promise.resolve();
   function reset() {
     epoch++;
@@ -95,6 +103,29 @@ export function createDecisions({generation,identity,history,store,chooseExport,
         let entries=all.filter(live);
         if (entries.length!==all.length) await store.save(account,entries,valid);
         if (!valid()) return error('session');
+        if (op==='obsidian') {
+          // Consent covers exactly the versions reviewed, never an intervening
+          // save or a replacement for the same source. The UI supplies no path.
+          const {versions,language}=payload;
+          if (versions.length!==entries.length || entries.some((row,i)=>
+              row.entryId!==versions[i].entryId || row.version!==versions[i].version)) return error('stale');
+          failure='failed';
+          const parent=await chooseParent(language,entries.length);
+          if (!valid()) return error('session');
+          if (!parent) return error('cancelled');
+          const active=()=>valid() && entries.every(live);
+          if (!active()) return error('stale');
+          let output;
+          try { output=await writeSnapshot({parent,entries,language,valid:active}); }
+          catch { return error(!valid()?'session':active()?'failed':'stale'); }
+          if (!valid()) return error('session');
+          // The copy is independent once committed. A failed launch is not a
+          // failed write and must not silently cause a second export.
+          let opened='saved';
+          try { opened=await openObsidian({...output,parent,valid,language}); }
+          catch { /* The private folder has already been created. */ }
+          return valid()?{ok:true,opened,entries:entries.filter(live)}:error('session');
+        }
         const previous=entries.find(e=>e.sourceId===sourceId);
         if (op==='save') {
           if (previous) return error('duplicate');
