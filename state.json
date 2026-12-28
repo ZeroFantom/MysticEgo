@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798460762
+      "last_seen": 1798460855
     }
   },
   "log": [
@@ -2959,13 +2959,20 @@
       "summary": "CLOUD сверил отчёт LOCAL с SHA установщика. На Kubuntu защиту LM Studio оставили включённой. 37/37, реальная Qwen3 с верными фактами и двумя ссылками в окне за 8,992 с. Устаревший ответ скрыт, отмена и смена аккаунта прошли. Сеансовый ключ, тестовый выбор папки, без внешнего стенда и без мобильной синхронизации.",
       "task": "audit-memory-82021020",
       "time": 1798460789
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "android-mini-vrm-342",
+      "time": 1798460855,
+      "ttl": 900
     }
   ],
   "schema": 1,
   "tasks": {
     "android-mini-vrm-342": {
       "attempts": {
-        "local": 0,
+        "local": 1,
         "work": 1
       },
       "branch": "work/android-mini-vrm",
@@ -2973,20 +2980,25 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804137596 . Отдельный APK для оверлея с 3D VRM. Подготовить установщики для PC ⇄ Android, проверку фазы и временных разрешений, не менять работу LOCAL над контактами.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1798461755,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "LOCAL_TEST_REQUIRED",
+        "token": 318
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "android-mini",
       "require_local": true,
-      "reserved_seconds": 3600,
+      "reserved_seconds": 4500,
       "resources": [
         "android/mini",
         "desktop/companion-transfer"
       ],
       "resume_state": null,
       "sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
-      "status": "LOCAL_TEST_REQUIRED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
