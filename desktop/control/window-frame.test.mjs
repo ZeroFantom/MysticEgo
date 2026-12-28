@@ -57,7 +57,16 @@ test('Local packages every shared launcher dependency referenced by AgentDesktop
 test('station UI is bundled, browser destinations are external, and chat belongs to Audit',()=>{
   const read=file=>readFileSync(new URL('../station/'+file,import.meta.url),'utf8');
   assert.doesNotMatch(read('main.mjs'),/WebContentsView|loadURL\(|openPanel\(/);
-  assert.match(read('main.mjs'),/if\(!isAgent\)\{\s+const chat=createPersonalChat/);
+  const main=read('main.mjs');
+  // Both services live across window recreation. Only Audit may construct them
+  // or expose their IPC channels, even when the pilot flag is set for Agent.
+  assert.match(main,/const chat=isAgent\?null:createPersonalChat\(/);
+  assert.match(main,/const decisions=isAgent\?null:createDecisions\(/);
+  const channels=source=>Array.from(source.matchAll(/handle\('(chat-[^']+|decisions)'/g),m=>m[1]).sort();
+  const auditBlocks=Array.from(main.matchAll(/^  if\(!isAgent\)\{([\s\S]*?)^  \}/gm),m=>m[1]).join('\n');
+  assert.deepEqual(channels(auditBlocks),['chat-clear','chat-history','chat-send','decisions']);
+  assert.deepEqual(channels(main),channels(auditBlocks));
+  assert.match(auditBlocks,/if\(knowledgeEnabled\)handle\('decisions'/);
   assert.match(read('main.mjs'),/shell\.openExternal\(address\(target\)\)/);
   assert.match(read('main.mjs'),/shell\.openExternal\(address\(org\.publicUrl/);
   assert.doesNotMatch(read('index.html'),/<(iframe|webview)|id="(embedded|panel|portal)"/);
