@@ -1,0 +1,38 @@
+name: AuditDesktop assistant memory
+on:
+  pull_request:
+    paths:
+      - 'desktop/station/**'
+      - 'frontend/visual/audit-knowledge.mjs'
+      - '.github/workflows/audit-knowledge.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  knowledge:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check desktop/station/main.mjs
+      - run: node --check desktop/station/view.js
+      - run: node --check desktop/station/preload.cjs
+      - run: node --check desktop/station/knowledge/view.js
+      - name: Check vault access, local inference and session isolation
+        run: node --test desktop/station/knowledge/index.test.mjs desktop/station/knowledge/answer.test.mjs desktop/station/knowledge/session.test.mjs
+      - name: Test the Audit memory panel in Chromium
+        if: runner.os == 'Linux'
+        run: |
+          npm --prefix frontend/visual install --ignore-scripts --no-audit --no-fund --no-package-lock
+          npm --prefix frontend/visual exec -- playwright install --with-deps chromium
+          node frontend/visual/audit-knowledge.mjs
