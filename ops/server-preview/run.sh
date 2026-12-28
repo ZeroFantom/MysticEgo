@@ -93,6 +93,7 @@ auth_pid=$!
         Preview__AuditStations="$audit_stations" \
         Node__BrowserAuthUrl="$origin" Node__PublicUrl="$origin" BrowserSession__Origin="$origin" \
         Node__DataPath="$state/orchestra/node.db" Managed__AuditWebRoot="$root/audit-web" \
+        Soul__StoragePath="$state/orchestra/souls" Avatar__StoragePath="$state/orchestra/avatar-data" \
         SSL_CERT_FILE="$tls/trust.pem" AgentUpdates__Enabled=false \
         python3 -I "$root/bootstrap.py" orchestra "$state" "$tls/ca.crt" "$root/orchestra/Api.Orchestra"
 ) &
