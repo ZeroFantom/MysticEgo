@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798457180
+      "last_seen": 1798457520
     }
   },
   "log": [
@@ -2690,6 +2690,17 @@
       "summary": "Повтор только после сигнала владельца о входе в панель, см. #326. Сохранить все проверки до затрат и план очистки.",
       "task": "orchestra-lab-609fa11",
       "time": 1798457252
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "4bda82f3669a9cbcd9073df387a31514c2b1edb4",
+      "lease": 283,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8148824311",
+      "status": "VALIDATED",
+      "summary": "Chrome и Firefox, четыре языка, DPR 1/1,25/1,5, ширины 360–2560. Из 1824 исходных проверок три на /finance перепроверены после перехода, 16/16 повторов прошли. Снимки в #326.",
+      "task": "orchestra-locales-4bda82f",
+      "time": 1798457520
     }
   ],
   "schema": 1,
@@ -3814,12 +3825,7 @@
       "context": "Актуальная проверка локализации вместо повторения b269f2c. В отдельном каталоге проверить #360 на 4bda82f в Firefox и Chromium. Проверить четыре языка и масштаб 100/125/150 %, ширины 360–2560, заголовок MysticEgo, студию, игру, меню, темы, контраст при наведении. Отдельно гостевые уведомления и сообщения входа, переходы по прямой ссылке, reduced motion. Синтетический профиль. Указать браузер, масштаб, SHA, дефекты и снимки без личных данных в #326. Проверку статики #360 не заменять серверной сборкой 298e047 без этого веб-изменения, не менять VPS.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1798458974,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 283
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -3831,9 +3837,15 @@
       ],
       "resume_state": null,
       "sha": "4bda82f3669a9cbcd9073df387a31514c2b1edb4",
-      "status": "LOCAL_TESTING",
+      "status": "VALIDATED",
       "target": "MYSTICEGO-LOCAL",
-      "validation": null
+      "validation": {
+        "actor": "MYSTICEGO-LOCAL",
+        "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8148824311",
+        "sha": "4bda82f3669a9cbcd9073df387a31514c2b1edb4",
+        "summary": "Chrome и Firefox, четыре языка, DPR 1/1,25/1,5, ширины 360–2560. Из 1824 исходных проверок три на /finance перепроверены после перехода, 16/16 повторов прошли. Снимки в #326.",
+        "time": 1798457520
+      }
     },
     "orchestra-locales-b269f2c": {
       "attempts": {
