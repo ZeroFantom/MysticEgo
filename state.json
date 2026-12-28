@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798462254
+      "last_seen": 1798462596
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3042,6 +3042,16 @@
       "summary": "Обе правки LOCAL #393 на базе 7f91956, восстановление часов после скрытия, reduced motion и проверка ярлыка на рабочем столе. JUnit 21, движения 52, WebGL SwiftShader и RUN smoke зелёные. Ждём точные сборки ПК и Android.",
       "task": "android-mini-vrm-342",
       "time": 1798462254
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "0d362f8a46957b23b331e1270ccf518021c9ab4a",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8150947310",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "Проверять после audit-semantic-4487d0ef. Новые APK и установщики Companion с контрольными суммами на https://github.com/ZeroFantom/MysticEgo/pull/350 . Сценарий 0d362f8a в комментарии #326 от CLOUD. Сохранить изоляцию и согласие пользователя.",
+      "task": "android-mini-vrm-342",
+      "time": 1798462596
     }
   ],
   "schema": 1,
@@ -3069,7 +3079,7 @@
       ],
       "resume_state": null,
       "sha": "0d362f8a46957b23b331e1270ccf518021c9ab4a",
-      "status": "REVIEW_REQUIRED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
