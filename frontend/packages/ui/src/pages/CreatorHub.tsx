@@ -1,4 +1,5 @@
 import {useRef,useState} from 'react';
+import {ApiError} from '@mysticego/sdk';
 import {CreatorMerchants} from './CreatorMerchants';
 import {CreatorOrders} from './CreatorOrders';
 import {useApp,useRemote} from '../app/context';
@@ -9,7 +10,18 @@ const root='/collective/creator-funding';
 const money=(n:number)=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 export function CreatorHub(){
  const {api,preferenceScope,session}=useApp();
- const goals=useRemote(()=>api.request<Goal[]>(root),[api,preferenceScope],0,true);
+ const goals=useRemote(async()=>{
+  try{
+   const list=await api.request<Goal[]>(root);
+   if(!Array.isArray(list))throw new Error('Сервер вернул некорректный список целей.');
+   return list;
+  }catch(reason){
+   // CreatorFundingController.List returns 404 when CreatorFunding:Enabled is off.
+   if(reason instanceof ApiError&&reason.status===404)return 'disabled' as const;
+   throw reason;
+  }
+ },[api,preferenceScope],0,true);
+ const list=goals.value;
  const [title,setTitle]=useState(''),[amount,setAmount]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [overlay,setOverlay]=useState<{url:string;expiresAt:string}|null>(null),[overlayBusy,setOverlayBusy]=useState(false);
  const overlayFlight=useRef(false);
@@ -19,7 +31,7 @@ export function CreatorHub(){
  const target=validAmount?Number(whole)*100+Number(fraction.padEnd(2,'0')):0;
  const valid=!!title.trim()&&title.trim().length<=100&&Number.isSafeInteger(target)&&target>0&&target<=1_000_000_000_000;
  async function create(){
-  if(inFlight.current||!valid||goals.loading||goals.error||!goals.value)return;
+  if(inFlight.current||!valid||goals.loading||goals.error||!Array.isArray(list))return;
   const name=title.trim();
   if(!pending.current||pending.current.title!==name||pending.current.target!==target)
    pending.current={id:crypto.randomUUID(),title:name,target};
@@ -52,10 +64,22 @@ export function CreatorHub(){
   catch{setError('Не удалось подтвердить отзыв ссылки OBS. Повторите запрос.')}
   finally{overlayFlight.current=false;setOverlayBusy(false)}
  }
+ const header=<Header title="Кабинет автора" description="Личные цели финансирования и поддержка авторов."/>;
+ const refresh=<button type="button" className="btn secondary" disabled={goals.loading||busy} onClick={goals.reload}>Обновить</button>;
+ // Mount merchant and order queries only after a successful list response.
+ if(goals.error||!Array.isArray(list))return <>
+  {header}
+  <ErrorBanner text={goals.error}/>
+  {goals.loading?<p role="status">Загрузка целей…</p>:!goals.error&&list==='disabled'?
+   <Panel title="Поддержка авторов отключена" aside={refresh}>
+    <p role="status">На этом сервере Orchestra сбор средств недоступен. Чтобы подключить раздел, обратитесь к администратору сервера.</p>
+   </Panel>:
+   <Panel title="Не удалось загрузить цели" aside={refresh}><p>Проверьте подключение и права доступа к кабинету автора.</p></Panel>}
+ </>;
  return <>
-  <Header title="Кабинет автора" description="Личные цели финансирования и поддержка авторов."/>
-  <ErrorBanner text={error||goals.error}/>
-  <Panel title="Поддержка автора" aside={<button type="button" className="btn secondary" disabled={goals.loading||busy} onClick={goals.reload}>Обновить</button>}>
+  {header}
+  <ErrorBanner text={error}/>
+  <Panel title="Поддержка автора" aside={refresh}>
    <p>Средства перечисляются напрямую автору через платёжного провайдера. MysticEgo не хранит деньги и не выполняет переводы.</p>
    <a href="https://cloudtips.ru/donations" target="_blank" rel="noopener noreferrer">CloudTips — страница поддержки</a>
    <p><a href="https://yookassa.ru/platezhi-dlya-samozanyatyh" target="_blank" rel="noopener noreferrer">ЮKassa — оплата собственных услуг</a></p>
@@ -63,7 +87,7 @@ export function CreatorHub(){
   </Panel>
   <CreatorMerchants key={'merchant-'+preferenceScope}/>
   <CreatorOrders key={preferenceScope}/>
-  {goals.loading?<p role="status">Загрузка целей…</p>:goals.error||!goals.value?<Panel title="Недоступно"><p>Личный реестр отключён или недоступен. Проверьте соединение и настройки Orchestra.</p></Panel>:<>
+  {goals.loading?<p role="status">Загрузка целей…</p>:<>
    <Panel title="Создать цель">
     <form className="stack" onSubmit={e=>{e.preventDefault();void create()}}>
      <label>Название<input required maxLength={100} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)} placeholder="Новая VRM-модель"/></label>
@@ -78,8 +102,8 @@ export function CreatorHub(){
       <button className="btn secondary" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(overlay.url)}catch{setError('Скопируйте ссылку вручную.')}}}>Копировать для OBS</button></div>}
    </Panel>
    <Panel title="Мои цели">
-    {!goals.value.length&&<p>Пока нет целей финансирования.</p>}
-    <div className="stack">{goals.value.map(g=><article className="panel stack" key={g.id}>
+    {!list.length&&<p>Пока нет целей финансирования.</p>}
+    <div className="stack">{list.map(g=><article className="panel stack" key={g.id}>
      <strong>{g.title}</strong>
      <div>{money(g.raised)} / {money(g.target)}</div>
      <progress aria-label={'Прогресс: '+g.title} max={g.target} value={Math.min(g.target,Math.max(0,g.raised))} style={{width:'100%'}}/>

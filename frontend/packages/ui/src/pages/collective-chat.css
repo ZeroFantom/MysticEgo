@@ -171,3 +171,37 @@ button.chat-thread:active {transform:scale(.98)}
   display: grid;
   place-items: center;
 }
+
+/* The thread list owns its title and contact actions, including on narrow screens. */
+.mystic-chats .chat-sidebar-top {padding:10px 12px 12px}
+.mystic-chats .chat-list-title {display:flex;align-items:center;gap:2px;min-height:44px;margin-bottom:6px}
+.mystic-chats .chat-list-title h1 {margin:0 auto 0 2px;font-size:1.25rem;line-height:1.2;letter-spacing:-.02em}
+.mystic-chats .chat-list-title .icon-btn,.mystic-chats .chat-search-row .btn {padding:0;min-width:40px;min-height:42px}
+.mystic-chats .chat-search-row .mystic-search input[type=search] {font-size:16px}
+.mystic-chats .chat-search-row .mystic-search button {min-width:32px;min-height:36px}
+.mystic-chats .chat-sidebar-empty {display:flex;align-items:flex-start;gap:12px;padding:14px 10px;margin:0}
+.mystic-chats .chat-sidebar-empty svg {flex:none;color:var(--chat-accent);margin-top:2px}
+.mystic-chats .chat-sidebar-empty strong {color:var(--ink);font-size:.96rem}
+.mystic-chats .chat-sidebar-empty p {font-size:.88rem;line-height:1.45;margin:4px 0 0}
+@media (max-width:760px) {
+  .collective-layout.mystic-chats[data-chat-open=false] {height:auto}
+  .mystic-chats .chat-threads {overflow:visible}
+  .mystic-chats .chat-thread {min-height:62px;padding:9px}
+  .mystic-chats .chat-thread-info small {font-size:.86rem}
+  .mystic-chats .chat-thread time {font-size:.75rem;white-space:nowrap}
+  .collective-layout.mystic-chats[data-chat-open=true] {height:var(--chat-room-height,70dvh);grid-template-rows:minmax(0,1fr)}
+  .mystic-chats .chat-room .messenger-header {padding:6px 10px;gap:8px;min-height:56px;flex-shrink:0}
+  .mystic-chats .chat-room .chat-back {min-width:42px;min-height:42px}
+  :root[data-interface] .mystic-chats .chat-room .chat-heading h2 {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  :root[data-interface] .mystic-chats .chat-room .chat-heading .social-status {-webkit-line-clamp:1}
+  .mystic-chats .chat-room .chat-message p {font-size:.95rem}
+  .mystic-chats .chat-room .chat-message time {font-size:.72rem}
+  .mystic-chats .chat-room .chat-actions>.icon-btn {min-width:34px;min-height:32px}
+  .mystic-chats .chat-room .chat-compose {gap:2px 6px;padding:4px;margin:6px;border-radius:20px;position:relative}
+  .mystic-chats .chat-room .chat-compose:focus-within {border-color:var(--chat-accent)}
+  .mystic-chats .chat-room .chat-compose textarea {font-size:16px;line-height:1.4;min-height:44px;max-height:min(7em,22dvh);padding:10px}
+  .mystic-chats .chat-room .chat-compose > button.btn {width:44px;height:44px;min-width:44px;min-height:44px}
+  .mystic-chats .chat-room .emoji-control {position:static;padding:0}
+  .mystic-chats .chat-room :is(.emoji-menu,.sticker-picker) {left:0;max-width:100%;max-height:min(48dvh,350px);overflow:auto}
+  .mystic-chats .chat-room .chat-jump {bottom:7.2rem}
+}

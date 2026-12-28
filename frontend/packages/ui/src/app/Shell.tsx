@@ -3,6 +3,7 @@ import {OrchestraFunding} from '../pages/OrchestraFunding';
 import {InfrastructureBilling} from '../pages/InfrastructureBilling';
 import {StudioRegistry} from '../pages/StudioRegistry';
 import {DeviceActions} from './DeviceActions';
+import {AuditPhoneCards} from './AuditPhoneCards';
 import {browserKind} from './browserPolicy';
 import {androidNoticeHost,messageNotices} from './auditMessageNotices';
 import './mobile-immersive.css';
@@ -234,7 +235,9 @@ function Workspace({logout}:{logout:()=>void}){
   if(infrastructureOwner)nav.splice(nav.length-1,0,{name:'Инфраструктура',items:[{to:'/infrastructure/services',label:'Сервисы',icon:Container},{to:'/infrastructure/ai',label:'AI и речь',icon:BrainCircuit},{to:'/infrastructure/database',label:'Базы данных',icon:Database},{to:'/infrastructure/metrics',label:'Мониторинг',icon:Radio},{to:'/infrastructure/graphs/macro',label:'Контрольные графы',icon:Network},{to:'/infrastructure/self-tests',label:'Автотесты',icon:Activity},{to:'/infrastructure/capacity',label:'Capacity & resilience',icon:Activity},{to:'/infrastructure/billing',label:'Timeweb · баланс',icon:Activity},{to:'/infrastructure/funding',label:'Финансы проекта',icon:Activity},{to:'/infrastructure/studios',label:'Студии и клоны',icon:Network}]});
   if(mode==='orchestra')nav[0].items.push({to:'/project-branches',label:'Ветки GitHub',icon:Network});
   if(cloudDownloads)nav[0].items.push({to:'/clouddesk-downloads',label:'Скачать CloudDesk',icon:Cloud});
-  const current=nav.flatMap(section=>section.items).find(item=>item.to===pathname||item.to==='/infrastructure/graphs/macro'&&pathname==='/infrastructure/graphs/micro')?.label??(pathname==='/profile'?'Мой профиль':modes[mode].name);
+  const accountTitles:Record<string,string>={'/profile':'Мой профиль','/account-security':'Безопасность аккаунта',
+    '/player-privacy':'Приватность профиля','/notifications':'Уведомления'};
+  const current=nav.flatMap(section=>section.items).find(item=>item.to===pathname||item.to==='/infrastructure/graphs/macro'&&pathname==='/infrastructure/graphs/micro')?.label??accountTitles[pathname]??modes[mode].name;
   const [mobile,setMobile]=useState(false);
   const [narrow,setNarrow]=useState(()=>matchMedia('(max-width:850px)').matches);
   const drawer=useRef<HTMLElement>(null);
@@ -270,10 +273,13 @@ function Workspace({logout}:{logout:()=>void}){
     };
   },[drawerOpen]);
   const android=browserKind()==='android';
-  const mobileNav=[{to:'/',label:'Главная',icon:House},{to:'/assistant',label:'Ассистент',icon:Bot},{to:'/collective',label:'Коллектив',icon:UsersRound},{to:mode==='audit'?'/organizations':'/nodes',label:'Организации',icon:Building2},{to:'/profile',label:'Профиль',icon:UserRound}];
+  const compactToolbar=android&&narrow&&mode==='audit';
+  const pageTitle=pathname==='/collective'?'Чаты':current;
   const emblem=modes[mode].icon;
   const ModeIcon=emblem;
-  return <div className="app-shell mystic-workspace" data-workspace={mode} data-mobile-app={android?'true':undefined} data-drawer-open={drawerOpen}>
+  return <div className="app-shell mystic-workspace" data-workspace={mode} data-mobile-app={android?'true':undefined}
+    data-compact-toolbar={compactToolbar?'true':undefined}
+    data-drawer-open={drawerOpen}>
     <aside id="workspace-navigation" ref={drawer} className={'sidebar '+(drawerOpen?'open':'')} inert={narrow&&!drawerOpen} role={drawerOpen?'dialog':undefined} aria-modal={drawerOpen?true:undefined} aria-label={t("Навигация MysticEgo")}>
       <button ref={closeDrawer} className="icon-btn drawer-close" type="button" aria-label={t("Закрыть меню")} onClick={()=>setMobile(false)}><X size={20}/></button>
       <Link to="/" className="brand" aria-label="MysticEgo" onClick={()=>setMobile(false)}><div className="brand-mark"><img src={"/mystic-mark.png"} alt=""/></div><strong>MysticEgo</strong></Link>
@@ -289,12 +295,20 @@ function Workspace({logout}:{logout:()=>void}){
     {drawerOpen&&<div className="shade workspace-shade" aria-hidden="true" onClick={()=>setMobile(false)}/>}
     <div className="main" inert={drawerOpen}>
       <header className="topbar orchestral-topbar">
-        <span className="topbar-light" aria-hidden="true"><span className="topbar-sweep"/></span>
+        {!compactToolbar&&<span className="topbar-light" aria-hidden="true"><span className="topbar-sweep"/></span>}
         <button ref={menuTrigger} type="button" className="icon-btn mobile-toggle" onClick={()=>setMobile(value=>!value)} aria-label={t("Открыть меню")} data-interface-menu aria-controls="workspace-navigation" aria-expanded={drawerOpen}><Menu size={22}/></button>
-        <div className="breadcrumb"><span>{t(modes[mode].name)}</span><ChevronRight size={14}/><strong>{t(current)}</strong></div>
-        <div className="top-actions"><InterfaceControl/><MaintenanceNotices enabled={mode==='orchestra'&&developer.value?.owner===true}/><ThemeToggle scope={preferenceScope}/><AccountMenu logout={logout}/><NotificationsFloat/></div>
+        {compactToolbar?<strong className="mobile-page-title" title={t(current)}>{t(pageTitle)}</strong>:
+          <div className="breadcrumb"><span>{t(modes[mode].name)}</span><ChevronRight size={14}/><strong>{t(current)}</strong></div>}
+        <div className="top-actions">
+          <InterfaceControl/>
+          <MaintenanceNotices enabled={mode==='orchestra'&&developer.value?.owner===true}/>
+          {compactToolbar?<Link className="icon-btn chat-settings" to="/settings" aria-label={t('Настройки')}><Cog size={20} aria-hidden="true"/></Link>:
+            <ThemeToggle scope={preferenceScope}/>}
+          <AccountMenu logout={logout}/>
+          <NotificationsFloat/>
+        </div>
       </header>
-      <main className="content">{mode==='audit'&&<AuditCallNotice key={preferenceScope}/>}<PlayerPrivacyNotice key={preferenceScope}/>{mode==='audit'&&<RiftWifiReceiver key={'rift-'+preferenceScope}/>}{mode==='audit'&&pathname!=='/nearby'&&<NearbyNotice key={preferenceScope}/>}<DeviceActions key={preferenceScope}/>{android&&pathname==='/'&&<section className="mobile-home-hero"><span>MYSTICEGO / MOBILE</span><h1>{t('Личное пространство')}</h1><p>{t('Ваши устройства, коллектив и персональный ассистент.')}</p><Link to="/assistant" className="btn"><Sparkles size={17}/>{t('Ассистент')}</Link></section>}<AnimatedArea><Routes>
+      <main className="content">{mode==='audit'&&<AuditCallNotice key={preferenceScope}/>}<PlayerPrivacyNotice key={preferenceScope}/>{mode==='audit'&&<RiftWifiReceiver key={'rift-'+preferenceScope}/>}{mode==='audit'&&pathname!=='/nearby'&&<NearbyNotice key={preferenceScope}/>}<DeviceActions key={preferenceScope}/>{android&&mode==='audit'&&portal&&<AuditPhoneCards/>}{android&&mode!=='audit'&&pathname==='/'&&<section className="mobile-home-hero"><span>MYSTICEGO / MOBILE</span><h1>{t('Личное пространство')}</h1><p>{t('Ваши устройства, коллектив и персональный ассистент.')}</p><Link to="/assistant" className="btn"><Sparkles size={17}/>{t('Ассистент')}</Link></section>}<AnimatedArea><Routes>
         <Route path="/" element={mode==='global'?<GlobalSites key={preferenceScope}/>:mode==='orchestra'||mode==='local'?<OrchestraOverview/>:mode==='audit'?<AuditHome/>:<Overview/>}/>
         {['audit','orchestra'].includes(mode)&&<Route path="/development-team" element={<DevelopmentTeam/>}/>}
         {mode==='orchestra'&&<Route path="/development-workspace" element={cloudDownloads?<DevelopmentWorkspace/>:<p>{t('Development team access required.')}</p>}/>}
@@ -344,7 +358,6 @@ function Workspace({logout}:{logout:()=>void}){
         <Route path="/deploy-native" element={<Navigate to="/setup" replace/>}/>
         <Route path="*" element={<div className="empty"><p>{t("Страница не найдена")}</p><Link className="btn secondary" to="/">{t("К обзору")}</Link></div>}/>
       </Routes></AnimatedArea></main>
-      {android&&<nav className="mobile-bottom-nav" aria-label={t('Главная навигация')}>{mobileNav.map(item=><NavLink key={item.to} to={item.to} end={item.to==='/'} className={({isActive})=>isActive?'active':''}><item.icon size={22} aria-hidden="true"/><span>{t(item.label)}</span></NavLink>)}</nav>}
       {android&&mode==='audit'&&<MobileCompanion key={preferenceScope}/>}
       {!android&&(mode==='agent'||mode==='audit')&&pathname!=='/assistant'&&<AssistantCompanion/>}
     </div>

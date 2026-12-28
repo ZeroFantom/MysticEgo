@@ -40,7 +40,7 @@ export function ExternalAccountsPanel({developer=false,showWhenUnavailable=false
  async function run(work:(id:number)=>Promise<void>){
   if(busy||!eligible)return;const id=epoch.current;
   setBusy(true);setProblem('');
-  try{await work(id)}catch{if(id===epoch.current)setProblem(t('Операция недоступна. Проверьте пароль, состояние привязки и срок действия запроса.'))}
+  try{await work(id)}catch{if(id===epoch.current)setProblem(t(work===refresh?'Не удалось получить состояние подключённых аккаунтов.':'Операция недоступна. Проверьте пароль, состояние привязки и срок действия запроса.'))}
   finally{if(id===epoch.current){setPassword('');setBusy(false)}}
  }
  async function start(id:number){
@@ -84,11 +84,11 @@ export function ExternalAccountsPanel({developer=false,showWhenUnavailable=false
  if(developer&&!showWhenUnavailable&&(!data||!data.githubLinkEnabled&&!linked('github')))return null;
  return <Panel title={t(developer?'Аккаунт разработчика GitHub':'Подключённые аккаунты')}>
   <div className="stack external-accounts">
-   <ErrorBanner text={problem}/>
+   {data?<ErrorBanner text={problem}/>:problem&&<div className="error-banner" role="alert">{problem}</div>}
    <p>{t(developer?'Личный GitHub не заменяет серверный токен репозитория и не выдаёт права разработчика.':'Внешние аккаунты связаны с вашим существующим аккаунтом MysticEgo. Они не создают нового персонажа.')}</p>
    {!eligible&&<p>{t('Привязка доступна через защищённую веб-панель HTTPS.')}</p>}
-   {eligible&&!data&&<button className="btn secondary" onClick={()=>void run(refresh)}>{t('Обновить')}</button>}
-   <div className="external-provider-grid">{providers.map(p=>{const identity=linked(p);return <article key={p} className="external-provider-card" data-linked={!!identity}><div className="external-provider-heading"><span className="external-provider-mark" data-provider={p} aria-hidden="true">{p==='github'?'GH':p==='google'?'G':p==='telegram'?'TG':p==='twitch'?'TW':p==='youtube'?'YT':p==='discord'?'DC':'VK'}</span><div><strong>{providerName(p)}</strong><small>{t(identity?'Подключён':!data?'Нет данных':enabled(p)?'Не подключён':'Недоступно')}</small></div></div>{identity?<><small>{t('Проверенный идентификатор')}: {identity.subject}</small><small>{new Date(identity.linkedUtc).toLocaleString(locale.language)}</small></>:null}
+   {eligible&&!data&&<button className="btn secondary" disabled={busy||!problem} onClick={()=>void run(refresh)}>{t('Обновить')}</button>}
+   <div className="external-provider-grid">{data&&providers.map(p=>{const identity=linked(p);return <article key={p} className="external-provider-card" data-linked={!!identity}><div className="external-provider-heading"><span className="external-provider-mark" data-provider={p} aria-hidden="true">{p==='github'?'GH':p==='google'?'G':p==='telegram'?'TG':p==='twitch'?'TW':p==='youtube'?'YT':p==='discord'?'DC':'VK'}</span><div><strong>{providerName(p)}</strong><small>{t(identity?'Подключён':!data?'Нет данных':enabled(p)?'Не подключён':'Недоступно')}</small></div></div>{identity?<><small>{t('Проверенный идентификатор')}: {identity.subject}</small><small>{new Date(identity.linkedUtc).toLocaleString(locale.language)}</small></>:null}
    {identity?<button className="btn secondary" disabled={busy||!!pending} onClick={()=>{setRemove(identity);setPassword('')}}>{t('Отвязать')}</button>:<button className="btn secondary" disabled={!eligible||!enabled(p)||busy||!!pending||!!remove} onClick={()=>{setSelected(p);setPassword('')}}>{t('Подключить')}</button>}</article>})}</div>
    <div className="external-provider-grid">{visibleIdentities.filter(row=>row.realm.startsWith('bot:')).map(row=><article className="panel" key={JSON.stringify([row.provider,row.realm,row.subject])}><strong>{providerName(row.provider)}{row.realm.startsWith('bot:')?' · '+t('Чат-бот'):''}</strong><p>{row.subject}</p><small>{new Date(row.linkedUtc).toLocaleString(locale.language)}</small><div><button className="btn secondary" disabled={busy||!!pending} onClick={()=>{setRemove(row);setPassword('')}}>{t('Отвязать')}</button></div></article>)}</div>
    {!developer&&!remove&&!pending&&bots.length>0&&<section className="panel stack">

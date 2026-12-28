@@ -102,10 +102,10 @@ export function AccountSecurity(){
    {consent.value&&<div className="stack">
     <p>{t(consent.value.accepted?'Актуальные документы приняты.':'Необходимо ознакомиться с актуальными документами.')}</p>
     <div className="actions">{([['Условия',consent.value.terms],['Обработка данных',consent.value.privacy],['Лицензия',consent.value.license]] as const).map(([label,doc])=><a key={label} href={doc.url} target="_blank" rel="noreferrer">{t(label)} · {doc.version}</a>)}</div>
-    <label><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)}/>{t('Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.')}</label>
+    <label className="check-row"><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)}/>{t('Подтверждаю ознакомление с условиями, политикой обработки данных и лицензией.')}</label>
     <p>{t('Выберите возможности. Разрешение конкретного устройства потребуется отдельно.')}</p>
     <p>{t('Мобильное приложение: технический профиль устройства, сведения о сессии и отдельный выбор разрешений. Камера используется только для QR; отказ от необязательных прав не ограничивает обычный вход.')}</p>
-    {consent.value.scopes.map(scope=><label key={scope}><input type="checkbox" checked={enabled.includes(scope)} onChange={e=>setEnabled(old=>e.target.checked?[...old,scope]:old.filter(x=>x!==scope))}/>{t('permission.'+scope)}</label>)}
+    {consent.value.scopes.map(scope=><label className="check-row" key={scope}><input type="checkbox" checked={enabled.includes(scope)} onChange={e=>setEnabled(old=>e.target.checked?[...old,scope]:old.filter(x=>x!==scope))}/>{t('permission.'+scope)}</label>)}
     <button className="btn" disabled={!accepted||busy} onClick={()=>{const c=consent.value!;void run(()=>request('consents',{termsVersion:c.terms.version,privacyVersion:c.privacy.version,licenseVersion:c.license.version,permissionPolicyVersion:c.permissionPolicyVersion,enabledScopes:enabled}))}}>{t('Сохранить')}</button>
    </div>}
   </Panel>

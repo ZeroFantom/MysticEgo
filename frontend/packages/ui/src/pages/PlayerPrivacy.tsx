@@ -23,7 +23,7 @@ export function PlayerPrivacyPage(){
   <Header title="Приватность" description="Ваш профиль открывается только по разрешению или правилам для друзей."/>
   <ErrorBanner text={error||remote.error}/>
   <Panel title="Видимость профиля">
-   {options&&p?<div className="stack">{fields.map(([key,label])=><label key={key}><input type="checkbox" checked={options[key]} disabled={busy} onChange={e=>setDraft({...options,[key]:e.target.checked})}/> {label}</label>)}
+   {options&&p?<div className="stack player-privacy-fields">{fields.map(([key,label])=><label className="check-row" key={key}><input type="checkbox" checked={options[key]} disabled={busy} onChange={e=>setDraft({...options,[key]:e.target.checked})}/> {label}</label>)}
    <button className="btn" disabled={!draft||busy} onClick={()=>{if(draft)void act('','PUT',Object.fromEntries(fields.map(([k])=>[k,draft[k]])))}}>Сохранить приватность</button>
    <p className="footnote"><ShieldCheck size={16}/> Эти настройки относятся к игровой карточке. Никнейм доступен в поиске, если включена обнаруживаемость в настройках профиля. ФИО и телефон в карточке не выдаются.</p></div>:<p>Настройки загружаются или недоступны.</p>}
   </Panel>
