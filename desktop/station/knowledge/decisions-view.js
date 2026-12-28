@@ -38,6 +38,8 @@ const labels = {
     '메시지에서 ‘초안 만들기’를 선택하고 내용을 검토한 후 결정을 저장하세요.'
   ],
   none: ['Таких записей нет.', 'No matching entries.', '没有匹配的记录。', '일치하는 기록이 없습니다.'],
+  revision: ['Версия', 'Version', '版本', '버전'],
+  confirmed: ['Подтверждено вручную', 'Confirmed manually', '手动确认', '직접 확인'],
   expires: ['Удалится', 'Expires', '到期时间', '만료'],
   edit: ['Изменить', 'Edit', '编辑', '수정'],
   export: ['Экспорт JSON', 'Export JSON', '导出 JSON', 'JSON 내보내기'],
@@ -218,10 +220,15 @@ export function mountDecisions(host, api) {
       const content = add(item, 'p', 'decisions-content');
       content.dir = 'auto';
       content.textContent = entry.text;
-      const row = add(item, 'div', 'decisions-row');
-      const expiry = add(row, 'time', 'decisions-muted');
+      const meta = add(item, 'div', 'decisions-meta decisions-muted');
+      add(meta, 'span', 'decisions-version').textContent = t('revision') + ' ' + entry.version;
+      const changed = add(meta, 'time');
+      changed.dateTime = entry.updatedAt;
+      changed.textContent = t('confirmed') + ' · ' + date(entry.updatedAt);
+      const expiry = add(meta, 'time');
       expiry.dateTime = entry.expiresAt;
       expiry.textContent = t('expires') + ' · ' + date(entry.expiresAt);
+      const row = add(item, 'div', 'decisions-row');
       for (const op of ['edit','export','delete']) {
         const action = button(row, op, () => {
           if (op === 'edit') startDraft(entry, true);
