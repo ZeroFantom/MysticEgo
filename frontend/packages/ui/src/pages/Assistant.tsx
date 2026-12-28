@@ -132,7 +132,8 @@ export function AssistantPage(){
        {(!portal&&(mode==='agent'||mode==='audit'))&&<div className="assistant-daily-card"><div className="assistant-daily-title"><Monitor size={18}/><h2>{t('Аватар VRM')}</h2></div><p>{t('Модель, движения и рабочий стол.')}</p><Link className="btn secondary" to="/avatars">{t('Студия VRM')}<ArrowUpRight size={15}/></Link></div>}
        {(!portal||mode==='orchestra')&&<div className="assistant-daily-card"><div className="assistant-daily-title"><Workflow size={18}/><h2>{t('Автоматизация')}</h2></div><p>{t('Создавайте и запускайте разрешённые сценарии.')}</p><Link className="btn secondary" to="/automation">{t('Открыть')}<ArrowUpRight size={15}/></Link></div>}
        {access.value?.owner&&<div className="assistant-daily-card"><div className="assistant-daily-title"><Server size={18}/><h2>{t('Модели')}</h2></div><strong>{status.value?.model||'—'}</strong><button className="btn secondary" onClick={()=>setParams({tab:'models'})}>{t('Управление моделями')}<ArrowUpRight size={15}/></button></div>}
-      </aside>}
+      </aside>
+      }
     </div>}
     {access.value?.developer&&<div hidden={active!=='developer'}><DeveloperChat/></div>}
     {active==='models'&&access.value?.owner&&<ModelWorkers/>}
