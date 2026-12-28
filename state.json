@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798460046
+      "last_seen": 1798460067
     }
   },
   "log": [
@@ -2832,6 +2832,13 @@
       "summary": "На 1277f7d валидатор до HTTP исключал составной формат LM Studio. PR #392, на копии с правкой получен реальный ответ на запрос Audit с верными фактами и ссылками. Отображение и отмена требуют повторной приёмки.",
       "task": "audit-memory-1277f7d",
       "time": 1798460046
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "clouddesk-ipc-7a32403",
+      "time": 1798460067,
+      "ttl": 900
     }
   ],
   "schema": 1,
@@ -3636,26 +3643,31 @@
     "clouddesk-ipc-7a32403": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "local/clouddesk-timeweb-609fa11",
       "budget": 3600,
       "context": "После audit-memory-1277f7d синхронизировать установочную проверку в своей ветке #391 с #335. См. https://github.com/ZeroFantom/MysticEgo/pull/391#issuecomment-8149736441 . Только встроенный блок Node в tools/MysticEgo.CloudDesk/update.sh, сохранить остальной файл своей ветки. Исправление проверенного конфликта и ложного отката для 11 проверок GitHub. Проверить на локальной временной сборке. Без оплачиваемых ресурсов и изменений рабочих установок. Передать CLOUD для проверки сводной сборки с new_sha.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1798460967,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 304
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "manual",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 900,
       "resources": [
         "clouddesk/update"
       ],
       "resume_state": null,
       "sha": "7a32403247c6d741b563508f77f078cae7d2978d",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
