@@ -7,6 +7,7 @@ import {mountChat} from './chat-view.js';
 import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate} from '../control/desktop-update-view.js';
 import {renderReleaseHighlights} from '../control/release-highlights.js';
+import {mountKnowledge} from './knowledge/view.js';
 import {initEffects} from '../control/effects.js';
 import {applyPresentation,captureStatic,fonts,languages,t} from '../control/presentation.js';
 const $=id=>document.getElementById(id);
@@ -63,6 +64,7 @@ for(const [caption,input] of [['Язык',languageSelect],['Шрифт',fontSele
  const label=document.createElement('label');label.textContent=caption;label.append(input);host.append(label);
 }
 captureStatic(document.body);
+const knowledge=mountKnowledge($('knowledge'),window.auditKnowledge);
 function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);showPassword($('password').type==='text');languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
 applyPrefs();
 async function savePref(patch){
@@ -75,6 +77,7 @@ languageSelect.onchange=()=>void savePref({language:languageSelect.value});
 fontSelect.onchange=()=>void savePref({font:fontSelect.value});
 async function bindOwner(next,expected){
  if(next===owner&&expected===serverGeneration)return;
+ knowledge.update({visible:false,generation:expected,language:prefs.language});
  peripherals.reset();
  $('peripherals').hidden=!next;
  owner=next;serverGeneration=expected;const generation=++preferenceGeneration;
@@ -90,6 +93,7 @@ async function bindOwner(next,expected){
 }
 async function refresh(){
   const state=await api.snapshot();
+  if(state.accountGeneration<serverGeneration)return;
   renderReleaseHighlights(state.releaseHighlights,api['release-highlights-dismiss']);
   const node=state.node,authorized=Boolean(state.actor);
   downloads.bind(state);
@@ -166,6 +170,7 @@ async function refresh(){
   $('app-list').textContent=Object.keys(state.features.apps||{}).join(' · ');
   $('automation').hidden=!authorized||state.platform!=='win32'||Boolean(node&&!['audit','agent'].includes(node.kind));
   $('personal-diagnostics').hidden=!authorized||state.isAgent;
+  knowledge.update({visible:state.knowledgeReady===true&&authorized&&!state.isAgent,generation:state.accountGeneration,language:prefs.language});
   $('duplicate-search').hidden=!authorized||state.isAgent||state.platform!=='linux';
   $('logs').hidden=state.logs.length===0;
   $('empty-log').hidden=state.logs.length>0;

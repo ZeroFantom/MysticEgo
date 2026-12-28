@@ -18,6 +18,7 @@ import {mkdirSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {launch,json} from '../control/center.mjs';
+import {createKnowledgeSession} from './knowledge/session.mjs';
 import {developmentTeam} from './development-team.mjs';
 import {createDuplicateSearch} from './duplicate-scan.mjs';
 import {readPersonalDiagnostics} from './personal-diagnostics.mjs';
@@ -189,6 +190,7 @@ async function userSession(input){
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
   stopHearing();
+  knowledge.reset();
   duplicateSearch.cancel();
   speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base};
@@ -343,6 +345,15 @@ async function accountSecurityRequest(auth,route,body){
     body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(6000),redirect:'error',cache:'no-store'
   });
 }
+const knowledgeEnabled=!isAgent&&process.env.MYSTICEGO_AUDIT_KNOWLEDGE==='1';
+const knowledge=createKnowledgeSession({
+  generation:()=>knowledgeEnabled&&!closing&&actor?.token&&Date.now()<actor.expiration?accountGeneration:null,
+  async choose(){
+    const result=await dialog.showOpenDialog(window,{properties:['openDirectory','dontAddToRecent']});
+    return result.canceled?undefined:result.filePaths[0];
+  }
+});
+
 async function grantStatus(auth,scope){
   const identity=await localGrantIdentity(auth,scope);
   const response=await accountSecurityRequest(auth,'consents');
@@ -452,6 +463,7 @@ async function approveAvatarGrant(auth,generation){
 async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
   stopHearing();
+  knowledge.reset();
   duplicateSearch.cancel();
   speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
   if(recording)recording.child.stdin.end('\n');
@@ -596,6 +608,8 @@ async function open(){
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
   window.webContents.on('will-navigate',event=>event.preventDefault());
+  window.webContents.on('did-start-loading',knowledge.reset);
+  window.webContents.on('render-process-gone',knowledge.reset);
   const discovery=setInterval(()=>void followClub(),6000);
   const handoffs=setInterval(()=>void pollAvatarHandoff(),2500);
   const accountChecks=setInterval(()=>void checkAccountSecurity(),10000);
@@ -603,6 +617,7 @@ async function open(){
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
     event.preventDefault();stopHearing();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
+    knowledge.reset();
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -613,7 +628,7 @@ async function open(){
     void refreshTeam();
     if(actor&&Date.now()-lastTopology>18000){lastTopology=Date.now();void topology().catch(()=>{})}
     const [online,personalOnline]=await Promise.all([health(),personalProfile?health(current(personalProfile)):false]);
-    return {releaseHighlights:highlights.get(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,
+    return {releaseHighlights:highlights.get(),knowledgeReady:knowledge.ready(),isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,
       agentPaused,hasInvitation:!!assignment,invitationExpired:!!assignment&&Date.parse(assignment.validUntil)<=Date.now(),
       clubAvailable:isAgent&&online&&clubAvailable,clubSource:isAgent&&online&&clubAvailable?clubSource:null,
       downloadNames:isAgent&&actor&&online&&clubAvailable?profile?.downloadNames:null,
@@ -637,6 +652,7 @@ async function open(){
   handle('auth',userSession);
   handle('logout',async()=>{
     stopHearing();
+    knowledge.reset();
     duplicateSearch.cancel();
     speechOutput?.reset();accountGeneration++;
     const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
@@ -766,6 +782,7 @@ async function open(){
       }
     ));
   }
+  if(knowledgeEnabled)handle('knowledge',payload=>knowledge.request(payload));
   handle('duplicate-scan',()=>duplicateSearch.start());
   handle('duplicate-cancel',()=>duplicateSearch.cancel());
   handle('folder',async()=>{await authorized();const result=await shell.openPath(current()?path.join(home,current().id):home);if(result)throw Error(result)});

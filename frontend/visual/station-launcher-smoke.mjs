@@ -12,7 +12,7 @@ async function openStation(isAgent, width) {
   const page = await browser.newPage({viewport: {width, height: 800}});
   await page.route(origin + '/**', async route => {
     const path = new URL(route.request().url()).pathname.slice(1);
-    if (!/^(station|control)\/(appearance-art\/)?[\w.-]+$/.test(path) || !types[extname(path)]) {
+    if (!/^(station|control)\/((?:appearance-art|knowledge)\/)?[\w.-]+$/.test(path) || !types[extname(path)]) {
       return route.abort();
     }
     await route.fulfill({contentType: types[extname(path)], body: await readFile(new URL(path, desktop))});
@@ -23,6 +23,10 @@ async function openStation(isAgent, width) {
       online: false, running: false, personalOnline: !agent, personalRunning: !agent,
       central: 'https://orchestra.test', accountGeneration: 1, globals: [], logs: [], features: {apps: {}}
     };
+    window.auditKnowledge = {knowledge:async ({op,generation}) => {
+      if(op==='select' && generation===1) return {ok:true,folder:'Vault',count:1};
+      throw Error('Unexpected memory request');
+    }};
     window.calls = [];
     window.station = new Proxy({}, {get: (_, method) => async (...args) => {
       if (method === 'snapshot') return window.fixture;
@@ -205,6 +209,8 @@ try {
       await page.waitForSelector('body[data-product="' + role + '"]');
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const nav = screen => page.locator('.station-nav [data-screen="' + screen + '"]');
+      assert(await page.locator('#knowledge').evaluate(el=>el.hidden));
+      await page.evaluate(()=>window.fixture.knowledgeReady=true);
       if (isAgent) {
         assert(await page.locator('#join-form').isVisible());
         assert.equal(await page.locator('#check-profile').innerText(),'Unassigned');
@@ -260,6 +266,11 @@ try {
       } else {
         assert(await page.locator('#device-card').isHidden());
         await page.locator('#personal-assistant').click();
+        await page.locator('#knowledge [data-op=select]').click();
+        await page.locator('#knowledge-query').fill('private question');
+        await page.evaluate(()=>window.fixture.knowledgeReady=false);
+        await page.locator('#knowledge').waitFor({state:'hidden'});
+        assert.equal(await page.locator('#knowledge-query').inputValue(), '');
         const log = page.locator('#chat-history');
         await log.locator('article').waitFor();
         assert.match(await log.innerText(), /<img src=x>/);
@@ -285,6 +296,7 @@ try {
         assert(await page.locator('#audit-companion').isDisabled());
         assert(await page.locator('#home').isEnabled());
       }
+      assert(await page.locator('#knowledge').evaluate(el=>el.hidden));
       await nav('appearance').click();
       assert.equal(await nav('appearance').getAttribute('aria-current'), 'page');
       assert(await nav('appearance').evaluate(el => el.classList.contains('active')));

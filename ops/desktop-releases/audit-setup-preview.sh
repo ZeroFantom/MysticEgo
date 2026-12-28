@@ -62,6 +62,9 @@ windows=MysticEgo-AuditDesktop-win-x64.exe
   test "$(cat "$app/SOURCE_SHA")" = "$SOURCE_SHA"
   (cd "$app" && sha256sum --strict -c .launch.sha256)
   cmp "$app/desktop/station/main.mjs" desktop/station/main.mjs
+  for module in index.mjs answer.mjs session.mjs view.js view.css; do
+    cmp "$app/desktop/station/knowledge/$module" "desktop/station/knowledge/$module"
+  done
   cmp "$app/desktop/station/local-presence.mjs" desktop/station/local-presence.mjs
   cmp "$app/desktop/launch-linux.sh" desktop/launch-linux.sh
   cmp "$app/desktop/dist/index.html" desktop/dist/index.html

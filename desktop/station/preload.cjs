@@ -5,6 +5,10 @@ contextBridge.exposeInMainWorld('station',Object.fromEntries(
 ));
 
 
+contextBridge.exposeInMainWorld('auditKnowledge',Object.freeze({
+  knowledge:payload=>ipcRenderer.invoke('station:knowledge',payload)
+}));
+
 contextBridge.exposeInMainWorld('desktopUpdates',Object.freeze({status:()=>ipcRenderer.invoke('desktop-update:status'),action:action=>ipcRenderer.invoke('desktop-update:action',action)}));
 
 contextBridge.exposeInMainWorld('desktopFrame',Object.freeze({
