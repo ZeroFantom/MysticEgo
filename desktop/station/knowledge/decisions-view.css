@@ -1,0 +1,86 @@
+#decisions {
+  --decision-rule:color-mix(in srgb,var(--border) 74%,var(--accent));
+  color:var(--ink);
+  overflow-wrap:anywhere;
+  line-height:1.55;
+}
+#decisions summary { font-size:1rem;font-weight:650;cursor:pointer;padding:.35rem 0 }
+#decisions summary::marker { color:color-mix(in srgb,var(--ink) 35%,var(--accent)) }
+#decisions :is(.decisions-body,.decisions-editor,.decisions-confirm) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:.65rem;
+}
+#decisions .decisions-body { padding-top:.7rem }
+#decisions :is(p,label,ol) { margin:0 }
+#decisions :is(p,label,button,input,textarea,select) { font-size:.875rem }
+#decisions p:empty { display:none }
+#decisions .decisions-muted { color:var(--muted);font-size:.82rem }
+#decisions .decisions-source { font-weight:650;color:var(--ink) }
+#decisions .decisions-source[data-role=assistant] { color:color-mix(in srgb,var(--ink) 63%,var(--accent)) }
+#decisions .decisions-warning { color:color-mix(in srgb,var(--ink) 78%,#ed8c46) }
+#decisions .decisions-row { display:flex;flex-wrap:wrap;gap:.45rem;align-items:end }
+#decisions .decisions-row > label { flex:1 1 11rem;min-width:0 }
+#decisions label { display:grid;gap:.3rem;color:var(--ink);font-weight:600 }
+#decisions :is(textarea,select,input) {
+  font:inherit;
+  font-weight:400;
+  min-height:2.55rem;
+  min-width:0;
+  width:100%;
+}
+#decisions textarea {
+  resize:vertical;
+  min-height:6rem;
+  max-height:40vh;
+  background:var(--input);
+  color:var(--ink);
+  border:1px solid var(--border);
+  border-radius:.55rem;
+  padding:.55rem .7rem;
+}
+#decisions button,button.decisions-draft {
+  min-height:2.55rem;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+button.decisions-draft {
+  display:block;
+  margin:.25rem 0 -.3rem;
+  padding:.25rem .4rem;
+  font-size:.8rem;
+  min-height:2rem;
+  color:color-mix(in srgb,var(--ink) 67%,var(--accent));
+}
+button.decisions-draft:hover:not(:disabled) { background:var(--button);color:var(--ink) }
+#decisions :is(button,input,textarea,select,summary,ol):focus-visible,button.decisions-draft:focus-visible {
+  outline:2px solid var(--ink);
+  outline-offset:3px;
+}
+#decisions .decisions-editor, #decisions .decisions-confirm {
+  padding:.65rem .8rem;
+  border-inline-start:3px solid var(--decision-rule);
+  background:color-mix(in srgb,var(--button) 65%,var(--panel));
+  border-radius:0 .6rem .6rem 0;
+}
+#decisions .decisions-confirm { margin-top:.5rem }
+#decisions ol {
+  overflow:auto;
+  max-height:clamp(14rem,46vh,34rem);
+  list-style:none;
+  padding:0 .45rem;
+  scrollbar-width:thin;
+}
+#decisions .decisions-entry {
+  border-top:1px solid var(--border);
+  padding:.8rem 0;
+}
+#decisions .decisions-content { white-space:pre-wrap;unicode-bidi:plaintext;margin:.3rem 0 .6rem }
+#decisions .decisions-entry time { flex:1 1 10rem;align-self:center }
+#decisions .decisions-entry button { min-height:2.1rem;font-size:.8rem;padding:.4rem .6rem }
+#decisions .decisions-footer { border-top:1px solid var(--border);padding-top:.45rem }
+#decisions .decisions-footer > button { display:block;margin-inline-start:auto }
+@media (max-width:540px) {
+  #decisions .decisions-row > button,button.decisions-draft { flex:1 1 auto;min-height:44px }
+}
