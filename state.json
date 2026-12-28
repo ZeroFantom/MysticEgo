@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798455614
+      "last_seen": 1798455618
     }
   },
   "log": [
@@ -2458,6 +2458,13 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1798455614
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "audit-refactor-298e047",
+      "time": 1798455618,
+      "ttl": 2700
     }
   ],
   "schema": 1,
@@ -2941,26 +2948,31 @@
     "audit-refactor-298e047": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "integration/deviceops-personal",
       "budget": 3600,
       "context": "Выполнять первым вместо повторения старых прогонов 3256424. После зелёного Actions 52100407248 проверить SHA256SUMS и SOURCE_SHA, установить Audit preview в изолированный профиль Kubuntu. Проверить меню, рабочий стол, повторный запуск, масштаб и кнопки окна, отсутствие SIGTRAP, обнаружение Local без паролей, вход и восстановление связи с разрешённым тестовым аккаунтом. Личный Avatar Studio — своя запись + Rhubarb JSON, пауза, перемотка, конец и остановка до выдачи разрешения на микрофон. Не изменять политику sandbox и рабочий профиль. Сообщить в #326 обезличенный результат с точным SHA, слоем приложения и окружением. Отдельно указать доступность физического Android и установленный versionCode без идентификаторов. Не заменять подписанный клиент отладочным, не очищать данные. Не отмечать релизную приёмку по preview.",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1798458318,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 261
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
       "profile": "manual",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 2700,
       "resources": [
         "kubuntu/audit-desktop"
       ],
       "resume_state": null,
       "sha": "298e047da981b318c867d8251a22088ae86dae4d",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
