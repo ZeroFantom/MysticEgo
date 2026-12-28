@@ -28,6 +28,7 @@
 #knowledge .knowledge-row { display:flex;flex-wrap:wrap;align-items:center;gap:.5rem }
 #knowledge button { min-width:0;max-width:100%;min-height:2.55rem;white-space:normal;overflow-wrap:anywhere }
 #knowledge .plain { margin-inline-start:auto }
+#knowledge [data-op=openNote] { grid-column:2; justify-self:start; margin-inline-start:0; color:var(--accent); min-height:2rem }
 #knowledge form { display:grid;gap:.4rem;padding-top:.8rem;border-top:1px solid var(--border) }
 #knowledge label { font-weight:600;color:var(--ink) }
 #knowledge input:not([type=checkbox]) {

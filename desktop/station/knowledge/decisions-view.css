@@ -12,6 +12,19 @@
   gap:.65rem;
 }
 #decisions .decisions-body { padding-top:.7rem }
+#decisions .decisions-vault { display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center }
+#decisions .decisions-vault > p { flex:1 1 19rem }
+#decisions .decisions-vault > button { display:flex;align-items:center;justify-content:center;gap:.5rem }
+#decisions .decisions-vault > button::before {
+  content:"";
+  flex:none;
+  width:.85rem;
+  height:1.12rem;
+  clip-path:polygon(55% 0,95% 27%,83% 84%,45% 100%,5% 78%,18% 33%);
+  background:linear-gradient(114deg,var(--accent) 45%,color-mix(in srgb,var(--accent) 68%,var(--ink)) 46% 65%,var(--accent) 66%);
+}
+#decisions .decisions-vault .decisions-confirm { flex-basis:100%;margin:0 }
+#decisions .decisions-confirm p + p { margin-top:.4rem }
 #decisions :is(p,label,ol) { margin:0 }
 #decisions :is(p,label,button,input,textarea,select) { font-size:.875rem }
 #decisions p:empty { display:none }
@@ -92,4 +105,5 @@ button.decisions-draft:hover:not(:disabled) { background:var(--button);color:var
 #decisions .decisions-footer > button { display:block;margin-inline-start:auto }
 @media (max-width:540px) {
   #decisions .decisions-row > button,button.decisions-draft { flex:1 1 auto;min-height:44px }
+  #decisions .decisions-vault > button { width:100%;min-height:44px }
 }

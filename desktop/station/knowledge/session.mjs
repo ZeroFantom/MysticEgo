@@ -1,4 +1,4 @@
-import {basename} from 'node:path';
+import {basename,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {indexVault, searchNotes} from './index.mjs';
 import {answerFromNotes} from './answer.mjs';
@@ -12,12 +12,12 @@ const fail = code => ({ok:false, code});
 // No paths, model endpoints or proposed sources are accepted from the renderer.
 export function createKnowledgeSession({
   generation, choose, index = indexVault, search = searchNotes, answer = answerFromNotes,
-  credentials, identity, fetchImpl = globalThis.fetch
+  credentials, identity, openObsidian, fetchImpl = globalThis.fetch
 }) {
-  let owner, root, snapshot, preview, pending, sessionToken;
+  let owner, root, snapshot, preview, pending, sessionToken, displayed;
   function reset() {
     pending?.abort();
-    pending = owner = root = snapshot = preview = sessionToken = undefined;
+    pending = owner = root = snapshot = preview = sessionToken = displayed = undefined;
   }
   function ready() {
     const current = generation();
@@ -31,8 +31,10 @@ export function createKnowledgeSession({
     const {op} = payload;
     const needsQuery = ['search','prepareSemantic','semantic','ask'].includes(op);
     const tokenChange = op === 'setToken' || op === 'removeToken';
-    const extra = needsQuery ? ['query'] : op === 'setToken' ? ['token','persist'] : [];
-    if ((!needsQuery && !tokenChange && !['forget','select','refresh'].includes(op)) ||
+    const opening = op === 'openVault' || op === 'openNote';
+    const extra = opening ? (op === 'openNote' ? ['language','position'] : ['language']) :
+      needsQuery ? ['query'] : op === 'setToken' ? ['token','persist'] : [];
+    if ((!needsQuery && !tokenChange && !opening && !['forget','select','refresh'].includes(op)) ||
         Object.keys(payload).some(k => k !== 'generation' && k !== 'op' && !extra.includes(k)))
       return fail('failed');
     if (op === 'forget') { reset(); return {ok:true}; }
@@ -47,6 +49,23 @@ export function createKnowledgeSession({
     const current = () => !signal.aborted && pending === controller && ready() && owner === payload.generation;
     let error = 'folder';
     try {
+      if (opening) {
+        const {language,position} = payload;
+        if (!['ru','en','zh-CN','ko'].includes(language) || typeof openObsidian !== 'function') return fail('failed');
+        let file;
+        if (op === 'openNote') {
+          if (!Number.isSafeInteger(position) || position < 0 || !displayed?.[position]) return fail('stale');
+          error = 'stale';
+          const selected = displayed[position];
+          const fresh = await index(root,{signal});
+          if (!current()) return fail('session');
+          if (!selected || !isDeepStrictEqual(fresh.notes.find(n=>n.path===selected.path),selected)) return fail('stale');
+          file = join(root,selected.path);
+        }
+        error = 'folder';
+        const opened = await openObsidian({folder:root,file,valid:current,language});
+        return current() ? {ok:true,opened} : fail('session');
+      }
       if (tokenChange) {
         error = 'storage';
         if (op === 'removeToken') {
@@ -68,7 +87,7 @@ export function createKnowledgeSession({
         if (!current()) return fail('session');
         root = path;
         snapshot = result;
-        preview = undefined;
+        preview = displayed = undefined;
         return {ok:true, folder:basename(root), count:result.notes.length, skipped:result.skipped, truncated:result.truncated};
       }
       const query = payload.query.trim();
@@ -78,6 +97,7 @@ export function createKnowledgeSession({
         return {...batch, truncated:batch.truncated || !!snapshot.truncated};
       };
       function show(results, extra = {}, fallback) {
+        displayed = results.map(hit => snapshot.notes.find(note=>note.path===hit.path));
         preview = {query, sources:results.slice(0,3), ...extra};
         // Backlinks and aliases belong to the local UI, never the prompt.
         return {ok:true, ...(fallback ? {fallback} : {}), results:results.map(hit => {
@@ -101,7 +121,7 @@ export function createKnowledgeSession({
         error = 'model';
       }
       if (op === 'search' || op === 'prepareSemantic') {
-        preview = undefined;
+        preview = displayed = undefined;
         await recheck();
         if (!current()) return fail('session');
         if (op === 'search') return show(lexical());
@@ -169,7 +189,7 @@ export function createKnowledgeSession({
     } catch (cause) {
       if (!current()) return fail('session');
       if (error === 'model' && ['ambiguous','auth','token'].includes(cause?.code)) return fail(cause.code);
-      if (op === 'refresh' || error === 'stale') snapshot = preview = undefined;
+      if (op === 'refresh' || error === 'stale') snapshot = preview = displayed = undefined;
       return fail(error);
     } finally {
       if (pending === controller) pending = undefined;

@@ -34,6 +34,8 @@ resources.set('/fixture.js', `
     } else calls.push(payload);
     if (payload.op === paused) return new Promise(resolve=>{window.finish = resolve});
     if (problem) return {ok:false, code:problem};
+    if (payload.op === 'openVault') return {ok:true,opened:'choose'};
+    if (payload.op === 'openNote') return {ok:true,opened:'requested'};
     if (payload.op === 'prepareSemantic') return {ok:true, truncated:true,
       passages:Array.from({length:payload.query==='limit'?33:32},(_,i)=>({
         ...source,line:i+1,duplicates:i===0?2:0,excerpt:i===0?'  <img src=x>   ':source.excerpt
@@ -93,6 +95,7 @@ try {
   };
   assert.equal(await host.isVisible(), false);
   await update();
+  assert(await op('openVault').isHidden());
   await op('select').focus();
   await page.keyboard.press('Enter');
   assert.equal(await input.evaluate(el=>el === document.activeElement), true);
@@ -150,7 +153,7 @@ try {
     assert.equal(captions.length, 7);
     assert(captions.every(value=>value && !translations.has(value)));
     captions.forEach(value=>translations.add(value));
-    for (const loc of [menu, op('setToken'), op('removeToken'), settings.locator('.knowledge-persist')]) {
+    for (const loc of [menu, op('setToken'), op('removeToken'), op('openVault'), op('openNote').first(), settings.locator('.knowledge-persist')]) {
       const text = await loc.innerText();
       assert(text && !translations.has(text));
       translations.add(text);
@@ -172,6 +175,17 @@ try {
     }
   }
   assert.equal(await page.evaluate(()=>calls.length), 3);
+  await update('ru');
+  await op('openVault').click();
+  assert.match(await host.getByRole('status').innerText(),/Открыть папку как хранилище/);
+  await op('openNote').nth(1).focus();
+  await page.keyboard.press('Enter');
+  assert.match(await host.getByRole('status').innerText(),/Запрос передан/);
+  assert.deepEqual(await page.evaluate(()=>calls.slice(-2)), [
+    {op:'openVault',generation:7,language:'ru'},
+    {op:'openNote',generation:7,language:'ru',position:1}
+  ]);
+  assert.equal(await host.locator('.knowledge-reply p').textContent(), '<button>Do not run</button> [1]');
   const draft = async () => {
     await token.fill('synthetic-only');
     await persist.check();

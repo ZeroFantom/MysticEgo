@@ -11,6 +11,22 @@ const labels = {
   select: ['Выбрать папку', 'Choose folder', '选择文件夹', '폴더 선택'],
   change: ['Сменить папку', 'Change folder', '更换文件夹', '폴더 변경'],
   refresh: ['Перечитать', 'Refresh notes', '刷新笔记', '노트 새로고침'],
+  openVault: ['Открыть в Obsidian', 'Open in Obsidian', '在 Obsidian 中打开', 'Obsidian에서 열기'],
+  openNote: ['Открыть заметку', 'Open note', '打开笔记', '노트 열기'],
+  opening: ['Открываем Obsidian…', 'Opening Obsidian…', '正在打开 Obsidian…', 'Obsidian을 여는 중…'],
+  requested: ['Запрос передан в Obsidian.', 'Sent the open request to Obsidian.', '已向 Obsidian 发送打开请求。', 'Obsidian에 열기 요청을 보냈습니다.'],
+  choose: [
+    'В Obsidian выберите «Открыть папку как хранилище» и укажите показанную папку.',
+    'In Obsidian, choose “Open folder as vault” and select the folder shown.',
+    '请在 Obsidian 中选择“打开本地仓库”，然后选中显示的文件夹。',
+    'Obsidian에서 “폴더를 보관함으로 열기”를 선택하고 표시된 폴더를 지정하세요.'
+  ],
+  reveal: [
+    'Obsidian недоступен. Откройте показанную папку в нём как хранилище. Поиск Audit работает и без редактора.',
+    'Obsidian is unavailable. Open the folder shown as a vault in Obsidian. Audit search also works without an editor.',
+    '无法打开 Obsidian。可稍后将显示的文件夹作为仓库打开。Audit 搜索不需要安装编辑器。',
+    'Obsidian을 열 수 없습니다. 표시된 폴더를 보관함으로 여세요. 편집기 없이도 Audit에서 검색할 수 있습니다.'
+  ],
   forget: ['Забыть папку', 'Forget folder', '忘记文件夹', '폴더 연결 해제'],
   forgetHint: [
     'Остановить запрос и очистить память, сохранив файлы',
@@ -125,7 +141,7 @@ const labels = {
   failed: ['Не удалось выполнить запрос. Повторите попытку.', 'Request failed. Please try again.', '请求失败，请重试。', '요청에 실패했습니다. 다시 시도하세요.']
 };
 
-const progress = {select:'reading', refresh:'reading', search:'finding', ask:'asking', forget:'clearing',
+const progress = {select:'reading', refresh:'reading', openVault:'opening', openNote:'opening', search:'finding', ask:'asking', forget:'clearing',
   setToken:'tokenPending', removeToken:'tokenPending', prepareSemantic:'preparing', semantic:'ranking'};
 
 function element(tag, parent, className = '') {
@@ -156,6 +172,7 @@ export function mountKnowledge(host, api) {
     return node;
   }
   const select = button('select', controls);
+  const vault = button('openVault', controls);
   const refresh = button('refresh', controls);
   const forget = button('forget', controls, 'plain');
   const form = element('form', host);
@@ -268,6 +285,14 @@ export function mountKnowledge(host, api) {
       index.truncated && t('limited')
     ].filter(Boolean).join(' · ') : '';
     select.textContent = t(index ? 'change' : 'select');
+    vault.textContent = t('openVault');
+    vault.hidden = !index;
+    vault.disabled = !!pending;
+    for (const note of list.querySelectorAll('[data-op=openNote]')) {
+      note.textContent = t('openNote');
+      note.title = t('openVault');
+      note.disabled = !!pending;
+    }
     refresh.textContent = t('refresh');
     forget.textContent = t('forget');
     forget.title = t('forgetHint');
@@ -387,6 +412,11 @@ export function mountKnowledge(host, api) {
       element('p', item).textContent = excerpt;
       if (review && mode !== 'preview') element('p', item, 'knowledge-review');
       if (relations) showRelations(item, name, relations);
+      if (mode !== 'preview') {
+        const note = button('openNote', item, 'plain');
+        note.setAttribute('aria-describedby',name.id);
+        note.onclick = () => { if (note.isConnected) run('openNote',i); };
+      }
     });
   }
 
@@ -407,7 +437,7 @@ export function mountKnowledge(host, api) {
     finally { discardKey(); }
   }
 
-  async function run(op) {
+  async function run(op, position) {
     if (!active || host.closest('[hidden]') || (pending && op !== 'forget')) return;
     if (op === 'cancelSemantic') {
       if (mode === 'preview') {
@@ -434,6 +464,8 @@ export function mountKnowledge(host, api) {
       if (!results.length || searched !== input.value.trim() || (op === 'semantic') !== (mode === 'preview')) return;
     }
     const payload = {op, generation};
+    if (op === 'openVault' || op === 'openNote') payload.language = host.lang;
+    if (op === 'openNote') payload.position = position;
     if (['search', 'ask', 'prepareSemantic', 'semantic'].includes(op)) {
       payload.query = input.value.trim();
       if (!payload.query || !index?.count) return;
@@ -461,6 +493,8 @@ export function mountKnowledge(host, api) {
       if (code === 'session') reset();
       if (code === 'stale' || op === 'refresh' || op === 'semantic') showResults([]);
       if (code !== 'cancelled') message = Object.hasOwn(labels, code) ? code : 'failed';
+    } else if (op === 'openVault' || op === 'openNote') {
+      message = ['requested','choose'].includes(result.opened) ? result.opened : 'reveal';
     } else if (keyAction) {
       message = op === 'removeToken' ? 'removed' : save ? 'saved' : 'temporary';
       closeKeys();
