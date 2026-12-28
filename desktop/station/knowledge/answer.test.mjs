@@ -218,7 +218,7 @@ test('loopback HTTP fixture delivers grounded text and rejects 307 without forwa
 });
 
 test('LM Studio token stays in loopback authorization headers, including the catalog', async () => {
-  const token = 'synthetic.key-only-for-this-test';
+  const token = 'sk-lm-fixture:synthetic_key-for-test';
   const calls = [];
   const fetchImpl = async (url, options) => {
     assert.equal(new URL(url).origin, 'http://127.0.0.1:1234');
