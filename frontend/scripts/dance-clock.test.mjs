@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createDanceClock,danceStyle} from '../packages/ui/src/avatar/danceClock.ts';
+import {createDanceClock,createVisibleDanceTimer,danceStyle} from '../packages/ui/src/avatar/danceClock.ts';
 import {samplePose} from '../packages/ui/src/avatar/avatarPose.ts';
 for(const bpm of [70,105,145])test('lock a drifting clock to '+bpm+' BPM without time jumps',()=>{
  const danceTick=createDanceClock();
@@ -35,4 +35,38 @@ test('small tempo fluctuations do not halve and double the step',()=>{
  assert.ok(step(139)<.008);
  assert.ok(step(137)>.009);
  assert.ok(step(141)>.009);
+});
+test('visible dance keeps manual tempo through slow frames, pause, hidden tabs and seeks',()=>{
+ const page=Object.assign(new EventTarget(),{hidden:false});
+ const timer=createVisibleDanceTimer(page);
+ const tick=createDanceClock();
+ let phase=4;
+ const frame=(now,playing=true,restart=false)=>{
+  phase=tick(phase,timer.delta(now,playing,restart),now,1,{bpm:160});
+ };
+ frame(1000);
+ for(let i=1;i<=12;i++)frame(1000+i*83.5);
+ // 1.002 real seconds at 160 BPM in half time, even at ~12 frames/s.
+ assert.ok(Math.abs(phase-4.668)<1e-10);
+ const held=phase;
+ frame(2100,false);
+ frame(8000);
+ assert.equal(phase,held);
+ page.hidden=true;page.dispatchEvent(new Event('visibilitychange'));
+ frame(9000);
+ page.hidden=false;page.dispatchEvent(new Event('visibilitychange'));
+ frame(18000);
+ assert.equal(phase,held);
+ // Some views suspend rAF completely while hidden.
+ page.hidden=true;page.dispatchEvent(new Event('visibilitychange'));
+ page.hidden=false;page.dispatchEvent(new Event('visibilitychange'));
+ frame(34000);
+ assert.equal(phase,held);
+ frame(34150);
+ assert.ok(Math.abs(phase-held-.1)<1e-10);
+ phase=6;frame(35000,true,true);
+ assert.equal(phase,6);
+ for(let i=1;i<=60;i++)frame(35000+i*1000/60);
+ assert.ok(Math.abs(phase-6-2/3)<1e-10);
+ timer.dispose();
 });

@@ -101,7 +101,7 @@ public final class MiniVrmActivity extends Activity {
         tempo.setGravity(Gravity.CENTER);
         rate.addView(tempo, new LinearLayout.LayoutParams(0, -1, 1));
         button(rate, "+10", false, () -> tempo(10));
-        note("Перетаскивайте фигурку одним пальцем, меняйте размер двумя. Коснитесь её, чтобы она помахала. Кнопка × выключает мини-режим.");
+        note("Перетаскивайте фигурку одним пальцем, меняйте размер двумя. Коснитесь её, чтобы она помахала. Чтобы закрыть мини-режим, удерживайте фигурку 5 секунд.");
         LinearLayout transfers = row();
         button(transfers, "Принять с ПК", false, this::receive);
         send = button(transfers, "Передать на ПК", false, this::share);
@@ -280,7 +280,7 @@ public final class MiniVrmActivity extends Activity {
         boolean granted = Settings.canDrawOverlays(this);
         new AlertDialog.Builder(this).setTitle("На рабочий экран")
             .setMessage(granted
-                ? "Свернуть приложение и показать модель? Чтобы убрать фигурку, нажмите × или вернитесь в MysticEgo Mini."
+                ? "Свернуть приложение и показать модель? Чтобы убрать фигурку, удерживайте её 5 секунд или вернитесь в MysticEgo Mini."
                 : "Разрешите показ поверх приложений для MysticEgo Mini. Вернитесь сюда и снова нажмите «На рабочий экран». Показ сам не включится.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton(granted ? "Показать" : "Настройки Android", (d, w) -> {

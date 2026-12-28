@@ -64,9 +64,7 @@ async function apply(p:Pose){
     const wall=p.phaseSeconds+(seconds-initial)/rate;
     document.title='frame:'+p.play+':'+(wall>3600?wall%3600:wall).toFixed(3);
   }
-  // With a manual BPM, the shared dance clock follows the tempo instead of
-  // the speed slider. Remove the tempo while paused to hold the exact phase.
-  const pace=p.paused||!p.bpm?undefined:{bpm:p.bpm};
+  const pace=p.bpm?{bpm:p.bpm}:undefined;
   const seated=p.motion==='sit';
   const wide=p.motion==='dance'||p.motion==='wave';
   const scout=url!=='/model.vrm';
@@ -75,7 +73,7 @@ async function apply(p:Pose){
     speed:p.paused?0:1,idleMotion:'idle' as const,showOnSite:false,animateReplies:false
   };
   root.render(<AvatarStage url={url} mime=".vrm" motion={p.motion} mood={p.mood}
-    play={id} initialPhase={initial} appearance={appearance} pace={pace}
+    play={id} initialPhase={initial} appearance={appearance} pace={pace} paused={p.paused} visibleDanceTime
     onPlayback={playback} onRigBound={count=>{if(!count)fail()}}/>);
 }
 
