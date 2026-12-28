@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798461370
+      "last_seen": 1798461414
     }
   },
   "log": [
@@ -2971,6 +2971,14 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1798461370
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 318,
+      "op": "renew",
+      "task": "android-mini-vrm-342",
+      "time": 1798461414,
+      "ttl": 450
     }
   ],
   "schema": 1,
@@ -2986,7 +2994,7 @@
       "depends": [],
       "kind": "change",
       "lease": {
-        "expires": 1798461755,
+        "expires": 1798462205,
         "owner": "MYSTICEGO-LOCAL",
         "retry_state": "LOCAL_TEST_REQUIRED",
         "token": 318
@@ -2996,7 +3004,7 @@
       "priority": "P1",
       "profile": "android-mini",
       "require_local": true,
-      "reserved_seconds": 4500,
+      "reserved_seconds": 4950,
       "resources": [
         "android/mini",
         "desktop/companion-transfer"
