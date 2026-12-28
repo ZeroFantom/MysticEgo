@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798458387
+      "last_seen": 1798459114
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2780,6 +2780,11 @@
       "status": "LOCAL_TESTING",
       "task": "audit-memory-1277f7d",
       "time": 1798458848
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1798459114
     }
   ],
   "schema": 1,
