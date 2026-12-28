@@ -43,6 +43,12 @@ const labels = {
   folder: ['Не удалось прочитать папку. Проверьте права доступа.', 'Cannot read this folder. Check access permissions.', '无法读取此文件夹，请检查权限。', '폴더를 읽을 수 없습니다. 접근 권한을 확인하세요.'],
   query: ['Введите до 400 символов.', 'Enter up to 400 characters.', '请输入不超过 400 个字符。', '400자 이내로 입력하세요.'],
   stale: ['Заметки изменились. Перечитайте папку.', 'Notes have changed. Refresh the folder.', '笔记已更改，请刷新文件夹。', '노트가 변경되었습니다. 폴더를 새로고침하세요.'],
+  ambiguous: [
+    'В LM Studio несколько моделей. Задайте нужной модели идентификатор local-model и повторите запрос.',
+    'LM Studio lists several models. Assign the identifier local-model to the one you want and try again.',
+    'LM Studio 中有多个模型。请将所需模型的标识符设为 local-model，然后重试。',
+    'LM Studio에 모델이 여러 개 있습니다. 사용할 모델의 식별자를 local-model로 설정한 다음 다시 시도하세요.'
+  ],
   model: ['Ответ недоступен. Проверьте модель и сервер LM Studio.', 'No answer available. Check the LM Studio model and server.', '无法获取回答，请检查 LM Studio 模型和服务器。', '답변을 받을 수 없습니다. LM Studio 모델과 서버를 확인하세요.'],
   busy: ['Дождитесь завершения операции.', 'Wait for the current operation to finish.', '请等待当前操作完成。', '현재 작업이 끝날 때까지 기다리세요.'],
   failed: ['Не удалось выполнить запрос. Повторите попытку.', 'Request failed. Please try again.', '请求失败，请重试。', '요청에 실패했습니다. 다시 시도하세요.']

@@ -125,6 +125,9 @@ try {
   assert.equal(await host.locator('li').count(), 0);
   await page.evaluate(()=>window.paused='');
   await search('снова');
+  await page.evaluate(()=>window.problem='ambiguous');
+  await op('ask').click();
+  assert.match(await host.getByRole('status').innerText(), /local-model/);
   await page.evaluate(()=>window.problem='model');
   await op('ask').click();
   assert.match(await host.getByRole('status').innerText(), /LM Studio/);

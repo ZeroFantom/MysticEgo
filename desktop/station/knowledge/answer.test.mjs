@@ -59,6 +59,29 @@ test('rejects empty or oversized inputs and invalid source counts before any req
   assert.equal(n, 0);
 });
 
+test('prefers an explicitly loaded model over an unmarked entry or alias', async () => {
+  const submitted = [];
+  const fetchImpl = async (_, {body}) => {
+    if (!body) return response({data:[{id:'large'}, {id:'local-model'}, {id:'small',type:'llm',state:'loaded'}]});
+    submitted.push(JSON.parse(body).model);
+    return response(reply('Пятница [1].'));
+  };
+  await answerFromNotes(question, [source], {fetchImpl});
+  assert.deepEqual(submitted, ['small']);
+});
+
+test('ambiguous catalogs never receive a completion request without a local-model alias', async () => {
+  for (const state of [undefined, 'loaded']) {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls++;
+      return response({data:[{id:'one',state}, {id:'two',state}]});
+    };
+    await assert.rejects(answerFromNotes(question, [source], {fetchImpl}), {code:'ambiguous'});
+    assert.equal(calls, 1);
+  }
+});
+
 test('missing, invalid or embedding-only catalog prevents sending notes', async () => {
   for (const models of [null, {}, {data:[]}, {data:[{id:'\ninvalid'}]}, {data:[{id:'text-embedding-model'}]}]) {
     let n = 0;
