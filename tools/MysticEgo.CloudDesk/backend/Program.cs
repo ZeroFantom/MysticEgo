@@ -72,11 +72,11 @@ sealed partial class CloudDesk {
         }
         return text.ToString();
     }
-    async Task<JsonNode> Api(string path, object? body=null, int version=1, HttpMethod? method=null) {
+    async Task<JsonNode> Api(string path, object? body=null, int version=1, HttpMethod? method=null, CancellationToken cancellation=default) {
         var current = Volatile.Read(ref token); if(current.Length==0) throw new Exception("Подключите Timeweb Cloud.");
         using var r=new HttpRequestMessage(method??(body==null?HttpMethod.Get:HttpMethod.Post),$"https://api.timeweb.cloud/api/v{version}/"+path);
         r.Headers.Authorization=new AuthenticationHeaderValue("Bearer",current); if(body!=null) r.Content=JsonContent.Create(body);
-        using var res=await http.SendAsync(r); var raw=await res.Content.ReadAsStringAsync();
+        using var res=await http.SendAsync(r,cancellation); var raw=await res.Content.ReadAsStringAsync(cancellation);
         if(!res.IsSuccessStatusCode) {
             var detail=TimewebError(r.Method.Method,version,path,(int)res.StatusCode,raw,current);
             if(res.StatusCode==HttpStatusCode.Unauthorized) Interlocked.CompareExchange(ref token,"",current);
@@ -256,7 +256,7 @@ sealed partial class CloudDesk {
             case "servers": return Safe(await Api("servers?limit=100"));
             case "catalog": return await Catalog();
             case "catalog.selftest": return CatalogSelfTest();
-            case "timeweb.selftest": return TimewebErrorSelftest();
+            case "timeweb.selftest": return await TimewebErrorSelftest();
             case "key.info": await EnsureKey(); return new { path=Key, publicKey=await File.ReadAllTextAsync(Key+".pub") };
             case "key.register": { await EnsureKey(); var pub=PublicPart(await File.ReadAllTextAsync(Key+".pub")); var keys=await Api("ssh-keys"); if(keys["ssh_keys"] is JsonArray arr) foreach(var k in arr) if(k?["body"] is JsonNode body && Parts(body.ToString()).Take(2).SequenceEqual(Parts(pub))) return Safe(k); return Safe(await Api("ssh-keys",SshKeyPayload(pub))); }
             case "order.selftest": return await OrderSelftest();
@@ -336,6 +336,9 @@ sealed partial class CloudDesk {
         catch(Exception e) { warnings.Add(e.Message); }
         try { var f=(await Api("account/finances"))["finances"] as JsonObject; if(f!=null) result["finances"]=Pick(f,"balance","total_balance","currency","hourly_cost","hourly_fee","monthly_fee","monthly_cost","hours_left"); }
         catch(Exception e) { warnings.Add(e.Message); }
+        if(token.Length==0) return new JsonObject{["connected"]=false};
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        result["floatingIps"]=await FloatingIpSummary(()=>Api("floating-ips",cancellation:timeout.Token));
         if(token.Length==0) return new JsonObject{["connected"]=false};
         result["warning"]=string.Join(" · ",warnings); return result;
     }
