@@ -27,6 +27,12 @@ async function openStation(isAgent, width) {
       if(op==='select' && generation===1) return {ok:true,folder:'Vault',count:1};
       throw Error('Unexpected memory request');
     }};
+    window.journalCalls=[];
+    window.auditKnowledge.decisions=async payload=>{
+      window.journalCalls.push(payload);
+      if(payload.op==='list')return {ok:true,entries:[]};
+      throw Error('Unexpected journal operation');
+    };
     window.calls = [];
     window.station = new Proxy({}, {get: (_, method) => async (...args) => {
       if (method === 'snapshot') return window.fixture;
@@ -211,6 +217,7 @@ try {
       const nav = screen => page.locator('.station-nav [data-screen="' + screen + '"]');
       assert(await page.locator('#knowledge').evaluate(el=>el.hidden));
       assert(await page.locator('#knowledge-jump').isHidden());
+      assert(await page.locator('#decisions').isHidden());
       await page.evaluate(()=>window.fixture.knowledgeReady=true);
       if (isAgent) {
         assert(await page.locator('#join-form').isVisible());
@@ -227,6 +234,8 @@ try {
         assert(await page.locator('#start').isDisabled());
         assert(await page.locator('#personal-assistant').isHidden());
         assert(await nav('chat').isHidden());
+        assert(await page.locator('#decisions').isHidden());
+        assert.deepEqual(await page.evaluate(()=>window.journalCalls),[]);
         await page.evaluate(() => Object.assign(window.fixture, {
           node: {id:'site-pc1',name: 'Station', kind: 'agent', url: 'https://local.test'},
           downloadNames:{cs2:['Club Name'],dota2:[]},
@@ -279,9 +288,19 @@ try {
         await jump.click();
         assert(await page.locator('#knowledge-query').evaluate(el=>el===document.activeElement));
         await page.locator('#knowledge-query').fill('private question');
+        assert(await page.locator('#decisions').isVisible());
+        await page.locator('#chat-history [data-op=draft]').click();
+        assert.equal(await page.locator('#decisions-text').inputValue(),'<img src=x>');
+        assert.equal(await page.locator('#decisions img').count(),0);
+        await page.locator('#decisions-text').fill('unsaved draft');
+        await page.waitForFunction(()=>window.journalCalls.length===1);
+        assert.deepEqual(await page.evaluate(()=>window.journalCalls),[{op:'list',generation:1}]);
         await page.evaluate(()=>window.fixture.knowledgeReady=false);
         await page.locator('#knowledge').waitFor({state:'hidden'});
         assert.equal(await page.locator('#knowledge-query').inputValue(), '');
+        assert(await page.locator('#decisions').isHidden());
+        assert.equal(await page.locator('#decisions-text').inputValue(),'');
+        assert.equal(await page.locator('#chat-history [data-op=draft]:visible').count(),0);
         const log = page.locator('#chat-history');
         await log.locator('article').waitFor();
         assert.match(await log.innerText(), /<img src=x>/);

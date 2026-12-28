@@ -19,6 +19,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {launch,json} from '../control/center.mjs';
 import {createCredentialStore} from './knowledge/credentials.mjs';
+import {createDecisionStore} from './knowledge/decision-store.mjs';
+import {createDecisions} from './knowledge/decisions.mjs';
 import {createKnowledgeSession} from './knowledge/session.mjs';
 import {developmentTeam} from './development-team.mjs';
 import {createDuplicateSearch} from './duplicate-scan.mjs';
@@ -191,7 +193,7 @@ async function userSession(input){
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
   stopHearing();
-  knowledge.reset();
+  resetPrivateMemory();
   duplicateSearch.cancel();
   speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base};
@@ -347,10 +349,30 @@ async function accountSecurityRequest(auth,route,body){
   });
 }
 const knowledgeEnabled=!isAgent&&process.env.MYSTICEGO_AUDIT_KNOWLEDGE==='1';
+const chat=isAgent?null:createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
+const memoryGeneration=()=>!isAgent&&!closing&&actor?.token&&Date.now()<actor.expiration?accountGeneration:null;
+const memoryOwner=()=>({id:actor.id,central:actor.central});
+// History deletion must also remove records made in an earlier pilot session.
+// Only the pilot exposes the journal's read/write IPC.
+const decisions=isAgent?null:createDecisions({
+  identity:memoryOwner, generation:memoryGeneration, history:chat.history,
+  store:createDecisionStore({directory:path.join(home,'decisions'),safeStorage}),
+  async chooseExport(){
+    const result=await dialog.showSaveDialog(window,{
+      defaultPath:'Audit-decision-'+Date.now()+'.json',
+      filters:[{name:'JSON',extensions:['json']}],properties:['dontAddToRecent']
+    });
+    return result.canceled?undefined:result.filePath;
+  }
+});
+function resetPrivateMemory(){
+  knowledge.reset();
+  decisions?.reset();
+}
 const knowledge=createKnowledgeSession({
   credentials:knowledgeEnabled?createCredentialStore({safeStorage,directory:path.join(home,'lm-studio-keys')}):undefined,
-  identity:()=>({id:actor.id,central:actor.central}),
-  generation:()=>knowledgeEnabled&&!closing&&actor?.token&&Date.now()<actor.expiration?accountGeneration:null,
+  identity:memoryOwner,
+  generation:()=>knowledgeEnabled?memoryGeneration():null,
   async choose(){
     const result=await dialog.showOpenDialog(window,{properties:['openDirectory','dontAddToRecent']});
     return result.canceled?undefined:result.filePaths[0];
@@ -466,7 +488,7 @@ async function approveAvatarGrant(auth,generation){
 async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
   stopHearing();
-  knowledge.reset();
+  resetPrivateMemory();
   duplicateSearch.cancel();
   speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
   if(recording)recording.child.stdin.end('\n');
@@ -611,8 +633,8 @@ async function open(){
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
   window.webContents.on('will-navigate',event=>event.preventDefault());
-  window.webContents.on('did-start-loading',knowledge.reset);
-  window.webContents.on('render-process-gone',knowledge.reset);
+  window.webContents.on('did-start-loading',resetPrivateMemory);
+  window.webContents.on('render-process-gone',resetPrivateMemory);
   const discovery=setInterval(()=>void followClub(),6000);
   const handoffs=setInterval(()=>void pollAvatarHandoff(),2500);
   const accountChecks=setInterval(()=>void checkAccountSecurity(),10000);
@@ -620,7 +642,7 @@ async function open(){
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
     event.preventDefault();stopHearing();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
-    knowledge.reset();
+    resetPrivateMemory();
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
@@ -655,7 +677,7 @@ async function open(){
   handle('auth',userSession);
   handle('logout',async()=>{
     stopHearing();
-    knowledge.reset();
+    resetPrivateMemory();
     duplicateSearch.cancel();
     speechOutput?.reset();accountGeneration++;
     const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
@@ -680,7 +702,6 @@ async function open(){
   handle('stop',async()=>{await authorized();if(isAgent)agentPaused=true;return stop()});
   handle('home',activateHome);
   if(!isAgent){
-    const chat=createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
     handle('hearing-start',hearing.start);
     handle('hearing-stop',stopHearing);
     handle('hearing-segment',hearing.hear);
@@ -690,7 +711,8 @@ async function open(){
     handle('tts-enable',speechOutput.enable);
     handle('tts-disable',speechOutput.disable);
     handle('tts-speak',speechOutput.speak);
-    handle('chat-clear',chat.clear);
+    handle('chat-clear',(expected=accountGeneration)=>decisions.clearHistory(expected,chat.clear));
+    if(knowledgeEnabled)handle('decisions',payload=>decisions.request(payload));
     handle('cloud-voice',createCloudVoice({
       isAgent,authorized,json,generation:()=>!closing&&actor?accountGeneration:null,
       confirm:options=>dialog.showMessageBox(window,options),

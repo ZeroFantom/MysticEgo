@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('station',Object.fromEntries(
 
 
 contextBridge.exposeInMainWorld('auditKnowledge',Object.freeze({
+  decisions:payload=>ipcRenderer.invoke('station:decisions',payload),
   knowledge:payload=>ipcRenderer.invoke('station:knowledge',payload)
 }));
 

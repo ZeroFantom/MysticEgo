@@ -1,4 +1,5 @@
 const catalog={
+  "Журнал решений на этом ПК тоже будет удалён. Экспортированные файлы сохранятся.": ["The decision journal on this PC will also be deleted. Exported files will remain.","本机的决定记录也将被删除。已导出的文件将保留。","이 PC의 결정 기록도 삭제됩니다. 내보낸 파일은 유지됩니다."],
   "Озвучивание ответов": ["Read replies aloud","朗读回复","답변 읽어주기"],
   "Источник голоса": ["Voice source","语音来源","음성 소스"],
   "Голос на этом ПК": ["Voice on this PC","本机语音","이 PC의 음성"],

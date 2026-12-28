@@ -64,11 +64,11 @@ export function createPersonalChat({authorized, isAgent, generation, json}) {
       check();
       throw requestError(error?.status, method);
     }
+    // No message crosses accounts on a 204. The journal must be able to
+    // finish clearing the captured owner even if the user has just signed out.
+    if (method === 'DELETE' && result === null) return [];
     check();
-    if (method === 'DELETE') {
-      if (result !== null) throw invalidReply();
-      return [];
-    }
+    if (method === 'DELETE') throw invalidReply();
     if (sending) {
       if (result?.sent?.role !== 'user' || result?.received?.role !== 'assistant') throw invalidReply();
       return [message(result.sent), message(result.received)];

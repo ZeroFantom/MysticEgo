@@ -1,6 +1,6 @@
 import {mountHearing} from './hearing-view.js';
 // The account generation is never reused, even if the same person signs back in.
-export function mountChat(api,t){
+export function mountChat(api,t,decisions){
   const el=id=>document.getElementById('chat-'+id);
   const history=el('history'),input=el('input'),confirm=el('confirm');
   let owner=null,active=false,busy=false,messages=[],timer;
@@ -12,8 +12,9 @@ export function mountChat(api,t){
   }
   function render(next){
     const pinned=history.scrollHeight-history.scrollTop-history.clientHeight<32;
-    if(next.length===messages.length&&next.every((m,i)=>m.id===messages[i].id))return;
+    if(next.length===messages.length&&next.every((m,i)=>m.id===messages[i].id&&m.text===messages[i].text&&m.role===messages[i].role&&m.at===messages[i].at))return;
     messages=next;
+    decisions.detach();
     history.replaceChildren(...messages.map(message=>{
       const item=document.createElement('article');
       item.className='chat-'+message.role;
@@ -23,6 +24,7 @@ export function mountChat(api,t){
       const body=document.createElement('div');
       body.textContent=message.text;
       item.append(label,body);
+      decisions.attach(item,message);
       return item;
     }));
     if(pinned)history.scrollTop=history.scrollHeight;
@@ -37,6 +39,7 @@ export function mountChat(api,t){
     try{
       const data=await (sending?api[method](text,generation):api[method](generation));
       if(generation!==owner)return;
+      if(method==='chat-clear')decisions.cleared();
       render(sending?[...messages,...data]:data);
       if(sending){
         if(!spoken&&input.value===text)input.value='';
@@ -82,6 +85,7 @@ export function mountChat(api,t){
     owner=generation;
     busy=false;
     messages=[];
+    decisions.detach();
     history.replaceChildren();
     input.value=el('status').textContent='';
     visible(active&&owner!==null);

@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>MysticEgo</title>
 <link rel="stylesheet" href="../control/style.css"><link rel="stylesheet" href="./station.css"><link rel="stylesheet" href="../control/desktop-update.css"><link rel="stylesheet" href="../control/window-frame.css">
 <link rel="stylesheet" href="./knowledge/view.css">
+<link rel="stylesheet" href="./knowledge/decisions-view.css">
 </head>
 <body>
 <header class="window-frame">
@@ -129,6 +130,7 @@
     </form>
     <div id="chat-confirm" hidden>
       <p>Удалить историю на всех ваших устройствах Audit?</p>
+      <p>Журнал решений на этом ПК тоже будет удалён. Экспортированные файлы сохранятся.</p>
       <div class="actions"><button id="chat-cancel" class="secondary">Отмена</button><button id="chat-delete">Удалить историю</button></div>
     </div>
     <div id="chat-status" role="status" class="muted"></div>
@@ -149,6 +151,7 @@
       <span role="status" id="voice-status"></span>
     </details>
   </section>
+  <section id="decisions" hidden></section>
   <section id="knowledge" hidden></section>
 </div>
 

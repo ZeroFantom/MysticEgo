@@ -95,3 +95,13 @@ test('errors never echo credentials or trigger an automatic POST retry', async()
   const {chat} = fixture({authorized:async()=>{throw Error(secret);}});
   await assert.rejects(chat.history(), error=>!error.message.includes(secret));
 });
+
+test('successful history deletion still acknowledges the original owner when logout races a 204',async()=>{
+  const late=fixture({json:async(_,options)=>{
+    assert.equal(options.method,'DELETE');
+    late.switchAccount();
+    return null;
+  }});
+  assert.deepEqual(await late.chat.clear(7),[]);
+  await assert.rejects(late.chat.clear(7),/изменилась/);
+});
