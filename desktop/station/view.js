@@ -65,7 +65,21 @@ for(const [caption,input] of [['Язык',languageSelect],['Шрифт',fontSele
 }
 captureStatic(document.body);
 const knowledge=mountKnowledge($('knowledge'),window.auditKnowledge);
-function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);showPassword($('password').type==='text');languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
+function syncKnowledge(visible,generation){
+  knowledge.update({visible,generation,language:prefs.language});
+  const jump=$('knowledge-jump');
+  jump.hidden=$('knowledge').hidden;
+  const label=$('knowledge-title').textContent;
+  if(jump.textContent!==label)jump.textContent=label;
+}
+$('knowledge-jump').onclick=()=>{
+  const section=$('knowledge');
+  if(section.hidden)return;
+  section.scrollIntoView({block:'start',behavior:'instant'});
+  const input=section.querySelector('form:not([hidden]) input:enabled');
+  (input||section.querySelector('button:enabled:not([hidden])'))?.focus({preventScroll:true});
+};
+function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);if(!$('knowledge').hidden)syncKnowledge(true,serverGeneration);showPassword($('password').type==='text');languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
 applyPrefs();
 async function savePref(patch){
  const generation=preferenceGeneration,expected=serverGeneration;prefs={...prefs,...patch};applyPrefs();
@@ -77,7 +91,7 @@ languageSelect.onchange=()=>void savePref({language:languageSelect.value});
 fontSelect.onchange=()=>void savePref({font:fontSelect.value});
 async function bindOwner(next,expected){
  if(next===owner&&expected===serverGeneration)return;
- knowledge.update({visible:false,generation:expected,language:prefs.language});
+ syncKnowledge(false,expected);
  peripherals.reset();
  $('peripherals').hidden=!next;
  owner=next;serverGeneration=expected;const generation=++preferenceGeneration;
@@ -170,7 +184,7 @@ async function refresh(){
   $('app-list').textContent=Object.keys(state.features.apps||{}).join(' · ');
   $('automation').hidden=!authorized||state.platform!=='win32'||Boolean(node&&!['audit','agent'].includes(node.kind));
   $('personal-diagnostics').hidden=!authorized||state.isAgent;
-  knowledge.update({visible:state.knowledgeReady===true&&authorized&&!state.isAgent,generation:state.accountGeneration,language:prefs.language});
+  syncKnowledge(state.knowledgeReady===true&&authorized&&!state.isAgent,state.accountGeneration);
   $('duplicate-search').hidden=!authorized||state.isAgent||state.platform!=='linux';
   $('logs').hidden=state.logs.length===0;
   $('empty-log').hidden=state.logs.length>0;

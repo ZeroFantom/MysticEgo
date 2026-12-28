@@ -210,6 +210,7 @@ try {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const nav = screen => page.locator('.station-nav [data-screen="' + screen + '"]');
       assert(await page.locator('#knowledge').evaluate(el=>el.hidden));
+      assert(await page.locator('#knowledge-jump').isHidden());
       await page.evaluate(()=>window.fixture.knowledgeReady=true);
       if (isAgent) {
         assert(await page.locator('#join-form').isVisible());
@@ -266,7 +267,17 @@ try {
       } else {
         assert(await page.locator('#device-card').isHidden());
         await page.locator('#personal-assistant').click();
-        await page.locator('#knowledge [data-op=select]').click();
+        await page.emulateMedia({reducedMotion:'reduce'});
+        const jump = page.locator('#knowledge-jump');
+        await jump.hover();
+        assert.equal(await jump.evaluate(el=>getComputedStyle(el).translate),'none');
+        assert.equal(await jump.innerText(),'Assistant memory');
+        await jump.click();
+        assert(await page.locator('#knowledge [data-op=select]').evaluate(el=>el===document.activeElement));
+        await page.keyboard.press('Enter');
+        await page.locator('#knowledge-query').waitFor();
+        await jump.click();
+        assert(await page.locator('#knowledge-query').evaluate(el=>el===document.activeElement));
         await page.locator('#knowledge-query').fill('private question');
         await page.evaluate(()=>window.fixture.knowledgeReady=false);
         await page.locator('#knowledge').waitFor({state:'hidden'});
@@ -297,6 +308,7 @@ try {
         assert(await page.locator('#home').isEnabled());
       }
       assert(await page.locator('#knowledge').evaluate(el=>el.hidden));
+      assert(await page.locator('#knowledge-jump').isHidden());
       await nav('appearance').click();
       assert.equal(await nav('appearance').getAttribute('aria-current'), 'page');
       assert(await nav('appearance').evaluate(el => el.classList.contains('active')));
