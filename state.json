@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798459412
+      "last_seen": 1798459590
     }
   },
   "log": [
@@ -2795,6 +2795,11 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1798459412
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "heartbeat",
+      "time": 1798459590
     }
   ],
   "schema": 1,
