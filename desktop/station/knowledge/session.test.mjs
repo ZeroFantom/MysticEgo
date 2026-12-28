@@ -180,7 +180,7 @@ test('refresh rebuilds edges on rename and deletion, then forget discards the gr
 
 test('session-only credential is explicit, never returned and cannot cross a reset', async t => {
   const {session, run, answer} = await fixture(t);
-  const set = {op:'setToken', token:'test-credential', persist:false, generation:5};
+  const set = {op:'setToken', token:'sk-lm-fixture:session_only', persist:false, generation:5};
   assert.deepEqual(await session.request({...set,generation:4}), error('session'));
   assert.deepEqual(await session.request({...set,token:'a\nb'}), error('token'));
   assert.deepEqual(await session.request({...set,persist:'yes'}), error('token'));
