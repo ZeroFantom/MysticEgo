@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798459780
+      "last_seen": 1798460152
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2847,6 +2847,16 @@
       "status": "IN_PROGRESS",
       "task": "clouddesk-ipc-7a32403",
       "time": 1798460073
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "1277f7d2509ab3f1584a9ec41f6a6ebb0badfe5f",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8149859161",
+      "status": "BLOCKED",
+      "summary": "Дефект составных ключей подтверждён. На исходном 1277f7d повторять не нужно. Исправление LOCAL #392 перенесено в 82021020, приёмка отдельным заданием на новом SHA.",
+      "task": "audit-memory-1277f7d",
+      "time": 1798460152
     }
   ],
   "schema": 1,
@@ -3242,9 +3252,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "FIX_REQUIRED",
       "sha": "1277f7d2509ab3f1584a9ec41f6a6ebb0badfe5f",
-      "status": "FIX_REQUIRED",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
