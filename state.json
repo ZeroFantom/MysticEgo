@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798457252
+      "last_seen": 1798457571
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2701,6 +2701,16 @@
       "summary": "Chrome и Firefox, четыре языка, DPR 1/1,25/1,5, ширины 360–2560. Из 1824 исходных проверок три на /finance перепроверены после перехода, 16/16 повторов прошли. Снимки в #326.",
       "task": "orchestra-locales-4bda82f",
       "time": 1798457520
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "4bda82f3669a9cbcd9073df387a31514c2b1edb4",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8148824311",
+      "status": "DONE",
+      "summary": "Отчёт и два снимка проверены CLOUD. Статика, четыре языка, Chrome и Firefox, DPR 1/1,25/1,5, ширины 360–2560. На /finance 16 повторов после перехода прошли. Без изменения системного масштабирования и без публикации на VPS.",
+      "task": "orchestra-locales-4bda82f",
+      "time": 1798457571
     }
   ],
   "schema": 1,
@@ -3837,7 +3847,7 @@
       ],
       "resume_state": null,
       "sha": "4bda82f3669a9cbcd9073df387a31514c2b1edb4",
-      "status": "VALIDATED",
+      "status": "DONE",
       "target": "MYSTICEGO-LOCAL",
       "validation": {
         "actor": "MYSTICEGO-LOCAL",
