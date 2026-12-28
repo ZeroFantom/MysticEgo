@@ -48,7 +48,13 @@ const origin='https://audit-fixture.invalid';
 const js=result.output.find(x=>x.type==='chunk').code;
 const css=result.output.filter(x=>x.fileName.endsWith('.css')).map(x=>x.source).join('\n');
 assert.ok(!css.includes('fonts.googleapis.com'));
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,chromiumSandbox:true,
+// Ubuntu hosted runners restrict unprivileged user namespaces for the
+// downloaded headless shell. Use the runner's installed Chrome with its
+// packaged sandbox. Keep an explicit path available for local verification.
+const systemChrome=process.platform==='linux'&&process.env.GITHUB_ACTIONS==='true'&&!process.env.CHROMIUM_PATH;
+const browser=await chromium.launch({
+ ...(systemChrome?{channel:'chrome'}:{executablePath:process.env.CHROMIUM_PATH}),
+ chromiumSandbox:true,
  args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 const errors=[];
 async function open(path,scenario){
