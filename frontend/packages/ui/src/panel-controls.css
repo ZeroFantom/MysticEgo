@@ -14,6 +14,10 @@
 .mystic-search button {display:grid; place-items:center; border:0; border-radius:8px; background:transparent; color:inherit; padding:.2rem}
 .mystic-search button:hover {background:var(--surface)}
 .mystic-workspace label.check-row {display:flex; flex-direction:row; align-items:center; gap:.65rem; cursor:pointer}
+.mystic-workspace :is(.player-privacy-fields,.account-security-page) label.check-row {
+  min-height:44px; margin:0; font-size:.9375rem; line-height:1.4; overflow-wrap:anywhere;
+}
+.mystic-workspace .player-privacy-fields {gap:6px}
 .mystic-workspace label.check-row input[type=checkbox] {
   appearance:none; position:relative; flex:0 0 36px; width:36px!important; height:20px; padding:0; margin:0;
   border:1px solid var(--line); border-radius:999px; background:var(--raised); cursor:inherit;

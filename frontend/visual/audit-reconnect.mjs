@@ -91,6 +91,27 @@ try {
   const before=await cookie();
   assert.ok(before?.secure && before.httpOnly && before.sameSite==='Strict');
   await checkMessages(messages.slice(0,2));
+  // The host WebView already has a navigation bar below its viewport.
+  // Make the conversation usable before any manual scroll, also with a short viewport.
+  const original=page.viewportSize();
+  for(const [width,height] of [[320,600],[390,655],[390,366],[420,760]]){
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    const layout=await page.evaluate(()=>{
+      const box=selector=>document.querySelector(selector).getBoundingClientRect();
+      const input=box('.assistant-main-chat textarea');
+      const send=box('.assistant-compose button');
+      const thread=box('.assistant-thread');
+      return {
+        single:!document.querySelector('.mobile-bottom-nav'),
+        fits:document.documentElement.scrollWidth<=innerWidth&&input.left>=0&&send.right<=innerWidth
+          &&send.bottom<=innerHeight&&input.bottom<=innerHeight&&thread.top>=0&&thread.height>=70,
+        fullWidth:box('.assistant-conversation').width>=innerWidth-40
+      };
+    });
+    assert.deepEqual(layout,{single:true,fits:true,fullWidth:true},'Chat at '+width+'×'+height);
+  }
+  await page.setViewportSize(original);
   disconnect=true;
   const [rotated,secondHistory]=await Promise.all([result(refresh),result(history),page.reload()]);
   assert.equal(interrupted,1);
@@ -132,9 +153,16 @@ try {
   assert.equal(restored.status(),200);
   await page.locator('main.content .infra-status-grid .infra-status-card').first().waitFor();
   if(await dismiss.isVisible())await dismiss.click();
+  // MainActivity already owns the bottom bar. The drawer must retain all web destinations.
+  assert.equal(await page.locator('.mobile-bottom-nav').count(),0);
+  await page.locator('button[data-interface-menu]').click();
+  const community=page.locator('#workspace-navigation a[data-interface-path="/collective"]');
+  if(!await community.isVisible()){
+    await page.locator('.workspace-group').filter({has:page.locator('a[data-interface-path="/collective"]')}).locator('.workspace-group-trigger').click();
+  }
   const [contacts]=await Promise.all([
     result('/api/v1/collective/contacts'),
-    page.locator('.mobile-bottom-nav a[href="/audit-portal/collective"]').click()
+    community.click()
   ]);
   assert.equal(contacts.status(),200);
   await page.locator('main.content .chat-sidebar input[type="search"]').waitFor();
