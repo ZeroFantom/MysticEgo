@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798462229
+      "last_seen": 1798462254
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3031,6 +3031,17 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-semantic-4487d0ef",
       "time": 1798462229
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 324,
+      "new_sha": "0d362f8a46957b23b331e1270ccf518021c9ab4a",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/350",
+      "status": "REVIEW_REQUIRED",
+      "summary": "Обе правки LOCAL #393 на базе 7f91956, восстановление часов после скрытия, reduced motion и проверка ярлыка на рабочем столе. JUnit 21, движения 52, WebGL SwiftShader и RUN smoke зелёные. Ждём точные сборки ПК и Android.",
+      "task": "android-mini-vrm-342",
+      "time": 1798462254
     }
   ],
   "schema": 1,
@@ -3045,12 +3056,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804137596 . Отдельный APK для оверлея с 3D VRM. Подготовить установщики для PC ⇄ Android, проверку фазы и временных разрешений, не менять работу LOCAL над контактами.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1798463763,
-        "owner": "MYSTICEGO-CLOUD",
-        "retry_state": "FIX_REQUIRED",
-        "token": 324
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -3062,8 +3068,8 @@
         "desktop/companion-transfer"
       ],
       "resume_state": null,
-      "sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
-      "status": "IN_PROGRESS",
+      "sha": "0d362f8a46957b23b331e1270ccf518021c9ab4a",
+      "status": "REVIEW_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
