@@ -79,8 +79,9 @@ export function createKnowledgeSession({
         }
       });
       return current() ? {ok:true, answer:text} : fail('session');
-    } catch {
+    } catch (cause) {
       if (!current()) return fail('session');
+      if (error === 'model' && cause?.code === 'ambiguous') return fail('ambiguous');
       if (op === 'refresh' || error === 'stale') notes = preview = undefined;
       return fail(error);
     } finally {

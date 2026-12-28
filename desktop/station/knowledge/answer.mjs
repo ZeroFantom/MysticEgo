@@ -74,9 +74,14 @@ function chooseModel(catalog) {
     typeof m?.id === 'string' && m.id.length > 0 && m.id.length <= 256 && m.id.trim() === m.id &&
     !/[\p{Cc}\p{Cf}]/u.test(m.id) && !/embed/i.test(m.id) &&
     (!m.type || ['llm','vlm'].includes(m.type)) && (!m.state || m.state === 'loaded')) : [];
-  const selected = valid.find(m => m.id === 'local-model') ?? valid[0];
-  if (!selected) throw failure('model');
-  return selected.id;
+  if (!valid.length) throw failure('model');
+  // The OpenAI-compatible catalog can include models available for JIT loading.
+  // Never send a private prompt to an arbitrary first entry.
+  const loaded = valid.filter(m => m.state === 'loaded');
+  const ids = new Set((loaded.length ? loaded : valid).map(m => m.id));
+  if (ids.has('local-model')) return 'local-model';
+  if (ids.size !== 1) throw failure('ambiguous');
+  return ids.values().next().value;
 }
 
 function citedText(result, count) {

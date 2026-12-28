@@ -56,6 +56,15 @@ test('rejects stale IPC, renderer-supplied paths, unexpected operations and inva
   assert.equal(answer.mock.callCount(), 0);
 });
 
+test('reports model ambiguity without exposing the private catalog', async t => {
+  const {run} = await fixture(t, {answer:async () => {
+    throw Object.assign(Error('private catalog'), {code:'ambiguous'});
+  }});
+  await run('select');
+  await run('search', 'Проект');
+  assert.deepEqual(await run('ask', 'Проект'), error('ambiguous'));
+});
+
 test('distinguishes cancellation, missing vault and private model diagnostics', async t => {
   const {root, run} = await fixture(t, {answer:async () => { throw Error('private: ' + root); }});
   const cancelled = await fixture(t, {choose:async () => undefined});
