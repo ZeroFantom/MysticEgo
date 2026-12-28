@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798455693
+      "last_seen": 1798455697
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2478,6 +2478,14 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1798455693
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Проверка холодного запуска перенесена на 298e047 и 7331fbb, исходники f7fe865 входят в обе сборки. Обновление в #326, комментарий 8148053786.",
+      "task": "audit-kubuntu-launch-f7fe865",
+      "time": 1798455697
     }
   ],
   "schema": 1,
@@ -2740,9 +2748,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "f7fe8651cf278cb4eb11a8240b3569c27b3439d8",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
