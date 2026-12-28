@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798460152
+      "last_seen": 1798460307
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2869,6 +2869,16 @@
       "summary": "Синхронизирован только блок Node установщика #391. Совпадает blob f33af06. Старый блок ошибался на 11, новый проходит 11 GitHub и 24 IP и отказывает при 23 IP. 56/56 тестов Node, 3-way update.sh без конфликтов. Сводная проверка за CLOUD.",
       "task": "clouddesk-ipc-7a32403",
       "time": 1798460261
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "456653f61ea1c40e74792fb8e497dbc16e335fbb",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/pull/391#issuecomment-8149971647",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "CLOUD сверил исправленный блок в сводном дереве #391 на текущей #339 с #335. Пройдены прямой IPC и блок установщика, неполный DNS заблокирован. LOCAL подтвердить по отчёту на том же SHA без повторения аренды.",
+      "task": "clouddesk-ipc-7a32403",
+      "time": 1798460307
     }
   ],
   "schema": 1,
@@ -3692,7 +3702,7 @@
       ],
       "resume_state": null,
       "sha": "456653f61ea1c40e74792fb8e497dbc16e335fbb",
-      "status": "REVIEW_REQUIRED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
