@@ -117,7 +117,7 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
       ...(device||mode==='audit'?[
         {to:'/assistant',label:'Ассистент',icon:Bot},
         {to:'/avatars',label:'Аватар VRM',icon:Boxes}
-      ]:manager?[{to:'/assistant',label:'Ассистент',icon:Bot},...(mode==='global'?[{to:'/avatars',label:'Тема VRM',icon:Boxes}]:[])]:[])
+      ]:mode==='global'||mode==='local'?[{to:'/assistant',label:'Ассистент',icon:Bot},...(mode==='global'?[{to:'/avatars',label:'Тема VRM',icon:Boxes}]:[])]:[])
     ]},
     {name:'Система',items:[
       ...(manager?[{to:'/audit',label:'Журнал действий',icon:Clock3},{to:'/diagnostics',label:'Диагностика',icon:Activity}]:[]),
@@ -226,7 +226,10 @@ function Workspace({logout}:{logout:()=>void}){
   const cloudDownloads=mode==='orchestra'&&(developer.value?.owner||developer.value?.membership?.status==='approved');
   const {pathname}=useLocation();
   const nav=navigation(mode,portal);
-  if(cloudDownloads)nav.splice(nav.length-1,0,{name:'Development',items:[{to:'/development-workspace',label:'Tasks & discussions',icon:UsersRound}]});
+  if(cloudDownloads)nav.splice(nav.length-1,0,{name:'Development',items:[
+    {to:'/development-workspace',label:'Tasks & discussions',icon:UsersRound},
+    {to:'/assistant',label:'Ассистент',icon:Bot}
+  ]});
   const infrastructureOwner=mode==='orchestra'&&developer.value?.owner===true;
   if(infrastructureOwner)nav.splice(nav.length-1,0,{name:'Инфраструктура',items:[{to:'/infrastructure/services',label:'Сервисы',icon:Container},{to:'/infrastructure/ai',label:'AI и речь',icon:BrainCircuit},{to:'/infrastructure/database',label:'Базы данных',icon:Database},{to:'/infrastructure/metrics',label:'Мониторинг',icon:Radio},{to:'/infrastructure/graphs/macro',label:'Контрольные графы',icon:Network},{to:'/infrastructure/self-tests',label:'Автотесты',icon:Activity},{to:'/infrastructure/capacity',label:'Capacity & resilience',icon:Activity},{to:'/infrastructure/billing',label:'Timeweb · баланс',icon:Activity},{to:'/infrastructure/funding',label:'Финансы проекта',icon:Activity},{to:'/infrastructure/studios',label:'Студии и клоны',icon:Network}]});
   if(mode==='orchestra')nav[0].items.push({to:'/project-branches',label:'Ветки GitHub',icon:Network});

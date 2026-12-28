@@ -1,0 +1,44 @@
+.orchestra-assistant :is(.assistant-dev-chat, .assistant-dev-output, .assistant-daily-card, .orchestra-facts, .orchestra-note) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orchestra-assistant .assistant-dev-chat { margin-bottom: 0; }
+.orchestra-assistant .assistant-daily-card { align-content: start; }
+.orchestra-assistant .assistant-daily-card h2 { margin: 0; font-size: 1.05rem; }
+.orchestra-assistant .assistant-dev-compose textarea { width: 100%; }
+.orchestra-assistant .assistant-dev-output { grid-template-columns: minmax(0, 1fr); }
+.orchestra-assistant .assistant-dev-turn p { max-width: 100%; }
+.orchestra-assistant .assistant-dev-turn .output { white-space: pre-wrap; overflow-wrap: anywhere; }
+.orchestra-assistant .assistant-dev-turn button[aria-pressed=true] { color: var(--accent); }
+.orchestra-assistant .orchestra-note {
+  display: grid;
+  gap: .5rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--line);
+}
+.orchestra-assistant .orchestra-note p,
+.orchestra-assistant .orchestra-facts li p { color: var(--ink); white-space: pre-wrap; margin: 0; }
+.orchestra-assistant .orchestra-facts ol { margin: .85rem 0 0; padding: 0; list-style: none; }
+.orchestra-assistant .orchestra-facts li { padding: .85rem 0; border-top: 1px solid var(--line); }
+.orchestra-assistant .orchestra-facts li header,
+.orchestra-assistant .orchestra-filters { display: flex; gap: .65rem; flex-wrap: wrap; align-items: end; }
+.orchestra-assistant .orchestra-facts li header { color: var(--subtle); align-items: baseline; margin-bottom: .45rem; font-size: .86rem; }
+.orchestra-assistant .orchestra-facts li span { color: var(--accent); }
+.orchestra-assistant .orchestra-filters label { flex: 1 1 15rem; min-width: 0; }
+.orchestra-assistant .orchestra-filters input { width: 100%; min-width: 0; }
+@media (max-width: 560px) {
+  .orchestra-assistant .assistant-dev-compose { flex-direction: column; align-items: stretch; }
+}
+.orchestra-assistant .orchestra-vault {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem 1rem;
+  padding-bottom: .85rem;
+  margin-bottom: .55rem;
+  border-bottom: 1px solid var(--line);
+  font-size: .9rem;
+}
+.orchestra-assistant .orchestra-vault p { margin: 0; color: var(--subtle); }
+.orchestra-assistant .orchestra-save { margin-top: .6rem; }
+.orchestra-assistant .orchestra-save button { font-size: .85rem; }
