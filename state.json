@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798460789
+      "last_seen": 1798461522
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2979,6 +2979,11 @@
       "task": "android-mini-vrm-342",
       "time": 1798461414,
       "ttl": 450
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1798461522
     }
   ],
   "schema": 1,
