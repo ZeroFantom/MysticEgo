@@ -6,7 +6,7 @@ import {createCloudVoice} from './cloud-voice.mjs';
 import {createPersonalChat} from './personal-chat.mjs';
 import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
-import {app,BrowserWindow,screen,dialog,ipcMain,Menu,nativeImage,Notification,powerMonitor,shell,Tray} from 'electron';
+import {app,BrowserWindow,screen,dialog,ipcMain,Menu,nativeImage,Notification,powerMonitor,safeStorage,shell,Tray} from 'electron';
 import pairing from '../browser-pairing.cjs';
 import updater from '../desktop-updates.cjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -18,6 +18,7 @@ import {mkdirSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {launch,json} from '../control/center.mjs';
+import {createCredentialStore} from './knowledge/credentials.mjs';
 import {createKnowledgeSession} from './knowledge/session.mjs';
 import {developmentTeam} from './development-team.mjs';
 import {createDuplicateSearch} from './duplicate-scan.mjs';
@@ -347,6 +348,8 @@ async function accountSecurityRequest(auth,route,body){
 }
 const knowledgeEnabled=!isAgent&&process.env.MYSTICEGO_AUDIT_KNOWLEDGE==='1';
 const knowledge=createKnowledgeSession({
+  credentials:knowledgeEnabled?createCredentialStore({safeStorage,directory:path.join(home,'lm-studio-keys')}):undefined,
+  identity:()=>({id:actor.id,central:actor.central}),
   generation:()=>knowledgeEnabled&&!closing&&actor?.token&&Date.now()<actor.expiration?accountGeneration:null,
   async choose(){
     const result=await dialog.showOpenDialog(window,{properties:['openDirectory','dontAddToRecent']});
