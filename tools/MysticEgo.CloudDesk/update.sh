@@ -28,15 +28,48 @@ else
   npm install --ignore-scripts --include=dev --include=optional
   npm run build -- --outDir "$stage/dist"
 fi
+export MYSTICEGO_CHECK_PUBLIC_DNS=1
 # Non-network IPC smoke test. No SSH key creation, cloud calls or secrets.
 node - "$CLOUDDESK_DOTNET" "$stage/out/CloudDesk.dll" <<'JS'
-const {spawn}=require('node:child_process');
-const child=spawn(process.argv[2],[process.argv[3]],{stdio:['pipe','pipe','pipe']});
-let out='',err='';const t=setTimeout(()=>{child.kill('SIGKILL');console.error('IPC smoke timeout');process.exitCode=1},15000);
-child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>err+=d);
-child.on('error',e=>{clearTimeout(t);console.error(e.message);process.exitCode=1});
-child.on('close',code=>{clearTimeout(t);try{const responses=out.trim().split('\n').map(JSON.parse);const res=responses.find(r=>r.id==='smoke'),mon=responses.find(r=>r.id==='monitor-smoke'),cat=responses.find(r=>r.id==='catalog-smoke'),dns=responses.find(r=>r.id==='dns-smoke'),naming=responses.find(r=>r.id==='naming-smoke'),tw=responses.find(r=>r.id==='tw-smoke'),gh=responses.find(r=>r.id==='gh-smoke'),order=responses.find(r=>r.id==='order-smoke'),binding=responses.find(r=>r.id==='binding-smoke'),deletion=responses.find(r=>r.id==='dns-delete-smoke');if(code!==0||!res||res.ok!==false||!res.error.includes('host')||!mon?.ok||mon.result?.passed!==2||mon.result?.developerChecks!==5||!cat?.ok||cat.result?.passed!==17||!dns?.ok||dns.result?.passed!==8||dns.result?.publicPassed!==9||!naming?.ok||naming.result?.passed!==4||!tw?.ok||tw.result?.passed!==6||!gh?.ok||gh.result?.passed!==8||!order?.ok||order.result?.passed!==39||!binding?.ok||binding.result?.passed!==14||!deletion?.ok||deletion.result?.passed!==11)throw Error('Unexpected RPC result');console.log('SSH + monitor IPC + catalog + DNS regression: OK');}catch(e){console.error(e.message,err);process.exitCode=1;}});
-child.stdin.end(JSON.stringify({id:'smoke',action:'ssh.status',args:{host:'',user:'root',port:'22'}})+'\n'+JSON.stringify({id:'monitor-smoke',action:'topology.selftest',args:{}})+'\n'+JSON.stringify({id:'catalog-smoke',action:'catalog.selftest',args:{}})+'\n'+JSON.stringify({id:'dns-smoke',action:'dns.selftest',args:{}})+'\n'+JSON.stringify({id:'naming-smoke',action:'naming.selftest',args:{}})+'\n'+JSON.stringify({id:'tw-smoke',action:'timeweb.selftest',args:{}})+'\n'+JSON.stringify({id:'gh-smoke',action:'github.selftest',args:{}})+'\n'+JSON.stringify({id:'order-smoke',action:'order.selftest',args:{}})+'\n'+JSON.stringify({id:'binding-smoke',action:'binding.selftest',args:{}})+'\n'+JSON.stringify({id:'dns-delete-smoke',action:'dns.delete.selftest',args:{}})+'\n');
+const {spawnSync} = require('node:child_process');
+const {existsSync} = require('node:fs');
+const assert = require('node:assert/strict');
+const [dotnet, dll] = process.argv.slice(2);
+const expected = {
+  'topology.selftest': {passed:2, developerChecks:5},
+  'catalog.selftest': {passed:17},
+  'dns.selftest': {passed:8},
+  'naming.selftest': {passed:4},
+  'timeweb.selftest': {passed:6},
+  'github.selftest': {passed:11},
+  'order.selftest': {passed:39},
+  'binding.selftest': {passed:14},
+  'dns.delete.selftest': {passed:11}
+};
+if (process.env.MYSTICEGO_CHECK_PUBLIC_DNS === '1') expected['dns.selftest'].publicPassed = 9;
+// update.sh has already copied the backend modules and switched to the installed directory.
+if (existsSync('backend/FloatingIps.cs')) expected['timeweb.selftest'].floatingIpChecks = 24;
+const actions = ['ssh.status', ...Object.keys(expected)];
+const input = actions.map(action => JSON.stringify({
+  id:action, action, args:action === 'ssh.status' ? {host:'', user:'root', port:'22'} : {}
+})).join('\n') + '\n';
+const run = spawnSync(dotnet, [dll], {input, encoding:'utf8', timeout:15000, killSignal:'SIGKILL'});
+assert.equal(run.status, 0, 'CloudDesk IPC smoke failed');
+const replies = run.stdout.trim().split('\n').map(line => JSON.parse(line));
+for (const action of actions) {
+  const matches = replies.filter(r => r.id === action && typeof r.ok === 'boolean');
+  assert.equal(matches.length, 1, action + ': missing or duplicate response');
+  const [reply] = matches;
+  if (action === 'ssh.status') {
+    assert.ok(!reply.ok && reply.error?.includes('host'), 'Invalid SSH host was accepted');
+    continue;
+  }
+  assert.ok(reply.ok, action + ': self-test failed');
+  for (const [field,count] of Object.entries(expected[action])) {
+    assert.equal(reply.result?.[field], count, action + ': unexpected ' + field);
+  }
+}
+console.log('CloudDesk IPC smoke passed');
 JS
 for d in out dist; do if [[ -e "$target/$d" ]]; then mv -- "$target/$d" "$backup/$d"; else touch "$stage/.new-$d"; fi; mv -- "$stage/$d" "$target/$d"; done
 trap - ERR

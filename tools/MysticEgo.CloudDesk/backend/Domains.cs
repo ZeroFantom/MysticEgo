@@ -63,7 +63,10 @@ sealed partial class CloudDesk {
         Test([("AAAA","2001:db8::1")],"8.8.8.8","2001:db8:0:0:0:0:0:1",false);
         Test([("AAAA","2001:db8::1")],"8.8.8.8","",true);
         Test([("TXT","existing")],"8.8.8.8","",false);
-        return new {passed,publicPassed=await PublicDnsSelftest()};
+        // A partial preflight must fail dns.selftest for every caller, including the updater.
+        var publicPassed=await PublicDnsSelftest();
+        if(publicPassed!=9) throw new Exception("Incomplete public DNS preflight selftest");
+        return new {passed,publicPassed};
     }
     async Task<object> DnsPrepare(JsonObject a,bool checkOnly) {
         if(S(a,"confirm")!="DEPLOY") throw new Exception("Подтвердите развёртывание и DNS.");
