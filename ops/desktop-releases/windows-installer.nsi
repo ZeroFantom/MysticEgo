@@ -159,6 +159,49 @@ FunctionEnd
 Function .onInit
   StrCpy $INSTDIR "${BASE}\@VERSION@"
 FunctionEnd
+
+!if "@PRODUCT@" == "AuditDesktop"
+; Never invoke a registered command. Its presence is enough to leave the
+; user's existing Obsidian (including a custom install location) alone.
+!macro CheckObsidian view
+  SetRegView ${view}
+  ReadRegStr $0 HKCR "obsidian\shell\open\command" ""
+  StrCmp $0 "" 0 done
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\Obsidian.exe" ""
+  StrCmp $0 "" 0 done
+  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\Obsidian.exe" ""
+  StrCmp $0 "" 0 done
+!macroend
+
+Function OfferObsidian
+  ; Desktop updates also use /S. They must never prompt or start a download.
+  IfSilent done
+  IfFileExists "$LOCALAPPDATA\Obsidian\Obsidian.exe" done
+  IfFileExists "$LOCALAPPDATA\Programs\Obsidian\Obsidian.exe" done
+  IfFileExists "$PROGRAMFILES64\Obsidian\Obsidian.exe" done
+  IfFileExists "$PROGRAMFILES32\Obsidian\Obsidian.exe" done
+  !insertmacro CheckObsidian 32
+  !insertmacro CheckObsidian 64
+  UserInfo::GetAccountType
+  Pop $0
+  StrCmp $0 "User" 0 done
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Install Obsidian to browse your personal assistant's notes locally?$\r$\n$\r$\nSetup will download Obsidian 1.16.2 (239 MiB) from its official GitHub release, verify it and install it for your Windows account. AuditDesktop also works without Obsidian." /SD IDNO IDNO done
+  ClearErrors
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\obsidian-windows.ps1" "@OBSIDIAN_WINDOWS@"
+  IfErrors unavailable
+  DetailPrint "Downloading, verifying and installing Obsidian for this account..."
+  nsExec::Exec /TIMEOUT=600000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "$PLUGINSDIR\obsidian-windows.ps1"'
+  Pop $0
+  StrCmp $0 "0" done
+unavailable:
+  MessageBox MB_ICONINFORMATION "AuditDesktop is installed. Automatic Obsidian setup was unavailable. You can install it later from https://obsidian.md/download." /SD IDOK
+done:
+  SetRegView 32
+  ClearErrors
+FunctionEnd
+!endif
+
 Function un.onInit
   StrCmp $INSTDIR "${BASE}\@VERSION@" 0 unsafe
   !insertmacro RequireDirectory "$LOCALAPPDATA\Programs\MysticEgo" unsafe
@@ -263,6 +306,9 @@ register:
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
   IfErrors failed
+!if "@PRODUCT@" == "AuditDesktop"
+  Call OfferObsidian
+!endif
   Goto done
 unsafe:
   MessageBox MB_ICONSTOP "MysticEgo cannot replace an unrecognized folder. Check the installation directory." /SD IDOK

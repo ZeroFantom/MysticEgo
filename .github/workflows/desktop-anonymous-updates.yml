@@ -50,6 +50,7 @@ jobs:
             if ($LASTEXITCODE) { throw 'NSIS installation failed' }
           }
           ./ops/desktop-releases/windows-installer-smoke.ps1
+          ./ops/desktop-releases/obsidian-windows.test.ps1
       - name: Install pinned Electron for native window checks
         run: |
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund

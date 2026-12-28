@@ -104,6 +104,16 @@ if [[ $product != CloudDesk ]]; then
 fi
 # Both manual installation and the updater use the same per-product menu ID.
 # A failed verification above leaves the previous launcher in place.
+desktop_argument() {
+  # Escape the Exec argument before desktop string escaping. env -C accepts
+  # paths containing '=' or '%' and executes the launcher without a shell.
+  local quoted=${1//\\/\\\\}
+  quoted=${quoted//\"/\\\"}
+  quoted=${quoted//\$/\\\$}
+  quoted=${quoted//\`/\\\`}
+  quoted=${quoted//%/%%}
+  printf '%s' "${quoted//\\/\\\\}"
+}
 install_shortcut() (
   local apps="$1" kind="$2" file temp quoted image=application-x-executable
   file="$apps/org.mysticego.$product.desktop"
@@ -115,14 +125,7 @@ install_shortcut() (
   fi
   temp=$(mktemp "$apps/.mysticego.XXXXXXXX") || exit 1
   trap 'rm -f -- "$temp"' EXIT
-  # Escape the Exec argument before desktop string escaping. env -C accepts
-  # paths containing '=' or '%' and executes the launcher without a shell.
-  quoted=${target//\\/\\\\}
-  quoted=${quoted//\"/\\\"}
-  quoted=${quoted//\$/\\\$}
-  quoted=${quoted//\`/\\\`}
-  quoted=${quoted//%/%%}
-  quoted=${quoted//\\/\\\\}
+  quoted=$(desktop_argument "$target") || exit 1
   if [[ -f $target/$icon ]]; then image="${target//\\/\\\\}/$icon"; fi
   cat >"$temp" <<EOF || exit 1
 [Desktop Entry]
@@ -168,5 +171,6 @@ fi
 exec 9<&-
 printf 'Installed: %s\n' "$target"
 [[ $mode == --install-only ]] && exit 0
+# @OBSIDIAN_SETUP@
 exec "$target/launch.sh"
 __MYSTICEGO_PAYLOAD__
