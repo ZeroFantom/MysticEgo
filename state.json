@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798460261
+      "last_seen": 1798460326
     }
   },
   "log": [
@@ -2879,6 +2879,13 @@
       "summary": "CLOUD сверил исправленный блок в сводном дереве #391 на текущей #339 с #335. Пройдены прямой IPC и блок установщика, неполный DNS заблокирован. LOCAL подтвердить по отчёту на том же SHA без повторения аренды.",
       "task": "clouddesk-ipc-7a32403",
       "time": 1798460307
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "clouddesk-ipc-7a32403",
+      "time": 1798460326,
+      "ttl": 600
     }
   ],
   "schema": 1,
@@ -3682,7 +3689,7 @@
     },
     "clouddesk-ipc-7a32403": {
       "attempts": {
-        "local": 0,
+        "local": 1,
         "work": 1
       },
       "branch": "local/clouddesk-timeweb-609fa11",
@@ -3690,19 +3697,24 @@
       "context": "После audit-memory-1277f7d синхронизировать установочную проверку в своей ветке #391 с #335. См. https://github.com/ZeroFantom/MysticEgo/pull/391#issuecomment-8149736441 . Только встроенный блок Node в tools/MysticEgo.CloudDesk/update.sh, сохранить остальной файл своей ветки. Исправление проверенного конфликта и ложного отката для 11 проверок GitHub. Проверить на локальной временной сборке. Без оплачиваемых ресурсов и изменений рабочих установок. Передать CLOUD для проверки сводной сборки с new_sha.",
       "depends": [],
       "kind": "change",
-      "lease": null,
+      "lease": {
+        "expires": 1798460926,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "LOCAL_TEST_REQUIRED",
+        "token": 309
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
       "profile": "manual",
       "require_local": true,
-      "reserved_seconds": 900,
+      "reserved_seconds": 1500,
       "resources": [
         "clouddesk/update"
       ],
       "resume_state": null,
       "sha": "456653f61ea1c40e74792fb8e497dbc16e335fbb",
-      "status": "LOCAL_TEST_REQUIRED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
