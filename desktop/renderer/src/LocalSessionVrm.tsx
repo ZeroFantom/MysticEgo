@@ -9,6 +9,7 @@ export function useLocalSessionVrm(identity: string | null) {
 
   return {
     url: identity ? state.url : undefined,
+    modelId: identity ? state.modelId : undefined,
     controls: identity ? <fieldset>
       <legend>Личная VRM на этот сеанс</legend>
       <label>Файл .vrm до 24 МиБ

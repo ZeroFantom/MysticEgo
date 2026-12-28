@@ -9,22 +9,22 @@ import type {FaceMotion} from './faceTracking';
 import {avatarClip,type ClipAsset} from './AvatarClips';
 import type {AvatarAppearance} from './PersonalAvatar';
 import {avatarResourceUrl} from './avatarResourceUrl';
-import {danceStyle,createDanceClock,type DancePace,type DanceStyle} from './danceClock';
+import {danceStyle,createDanceClock,createVisibleDanceTimer,type DancePace,type DanceStyle} from './danceClock';
 import {defaultLeg,samplePose,seatOffset,transitionWeight,type PoseBone} from './avatarPose';
 
 export type AvatarMood='neutral'|'happy'|'sad'|'angry'|'surprised';
 export type AvatarMotion='idle'|'wave'|'nod'|'dance'|'talk'|'sit'|'walk'|'lean'|'perch'|'bump'|'listen'|Gesture;
 export type Viseme='aa'|'ih'|'ou'|'ee'|'oh';
-export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,viseme='aa',beat=0,pace,gaze,animations,intensity=1,appearance,play=0,initialPhase=0,onPlayback,onReady,onRigBound,onInteract,facing=1,onFingertip}:
-  {url?:string;mime?:string;motion?:AvatarMotion;mood?:AvatarMood;speech?:number;viseme?:Viseme;beat?:number;pace?:DancePace;gaze?:FaceMotion;
+export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,viseme='aa',beat=0,pace,visibleDanceTime=false,gaze,animations,intensity=1,appearance,play=0,paused=false,initialPhase=0,onPlayback,onReady,onRigBound,onInteract,facing=1,onFingertip}:
+  {url?:string;mime?:string;motion?:AvatarMotion;mood?:AvatarMood;speech?:number;viseme?:Viseme;beat?:number;pace?:DancePace;visibleDanceTime?:boolean;gaze?:FaceMotion;
     facing?:Facing;onFingertip?:(x:number,y:number,contact:boolean)=>void;
-    animations?:Partial<Record<AvatarMotion,ClipAsset>>;intensity?:number;appearance?:AvatarAppearance;play?:number;initialPhase?:number;onPlayback?:(motion:AvatarMotion,seconds:number)=>void;onReady?:()=>void;onRigBound?:(tracks:number)=>void;onInteract?:()=>void}){
+    animations?:Partial<Record<AvatarMotion,ClipAsset>>;intensity?:number;appearance?:AvatarAppearance;play?:number;paused?:boolean;initialPhase?:number;onPlayback?:(motion:AvatarMotion,seconds:number)=>void;onReady?:()=>void;onRigBound?:(tracks:number)=>void;onInteract?:()=>void}){
  const mount=useRef<HTMLDivElement>(null);
  const [notice,setNotice]=useState('');
  const [phase,setPhase]=useState('waiting');
  const [imported,setImported]=useState(false);
- const state=useRef({motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip});
- useEffect(()=>{state.current={motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip}},[motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip]);
+ const state=useRef({motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,paused,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip});
+ useEffect(()=>{state.current={motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,paused,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip}},[motion,mood,speech,viseme,beat,pace,gaze,intensity,appearance,play,paused,initialPhase,onPlayback,onReady,onRigBound,onInteract,facing,onFingertip]);
  useEffect(()=>{
   const host=mount.current;if(!host)return;
   setNotice('');
@@ -153,11 +153,15 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
   // Pause the choreography during speech, collisions and playback pauses.
   // Restarts should not repeatedly replay the opening step.
   const danceTick=createDanceClock();
+  const danceTimer=visibleDanceTime?createVisibleDanceTimer(document):undefined;
   let danceTime=0, phrase=-1;
   let style:DanceStyle='balanced';
   let readyReported=false;
   const tick=(now=performance.now())=>{if(dead)return;const s=state.current;
-   const gap=(now-previous)/1000,dt=Math.max(0,Math.min(gap,.05));previous=now;
+   const gap=(now-previous)/1000,dt=s.paused?0:Math.max(0,Math.min(gap,.05));previous=now;
+   // A transferred pose can be paused on its first frame. Keep rendering the
+   // chosen phase (including after a resize), without advancing the mixer.
+   if(s.paused)startedAt+=Math.max(0,gap)*1000;
    if(!subject){frame=requestAnimationFrame(tick);return;}
    // A new play ID can transfer the same motion onto an already mounted VRM.
    // Ordinary motion changes (speech, a collision) only pause the ongoing dance.
@@ -182,7 +186,7 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    const reduced=reducedMotion.matches;
    const desired=reduced||procedural?undefined:clips.get(s.motion);
    if(desired!==currentClip||s.play!==lastPlay||s.motion!==lastMotion||lastReduced!==reduced){
-    elapsed=lastMotion===undefined||reduced?Infinity:0;
+    elapsed=lastMotion===undefined||reduced||s.paused?Infinity:0;
     previousPosition.copy(pivot.position);
     previousRotation.copy(pivot.quaternion);
     for(const bone of bones.values())bone.from.copy(bone.node.quaternion);
@@ -204,13 +208,16 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
      if(duration>0)currentClip.time=s.motion==='wave'||s.motion==='bump'?Math.min(t,duration):t%duration;
     }
    }
-   const blend=Number.isFinite(elapsed)?transitionWeight(procedural?wallTime:elapsed,s.motion):1;
+   const blend=!s.paused&&Number.isFinite(elapsed)?transitionWeight(procedural?wallTime:elapsed,s.motion):1;
    elapsed+=dt;
    const bass=Number.isFinite(s.beat)?THREE.MathUtils.clamp(s.beat,0,1):0;
    beatLevel+=(bass-beatLevel)*(1-Math.exp(-dt*(bass>beatLevel?30:8)));
-   const dancing=s.motion==='dance'&&!currentClip&&!reduced;
+   // Mini transfers the real dance phase at its configured BPM, even with
+   // reduced motion. Keep the visual strength at zero in that mode.
+   const dancing=s.motion==='dance'&&!currentClip&&(!reduced||!!danceTimer);
+   const danceDelta=danceTimer?.delta(now,dancing&&!s.paused,incoming)??dt;
    if(dancing){
-    danceTime=danceTick(danceTime,dt,now,s.appearance?.speed??1,s.pace);
+    danceTime=danceTick(danceTime,danceDelta,now,s.appearance?.speed??1,s.pace);
     const next=Math.floor(danceTime/4);
     if(next!==phrase){phrase=next;style=danceStyle(s.pace)}
    }
@@ -260,8 +267,8 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    if(subject){s.onPlayback?.(s.motion,poseTime);if(!readyReported){readyReported=true;s.onReady?.()}}
    frame=requestAnimationFrame(tick);
   };tick();
-  return ()=>{dead=true;releasePointer();vrm?.expressionManager?.resetValues();cancelAnimationFrame(frame);ro.disconnect();mixer?.stopAllAction();VRMUtils.deepDispose(pivot);renderer.dispose();renderer.domElement.remove();};
- },[url,mime,animations]);
+  return ()=>{dead=true;danceTimer?.dispose();releasePointer();vrm?.expressionManager?.resetValues();cancelAnimationFrame(frame);ro.disconnect();mixer?.stopAllAction();VRMUtils.deepDispose(pivot);renderer.dispose();renderer.domElement.remove();};
+ },[url,mime,animations,visibleDanceTime]);
  return <div className="mystic-avatar-stage" data-phase={phase} data-motion-source={imported?'import':'built-in'} data-motion={motion} data-mood={mood} data-viseme={speech>0?viseme:''}
   role={onInteract?'button':undefined} tabIndex={onInteract?0:undefined}
   aria-label={onInteract?'Поприветствовать персонажа':'Трёхмерный ассистент'}

@@ -1,4 +1,5 @@
 import {readAvatarGlbJson} from '../../../frontend/packages/ui/src/avatar/avatarLicense.ts';
+import {modelId} from './transferProtocol.ts';
 
 export const maxLocalVrmBytes = 24 * 1024 * 1024;
 
@@ -44,7 +45,7 @@ export async function readLocalVrm(file: File): Promise<Blob> {
   return model;
 }
 
-type Selection = Readonly<{url?: string; name?: string; error?: string; loading?: boolean}>;
+type Selection = Readonly<{url?: string; name?: string; modelId?: string; error?: string; loading?: boolean}>;
 
 /** One owner session owns at most one blob URL. New picks supersede pending reads. */
 export class LocalVrmSelection {
@@ -74,7 +75,8 @@ export class LocalVrmSelection {
     this.update({...this.state, loading: true, error: undefined});
     try {
       const model = await readLocalVrm(file);
-      if (revision === this.revision) this.update({url: URL.createObjectURL(model), name: file.name});
+      const id = await modelId(model);
+      if (revision === this.revision) this.update({url: URL.createObjectURL(model), name: file.name, modelId:id});
     } catch (error) {
       if (revision === this.revision) this.update({...this.state, loading: false,
         error: error instanceof Error ? error.message : 'Не удалось прочитать модель.'});

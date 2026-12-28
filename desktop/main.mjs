@@ -48,6 +48,7 @@ let pointer, pointerTimer, previousFigureHint;
 const canWatchPlayer=personalSession(process.platform,process.env);
 let reacting=false,auditReady=false,allowApproach=false,pendingGesture;
 let privateLaunch=true,loginRevision=0,bridgeTimer;
+const usedPhonePoses=new Set();
 let approach,dragging=false,covered=false,roamingTip,roamingMotion='off';
 const acceptsStation=()=>privateLaunch||ownerExpires>Date.now();
 function resetIdentity(){
@@ -55,6 +56,7 @@ function resetIdentity(){
  // restore the owner's private launch channel. Require a fresh owner login.
  privateLaunch=false;
  loginRevision++;
+ usedPhonePoses.clear();
  ownerExpires=0;
  clearTimeout(bridgeTimer);
  if(auditReady&&window&&!window.isDestroyed()&&window.webContents.getURL()===bundledPage)
@@ -203,6 +205,36 @@ function monitorAllowed(){
  return canWatchPlayer && ownerExpires>Date.now() && window && !window.isDestroyed() &&
    window.isVisible() && window.webContents.getURL()===bundledPage;
 }
+// Only a signed-in owner of the bundled personal companion may exchange a
+// pose. No clipboard access, remote control or screen coordinates cross IPC.
+function transferAllowed(event){
+ return auditFrame(event)&&monitorAllowed()&&!window.isMinimized()&&!window.isFullScreen()&&
+   !cancelRoaming&&!askingToRoam&&!dragging&&!approach;
+}
+ipcMain.handle('avatar:transfer-snapshot',event=>{
+ if(!transferAllowed(event))return null;
+ const box=window.getBounds(),area=screen.getDisplayMatching(box).workArea;
+ const part=(offset,room)=>room<=0?0:Math.round(1000*Math.max(0,Math.min(1,offset/room)));
+ return {session:loginRevision,expires:ownerExpires,
+   x:part(box.x-area.x,area.width-box.width),y:part(box.y-area.y,area.height-box.height)};
+});
+ipcMain.handle('avatar:transfer-apply',(event,session,time,x,y,move)=>{
+ const now=Date.now();
+ if(!transferAllowed(event)||!window.isFocused()||session!==loginRevision||typeof move!=='boolean'||
+    !Number.isSafeInteger(time)||time<now-120000||time>now+5000||
+    ![x,y].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1000)||usedPhonePoses.has(time))return false;
+ for(const stamp of usedPhonePoses)if(stamp<now-120000)usedPhonePoses.delete(stamp);
+ const box=window.getBounds(),area=screen.getDisplayMatching(box).workArea;
+ if(move&&(monitors?.paused()||area.width<=0||area.height<=0))return false;
+ stopWalk();
+ if(move){
+  const width=Math.min(box.width,area.width),height=Math.min(box.height,area.height);
+  window.setBounds({width,height,x:area.x+Math.round((area.width-width)*x/1000),
+    y:area.y+Math.round((area.height-height)*y/1000)},false);
+ }
+ usedPhonePoses.add(time);
+ return true;
+});
 function monitorMenu(items){
  const menu=Menu.buildFromTemplate(items);
  menu.on('menu-will-show',()=>monitors?.menu(true));

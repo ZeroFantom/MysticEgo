@@ -1,5 +1,7 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('mysticDesktop',Object.freeze({
+ transferSnapshot:()=>ipcRenderer.invoke('avatar:transfer-snapshot'),
+ transferApply:(session,time,x,y,move)=>ipcRenderer.invoke('avatar:transfer-apply',session,time,x,y,move),
  onAuditAvatar:(handler,movable)=>{
   const listen=(_event,frame)=>handler(frame);
   ipcRenderer.on('avatar:audit',listen);

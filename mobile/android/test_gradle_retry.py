@@ -35,6 +35,13 @@ class RetryTests(unittest.TestCase):
         status = build(tasks, run=run, sleep=delays.append, jitter=lambda: 0)
         return status, len(calls), delays
 
+    def test_only_the_fixed_offline_mini_debug_suite_is_allowed(self):
+        suite = [":mini:testDebugUnitTest", ":mini:lintDebug", ":mini:assembleDebug"]
+        self.assertEqual(build(suite, run=lambda tasks: (0, "") if tasks == suite else (1, "")), 0)
+        for invalid in [suite[1:], [":mini:assembleRelease"], suite + [":app:assembleRelease"]]:
+            with self.assertRaises(ValueError):
+                build(invalid, run=lambda _: self.fail("unexpected Gradle call"))
+
     def test_success(self):
         self.assertEqual(self.simulate([(0, "")]), (0, 1, []))
 

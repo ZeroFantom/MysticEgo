@@ -75,3 +75,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MysticEgoMobile"
 include(":app")
+if (providers.gradleProperty("mysticegoMiniVrm").orNull == "true") include(":mini")

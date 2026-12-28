@@ -108,7 +108,8 @@ def run_once(tasks):
 def build(tasks, run=run_once, sleep=time.sleep, jitter=lambda: random.uniform(0, 5),
           verified=False, offline_cache=False):
     # No checksum generation, lenient mode, arbitrary source or task override.
-    if not tasks or any(not re.fullmatch(r":app:[A-Za-z][A-Za-z0-9]*", task) for task in tasks):
+    mini = [":mini:testDebugUnitTest", ":mini:lintDebug", ":mini:assembleDebug"]
+    if tasks != mini and (not tasks or any(not re.fullmatch(r":app:[A-Za-z][A-Za-z0-9]*", task) for task in tasks)):
         raise ValueError("Only explicit Android app tasks are supported")
     if offline_cache and not verified:
         raise ValueError("Offline dependency cache requires reviewed verification metadata")

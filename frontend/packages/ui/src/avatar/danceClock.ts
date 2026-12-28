@@ -3,6 +3,24 @@ import type {DanceRhythm} from './danceRhythm';
 export type DanceStyle='calm'|'balanced'|'lively';
 export type DancePace={bpm?:number;style?:DanceStyle;rhythm?:DanceRhythm};
 
+// A visible dance can span several display refreshes per frame. Keep the
+// choreography clock independent of the smaller integration step for physics.
+export function createVisibleDanceTimer(page:EventTarget & {readonly hidden:boolean}){
+ let previous:number|undefined;
+ const reset=()=>{previous=undefined};
+ // A hidden WebView may not get a single frame before it becomes visible again.
+ page.addEventListener('visibilitychange',reset);
+ return {
+  delta(now:number,playing:boolean,restart:boolean){
+   if(!playing||page.hidden){reset();return 0}
+   const last=previous;
+   previous=now;
+   return restart||last===undefined?0:Math.max(0,now-last)/1000;
+  },
+  dispose(){page.removeEventListener('visibilitychange',reset)}
+ };
+}
+
 // Local choreography uses 0.5 s per count. Never seek the pose backwards when
 // the estimate changes. Correct the phase a little at a time near beat onsets.
 export function createDanceClock(){
