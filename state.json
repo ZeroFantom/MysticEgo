@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798459114
+      "last_seen": 1798459780
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2805,6 +2805,22 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1798459757
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "local/clouddesk-timeweb-609fa11",
+      "context": "После audit-memory-1277f7d синхронизировать установочную проверку в своей ветке #391 с #335. См. https://github.com/ZeroFantom/MysticEgo/pull/391#issuecomment-8149736441 . Только встроенный блок Node в tools/MysticEgo.CloudDesk/update.sh, сохранить остальной файл своей ветки. Исправление проверенного конфликта и ложного отката для 11 проверок GitHub. Проверить на локальной временной сборке. Без оплачиваемых ресурсов и изменений рабочих установок. Передать CLOUD для проверки сводной сборки с new_sha.",
+      "kind": "change",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "manual",
+      "resources": [
+        "clouddesk/update"
+      ],
+      "sha": "7a32403247c6d741b563508f77f078cae7d2978d",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "clouddesk-ipc-7a32403",
+      "time": 1798459780
     }
   ],
   "schema": 1,
@@ -3607,6 +3623,32 @@
       ],
       "resume_state": null,
       "sha": "e2bf423923457110498cbf62a56ede65d8e5323e",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "clouddesk-ipc-7a32403": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "local/clouddesk-timeweb-609fa11",
+      "budget": 3600,
+      "context": "После audit-memory-1277f7d синхронизировать установочную проверку в своей ветке #391 с #335. См. https://github.com/ZeroFantom/MysticEgo/pull/391#issuecomment-8149736441 . Только встроенный блок Node в tools/MysticEgo.CloudDesk/update.sh, сохранить остальной файл своей ветки. Исправление проверенного конфликта и ложного отката для 11 проверок GitHub. Проверить на локальной временной сборке. Без оплачиваемых ресурсов и изменений рабочих установок. Передать CLOUD для проверки сводной сборки с new_sha.",
+      "depends": [],
+      "kind": "change",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "manual",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "clouddesk/update"
+      ],
+      "resume_state": null,
+      "sha": "7a32403247c6d741b563508f77f078cae7d2978d",
       "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
