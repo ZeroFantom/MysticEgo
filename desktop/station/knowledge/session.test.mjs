@@ -177,3 +177,116 @@ test('refresh rebuilds edges on rename and deletion, then forget discards the gr
   await run('forget');
   assert.deepEqual(await run('search','Материал'), error('folder'));
 });
+
+test('session-only credential is explicit, never returned and cannot cross a reset', async t => {
+  const {session, run, answer} = await fixture(t);
+  const set = {op:'setToken', token:'test-credential', persist:false, generation:5};
+  assert.deepEqual(await session.request({...set,generation:4}), error('session'));
+  assert.deepEqual(await session.request({...set,token:'a\nb'}), error('token'));
+  assert.deepEqual(await session.request({...set,persist:'yes'}), error('token'));
+  assert.deepEqual(await session.request({...set,path:'/elsewhere'}), error('failed'));
+  assert.deepEqual(await session.request({...set,op:'ask',query:'Проект'}), error('failed'));
+  await run('select');
+  await run('search','Проект');
+  assert.deepEqual(await session.request(set), {ok:true});
+  assert.equal(answer.mock.callCount(),0);
+  assert.deepEqual(await run('ask','Проект'), {ok:true,answer:'Ответ [1]'});
+  assert.equal(answer.mock.calls[0].arguments[2].token, set.token);
+  await run('forget');
+  await run('select');
+  await run('search','Проект');
+  await run('ask','Проект');
+  assert.equal(answer.mock.calls[1].arguments[2].token,undefined);
+});
+
+test('protected credential is scoped to the signed-in owner and only read for explicit questions', async t => {
+  const stored = new Map(), reads = [];
+  let generation = 5;
+  const {session,answer} = await fixture(t, {
+    generation:() => generation, identity:() => ({id:generation,central:'https://test.invalid'}),
+    credentials:{
+      async save({id}, token) { stored.set(id, token); },
+      async remove({id}) { stored.delete(id); },
+      async read({id}) { reads.push(id); return stored.get(id); }
+    }
+  });
+  const call = (op, extra) => session.request({generation, op, ...extra});
+  const search = async () => { await call('select'); await call('search',{query:'Проект'}); };
+  const ask = () => call('ask',{query:'Проект'});
+  assert.deepEqual(await call('setToken',{persist:true,token:'test-key'}), {ok:true});
+  assert.equal(stored.get(5),'test-key');
+  session.reset();
+  await search();
+  assert.deepEqual(reads,[]);
+  await ask();
+  generation++;
+  await search();
+  await ask();
+  generation--;
+  await search();
+  assert.deepEqual(await call('removeToken'),{ok:true});
+  await ask();
+  assert.equal(stored.size,0);
+  assert.deepEqual(answer.mock.calls.map(x => x.arguments[2].token), ['test-key',undefined,undefined]);
+});
+
+test('locked wallet and rejected authorization have distinct safe errors without silent fallback', async t => {
+  const denied = async () => { throw Error('private contents'); };
+  const {session,run,answer} = await fixture(t, {
+    identity:() => ({id:1,central:'https://test.invalid'}),
+    credentials:{read:denied, save:denied, remove:denied},
+    answer:async () => { throw Object.assign(Error('private'),{code:'auth'}); }
+  });
+  await run('select');
+  await run('search','Проект');
+  const set = {generation:5,op:'setToken',persist:true,token:'test-key'};
+  assert.deepEqual(await session.request(set),error('storage'));
+  assert.deepEqual(await run('removeToken'),error('storage'));
+  assert.deepEqual(await run('ask','Проект'),error('storage'));
+  assert.equal(answer.mock.callCount(),0);
+  assert.deepEqual(await session.request({...set,persist:false}),{ok:true});
+  assert.deepEqual(await run('ask','Проект'),error('auth'));
+  assert.equal(answer.mock.callCount(),1);
+});
+
+for (const stage of ['catalog', 'completion']) {
+  test('withdrawn source during ' + stage + ' cannot yield a stale answer', async t => {
+    const {root} = await fixture(t);
+    const {answerFromNotes} = await import('./answer.mjs');
+    const sent = [];
+    const session = createKnowledgeSession({
+      generation:() => 5, choose:async () => root,
+      answer:(query,sources,options) => answerFromNotes(query,sources,{...options,
+        fetchImpl:async (_, {method}) => {
+          sent.push(method);
+          if ((stage === 'catalog') === (method === 'GET')) await rm(join(root,'1.md'));
+          return Response.json(method === 'GET' ? {data:[{id:'local-model'}]}
+            : {choices:[{message:{content:'Old text [1]'}}]});
+        }
+      })
+    });
+    const request = op => session.request({op,generation:5,...(op === 'select'?{}:{query:'Проект'})});
+    await request('select');
+    await request('search');
+    assert.deepEqual(await request('ask'),error('stale'));
+    assert.deepEqual(sent, stage === 'catalog' ? ['GET'] : ['GET','POST']);
+    assert.deepEqual(await request('ask'),error('stale'));
+  });
+}
+
+test('sign-out while unlocking the keychain discards the delayed credential before contacting LM Studio', async t => {
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  let generation = 5;
+  const {run,answer} = await fixture(t, {
+    generation:() => generation, identity:() => ({id:1,central:'https://test.invalid'}),
+    credentials:{read:async () => { started.resolve(); return await resume.promise; }}
+  });
+  await run('select');
+  await run('search','Проект');
+  const delayed = run('ask','Проект');
+  await started.promise;
+  generation++;
+  resume.resolve('test-key');
+  assert.deepEqual(await delayed,error('session'));
+  assert.equal(answer.mock.callCount(),0);
+});

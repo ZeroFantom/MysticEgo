@@ -192,12 +192,16 @@ function citation({note, text, start}, phrase, terms) {
     row++;
   }
   let source = lines[index];
-  // A matching heading alone seldom answers a question. Include the first
-  // non-empty line beneath it in the same visible, bounded excerpt.
-  if (/^ {0,3}#[ \t]/.test(source) && source.length < 400) {
-    for (let i = index + 1; i < lines.length && i <= index + 3; i++) {
+  // Keep the original line and include the first paragraph line under a chain
+  // of headings. Do not cross a sibling heading or copy an unbounded section.
+  const heading = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
+  const level = heading.exec(source)?.[1].length;
+  if (level) {
+    for (let i = index + 1; i < lines.length && i <= index + 12 && source.length < 500; i++) {
+      const next = heading.exec(lines[i])?.[1].length;
+      if (next && next <= level) break;
       source += '\n' + lines[i];
-      if (lines[i].trim()) break;
+      if (!next && lines[i].trim()) break;
     }
   }
   // Character offsets in decomposed text may differ from the folded search index.
@@ -210,8 +214,12 @@ function citation({note, text, start}, phrase, terms) {
 export function searchNotes(notes, query, limit = 8) {
   if (typeof query !== 'string' || query.length > 400 || !Number.isInteger(limit) || limit < 1) return [];
   const phrase = fold(query.trim().replace(/\s+/gu, ' '));
-  const terms = [...new Set(phrase.match(/[\p{L}\p{M}\p{N}]+/gu))].slice(0, 16);
-  if (!terms.length) return [];
+  const words = [...new Set(phrase.match(/[\p{L}\p{M}\p{N}]+/gu))];
+  if (!words.length) return [];
+  // A conjunction such as «и» can match nearly every title. Keep exact phrase
+  // scoring and literal short queries, including numbers and single CJK letters.
+  const keywords = words.filter(word => !/^(?:и|или|когда|где|a|an|the|and|or|when|where)$/.test(word));
+  const terms = (keywords.length ? keywords : words).slice(0, 16);
   const matches = [];
   for (const note of notes) {
     const {start, text, aliases = []} = details.get(note) ?? {start: 1, text: fold(note.body)};
