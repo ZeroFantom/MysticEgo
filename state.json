@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798460515
+      "last_seen": 1798460789
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2949,6 +2949,16 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1798460762
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "82021020abe62b17130d4b1f0c4acc596bd79d1b",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8150162009",
+      "status": "DONE",
+      "summary": "CLOUD сверил отчёт LOCAL с SHA установщика. На Kubuntu защиту LM Studio оставили включённой. 37/37, реальная Qwen3 с верными фактами и двумя ссылками в окне за 8,992 с. Устаревший ответ скрыт, отмена и смена аккаунта прошли. Сеансовый ключ, тестовый выбор папки, без внешнего стенда и без мобильной синхронизации.",
+      "task": "audit-memory-82021020",
+      "time": 1798460789
     }
   ],
   "schema": 1,
@@ -3424,7 +3434,7 @@
       ],
       "resume_state": null,
       "sha": "82021020abe62b17130d4b1f0c4acc596bd79d1b",
-      "status": "VALIDATED",
+      "status": "DONE",
       "target": "MYSTICEGO-LOCAL",
       "validation": {
         "actor": "MYSTICEGO-LOCAL",
