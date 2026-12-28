@@ -104,16 +104,16 @@ if [[ $product != CloudDesk ]]; then
 fi
 # Both manual installation and the updater use the same per-product menu ID.
 # A failed verification above leaves the previous launcher in place.
-install_menu_entry() (
-  local apps="$data/applications" file temp quoted image=application-x-executable
+install_shortcut() (
+  local apps="$1" kind="$2" file temp quoted image=application-x-executable
   file="$apps/org.mysticego.$product.desktop"
-  mkdir -p -- "$apps"
+  mkdir -p -- "$apps" || exit 1
   if [[ -L $file || -e $file && ! -f $file ]] ||
      { [[ -f $file ]] && ! grep -Fxq -- "X-MysticEgo-Product=$product" "$file"; }; then
-    printf 'Leaving existing menu entry unchanged: %s\n' "$file" >&2
+    printf 'Leaving existing shortcut unchanged: %s\n' "$file" >&2
     return 0
   fi
-  temp=$(mktemp "$apps/.mysticego.XXXXXXXX")
+  temp=$(mktemp "$apps/.mysticego.XXXXXXXX") || exit 1
   trap 'rm -f -- "$temp"' EXIT
   # Escape the Exec argument before desktop string escaping. env -C accepts
   # paths containing '=' or '%' and executes the launcher without a shell.
@@ -124,7 +124,7 @@ install_menu_entry() (
   quoted=${quoted//%/%%}
   quoted=${quoted//\\/\\\\}
   if [[ -f $target/$icon ]]; then image="${target//\\/\\\\}/$icon"; fi
-  cat >"$temp" <<EOF
+  cat >"$temp" <<EOF || exit 1
 [Desktop Entry]
 Type=Application
 Name=MysticEgo $title
@@ -134,9 +134,37 @@ Terminal=false
 Categories=Utility;
 X-MysticEgo-Product=$product
 EOF
-  mv -fT -- "$temp" "$file"
+  if [[ $kind == desktop ]]; then chmod 700 -- "$temp" || exit 1; fi
+  mv -fT -- "$temp" "$file" || exit 1
+  # GNOME with Desktop Icons uses GVfs metadata. Plain Plasma only needs +x.
+  if [[ $kind == desktop && ${XDG_CURRENT_DESKTOP:-} == *GNOME* ]] && command -v gio >/dev/null; then
+    gio set -n "$file" metadata::trusted true 2>/dev/null ||
+      printf 'Allow launching the shortcut in the desktop file properties: %s\n' "$file" >&2
+  fi
 )
-install_menu_entry
+desktop_directory() {
+  local dir='' config="${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs"
+  if command -v xdg-user-dir >/dev/null; then
+    dir=$(xdg-user-dir DESKTOP) || return 1
+  elif [[ -f $config ]]; then
+    # Some minimal installations ship only user-dirs.dirs. Never source it.
+    dir=$(sed -n 's/^XDG_DESKTOP_DIR="\(.*\)"$/\1/p' "$config") || return 1
+    if [[ $dir == '$HOME/'* ]]; then dir="$HOME/${dir:6}"; fi
+  else
+    dir="$HOME/Desktop"
+  fi
+  [[ $dir == /* && $dir != *[[:cntrl:]]* ]] || return 1
+  # A desktop directory pointing at HOME means desktop icons are disabled.
+  [[ ! $dir -ef $HOME ]] || return 1
+  printf '%s\n' "$dir"
+}
+install_shortcut "$data/applications" menu
+if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} || ${XDG_SESSION_TYPE:-} == @(x11|wayland) ]]; then
+  if desktop=$(desktop_directory); then
+    install_shortcut "$desktop" desktop ||
+      printf 'Desktop shortcut unavailable. Use the applications menu for MysticEgo %s.\n' "$title" >&2
+  fi
+fi
 exec 9<&-
 printf 'Installed: %s\n' "$target"
 [[ $mode == --install-only ]] && exit 0

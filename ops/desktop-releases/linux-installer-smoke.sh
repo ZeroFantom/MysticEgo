@@ -9,6 +9,8 @@ export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/ca
 # Field codes, reserved characters and spaces must survive desktop entry parsing.
 export XDG_DATA_HOME="$work/"'Тестовые данные "%f %u" $HOME `abc` \ = x'
 mkdir -p "$HOME" "$XDG_DATA_HOME" "$work/bin"
+mkdir -p "$XDG_CONFIG_HOME" "$HOME/Рабочий стол"
+printf '%s\n' 'XDG_DESKTOP_DIR="$HOME/Рабочий стол"' > "$XDG_CONFIG_HOME/user-dirs.dirs"
 unset WAYLAND_DISPLAY
 export PATH="$work/bin:$PATH" DISPLAY=:fixture
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$HOME/dialog"\n' >"$work/bin/kdialog"
@@ -95,6 +97,8 @@ for product in CloudDesk LocalDesktop AuditDesktop AgentDesktop; do
   rm -f -- "$HOME/result"
   bash "$installer" --install-only
   test ! -e "$HOME/result"
+  test -x "$HOME/Рабочий стол/${menu##*/}"
+  cmp "$menu" "$HOME/Рабочий стол/${menu##*/}"
   test -x "$target/launch.sh"
   if [[ $product != CloudDesk ]]; then
     cmp "$target/runtime/linux-x64/dotnet" "$work/runtime/dotnet"
