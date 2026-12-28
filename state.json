@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798456797
+      "last_seen": 1798457252
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2680,6 +2680,16 @@
       "status": "LOCAL_TESTING",
       "task": "orchestra-locales-4bda82f",
       "time": 1798457180
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "evidence_sha": "609fa11a6c5ae552986d3c47ed47d325161de7da",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8148716962",
+      "status": "LOCAL_TEST_REQUIRED",
+      "summary": "Повтор только после сигнала владельца о входе в панель, см. #326. Сохранить все проверки до затрат и план очистки.",
+      "task": "orchestra-lab-609fa11",
+      "time": 1798457252
     }
   ],
   "schema": 1,
@@ -3675,9 +3685,9 @@
         "lab/preview",
         "kubuntu/audit-desktop"
       ],
-      "resume_state": "LOCAL_TEST_REQUIRED",
+      "resume_state": null,
       "sha": "609fa11a6c5ae552986d3c47ed47d325161de7da",
-      "status": "BLOCKED",
+      "status": "LOCAL_TEST_REQUIRED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
