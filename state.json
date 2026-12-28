@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798464471
+      "last_seen": 1798464944
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3093,6 +3093,15 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1798464753
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/commit/99245186a8c2fdf2ff5a40e7fcc25a107e631c10",
+      "status": "BLOCKED",
+      "summary": "Не начинать приёмку старой сборки. Обнаружена потеря несохранённой правки при отказе кошелька и скрытие кнопок после обновления сессии. Для приёмки #368 будет отдельный пакет 99245186.",
+      "task": "audit-decisions-2d188542",
+      "time": 1798464944
     }
   ],
   "schema": 1,
@@ -3275,9 +3284,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "2d18854203628759175a20ce09c563028a85fd6f",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
