@@ -4,6 +4,7 @@ on:
     paths:
       - 'desktop/station/**'
       - 'frontend/visual/audit-knowledge.mjs'
+      - 'frontend/visual/audit-decisions.mjs'
       - '.github/workflows/audit-knowledge.yml'
 
 permissions:
@@ -28,6 +29,7 @@ jobs:
       - run: node --check desktop/station/view.js
       - run: node --check desktop/station/preload.cjs
       - run: node --check desktop/station/knowledge/view.js
+      - run: node --check desktop/station/knowledge/decisions-view.js
       - name: Check vault access, local inference and session isolation
         run: node --test "desktop/station/knowledge/*.test.mjs"
       - name: Test the Audit memory panel in Chromium
@@ -36,3 +38,4 @@ jobs:
           npm --prefix frontend/visual install --ignore-scripts --no-audit --no-fund --no-package-lock
           npm --prefix frontend/visual exec -- playwright install --with-deps chromium
           node frontend/visual/audit-knowledge.mjs
+          node frontend/visual/audit-decisions.mjs
