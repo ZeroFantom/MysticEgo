@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798467557
+      "last_seen": 1798467573
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3154,6 +3154,15 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-obsidian-1e555c5a",
       "time": 1798467557
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/commit/1e555c5af07f2647914adf2bf0c2601786df9939",
+      "status": "BLOCKED",
+      "summary": "Заменено общей проверкой audit-obsidian-1e555c5a для #366 и #368. Сохраняется отдельная приёмка #367.",
+      "task": "audit-decisions-99245186",
+      "time": 1798467573
     }
   ],
   "schema": 1,
@@ -3362,9 +3371,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "99245186a8c2fdf2ff5a40e7fcc25a107e631c10",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
