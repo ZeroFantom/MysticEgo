@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798447570
+      "last_seen": 1798447702
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2429,6 +2429,14 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-memory-c90ac17",
       "time": 1798447570
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Заменено проверкой audit-memory-7331fbb. В c90ac17 выбор произвольной модели при нескольких кандидатах исправлен в 7331fbb, эту промежуточную сборку не устанавливать.",
+      "task": "audit-memory-c90ac17",
+      "time": 1798447702
     }
   ],
   "schema": 1,
@@ -2797,9 +2805,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "c90ac17294f9d49a05b4ac5d8978e3cd21b63a96",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
