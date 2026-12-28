@@ -29,7 +29,7 @@ jobs:
       - run: node --check desktop/station/preload.cjs
       - run: node --check desktop/station/knowledge/view.js
       - name: Check vault access, local inference and session isolation
-        run: node --test desktop/station/knowledge/index.test.mjs desktop/station/knowledge/answer.test.mjs desktop/station/knowledge/session.test.mjs
+        run: node --test desktop/station/knowledge/index.test.mjs desktop/station/knowledge/answer.test.mjs desktop/station/knowledge/session.test.mjs desktop/station/knowledge/metadata.test.mjs desktop/station/knowledge/graph.test.mjs
       - name: Test the Audit memory panel in Chromium
         if: runner.os == 'Linux'
         run: |

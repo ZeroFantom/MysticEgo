@@ -15,11 +15,22 @@ resources.set('/fixture.js', `
   const folder = {ok:true, folder:'Obsidian <script>vault</script>', count:4, skipped:2, truncated:true};
   const source = {path:'Каталог/' + 'W'.repeat(140) + '.md', line:12, title:'Моя заметка',
     excerpt:'<img src=x onerror=alert(1)> [link](https://external.invalid) ' + 'Q'.repeat(145)};
+  const relations = {
+    outgoing:[
+      {target:'Маршрут#Путь',status:'resolved',path:'Архив/' + 'W'.repeat(200) + '.md',line:9},
+      {target:'<a href="https://external.invalid">План</a>',status:'missing'},
+      {target:'Атлас',status:'ambiguous'},
+      {target:'Лето#Закат',status:'anchor',path:'Лето.md'}
+    ],
+    incoming:[{path:'Дневник/' + 'R'.repeat(200) + '.md',line:24}], truncated:true
+  };
+  const results = [{...source,relations}, source, {...source,relations:{outgoing:[], incoming:[], truncated:false}},
+    {...source,relations:{outgoing:[], incoming:[], truncated:true}}];
   const api = {async knowledge(payload) {
     calls.push(payload);
     if (payload.op === paused) return new Promise(resolve=>{window.finish = resolve});
     if (problem) return {ok:false, code:problem};
-    if (payload.op === 'search') return {ok:true, results:payload.query==='missing' ? [] : Array(4).fill(source)};
+    if (payload.op === 'search') return {ok:true, results:payload.query==='missing' ? [] : results};
     if (payload.op === 'ask') return {ok:true, answer:'<button>Do not run</button> [1]'};
     if (payload.op === 'forget') return {ok:true};
     return folder;
@@ -59,7 +70,7 @@ try {
     page.evaluate(state=>panel.update(state), {language,generation,visible});
   const search = async text => { await input.fill(text); await input.press('Enter'); };
   const clean = async () => {
-    assert.equal(await host.locator('li, img, a, script').count(), 0);
+    assert.equal(await host.locator('li, details, img, a, script').count(), 0);
     assert.equal(await input.inputValue(), '');
     assert.equal(await host.locator('.knowledge-folder').textContent(), '');
     assert.equal(await host.locator('.knowledge-reply p').textContent(), '');
@@ -77,6 +88,28 @@ try {
   assert.deepEqual(await page.evaluate(()=>calls), [
     {op:'select',generation:7}, {op:'search',generation:7,query:'план'}
   ]);
+  // Links are inert local metadata. Inspecting them must not ask the model or navigate.
+  const details = host.locator('details');
+  const links = details.first(), toggle = links.locator('summary');
+  assert.equal(await details.count(), 2);
+  assert.equal(await links.evaluate(el=>el.open), false);
+  await host.locator('ol').focus();
+  await page.keyboard.press('Tab');
+  assert(await toggle.evaluate(el=>el.matches(':focus-visible') && getComputedStyle(el).outlineStyle==='solid'));
+  await toggle.hover();
+  await page.keyboard.press('Enter');
+  assert.equal(await links.evaluate(el=>el.open), true);
+  assert.equal(await links.locator('dd').count(), 5);
+  assert.match(await links.innerText(), /Маршрут#Путь.*[\s\S]*\.md:9/);
+  assert.match(await links.innerText(), /Дневник\/R+\.md:24/);
+  assert.match(await links.innerText(), /<a href=/);
+  assert.equal(await links.locator('a, img, button, script').count(), 0);
+  await page.keyboard.press('Escape');
+  assert.equal(await links.evaluate(el=>el.open), false);
+  assert(await toggle.evaluate(el=>el===document.activeElement));
+  await page.keyboard.press('Space');
+  await details.last().locator('summary').click();
+  assert.equal(await page.evaluate(()=>calls.length), 2);
   await op('ask').focus();
   await page.keyboard.press('Space');
   assert.deepEqual(await page.evaluate(()=>calls.at(-1)), {op:'ask', generation:7, query:'план'});
@@ -84,10 +117,20 @@ try {
   assert.equal(await host.locator('li img, li a, .knowledge-reply button, script').count(), 0);
 
   const headings = {ru:'Память ассистента', en:'Assistant memory', 'zh-CN':'助手记忆', ko:'도우미 메모리'};
+  const relationTitles = {ru:'Связи заметки', en:'Note links', 'zh-CN':'笔记链接', ko:'노트 링크'};
+  const translations = new Set();
   for (const [language, heading] of Object.entries(headings)) {
     await update(language);
     await update(language);
     assert.equal(await host.locator('h2').innerText(), heading);
+    assert.equal(await links.evaluate(el=>el.open), true);
+    assert((await toggle.innerText()).includes(relationTitles[language]));
+    const captions = await links.locator('[data-relation-label]').allTextContents();
+    assert.equal(captions.length, 7);
+    assert(captions.every(value=>value && !translations.has(value)));
+    captions.forEach(value=>translations.add(value));
+    assert((await details.last().innerText()).includes(captions.at(-1)));
+    assert.equal(await host.locator('.knowledge-reply p').textContent(), '<button>Do not run</button> [1]');
     assert.equal(await input.inputValue(), '  план  ');
     assert.equal(await host.locator('li').count(), 4);
     for (const theme of ['light','dark']) {
@@ -95,7 +138,7 @@ try {
       for (const width of [320,390,768,1440]) {
         await page.setViewportSize({width,height:800});
         const overflow = await host.evaluate(root => {
-          const elements = [document.documentElement, root, ...root.querySelectorAll('p,ol,li,button,bdi')];
+          const elements = [document.documentElement, root, ...root.querySelectorAll('p,ol,li,button,bdi,details,summary,dl,dd')];
           return elements.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.tagName);
         });
         assert.deepEqual(overflow, [], language + ' ' + theme + ' ' + width);
@@ -114,6 +157,13 @@ try {
   await page.evaluate(()=>window.problem='');
   await op('refresh').click();
   assert.equal(await input.inputValue(), '  план  ');
+  await search('план');
+  await toggle.click();
+  await page.evaluate(()=>window.problem='folder');
+  await op('refresh').click();
+  assert.equal(await details.count(), 0);
+  await page.evaluate(()=>window.problem='');
+  await op('refresh').click();
   await search('missing');
   assert.equal(await op('ask').isVisible(), false);
 
@@ -173,7 +223,7 @@ try {
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]), [0,0]);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
-  console.log('Audit memory: keyboard, 4 languages, 2 themes, 4 widths, explicit local prompt, stale results and account isolation passed.');
+  console.log('Audit memory: keyboard, note links, 4 languages, 2 themes, 4 widths, explicit local prompt, stale results and account isolation passed.');
 } finally {
   await browser.close();
 }

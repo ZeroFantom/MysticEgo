@@ -10,10 +10,10 @@ const fail = code => ({ok:false, code});
 export function createKnowledgeSession({
   generation, choose, index = indexVault, search = searchNotes, answer = answerFromNotes
 }) {
-  let owner, root, notes, preview, pending;
+  let owner, root, snapshot, preview, pending;
   function reset() {
     pending?.abort();
-    pending = owner = root = notes = preview = undefined;
+    pending = owner = root = snapshot = preview = undefined;
   }
   function ready() {
     const current = generation();
@@ -48,16 +48,22 @@ export function createKnowledgeSession({
         const result = await index(path, {signal});
         if (!current()) return fail('session');
         root = path;
-        notes = result.notes;
+        snapshot = result;
         preview = undefined;
-        return {ok:true, folder:basename(root), count:notes.length, skipped:result.skipped, truncated:result.truncated};
+        return {ok:true, folder:basename(root), count:result.notes.length, skipped:result.skipped, truncated:result.truncated};
       }
       const query = payload.query.trim();
       if (op === 'search') {
-        if (!notes) return fail('stale');
-        const results = search(notes, query);
+        if (!snapshot) return fail('stale');
+        const results = search(snapshot.notes, query);
         preview = {query, sources:results.slice(0, 3)};
-        return {ok:true, results};
+        // Only the matched notes receive a local graph view. Keep the approved
+        // excerpts separate so backlinks and aliases never enter the model prompt.
+        return {ok:true, results:results.map(hit => {
+          const edges = snapshot.graph?.get(hit.path);
+          if (!edges || !(edges.truncated || edges.outgoing.length || edges.incoming.length)) return hit;
+          return {...hit, relations:edges};
+        })};
       }
       if (query !== preview?.query || !preview.sources.length) return fail('stale');
       const {sources} = preview;
@@ -65,13 +71,13 @@ export function createKnowledgeSession({
       error = 'stale';
       const fresh = await index(root, {signal});
       if (!current()) return fail('session');
-      notes = fresh.notes;
-      if (!isDeepStrictEqual(search(notes, query).slice(0, 3), sources)) {
+      snapshot = fresh;
+      if (!isDeepStrictEqual(search(fresh.notes, query).slice(0, 3), sources)) {
         preview = undefined;
         return fail('stale');
       }
       error = 'model';
-      const text = await answer(query, sources, {
+      const text = await answer(query, sources.map(({excerpt}) => ({excerpt})), {
         signal,
         fetchImpl(...args) {
           if (!current()) throw Error('session');
@@ -82,7 +88,7 @@ export function createKnowledgeSession({
     } catch (cause) {
       if (!current()) return fail('session');
       if (error === 'model' && cause?.code === 'ambiguous') return fail('ambiguous');
-      if (op === 'refresh' || error === 'stale') notes = preview = undefined;
+      if (op === 'refresh' || error === 'stale') snapshot = preview = undefined;
       return fail(error);
     } finally {
       if (pending === controller) pending = undefined;
