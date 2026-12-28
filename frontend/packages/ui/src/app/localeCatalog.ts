@@ -3,6 +3,7 @@ import {publicSiteCatalog} from './publicSiteCatalog.ts';
 // Source phrases are stable migration keys; unknown phrases stay visible until translated.
 export const catalog:Record<string,readonly [string,string,string,string?]>={
   ...publicSiteCatalog,
+  "Приватность профиля": ["Profile privacy", "个人资料隐私", "프로필 공개 설정"],
   "Чаты": ["Chats", "聊天", "채팅"],
   "Никнейм, ID или ссылка": ["Nickname, ID or link", "昵称、ID 或链接", "닉네임, ID 또는 링크"],
   "Мой ID": ["My ID", "我的 ID", "내 ID"],
