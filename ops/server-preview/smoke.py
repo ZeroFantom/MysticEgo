@@ -249,6 +249,16 @@ def test_manual_launch(root):
             "privacyVersion": docs["privacy"]["version"], "licenseVersion": docs["license"]["version"],
             "permissionPolicyVersion": docs["permissionPolicyVersion"], "enabledScopes": []})
         session = call("POST", "/api/auth/login", body=account)
+        # These controllers used to write beside the binaries. Check the actual
+        # state paths so the regression is caught even with a writable CI bundle.
+        storage = root / "data" / "orchestra"
+        token = session["accessToken"]
+        call("GET", "/api/v1/collective/me", token=token)
+        quests = call("GET", "/api/v1/collective/shard/quests", token=token)
+        avatar = call("GET", "/api/v1/avatars/account/profile", token=token)
+        assert isinstance(quests, list) and quests and avatar["assets"] == []
+        assert any((storage / "souls").glob("*.json"))
+        assert (storage / "avatar-data").is_dir()
         profile = call("POST", "/api/v1/managed/home/connect", token=session["accessToken"], body=machine)
         home, = profile["credentials"]
         assert home["kind"] == "audit"
