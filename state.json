@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798466783
+      "last_seen": 1798467557
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3138,6 +3138,22 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1798466783
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "context": "#366, #368. Только при следующем запуске LOCAL по решению владельца и после #367. Отдельный профиль и вымышленные данные, без замены рабочего Audit, изменения настроек ОС и без аренды. Выбрать изолированное окружение с графикой и KWallet. Сборка https://github.com/ZeroFantom/MysticEgo/actions/runs/52311824474/artifacts/18055568807 от успешного run 52311824474, SHA256 ZIP fdfe3418b27e111b325e2bfa277a46aff7a349b77945763a4ca60c54fead959b. Сверить SHA256SUMS и SOURCE_SHA 1e555c5af07f2647914adf2bf0c2601786df9939. Инструкция https://github.com/ZeroFantom/MysticEgo/issues/366#issuecomment-8152990068. Старые 2d188542 и 99245186 не использовать. Личная память доступна по умолчанию, переменную MYSTICEGO_AUDIT_KNOWLEDGE не задавать. Два тестовых аккаунта на одноразовых Auth и Orchestra. Диалог, отмена черновика без сохранения, роли пользователя и ответа, подтвердить одну запись, изменить текст, версию 2 и срок 7→1 день. KWallet6, перезапуск, второй владелец не видит журнал первого. В отсутствие обработчика открыть папку с Markdown, выбрать её в «Память ассистента», найти новую версию. Без сети не подтверждать новый источник. Очистка истории первого удаляет только его журнал, открытые копии остаются до ручного удаления в тестовом каталоге. Убедиться, что Agent не получил функции. Если возможна изолированная графическая установка, проверить обнаружение Obsidian, пропуск, установку после согласия, выбор папки и ссылки из 00 Audit. Не устанавливать Obsidian в основной профиль этим тестом. Если нет изоляции, указать ограничение. Для #367 дополнительно контроль без ответа, https://github.com/ZeroFantom/MysticEgo/issues/367#issuecomment-8153132058. Отчёт и точный SHA в #326 без ключей, аккаунтов или содержимого заметок. Изолированный пакет Auth и Orchestra с тем же SHA https://github.com/ZeroFantom/MysticEgo/actions/runs/52311824692/artifacts/18058226468 ZIP SHA256 982c4bde3be3178bb42285ca91cd95bb759a3c1307d6acd8acc88f20883f0d27. Временное состояние отдельно, каталог пакета можно сделать только для чтения. Если срок файлов истёк, не запускать сборки другого SHA под этой задачей.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "manual",
+      "resources": [
+        "kubuntu/audit-desktop"
+      ],
+      "sha": "1e555c5af07f2647914adf2bf0c2601786df9939",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-obsidian-1e555c5a",
+      "time": 1798467557
     }
   ],
   "schema": 1,
@@ -3725,6 +3741,32 @@
       ],
       "resume_state": null,
       "sha": "f7fe8651cf278cb4eb11a8240b3569c27b3439d8",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-obsidian-1e555c5a": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "#366, #368. Только при следующем запуске LOCAL по решению владельца и после #367. Отдельный профиль и вымышленные данные, без замены рабочего Audit, изменения настроек ОС и без аренды. Выбрать изолированное окружение с графикой и KWallet. Сборка https://github.com/ZeroFantom/MysticEgo/actions/runs/52311824474/artifacts/18055568807 от успешного run 52311824474, SHA256 ZIP fdfe3418b27e111b325e2bfa277a46aff7a349b77945763a4ca60c54fead959b. Сверить SHA256SUMS и SOURCE_SHA 1e555c5af07f2647914adf2bf0c2601786df9939. Инструкция https://github.com/ZeroFantom/MysticEgo/issues/366#issuecomment-8152990068. Старые 2d188542 и 99245186 не использовать. Личная память доступна по умолчанию, переменную MYSTICEGO_AUDIT_KNOWLEDGE не задавать. Два тестовых аккаунта на одноразовых Auth и Orchestra. Диалог, отмена черновика без сохранения, роли пользователя и ответа, подтвердить одну запись, изменить текст, версию 2 и срок 7→1 день. KWallet6, перезапуск, второй владелец не видит журнал первого. В отсутствие обработчика открыть папку с Markdown, выбрать её в «Память ассистента», найти новую версию. Без сети не подтверждать новый источник. Очистка истории первого удаляет только его журнал, открытые копии остаются до ручного удаления в тестовом каталоге. Убедиться, что Agent не получил функции. Если возможна изолированная графическая установка, проверить обнаружение Obsidian, пропуск, установку после согласия, выбор папки и ссылки из 00 Audit. Не устанавливать Obsidian в основной профиль этим тестом. Если нет изоляции, указать ограничение. Для #367 дополнительно контроль без ответа, https://github.com/ZeroFantom/MysticEgo/issues/367#issuecomment-8153132058. Отчёт и точный SHA в #326 без ключей, аккаунтов или содержимого заметок. Изолированный пакет Auth и Orchestra с тем же SHA https://github.com/ZeroFantom/MysticEgo/actions/runs/52311824692/artifacts/18058226468 ZIP SHA256 982c4bde3be3178bb42285ca91cd95bb759a3c1307d6acd8acc88f20883f0d27. Временное состояние отдельно, каталог пакета можно сделать только для чтения. Если срок файлов истёк, не запускать сборки другого SHA под этой задачей.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "manual",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "kubuntu/audit-desktop"
+      ],
+      "resume_state": null,
+      "sha": "1e555c5af07f2647914adf2bf0c2601786df9939",
       "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
