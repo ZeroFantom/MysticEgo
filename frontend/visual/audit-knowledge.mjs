@@ -1,0 +1,176 @@
+// Isolated AuditDesktop panel. No real vault, account, model or external requests.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {chromium} from 'playwright';
+
+const resources = new Map();
+for (const path of ['station/knowledge/view.js', 'station/knowledge/view.css', 'control/style.css', 'station/station.css']) {
+  resources.set('/' + path, await readFile(new URL('../../desktop/' + path, import.meta.url), 'utf8'));
+}
+resources.set('/fixture.js', `
+  import {mountKnowledge} from './station/knowledge/view.js';
+  window.calls = [];
+  window.paused = '';
+  window.problem = '';
+  const folder = {ok:true, folder:'Obsidian <script>vault</script>', count:4, skipped:2, truncated:true};
+  const source = {path:'Каталог/' + 'W'.repeat(140) + '.md', line:12, title:'Моя заметка',
+    excerpt:'<img src=x onerror=alert(1)> [link](https://external.invalid) ' + 'Q'.repeat(145)};
+  const api = {async knowledge(payload) {
+    calls.push(payload);
+    if (payload.op === paused) return new Promise(resolve=>{window.finish = resolve});
+    if (problem) return {ok:false, code:problem};
+    if (payload.op === 'search') return {ok:true, results:payload.query==='missing' ? [] : Array(4).fill(source)};
+    if (payload.op === 'ask') return {ok:true, answer:'<button>Do not run</button> [1]'};
+    if (payload.op === 'forget') return {ok:true};
+    return folder;
+  }};
+  window.panel = mountKnowledge(document.getElementById('knowledge'),api);
+`);
+
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+try {
+  const page = await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  const errors = [], external = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', route => {
+    const {origin, pathname} = new URL(route.request().url());
+    if (origin === 'https://knowledge.invalid') {
+      if (pathname === '/') return route.fulfill({contentType:'text/html; charset=utf-8',body:`
+        <!doctype html><html data-theme="dark" data-interface="simplified">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+        <link rel="stylesheet" href="/control/style.css">
+        <link rel="stylesheet" href="/station/station.css">
+        <link rel="stylesheet" href="/station/knowledge/view.css">
+        <main><section id="knowledge" hidden></section></main>
+        <script type="module" src="/fixture.js"></script></html>`});
+      if (resources.has(pathname)) return route.fulfill({
+        contentType: pathname.endsWith('.js') ? 'text/javascript' : 'text/css',
+        body:resources.get(pathname)
+      });
+    }
+    external.push(pathname);
+    return route.abort();
+  });
+  await page.goto('https://knowledge.invalid/');
+  const host = page.locator('#knowledge'), input = host.locator('input');
+  const op = key => host.locator('[data-op="' + key + '"]');
+  const update = (language='ru', generation=7, visible=true) =>
+    page.evaluate(state=>panel.update(state), {language,generation,visible});
+  const search = async text => { await input.fill(text); await input.press('Enter'); };
+  const clean = async () => {
+    assert.equal(await host.locator('li, img, a, script').count(), 0);
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await host.locator('.knowledge-folder').textContent(), '');
+    assert.equal(await host.locator('.knowledge-reply p').textContent(), '');
+  };
+  assert.equal(await host.isVisible(), false);
+  await update();
+  await op('select').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await input.evaluate(el=>el === document.activeElement), true);
+  await search('  план  ');
+  assert.equal(await host.locator('li').count(), 4);
+  assert.match(await host.locator('li').first().textContent(), /\.md:12/);
+  assert.match(await host.locator('#knowledge-disclosure').innerText(), /127\.0\.0\.1:1234/);
+  assert.match(await host.locator('#knowledge-disclosure').innerText(), /\[1\], \[2\], \[3\]/);
+  assert.deepEqual(await page.evaluate(()=>calls), [
+    {op:'select',generation:7}, {op:'search',generation:7,query:'план'}
+  ]);
+  await op('ask').focus();
+  await page.keyboard.press('Space');
+  assert.deepEqual(await page.evaluate(()=>calls.at(-1)), {op:'ask', generation:7, query:'план'});
+  assert.equal(await host.locator('.knowledge-reply p').textContent(), '<button>Do not run</button> [1]');
+  assert.equal(await host.locator('li img, li a, .knowledge-reply button, script').count(), 0);
+
+  const headings = {ru:'Память ассистента', en:'Assistant memory', 'zh-CN':'助手记忆', ko:'도우미 메모리'};
+  for (const [language, heading] of Object.entries(headings)) {
+    await update(language);
+    await update(language);
+    assert.equal(await host.locator('h2').innerText(), heading);
+    assert.equal(await input.inputValue(), '  план  ');
+    assert.equal(await host.locator('li').count(), 4);
+    for (const theme of ['light','dark']) {
+      await page.evaluate(value=>document.documentElement.dataset.theme = value, theme);
+      for (const width of [320,390,768,1440]) {
+        await page.setViewportSize({width,height:800});
+        const overflow = await host.evaluate(root => {
+          const elements = [document.documentElement, root, ...root.querySelectorAll('p,ol,li,button,bdi')];
+          return elements.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.tagName);
+        });
+        assert.deepEqual(overflow, [], language + ' ' + theme + ' ' + width);
+      }
+    }
+  }
+  assert.equal(await page.evaluate(()=>calls.length), 3);
+  await update();
+  await page.evaluate(()=>window.problem='cancelled');
+  await op('select').click();
+  assert.equal(await host.locator('li').count(), 4);
+  await page.evaluate(()=>window.problem='stale');
+  await op('ask').click();
+  assert.equal(await host.locator('li').count(), 0);
+  assert.match(await host.getByRole('status').innerText(), /Перечитайте/);
+  await page.evaluate(()=>window.problem='');
+  await op('refresh').click();
+  assert.equal(await input.inputValue(), '  план  ');
+  await search('missing');
+  assert.equal(await op('ask').isVisible(), false);
+
+  // Edits, disconnects, changes of account and forgetting a folder invalidate pending results.
+  await page.evaluate(()=>window.paused='search');
+  await search('первый запрос');
+  await input.fill('второй запрос');
+  await page.evaluate(()=>finish({ok:true, results:[{title:'late', path:'note.md', line:1, excerpt:'secret'}]}));
+  assert.equal(await host.locator('li').count(), 0);
+  await page.evaluate(()=>window.paused='');
+  await search('снова');
+  await page.evaluate(()=>window.problem='model');
+  await op('ask').click();
+  assert.match(await host.getByRole('status').innerText(), /LM Studio/);
+  assert.equal(await host.locator('li').count(), 4);
+  await page.evaluate(()=>window.problem='');
+  await page.evaluate(()=>window.paused='ask');
+  await op('ask').click();
+  await input.fill('другой вопрос');
+  await page.evaluate(()=>finish({ok:true,answer:'stale answer'}));
+  assert.equal(await host.locator('.knowledge-reply p').textContent(), '');
+  assert.equal(await op('ask').isVisible(), false);
+  const interrupted = async () => {
+    await search('новый запрос');
+    await op('ask').click();
+    assert.equal(await op('forget').isEnabled(), true);
+  };
+  await interrupted();
+  await update('ru',8);
+  await page.evaluate(()=>finish({ok:true,answer:'other account'}));
+  await clean();
+  await op('select').click();
+  await interrupted();
+  await op('forget').click();
+  await page.evaluate(()=>finish({ok:true,answer:'forgotten folder'}));
+  await clean();
+  assert.deepEqual(await page.evaluate(()=>calls.at(-1)), {op:'forget',generation:8});
+  await op('select').click();
+  await interrupted();
+  await host.evaluate(el=>el.hidden=true);
+  await update('ru',8,false);
+  await page.evaluate(()=>finish({ok:true,answer:'hidden panel'}));
+  assert.equal(await host.isVisible(), false);
+  await clean();
+  await update('ru',8);
+  await clean();
+  await page.evaluate(()=>window.paused='');
+  await op('select').click();
+  await search('остановка');
+  await page.evaluate(()=>window.problem='session');
+  await op('ask').click();
+  await clean();
+  assert.match(await host.getByRole('status').innerText(), /Audit/);
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]), [0,0]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(external, []);
+  console.log('Audit memory: keyboard, 4 languages, 2 themes, 4 widths, explicit local prompt, stale results and account isolation passed.');
+} finally {
+  await browser.close();
+}

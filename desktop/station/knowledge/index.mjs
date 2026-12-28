@@ -1,0 +1,246 @@
+import {constants} from 'node:fs';
+import {lstat, open, opendir, readFile, readlink, realpath} from 'node:fs/promises';
+import {basename, isAbsolute, join, parse, resolve} from 'node:path';
+
+const MAX_NOTES = 500, MAX_ENTRIES = 5000, MAX_DEPTH = 20;
+const MAX_FILE = 512 * 1024, MAX_TOTAL = 8 * 1024 * 1024;
+const linux = process.platform === 'linux';
+const skip = Symbol('unreadable or unsafe entry');
+const limit = Symbol('scan limit');
+const decoder = new TextDecoder('utf-8', {fatal: true});
+const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const fold = value => value.normalize('NFC').toLowerCase();
+const unsafe = /[\p{Cc}\p{Cf}\\:\uFFFD]/u;
+const details = new WeakMap();
+
+// No YAML deserialisation, Markdown rendering, plugin execution or link resolution.
+function parseNote(path, bytes) {
+  let body = decoder.decode(bytes).replace(/\r\n?/g, '\n');
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(body)) throw skip;
+  let start = 1;
+  if (/^---[ \t]*(?:\n|$)/.test(body)) {
+    const end = /\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(body);
+    if (!end) throw skip; // Never fall back to exposing malformed front matter.
+    const offset = end.index + end[0].length;
+    start += body.slice(0, offset).split('\n').length - 1;
+    body = body.slice(offset);
+  }
+  // Avoid pathological Unicode normalisation of corrupted or adversarial notes.
+  if (!body.trim() || /\p{M}{64}/u.test(body)) throw skip;
+  let title = '', fence;
+  const links = new Set();
+  for (const raw of body.split('\n')) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+    if (fence) {
+      if (marker?.[0] === fence[0] && marker.length >= fence.length &&
+          raw.trim() === marker) fence = undefined;
+    } else if (marker) {
+      fence = marker;
+    } else {
+      if (!title && /^ {0,3}#[ \t]+/.test(raw)) {
+        // Trim optional closing hashes on the bounded heading only.
+        const heading = raw.trim().slice(1).trim();
+        title = heading.length > 200 ? clip(heading, 0, 200) : heading.replace(/[ \t]+#+$/, '');
+      }
+      if (links.size < 32) {
+        for (const match of raw.matchAll(/\[\[([^\[\]\n]{1,512})\]\]/g)) {
+          const key = match[1].split(/[|#]/, 1)[0].trim().normalize('NFC');
+          if (key && key.length <= 200 && !unsafe.test(key) &&
+              !key.split('/').some(part => !part || part.startsWith('.'))) links.add(key);
+          if (links.size === 32) break;
+        }
+      }
+    }
+  }
+  const note = {path, title: title || basename(path).slice(0, -3), body, links: [...links]};
+  // Keep the offset of stripped metadata and folded text only while this note is live.
+  details.set(note, {start, text: fold(body)});
+  return note;
+}
+
+async function mountId(fd) {
+  const stat = await readFile('/proc/self/fdinfo/' + fd, 'utf8');
+  const id = /^mnt_id:\s+(\d+)$/m.exec(stat)?.[1];
+  if (!id) throw skip;
+  return id;
+}
+
+function sameEntry(a, b) {
+  return a.dev === b.dev && a.ino === b.ino && a.isDirectory() === b.isDirectory() &&
+    (a.isDirectory() || (a.isFile() && b.isFile() && a.nlink === 1n && b.nlink === 1n &&
+      a.size === b.size && a.ctimeNs === b.ctimeNs && a.mtimeNs === b.mtimeNs));
+}
+
+/** Read one user-selected local vault. All note contents remain in the returned snapshot. */
+export async function indexVault(root, {signal} = {}) {
+  const notes = [];
+  let skipped = 0, truncated = false, entries = 0, bytes = 0, device, mount;
+  const deadline = AbortSignal.timeout(15_000);
+  function check() {
+    signal?.throwIfAborted();
+    if (deadline.aborted) throw limit;
+  }
+
+  // Pin Linux directories by descriptor. Elsewhere recheck the canonical path and
+  // identity before and after each read, including the opened file's own identity.
+  async function visit(actual, path, depth) {
+    check();
+    const expected = path ? join(root, path) : root;
+    const before = await lstat(actual, {bigint: true});
+    if (device === undefined) device = before.dev;
+    if (before.dev !== device || before.isSymbolicLink()) throw skip;
+    const dir = before.isDirectory();
+    if (dir && depth > MAX_DEPTH) { truncated = true; throw skip; }
+    if (!dir) {
+      if (!path || !before.isFile() || before.nlink !== 1n || !/\.md$/i.test(path)) throw skip;
+      if (before.size > MAX_FILE) { truncated = true; throw skip; }
+      if (notes.length >= MAX_NOTES || bytes + Number(before.size) > MAX_TOTAL) throw limit;
+    }
+    if (!linux && await realpath(actual) !== expected) throw skip;
+    const flags = constants.O_RDONLY | constants.O_NOFOLLOW |
+      (dir ? constants.O_DIRECTORY : constants.O_NONBLOCK);
+    const handle = linux || !dir ? await open(actual, flags) : null;
+    try {
+      const bound = linux ? '/proc/self/fd/' + handle.fd : actual;
+      async function verify() {
+        const stat = handle ? await handle.stat({bigint: true}) : await lstat(actual, {bigint: true});
+        if (!sameEntry(before, stat)) throw skip;
+        if (linux) {
+          if (await readlink(bound) !== expected) throw skip;
+          const id = await mountId(handle.fd);
+          if (mount === undefined) mount = id;
+          if (id !== mount) throw skip;
+        } else if (await realpath(actual) !== expected ||
+                   !sameEntry(before, await lstat(actual, {bigint: true}))) throw skip;
+        check();
+      }
+      await verify();
+      if (dir) {
+        const children = await opendir(bound);
+        for await (const child of children) {
+          check();
+          if (++entries > MAX_ENTRIES) throw limit;
+          const name = child.name;
+          if (name.startsWith('.') || unsafe.test(name) || name.toLowerCase() === 'node_modules' ||
+              (!child.isDirectory() && !(child.isFile() && /\.md$/i.test(name)))) {
+            skipped++;
+            continue;
+          }
+          const subpath = path ? path + '/' + name : name;
+          if (subpath.length > 1024) {
+            truncated = true;
+            skipped++;
+            continue;
+          }
+          try { await visit(join(bound, name), subpath, depth + 1); }
+          catch (error) {
+            check();
+            if (error === limit) throw error;
+            skipped++;
+          }
+        }
+      } else {
+        const buffer = Buffer.alloc(Number(before.size));
+        bytes += buffer.length;
+        for (let offset = 0; offset < buffer.length;) {
+          check();
+          const {bytesRead} = await handle.read(buffer, offset, buffer.length - offset, offset);
+          if (!bytesRead) throw skip;
+          offset += bytesRead;
+        }
+        await verify();
+        notes.push(parseNote(path, buffer));
+      }
+    } finally { await handle?.close(); }
+  }
+
+  try {
+    check();
+    if (!isAbsolute(root) || resolve(root) !== root || root === parse(root).root ||
+        basename(root).startsWith('.') || (process.platform === 'win32' && !/^[a-z]:\\/i.test(root)) ||
+        await realpath(root) !== root) throw skip;
+    await visit(root, '', 0);
+    check();
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error !== limit) throw Error('vault-unavailable');
+    truncated = true;
+  }
+  notes.sort((a, b) => compare(a.path, b.path));
+  return {notes, skipped, truncated};
+}
+
+function clip(text, match, length) {
+  let left = Math.max(0, Math.min(match - 64, text.length - length));
+  if (left && /[\uDC00-\uDFFF]/.test(text[left])) left++;
+  let end = left + length;
+  if (end < text.length && /[\uDC00-\uDFFF]/.test(text[end])) end--;
+  return text.slice(left, end);
+}
+
+// The display title can be a private filename. Cite only the body, even on a
+// filename-only match. Prefer a line containing several query terms to an H1.
+function citation({note, text, start}, phrase, terms) {
+  const {path, title, body, links} = note;
+  const lines = body.split('\n');
+  const present = terms.filter(term => text.includes(term));
+  const hasPhrase = text.includes(phrase);
+  let best = -1, index = 0, position = 0;
+  let row = 0;
+  for (const source of text.split('\n')) {
+    if (source.trim()) {
+      const exact = hasPhrase ? source.indexOf(phrase) : -1;
+      let score = exact < 0 ? 0 : present.length + 1;
+      let first = Infinity;
+      for (const term of present) {
+        const pos = source.indexOf(term);
+        if (pos >= 0) { score++; first = Math.min(first, pos); }
+      }
+      if (score > best) {
+        best = score;
+        index = row;
+        position = exact >= 0 ? exact : Number.isFinite(first) ? first : source.search(/\S/);
+      }
+      if (exact >= 0 || (!hasPhrase && score === present.length)) break;
+    }
+    row++;
+  }
+  let source = lines[index];
+  // A matching heading alone seldom answers a question. Include the first
+  // non-empty line beneath it in the same visible, bounded excerpt.
+  if (/^ {0,3}#[ \t]/.test(source) && source.length < 400) {
+    for (let i = index + 1; i < lines.length && i <= index + 3; i++) {
+      source += '\n' + lines[i];
+      if (lines[i].trim()) break;
+    }
+  }
+  // Character offsets in decomposed text may differ from the folded search index.
+  if (source.length > 500) source = source.normalize('NFC');
+  const excerpt = clip(source, position, 500);
+  return {path, title, excerpt, line: start + index, links: [...links]};
+}
+
+/** Return one plain-text citation per note, never the whole index or an absolute path. */
+export function searchNotes(notes, query, limit = 8) {
+  if (typeof query !== 'string' || query.length > 400 || !Number.isInteger(limit) || limit < 1) return [];
+  const phrase = fold(query.trim().replace(/\s+/gu, ' '));
+  const terms = [...new Set(phrase.match(/[\p{L}\p{M}\p{N}]+/gu))].slice(0, 16);
+  if (!terms.length) return [];
+  const matches = [];
+  for (const note of notes) {
+    const {start, text} = details.get(note) ?? {start: 1, text: fold(note.body)};
+    const label = fold(note.title), targets = fold(note.links.join('\n'));
+    let score = 0;
+    for (const term of terms) {
+      if (label.includes(term)) score += 5;
+      else if (targets.includes(term)) score += 3;
+      else if (text.includes(term)) score++;
+    }
+    if (!score) continue;
+    if (text.includes(phrase)) score += 4;
+    if (label === phrase) score += 12;
+    matches.push({score, note, start, text});
+  }
+  matches.sort((a, b) => b.score - a.score || compare(a.note.path, b.note.path));
+  return matches.slice(0, Math.min(limit, 20)).map(match => citation(match, phrase, terms));
+}
