@@ -77,7 +77,16 @@ button.decisions-draft:hover:not(:disabled) { background:var(--button);color:var
   padding:.8rem 0;
 }
 #decisions .decisions-content { white-space:pre-wrap;unicode-bidi:plaintext;margin:.3rem 0 .6rem }
-#decisions .decisions-entry time { flex:1 1 10rem;align-self:center }
+#decisions .decisions-meta {
+  display:flex;
+  align-items:baseline;
+  flex-wrap:wrap;
+  gap:.15rem .8rem;
+  margin-bottom:.55rem;
+}
+#decisions .decisions-version { color:var(--ink);font-weight:600 }
+#decisions ol:focus-visible { outline-color:var(--accent);border-radius:.5rem }
+#decisions .decisions-entry button[data-op=delete] { margin-inline-start:auto }
 #decisions .decisions-entry button { min-height:2.1rem;font-size:.8rem;padding:.4rem .6rem }
 #decisions .decisions-footer { border-top:1px solid var(--border);padding-top:.45rem }
 #decisions .decisions-footer > button { display:block;margin-inline-start:auto }

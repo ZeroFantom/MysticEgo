@@ -135,6 +135,9 @@ try {
   assert.deepEqual((await calls()).at(-1),
     {generation:7,op:'edit',sourceId:user.id,entryId:first.entryId,version:first.version,text:edited.text,days:1});
   assert((await userEntry.innerText()).includes(edited.text));
+  assert.equal(await userEntry.locator('.decisions-version').innerText(), 'Версия 2');
+  assert.deepEqual(await userEntry.locator('time').evaluateAll(nodes=>nodes.map(el=>el.dateTime)),
+    [edited.updatedAt,edited.expiresAt]);
 
   const headings = {ru:'Журнал решений', en:'Decision journal', 'zh-CN':'决策日志', ko:'결정 기록'};
   const labels = new Set();
