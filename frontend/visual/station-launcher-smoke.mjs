@@ -278,6 +278,21 @@ try {
         await page.locator('#personal-assistant').click();
         await page.emulateMedia({reducedMotion:'reduce'});
         const jump = page.locator('#knowledge-jump');
+        if(width===395){
+          // Check before hover, fill or focus can scroll the composer into view.
+          await page.setViewportSize({width:380,height:520});
+          await jump.waitFor();
+          await page.locator('#chat-send').waitFor();
+          const positions=await page.evaluate(()=>['#knowledge-jump','#chat-history','#chat-input','#chat-send'].map(selector=>{
+            const {left,right,top,bottom}=document.querySelector(selector).getBoundingClientRect();
+            return {left,right,top,bottom};
+          }));
+          for(const rect of positions){
+            assert(rect.top>=0&&rect.bottom<=520&&rect.left>=0&&rect.right<=380,JSON.stringify(rect));
+          }
+          assert(positions[1].bottom<=positions[2].top && positions[2].bottom<=positions[3].top);
+          await page.setViewportSize({width,height:800});
+        }
         await jump.hover();
         assert.equal(await jump.evaluate(el=>getComputedStyle(el).translate),'none');
         assert.equal(await jump.innerText(),'Assistant memory');
