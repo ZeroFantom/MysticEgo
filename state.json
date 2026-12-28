@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798468458
+      "last_seen": 1798468469
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3184,6 +3184,15 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-obsidian-5a6513eb",
       "time": 1798468458
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/commit/5a6513eb48b9b9e2dbd24ccff28f26440a306cbc",
+      "status": "BLOCKED",
+      "summary": "Приёмка #366 и #368 перенесена в audit-obsidian-5a6513eb с исправлением компактного чата по отчёту LOCAL.",
+      "task": "audit-obsidian-1e555c5a",
+      "time": 1798468469
     }
   ],
   "schema": 1,
@@ -3795,9 +3804,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "1e555c5af07f2647914adf2bf0c2601786df9939",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
