@@ -398,6 +398,10 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
 
         desktop, other = credentials[:2]
         exercise_orchestra_memory(admin, desktop["accessToken"])
+        # These seven world-ai and panel-assistant calls share the same
+        # eight-per-second loopback bucket as the next seven history/cloud
+        # requests, including denied requests. Allow one refill before them.
+        time.sleep(1.25)
         second = call("POST", "/api/auth/login", body=accounts[0])
         for session in (desktop, second, other):
             assert call("GET", history, token=session["accessToken"]) == []
