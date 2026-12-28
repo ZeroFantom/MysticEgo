@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798467573
+      "last_seen": 1798468394
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3163,6 +3163,11 @@
       "summary": "Заменено общей проверкой audit-obsidian-1e555c5a для #366 и #368. Сохраняется отдельная приёмка #367.",
       "task": "audit-decisions-99245186",
       "time": 1798467573
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1798468394
     }
   ],
   "schema": 1,
