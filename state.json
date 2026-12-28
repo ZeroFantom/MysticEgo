@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798456507
+      "last_seen": 1798456512
     }
   },
   "log": [
@@ -2566,6 +2566,14 @@
       "task": "audit-lab-health-8062051",
       "time": 1798456507,
       "ttl": 600
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "lease": 272,
+      "op": "transition",
+      "status": "LOCAL_TESTING",
+      "task": "audit-lab-health-8062051",
+      "time": 1798456512
     }
   ],
   "schema": 1,
@@ -2901,7 +2909,7 @@
       "lease": {
         "expires": 1798457107,
         "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "READY",
+        "retry_state": "LOCAL_TEST_REQUIRED",
         "token": 272
       },
       "max_attempts": 3,
@@ -2916,7 +2924,7 @@
       ],
       "resume_state": null,
       "sha": "806205104c7bd1731258f9c51be2c4482e9d80a4",
-      "status": "ASSIGNED",
+      "status": "LOCAL_TESTING",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
