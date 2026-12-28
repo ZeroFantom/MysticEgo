@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798461963
+      "last_seen": 1798461988
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3007,6 +3007,14 @@
       "task": "android-mini-vrm-342",
       "time": 1798461963,
       "ttl": 1800
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "lease": 324,
+      "op": "transition",
+      "status": "IN_PROGRESS",
+      "task": "android-mini-vrm-342",
+      "time": 1798461988
     }
   ],
   "schema": 1,
@@ -3039,7 +3047,7 @@
       ],
       "resume_state": null,
       "sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
-      "status": "ASSIGNED",
+      "status": "IN_PROGRESS",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
