@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798464069
+      "last_seen": 1798464753
     }
   },
   "log": [
@@ -3088,6 +3088,11 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-decisions-2d188542",
       "time": 1798464471
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "heartbeat",
+      "time": 1798464753
     }
   ],
   "schema": 1,
