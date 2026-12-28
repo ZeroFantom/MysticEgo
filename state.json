@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798456499
+      "last_seen": 1798456507
     }
   },
   "log": [
@@ -2559,6 +2559,13 @@
       "summary": "Kubuntu Plasma X11, 4/4 запуска, окно, IPC и sandbox, Local, вход и восстановление пустой истории по локальному TLS, захват VRM после fullscreen и студия прошли. Физический Android 12 versionCode 5. Только desktop preview.",
       "task": "audit-refactor-298e047",
       "time": 1798456499
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "op": "claim",
+      "task": "audit-lab-health-8062051",
+      "time": 1798456507,
+      "ttl": 600
     }
   ],
   "schema": 1,
@@ -2884,27 +2891,32 @@
     "audit-lab-health-8062051": {
       "attempts": {
         "local": 0,
-        "work": 0
+        "work": 1
       },
       "branch": "integration/deviceops-personal",
       "budget": 3600,
       "context": "При проверке доступа к Audit не прерывать текущую аренду. Из облачного окружения 28.12.2026 11:08 UTC для известного стенда из #326 получен HTTP 503 от Envoy до ответа приложения. С Kubuntu проверить штатный HTTPS для главной страницы, /health/live и /api/auth/audit/registration-documents на известном стенде 8062051. По доступной панели Timeweb или CloudDesk проверить, существует ли прежний тестовый сервер и совпадает ли версия. Для проверки памяти требуется только личная сессия Audit, без прав владельца Orchestra. Если стенд выведен из эксплуатации или имеет другой SHA, укажи это в #326, фактическое состояние, причину и возможный путь восстановления. Не отмечай 8062051 проверенным на другом SHA. Нужна только диагностика, без перезапуска, создания копий сервера, смены Auth, доступа к секретам, операций с БД и изменений на узле. Укажи коды, время и доступность, без личных данных и текстов ответов.",
       "depends": [],
       "kind": "verification",
-      "lease": null,
+      "lease": {
+        "expires": 1798457107,
+        "owner": "MYSTICEGO-LOCAL",
+        "retry_state": "READY",
+        "token": 272
+      },
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
       "profile": "manual",
       "require_local": true,
-      "reserved_seconds": 0,
+      "reserved_seconds": 600,
       "resources": [
         "timeweb/orchestra-lab",
         "lab/preview"
       ],
       "resume_state": null,
       "sha": "806205104c7bd1731258f9c51be2c4482e9d80a4",
-      "status": "READY",
+      "status": "ASSIGNED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
