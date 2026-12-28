@@ -326,6 +326,19 @@ def test_manual_launch(root):
     print("Manual startup, home profile, restart and invalid-state rejection passed.", flush=True)
 
 
+def exercise_orchestra_memory(admin, personal):
+    access = "/api/v1/managed/panel-assistant/access"
+    memory = "/api/v1/world-ai/memory"
+    assert call("GET", access, token=personal) == {"developer": False, "owner": False}
+    call("GET", memory, 403, token=personal)
+    call("POST", memory, 403, {"kind": "world", "content": "Forbidden"}, personal)
+    call("POST", "/api/v1/managed/panel-assistant", 403, {"text": "Forbidden"}, personal)
+    assert call("GET", access, token=admin) == {"developer": True, "owner": True}
+    record = call("POST", memory, body={"kind": "world", "content": "Synthetic world"}, token=admin)
+    assert record in call("GET", memory, token=admin)
+    print("Orchestra owner, personal Audit and developer assistant boundaries passed.", flush=True)
+
+
 def hierarchy_fixture(root):
     # The organization tests need a real approver. Seed an independent, throwaway
     # Auth database before running those tests. This harness is never packaged.
@@ -384,6 +397,7 @@ with tempfile.TemporaryDirectory(prefix="mysticego-preview-smoke-") as tmp, (
             credentials.append(call("POST", "/api/auth/login", body=account))
 
         desktop, other = credentials[:2]
+        exercise_orchestra_memory(admin, desktop["accessToken"])
         second = call("POST", "/api/auth/login", body=accounts[0])
         for session in (desktop, second, other):
             assert call("GET", history, token=session["accessToken"]) == []
