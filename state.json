@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798455697
+      "last_seen": 1798455701
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2486,6 +2486,14 @@
       "summary": "Проверка холодного запуска перенесена на 298e047 и 7331fbb, исходники f7fe865 входят в обе сборки. Обновление в #326, комментарий 8148053786.",
       "task": "audit-kubuntu-launch-f7fe865",
       "time": 1798455697
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Заменено задачей audit-refactor-298e047 и повторной проверкой ярлыков в audit-memory-7331fbb. Не ставить устаревший пакет. #326, комментарий 8148053786.",
+      "task": "audit-shortcuts-3256424",
+      "time": 1798455701
     }
   ],
   "schema": 1,
@@ -3043,9 +3051,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "32564240c8c3f7b9807b21b6045a1d9b0b0ba201",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
