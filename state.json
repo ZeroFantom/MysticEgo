@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798456350
+      "last_seen": 1798456359
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -2540,6 +2540,14 @@
       "target": "MYSTICEGO-LOCAL",
       "task": "audit-memory-609fa11",
       "time": 1798456350
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Заменено единым прогоном audit-memory-609fa11 (#364, #365, #366), обе платформы прошли установочные проверки. Задача ещё не была принята. Два раза устанавливать приложение не требуется.",
+      "task": "audit-memory-7331fbb",
+      "time": 1798456359
     }
   ],
   "schema": 1,
@@ -2961,9 +2969,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "7331fbbea9f2f232028fa2bf100d5bdaf7744838",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
