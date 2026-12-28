@@ -54,4 +54,30 @@ public class MiniSessionTest {
         assertFalse(s.accept(code, 1700000000600L));
         assertThrows(IllegalArgumentException.class, () -> s.accept(code, 1700000120001L));
     }
+
+    @Test public void resumeNeedsANewVisibleFrameBeforeExtrapolatingTheDance() {
+        MiniSession s = new MiniSession();
+        s.enter();
+        int id = s.nextPose();
+        assertTrue(s.frame(id));
+        assertTrue(s.clockLive());
+        assertFalse(s.leave(true, true));
+        assertFalse(s.clockLive());
+        s.frame(id); // final queued callback from the hidden WebView
+        s.enter();
+        assertTrue(s.ready());
+        assertFalse(s.clockLive());
+        assertTrue(s.frame(id));
+        assertTrue(s.clockLive());
+        assertTrue(s.request(true));
+        assertTrue(s.leave(true, true));
+        assertTrue(s.clockLive());
+        s.stop(); // dismissed while the Activity is in the background
+        assertFalse(s.clockLive());
+        s.enter();
+        assertFalse(s.clockLive());
+        s.nextPose();
+        assertFalse(s.frame(id));
+        assertFalse(s.clockLive());
+    }
 }

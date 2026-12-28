@@ -212,7 +212,9 @@ export function AvatarStage({url,mime,motion='idle',mood='neutral',speech=0,vise
    elapsed+=dt;
    const bass=Number.isFinite(s.beat)?THREE.MathUtils.clamp(s.beat,0,1):0;
    beatLevel+=(bass-beatLevel)*(1-Math.exp(-dt*(bass>beatLevel?30:8)));
-   const dancing=s.motion==='dance'&&!currentClip&&!reduced;
+   // Mini transfers the real dance phase at its configured BPM, even with
+   // reduced motion. Keep the visual strength at zero in that mode.
+   const dancing=s.motion==='dance'&&!currentClip&&(!reduced||!!danceTimer);
    const danceDelta=danceTimer?.delta(now,dancing&&!s.paused,incoming)??dt;
    if(dancing){
     danceTime=danceTick(danceTime,danceDelta,now,s.appearance?.speed??1,s.pace);

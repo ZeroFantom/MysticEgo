@@ -234,7 +234,7 @@ public final class MiniVrmActivity extends Activity {
         if (started) stage.onResume();
     }
     private int position() {
-        long dt = playing && motion.equals("dance") && session.ready() ? SystemClock.elapsedRealtime() - measured : 0;
+        long dt = playing && motion.equals("dance") && session.clockLive() ? SystemClock.elapsedRealtime() - measured : 0;
         return (int)((phase + Math.max(0, dt)) % 3_600_000L);
     }
     private void animate(String name) {
