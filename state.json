@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798456512
+      "last_seen": 1798456619
     }
   },
   "log": [
@@ -2584,6 +2584,17 @@
       "summary": "Принят отчёт LOCAL о проверке предварительной сборки на Kubuntu Plasma X11. Не подтверждает стабильный выпуск, внешний Timeweb, реальную смену сети, микрофон или установку Android.",
       "task": "audit-refactor-298e047",
       "time": 1798456529
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "806205104c7bd1731258f9c51be2c4482e9d80a4",
+      "lease": 272,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8148445936",
+      "status": "BLOCKED",
+      "summary": "Прежнего ID нет в подключённом проекте Timeweb. DNS указывает на прежний IPv4, TLS unrecognized name до HTTP на трёх маршрутах, SHA недоступен. Только чтение.",
+      "task": "audit-lab-health-8062051",
+      "time": 1798456619
     }
   ],
   "schema": 1,
@@ -2916,12 +2927,7 @@
       "context": "При проверке доступа к Audit не прерывать текущую аренду. Из облачного окружения 28.12.2026 11:08 UTC для известного стенда из #326 получен HTTP 503 от Envoy до ответа приложения. С Kubuntu проверить штатный HTTPS для главной страницы, /health/live и /api/auth/audit/registration-documents на известном стенде 8062051. По доступной панели Timeweb или CloudDesk проверить, существует ли прежний тестовый сервер и совпадает ли версия. Для проверки памяти требуется только личная сессия Audit, без прав владельца Orchestra. Если стенд выведен из эксплуатации или имеет другой SHA, укажи это в #326, фактическое состояние, причину и возможный путь восстановления. Не отмечай 8062051 проверенным на другом SHA. Нужна только диагностика, без перезапуска, создания копий сервера, смены Auth, доступа к секретам, операций с БД и изменений на узле. Укажи коды, время и доступность, без личных данных и текстов ответов.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1798457107,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 272
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
@@ -2932,9 +2938,9 @@
         "timeweb/orchestra-lab",
         "lab/preview"
       ],
-      "resume_state": null,
+      "resume_state": "LOCAL_TEST_REQUIRED",
       "sha": "806205104c7bd1731258f9c51be2c4482e9d80a4",
-      "status": "LOCAL_TESTING",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
