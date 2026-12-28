@@ -70,6 +70,23 @@ test('prefers an explicitly loaded model over an unmarked entry or alias', async
   assert.deepEqual(submitted, ['small']);
 });
 
+test('keeps the active embedding instance out of untyped chat catalogs', async () => {
+  const embeddingId = 'bge-m3';
+  const submitted = [];
+  let data = [{id:embeddingId}, {id:'chat'}];
+  const fetchImpl = async (_, {body}) => {
+    if (!body) return response({data});
+    submitted.push(JSON.parse(body).model);
+    return response(reply('Пятница [1].'));
+  };
+  await answerFromNotes(question, [source], {fetchImpl, embeddingId});
+  data = [{id:embeddingId}];
+  await assert.rejects(answerFromNotes(question, [source], {fetchImpl, embeddingId}), {code:'model'});
+  data = [{id:embeddingId},{id:'chat'}, {id:'other'}];
+  await assert.rejects(answerFromNotes(question, [source], {fetchImpl, embeddingId}), {code:'ambiguous'});
+  assert.deepEqual(submitted, ['chat']);
+});
+
 test('ambiguous catalogs never receive a completion request without a local-model alias', async () => {
   for (const state of [undefined, 'loaded']) {
     let calls = 0;

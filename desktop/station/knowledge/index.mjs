@@ -15,6 +15,11 @@ const fold = value => value.normalize('NFC').toLowerCase();
 const unsafe = /[\p{Cc}\p{Cf}\\:\uFFFD]/u;
 const details = new WeakMap();
 
+/** One-based source line of the note body after removal of front matter. */
+export function bodyStart(note) {
+  return details.get(note)?.start ?? 1;
+}
+
 // No YAML deserialisation, Markdown rendering, plugin execution or link resolution.
 function parseNote(path, bytes) {
   let body = decoder.decode(bytes).replace(/\r\n?/g, '\n');

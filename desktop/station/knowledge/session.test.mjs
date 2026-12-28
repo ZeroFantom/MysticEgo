@@ -290,3 +290,163 @@ test('sign-out while unlocking the keychain discards the delayed credential befo
   assert.deepEqual(await delayed,error('session'));
   assert.equal(answer.mock.callCount(),0);
 });
+
+function localEmbedding(t, hook = () => {}) {
+  const calls = [];
+  let active = 'fixture-vector';
+  let status = 200;
+  const fetchImpl = t.mock.fn(async (url, opts) => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    await hook(path, opts);
+    if (status !== 200) return new Response('private service error', {status});
+    if (path === '/api/v1/models')
+      return Response.json({models:[{type:'embedding',loaded_instances:[{id:active}]}]});
+    if (path !== '/v1/embeddings') throw Error('unexpected path');
+    const {input,model} = JSON.parse(opts.body);
+    const data = input.map((_,index) => ({index,embedding:[index === 0 || index === 2 ? 1 : 0,index === 0 || index === 2 ? 0 : 1]}));
+    return Response.json({model,data});
+  });
+  return {fetchImpl,calls, switchModel() { active='other'; }, deny(code) { status=code; }};
+}
+
+test('semantic preview is offline, bounded and single-use; only visible excerpts go to embeddings', async t => {
+  const remote = localEmbedding(t);
+  const {root,session,run,answer} = await fixture(t,{fetchImpl:remote.fetchImpl});
+  await writeFile(join(root,'1.md'),'---\nsecret: PRIVATE\n---\n# Name\nПроект 1');
+  await run('select');
+  const q = 'План';
+  assert.deepEqual(await run('semantic',q),error('stale'));
+  const prepared = await run('prepareSemantic',q);
+  assert.equal(prepared.passages.length,4);
+  assert.equal(prepared.passages[0].line,5);
+  assert.equal(prepared.truncated,false);
+  assert.deepEqual(remote.calls,[]);
+  assert.deepEqual(await session.request({generation:5,op:'semantic',query:q,passages:[]}),error('failed'));
+  assert.deepEqual(await run('semantic','другой'),error('stale'));
+  await run('prepareSemantic',q);
+  assert.deepEqual(await run('ask',q),error('stale'));
+  const response = await run('semantic',q);
+  assert.equal(response.ok,true);
+  assert.equal(response.results.length,1);
+  assert.equal(response.results[0].path,'2.md');
+  assert.deepEqual(remote.calls,['/api/v1/models','/v1/embeddings','/api/v1/models']);
+  const submitted = JSON.parse(remote.fetchImpl.mock.calls[1].arguments[1].body);
+  assert.deepEqual(submitted,{model:'fixture-vector',input:[q,...prepared.passages.map(p => p.excerpt)]});
+  assert.doesNotMatch(JSON.stringify(submitted),/PRIVATE|\.md|Name|fixture-user/);
+  assert.equal(answer.mock.callCount(),0);
+  assert.equal((await run('ask',q)).ok,true);
+  assert.deepEqual(answer.mock.calls[0].arguments[1],[{excerpt:'Проект 2'}]);
+  assert.deepEqual(await run('semantic',q),error('stale'));
+});
+
+test('embedding failure falls back to fresh lexical results without triggering generation', async t => {
+  for (const [status,reason] of [[401,'auth'],[503,'embedding']]) {
+    const remote=localEmbedding(t);
+    remote.deny(status);
+    const {run,answer}=await fixture(t,{fetchImpl:remote.fetchImpl});
+    await run('select');
+    const expected=await run('search','Проект');
+    await run('prepareSemantic','Проект');
+    assert.deepEqual(await run('semantic','Проект'),{...expected,fallback:reason});
+    assert.deepEqual(remote.calls,['/api/v1/models']);
+    assert.equal(answer.mock.callCount(),0);
+  }
+});
+
+for (const stage of ['before','catalog','embedding','model-change','after']) {
+  test('semantic results expire on withdrawal or model switch at ' + stage,async t => {
+    const remote=localEmbedding(t,async path => {
+      if ((stage==='catalog' && path==='/api/v1/models') || (stage==='embedding' && path==='/v1/embeddings'))
+        await writeFile(join(root,'2.md'),'Changed');
+      if (stage==='model-change' && path==='/v1/embeddings') remote.switchModel();
+    });
+    const {root,run,answer}=await fixture(t,{fetchImpl:remote.fetchImpl});
+    await run('select');
+    await run('prepareSemantic','Проект');
+    if (stage==='before') await rm(join(root,'2.md'));
+    const result=await run('semantic','Проект');
+    if (stage==='after') {
+      assert.equal(result.ok,true);
+      remote.switchModel();
+      assert.deepEqual(await run('ask','Проект'),error('stale'));
+    } else assert.deepEqual(result,error('stale'));
+    if (stage==='before') assert.equal(remote.calls.length,0);
+    if (stage==='catalog') assert.ok(!remote.calls.includes('/v1/embeddings'));
+    assert.equal(answer.mock.callCount(),0);
+  });
+}
+
+test('forget interrupts a pending semantic search without repopulating the index',async t => {
+  const started=Promise.withResolvers(), resume=Promise.withResolvers();
+  const remote=localEmbedding(t,async (path,options) => {
+    if (path==='/v1/embeddings') {
+      started.resolve(options.signal);
+      await resume.promise;
+    }
+  });
+  const {run}=await fixture(t,{fetchImpl:remote.fetchImpl});
+  await run('select');
+  await run('prepareSemantic','Проект');
+  const pending=run('semantic','Проект');
+  const signal=await Promise.race([started.promise,pending.then(() => assert.fail('No embedding request'))]);
+  assert.deepEqual(await run('forget'),{ok:true});
+  assert.equal(signal.aborted,true);
+  resume.resolve();
+  assert.deepEqual(await pending,error('session'));
+  assert.deepEqual(await run('search','Проект'),error('folder'));
+});
+
+test('two independent records survive, a copy is counted once, and changing permissions invalidates approval',async t => {
+  const remote=localEmbedding(t);
+  let readable=true;
+  const {root,run}=await fixture(t,{
+    fetchImpl:remote.fetchImpl,
+    async index(path,options) {
+      const current=await indexVault(path,options);
+      if (!readable) current.notes=current.notes.filter(note=>note.path!=='3.md');
+      return current;
+    }
+  });
+  const fact='Группа прибыла в Тулу в четверг.';
+  await writeFile(join(root,'1.md'),'# Протокол поездки\n'+fact);
+  await writeFile(join(root,'2.md'),'# Копия протокола\n'+fact);
+  await writeFile(join(root,'3.md'),'# Журнал гостиницы\nВ четверг группа заселилась в отель в Туле.');
+  const q='Группа в четверг';
+  await run('select');
+  const hits=(await run('search',q)).results;
+  assert.equal(hits.length,2);
+  assert.deepEqual(hits.map(x=>x.duplicates).sort(),[0,1]);
+  const {passages}=await run('prepareSemantic',q);
+  assert.equal(passages.length,3);
+  assert.equal(passages[0].duplicates,1);
+  readable=false;
+  assert.deepEqual(await run('semantic',q),error('stale'));
+  assert.deepEqual(remote.calls,[]);
+  assert.equal((await run('search',q)).results.length,1);
+});
+
+test('a locked wallet preserves text search, while a failed inference with a withdrawn file clears the preview',async t => {
+  let locked=true;
+  const remote=localEmbedding(t,async path=>{
+    if (path==='/v1/embeddings') {
+      await rm(join(root,'1.md'));
+      remote.deny(503);
+    }
+  });
+  const {root,run,answer}=await fixture(t,{
+    fetchImpl:remote.fetchImpl,identity:()=>({id:1}),
+    credentials:{read:async ()=>{ if (locked) throw Error('private'); return 'bearer-fixture'; }}
+  });
+  await run('select');
+  const q='Проект';
+  await run('prepareSemantic',q);
+  assert.equal((await run('semantic',q)).fallback,'storage');
+  assert.deepEqual(remote.calls,[]);
+  locked=false;
+  await run('prepareSemantic',q);
+  assert.deepEqual(await run('semantic',q),error('stale'));
+  assert.deepEqual(await run('ask',q),error('stale'));
+  assert.equal(answer.mock.callCount(),0);
+  assert.equal(remote.fetchImpl.mock.calls[1].arguments[1].headers.Authorization,'Bearer bearer-fixture');
+});

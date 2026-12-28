@@ -12,6 +12,7 @@ resources.set('/fixture.js', `
   window.calls = [];
   window.paused = '';
   window.problem = '';
+  window.fallback = '';
   const folder = {ok:true, folder:'Obsidian <script>vault</script>', count:4, skipped:2, truncated:true};
   const source = {path:'Каталог/' + 'W'.repeat(140) + '.md', line:12, title:'Моя заметка',
     excerpt:'<img src=x onerror=alert(1)> [link](https://external.invalid) ' + 'Q'.repeat(145)};
@@ -33,6 +34,12 @@ resources.set('/fixture.js', `
     } else calls.push(payload);
     if (payload.op === paused) return new Promise(resolve=>{window.finish = resolve});
     if (problem) return {ok:false, code:problem};
+    if (payload.op === 'prepareSemantic') return {ok:true, truncated:true,
+      passages:Array.from({length:payload.query==='limit'?33:32},(_,i)=>({
+        ...source,line:i+1,duplicates:i===0?2:0,excerpt:i===0?'  <img src=x>   ':source.excerpt
+      }))};
+    if (payload.op === 'semantic') return {ok:true, fallback,
+      results:payload.query==='empty'?[]:fallback?results:[{...source,duplicates:2,review:true},source]};
     if (payload.op === 'search') return {ok:true, results:payload.query==='missing' ? [] : results};
     if (payload.op === 'ask') return {ok:true, answer:'<button>Do not run</button> [1]'};
     if (['forget','setToken','removeToken'].includes(payload.op)) return {ok:true};
@@ -81,6 +88,7 @@ try {
     assert.equal(await persist.isChecked(), false);
     assert.equal(await input.inputValue(), '');
     assert.equal(await host.locator('.knowledge-folder').textContent(), '');
+    assert.equal(await host.locator('.knowledge-question').textContent(), '');
     assert.equal(await host.locator('.knowledge-reply p').textContent(), '');
   };
   assert.equal(await host.isVisible(), false);
@@ -317,10 +325,122 @@ try {
   await draft();
   await update('ru',9,false);
   await clean();
+
+  // Semantic search is a separate, two-step action. Cancel does not invoke the model.
+  await update('ru',10);
+  await page.evaluate(()=>window.problem='');
+  await op('select').click();
+  const prepare = op('prepareSemantic'), confirmSearch = op('semantic'), cancel = op('cancelSemantic');
+  const list = host.locator('ol'), consent = host.locator('#knowledge-consent');
+  const query = 'встреча <img src=x>', request = {generation:10,query};
+  await search('  ' + query + '  ');
+  assert.deepEqual(await page.evaluate(()=>calls.at(-1)), {op:'search',...request});
+  await op('ask').click();
+  const start = await page.evaluate(()=>calls.length);
+  await prepare.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await host.locator('.knowledge-reply p').textContent(), '');
+  assert(!(await op('ask').isVisible()));
+  assert(await list.evaluate(el=>el===document.activeElement && el.scrollHeight>el.clientHeight));
+  assert.equal(await host.locator('li').count(), 32);
+  assert.equal(await host.locator('.knowledge-question').textContent(), query);
+  assert.equal(await host.locator('li p').first().textContent(), '  <img src=x>   ');
+  assert.equal(await host.locator('img, a, script').count(), 0);
+  assert.match(await host.locator('#knowledge-scope').innerText(), /часть заметок/);
+  for (const language of Object.keys(headings)) {
+    await update(language,10);
+    for (const loc of [prepare, confirmSearch, cancel, consent, host.locator('.knowledge-copies')]) {
+      const text = await loc.innerText();
+      assert(text && !translations.has(text));
+      translations.add(text);
+    }
+    assert.match(await consent.innerText(), /LM Studio.*127\.0\.0\.1:1234/);
+    for (const theme of ['light','dark']) {
+      await page.evaluate(value=>document.documentElement.dataset.theme = value, theme);
+      for (const width of [320,390,768,1440]) {
+        await page.setViewportSize({width,height:800});
+        assert(await host.evaluate(root=>[document.documentElement, root, ...root.querySelectorAll('p,ol,li,button,bdi')]
+          .every(e=>e.scrollWidth<=e.clientWidth+1)), language + ' ' + theme + ' ' + width);
+      }
+    }
+  }
+  await update('ru',10);
+  await page.keyboard.press('Escape');
+  assert(await input.evaluate(el=>el===document.activeElement));
+  await prepare.click();
+  await cancel.click();
+  assert.equal(await host.locator('li').count(), 0);
+  await prepare.click();
+  await input.fill('limit');
+  assert(!(await confirmSearch.isVisible()));
+  assert.deepEqual(await page.evaluate(n=>calls.slice(n),start),
+    Array.from({length:3},()=>({op:'prepareSemantic',...request})));
+  await prepare.click();
+  assert(!(await confirmSearch.isVisible())); // Reject oversized previews.
+  await page.evaluate(()=>window.paused='prepareSemantic');
+  await prepare.click();
+  await input.fill(query);
+  await page.evaluate(()=>{window.paused='';finish({ok:true, passages:[{excerpt:'late'}]})});
+  assert.equal(await host.locator('li').count(), 0);
+  await prepare.click();
+  await page.keyboard.press('Tab');
+  assert(await cancel.evaluate(el=>el===document.activeElement));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>calls.slice(-2)), [
+    {op:'prepareSemantic',...request}, {op:'semantic',...request}
+  ]);
+  assert.equal(await host.locator('li').count(), 2);
+  assert(await list.evaluate(el=>el===document.activeElement));
+  assert.match(await host.locator('.knowledge-review').innerText(), /Сверьте источники/);
+  assert.match(await host.locator('.knowledge-copies').innerText(), /Копий · 2/);
+  assert.match(await host.locator('#knowledge-scope').innerText(), /сверены с файлами.*\d/);
+  for (const language of Object.keys(headings)) {
+    await update(language,10);
+    const text = await host.locator('.knowledge-review').innerText();
+    assert(text && !translations.has(text));
+    translations.add(text);
+  }
+  await update('ru',10);
+  assert(await op('ask').isVisible());
+  assert(!(await confirmSearch.isVisible()));
+  await input.fill('empty');
+  await prepare.click();
+  await confirmSearch.click();
+  assert.match(await feedback.innerText(), /Попробуйте поиск по тексту/);
+  assert(await input.evaluate(el=>el===document.activeElement));
+  assert(!(await op('ask').isVisible()));
+  await input.fill(query);
+  for (const reason of ['embedding','auth','storage']) {
+    await page.evaluate(value=>window.fallback=value, reason);
+    await prepare.click();
+    await confirmSearch.click();
+    assert.equal(await host.locator('li').count(), 4);
+    assert.match(await feedback.innerText(), /Выполнен поиск по тексту/);
+    assert.equal(await host.locator('#knowledge-sources').innerText(), 'Совпадения по тексту');
+    assert.equal(await settings.evaluate(el=>el.open), reason!=='embedding');
+    if (reason!=='embedding') await menu.click();
+  }
+  await prepare.click();
+  await page.evaluate(()=>window.problem='stale');
+  await confirmSearch.click();
+  assert.match(await feedback.innerText(), /Перечитайте/);
+  assert.equal(await host.locator('li').count(), 0);
+  await page.evaluate(()=>{window.problem='';window.paused='semantic'});
+  await prepare.click();
+  await confirmSearch.click();
+  await op('forget').click();
+  await page.evaluate(()=>finish({ok:true, results:[{excerpt:'late'}]}));
+  await clean();
+  await op('select').click();
+  await input.fill(query);
+  await prepare.click();
+  await update('ru',11);
+  await clean();
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]), [0,0]);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
-  console.log('Audit memory: key handling, keyboard, note links, 4 languages, 2 themes, 4 widths, explicit local prompt, stale results and account isolation passed.');
+  console.log('Audit memory: key handling, keyboard, note links, 4 languages, 2 themes, 4 widths, semantic preview, fallback, explicit local prompt, stale results and account isolation passed.');
 } finally {
   await browser.close();
 }

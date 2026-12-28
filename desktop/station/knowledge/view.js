@@ -25,6 +25,47 @@ const labels = {
   question: ['Поиск по заметкам', 'Search notes', '搜索笔记', '노트 검색'],
   example: ['Что решили по проекту?', 'What did we decide about the project?', '项目做了哪些决定？', '프로젝트에 대해 무엇을 결정했나요?'],
   search: ['Найти', 'Search', '搜索', '검색'],
+  prepareSemantic: ['По смыслу', 'By meaning', '语义搜索', '의미로 검색'],
+  semantic: ['Искать в LM Studio', 'Search in LM Studio', '在 LM Studio 中搜索', 'LM Studio에서 검색'],
+  cancel: ['Отмена', 'Cancel', '取消', '취소'],
+  preparing: ['Готовлю фрагменты для просмотра…', 'Preparing excerpts for review…', '正在准备片段供您查看…', '미리 볼 발췌문을 준비하는 중…'],
+  ranking: ['Сравниваю фрагменты в LM Studio…', 'Comparing excerpts in LM Studio…', '正在 LM Studio 中比较片段…', 'LM Studio에서 발췌문 비교 중…'],
+  preview: ['Проверьте фрагменты', 'Review excerpts', '请核对片段', '발췌문 검토'],
+  semanticSources: ['Совпадения по смыслу', 'Matches by meaning', '语义匹配结果', '의미 검색 결과'],
+  textSources: ['Совпадения по тексту', 'Text matches', '文本匹配结果', '텍스트 검색 결과'],
+  semanticConsent: [
+    'После подтверждения локальная модель эмбеддингов LM Studio (127.0.0.1:1234) получит вопрос и показанные фрагменты. Пути и метаданные не передаются. Audit не сохраняет этот запрос и фрагменты на диске.',
+    'After you confirm, the local embedding model in LM Studio (127.0.0.1:1234) receives your question and the excerpts shown. Audit does not send paths or metadata, or save this query or these excerpts to disk.',
+    '确认后，本机 LM Studio（127.0.0.1:1234）的嵌入模型将收到问题和所示片段。不会发送路径或元数据。Audit 不会将本次查询或片段保存到磁盘。',
+    '확인하면 이 PC의 LM Studio(127.0.0.1:1234) 임베딩 모델에 질문과 표시된 발췌문을 보냅니다. 경로와 메타데이터는 보내지 않습니다. Audit은 이 질문과 발췌문을 디스크에 저장하지 않습니다.'
+  ],
+  limitedPassages: [
+    'Поиск по смыслу охватывает только часть заметок.',
+    'Search by meaning covers only part of your notes.',
+    '语义搜索仅覆盖部分笔记。',
+    '일부 노트만 의미 검색 대상에 포함됩니다.'
+  ],
+  checked: ['Фрагменты сверены с файлами', 'Excerpts checked against files', '已对照片段与文件', '파일과 발췌문 대조 완료'],
+  copies: ['Копий', 'Copies', '副本数', '사본 수'],
+  review: [
+    'Даты или время различаются. Сверьте источники.',
+    'Dates or times differ. Check the sources.',
+    '日期或时间不一致，请核对来源。',
+    '날짜 또는 시간이 다릅니다. 출처를 확인하세요.'
+  ],
+  noSemantic: [
+    'Подходящих фрагментов нет. Попробуйте поиск по тексту.',
+    'No relevant excerpts found. Try a text search.',
+    '未找到相关片段，请尝试文本搜索。',
+    '관련 발췌문이 없습니다. 텍스트 검색을 시도하세요.'
+  ],
+  fallback: ['Выполнен поиск по тексту.', 'Text search was used.', '已改用文本搜索。', '텍스트 검색을 사용했습니다.'],
+  embedding: [
+    'Поиск по смыслу недоступен. Проверьте, что в LM Studio загружена ровно одна модель эмбеддингов.',
+    'Search by meaning is unavailable. Check that exactly one embedding model is loaded in LM Studio.',
+    '语义搜索不可用。请确认 LM Studio 已加载且仅加载了一个嵌入模型。',
+    '의미 검색을 사용할 수 없습니다. LM Studio에서 임베딩 모델이 하나만 로드되어 있는지 확인하세요.'
+  ],
   none: ['Совпадений нет. Попробуйте другие слова.', 'No matches. Try different words.', '没有匹配项，请尝试其他关键词。', '검색 결과가 없습니다. 다른 단어로 검색해 보세요.'],
   sources: ['Источники', 'Sources', '来源', '출처'],
   relations: ['Связи заметки', 'Note links', '笔记链接', '노트 링크'],
@@ -53,10 +94,10 @@ const labels = {
   saved: ['Ключ сохранён в системном хранилище.', 'Key saved in system key storage.', '密钥已保存至系统密钥库。', '시스템 키 저장소에 키를 저장했습니다.'],
   removed: ['Ключ LM Studio удалён.', 'LM Studio key removed.', '已删除 LM Studio 密钥。', 'LM Studio 키를 삭제했습니다.'],
   auth: [
-    'LM Studio отклонила запрос. Введите действующий ключ API и повторите вопрос.',
-    'LM Studio denied access. Enter a valid API key and ask again.',
-    'LM Studio 拒绝访问。请输入有效的 API 密钥，然后重新提问。',
-    'LM Studio가 요청을 거부했습니다. 유효한 API 키를 입력하고 다시 질문하세요.'
+    'LM Studio отклонила запрос. Введите действующий ключ API и повторите попытку.',
+    'LM Studio denied access. Enter a valid API key and try again.',
+    'LM Studio 拒绝访问。请输入有效的 API 密钥，然后重试。',
+    'LM Studio가 요청을 거부했습니다. 유효한 API 키를 입력하고 다시 시도하세요.'
   ],
   storage: [
     'Системное хранилище недоступно. Можно ввести ключ заново и применить его только на этот сеанс.',
@@ -85,7 +126,7 @@ const labels = {
 };
 
 const progress = {select:'reading', refresh:'reading', search:'finding', ask:'asking', forget:'clearing',
-  setToken:'tokenPending', removeToken:'tokenPending'};
+  setToken:'tokenPending', removeToken:'tokenPending', prepareSemantic:'preparing', semantic:'ranking'};
 
 function element(tag, parent, className = '') {
   const node = document.createElement(tag);
@@ -97,6 +138,7 @@ function element(tag, parent, className = '') {
 export function mountKnowledge(host, api) {
   let language, generation, active = false, requestId = 0, editId = 0;
   let index = null, results = [], pending = '', message = '', searched = '';
+  let checkedAt, mode = 'sources', limited = false, fallbackNotice = false;
   const t = key => labels[key][language];
   host.classList.add('desktop-card');
   host.setAttribute('aria-labelledby', 'knowledge-title');
@@ -130,6 +172,7 @@ export function mountKnowledge(host, api) {
   input.autocapitalize = 'off';
   input.setAttribute('autocorrect', 'off');
   const search = button('search', row, '');
+  const prepare = button('prepareSemantic', row);
   const keys = element('details', host, 'knowledge-credentials');
   const keyMenu = element('summary', keys);
   const keyLabel = element('label', keys);
@@ -158,9 +201,18 @@ export function mountKnowledge(host, api) {
   const evidence = element('div', host, 'knowledge-evidence');
   const sources = element('h3', evidence);
   sources.id = 'knowledge-sources';
+  const scope = element('p', evidence, 'knowledge-muted');
+  scope.id = 'knowledge-scope';
+  const question = element('bdi', evidence, 'knowledge-question');
+  const consent = element('p', evidence, 'knowledge-muted');
+  consent.id = 'knowledge-consent';
   const list = element('ol', evidence);
   list.tabIndex = 0;
   list.setAttribute('aria-labelledby', sources.id);
+  const confirmSearch = element('div', evidence, 'knowledge-row');
+  const cancel = button('cancelSemantic', confirmSearch, 'plain');
+  const semantic = button('semantic', confirmSearch, '');
+  semantic.setAttribute('aria-describedby', consent.id + ' ' + scope.id);
   const send = element('div', evidence, 'knowledge-row');
   const disclosure = element('p', send, 'knowledge-muted');
   disclosure.id = 'knowledge-disclosure';
@@ -228,7 +280,8 @@ export function mountKnowledge(host, api) {
     label.textContent = t('question');
     input.placeholder = t('example');
     search.textContent = t('search');
-    search.disabled = !!pending || !input.value.trim();
+    prepare.textContent = t('prepareSemantic');
+    search.disabled = prepare.disabled = !!pending || !input.value.trim();
     keyMenu.textContent = t('credentials');
     keyLabel.textContent = t('tokenLabel');
     remember.textContent = t('persist');
@@ -236,8 +289,30 @@ export function mountKnowledge(host, api) {
     token.disabled = persist.disabled = forgetKey.disabled = !!pending;
     renderKeyActions();
     feedback.textContent = pending ? t(progress[pending]) : message ? t(message) : '';
+    if (fallbackNotice && mode === 'textSources') {
+      feedback.textContent += ' ' + t('fallback') + (results.length ? '' : ' ' + t('none'));
+    }
     evidence.hidden = !results.length;
-    sources.textContent = t('sources');
+    const preview = mode === 'preview';
+    sources.textContent = t(mode) + (preview ? ' · ' + results.length : '');
+    const stamp = checkedAt && new Intl.DateTimeFormat(languages[language], {
+      dateStyle:'short', timeStyle:'medium'
+    }).format(checkedAt);
+    scope.textContent = [limited && t('limitedPassages'), stamp && t('checked') + ' · ' + stamp]
+      .filter(Boolean).join(' ');
+    question.hidden = !preview;
+    question.textContent = preview ? searched : '';
+    consent.textContent = preview ? t('semanticConsent') : '';
+    list.setAttribute('aria-describedby', preview ? consent.id + ' ' + scope.id : scope.id);
+    confirmSearch.hidden = !preview;
+    semantic.textContent = t('semantic');
+    cancel.textContent = t('cancel');
+    cancel.disabled = semantic.disabled = !!pending;
+    send.hidden = preview;
+    for (const badge of list.querySelectorAll('[data-copies]')) {
+      badge.textContent = t('copies') + ' · ' + badge.dataset.copies;
+    }
+    for (const note of list.querySelectorAll('.knowledge-review')) note.textContent = t('review');
     for (const node of list.querySelectorAll('[data-relation-label]')) {
       const label = t(node.dataset.relationLabel);
       if (node.textContent !== label) node.textContent = label;
@@ -245,7 +320,7 @@ export function mountKnowledge(host, api) {
     ask.textContent = t('ask');
     ask.disabled = !!pending;
     const refs = results.slice(0, 3).map((_, i) => '[' + (i + 1) + ']').join(', ');
-    disclosure.textContent = t('disclosure').replace('{refs}', refs);
+    disclosure.textContent = preview ? '' : t('disclosure').replace('{refs}', refs);
     replyTitle.textContent = t('answer');
     reply.hidden = !answer.textContent;
   }
@@ -290,20 +365,27 @@ export function mountKnowledge(host, api) {
     if (truncated) element('p', details, 'knowledge-muted').dataset.relationLabel = 'limitedLinks';
   }
 
-  function showResults(items, query = '') {
+  function showResults(items, query = '', kind = 'sources', truncated = false) {
+    fallbackNotice = false;
+    mode = kind;
+    checkedAt = items.length && mode !== 'preview' ? new Date() : undefined;
+    limited = truncated;
     searched = query;
     results = items;
     list.replaceChildren();
     list.scrollTop = 0;
     answer.textContent = '';
-    items.forEach(({title, path, excerpt, line, relations}, i) => {
+    items.forEach(({title, path, excerpt, line, relations, duplicates, review}, i) => {
       const item = element('li', list);
       element('span', item, 'knowledge-ref').textContent = '[' + (i + 1) + ']';
       const name = element('bdi', item, 'knowledge-name');
       name.id = 'knowledge-source-' + i;
       name.textContent = title;
-      element('bdi', item, 'knowledge-path').textContent = path + ':' + line;
+      const location = element('div', item, 'knowledge-path');
+      element('bdi', location).textContent = path + ':' + line;
+      if (duplicates > 0) element('span', location, 'knowledge-copies').dataset.copies = duplicates;
       element('p', item).textContent = excerpt;
+      if (review && mode !== 'preview') element('p', item, 'knowledge-review');
       if (relations) showRelations(item, name, relations);
     });
   }
@@ -327,8 +409,18 @@ export function mountKnowledge(host, api) {
 
   async function run(op) {
     if (!active || host.closest('[hidden]') || (pending && op !== 'forget')) return;
+    if (op === 'cancelSemantic') {
+      if (mode === 'preview') {
+        showResults([]);
+        message = '';
+        render();
+        input.focus();
+      }
+      return;
+    }
     const keyAction = op === 'setToken' || op === 'removeToken';
     if (keyAction && !keys.open) return;
+    fallbackNotice = false;
     const save = persist.checked;
     if (op !== 'setToken') discardKey();
     else if (!token.value || token.value.length > 2048) {
@@ -338,9 +430,11 @@ export function mountKnowledge(host, api) {
       token.focus();
       return;
     }
-    if (op === 'ask' && (!results.length || searched !== input.value.trim())) return;
+    if (op === 'ask' || op === 'semantic') {
+      if (!results.length || searched !== input.value.trim() || (op === 'semantic') !== (mode === 'preview')) return;
+    }
     const payload = {op, generation};
-    if (op === 'search' || op === 'ask') {
+    if (['search', 'ask', 'prepareSemantic', 'semantic'].includes(op)) {
       payload.query = input.value.trim();
       if (!payload.query || !index?.count) return;
     }
@@ -349,7 +443,7 @@ export function mountKnowledge(host, api) {
     const current = ++requestId;
     pending = op;
     message = '';
-    if (op === 'search') showResults([]);
+    if (op === 'search' || op === 'prepareSemantic') showResults([]);
     if (op === 'ask') answer.textContent = '';
     render();
     let result;
@@ -358,12 +452,14 @@ export function mountKnowledge(host, api) {
     if (current !== requestId) return;
     pending = '';
     if (edit !== editId && payload.query && result?.code !== 'session') return render();
-    const keyError = !result?.ok && ['auth','storage','token'].includes(result?.code);
+    const fallback = op === 'semantic' && result?.ok && ['embedding','auth','storage'].includes(result.fallback)
+      ? result.fallback : '';
+    const keyError = ['auth','storage','token'].includes(result?.ok ? fallback : result?.code);
+    if (keyError && !host.closest('[hidden]') && !document.hidden) keys.open = true;
     if (!result?.ok) {
       const code = result?.code;
       if (code === 'session') reset();
-      if (code === 'stale' || op === 'refresh') showResults([]);
-      if (keyError && !host.closest('[hidden]') && !document.hidden) keys.open = true;
+      if (code === 'stale' || op === 'refresh' || op === 'semantic') showResults([]);
       if (code !== 'cancelled') message = Object.hasOwn(labels, code) ? code : 'failed';
     } else if (keyAction) {
       message = op === 'removeToken' ? 'removed' : save ? 'saved' : 'temporary';
@@ -375,11 +471,24 @@ export function mountKnowledge(host, api) {
     } else if (op === 'search') {
       showResults(result.results, payload.query);
       if (!results.length) message = 'none';
+    } else if (op === 'prepareSemantic') {
+      // Do not approve a partial preview of a larger transfer.
+      if (!Array.isArray(result.passages) || result.passages.length > 32) message = 'failed';
+      else if (!result.passages.length) message = 'noSemantic';
+      else showResults(result.passages, payload.query, 'preview', result.truncated || index.truncated);
+    } else if (op === 'semantic') {
+      showResults(result.results, payload.query, fallback ? 'textSources' : 'semanticSources', !fallback && limited);
+      fallbackNotice = !!fallback;
+      message = fallback || (results.length ? '' : 'noSemantic');
     } else if (op === 'ask') {
+      checkedAt = new Date();
       answer.textContent = result.answer;
     }
     render();
     if (keyError && keys.open) token.focus();
+    else if ((op === 'prepareSemantic' || op === 'semantic') && index?.count) {
+      (results.length ? list : input).focus();
+    }
     if (result?.ok && keyAction) keyMenu.focus();
     if (result?.ok && op === 'select' && index?.count) input.focus();
     if (result?.ok && op === 'forget') select.focus();
@@ -389,6 +498,13 @@ export function mountKnowledge(host, api) {
     event.preventDefault();
     void run('search');
   };
+  host.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && mode === 'preview' && !pending) {
+      event.preventDefault();
+      event.stopPropagation();
+      void run('cancelSemantic');
+    }
+  });
   input.oninput = () => {
     editId++;
     showResults([]);
