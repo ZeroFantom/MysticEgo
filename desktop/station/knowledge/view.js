@@ -27,6 +27,13 @@ const labels = {
   search: ['Найти', 'Search', '搜索', '검색'],
   none: ['Совпадений нет. Попробуйте другие слова.', 'No matches. Try different words.', '没有匹配项，请尝试其他关键词。', '검색 결과가 없습니다. 다른 단어로 검색해 보세요.'],
   sources: ['Источники', 'Sources', '来源', '출처'],
+  relations: ['Связи заметки', 'Note links', '笔记链接', '노트 링크'],
+  outgoing: ['Ссылки из заметки', 'Outgoing links', '出链', '나가는 링크'],
+  incoming: ['Ссылки на заметку', 'Backlinks', '反向链接', '백링크'],
+  brokenLink: ['Заметка не найдена', 'Note not found', '未找到笔记', '노트를 찾을 수 없음'],
+  multipleLinks: ['Несколько совпадений', 'Multiple matches', '有多个匹配项', '일치하는 항목이 여러 개 있음'],
+  missingAnchor: ['Заголовок или блок не найден', 'Heading or block not found', '未找到标题或块', '제목 또는 블록을 찾을 수 없음'],
+  limitedLinks: ['Показаны не все связи.', 'Some links are omitted.', '仅显示部分链接。', '일부 링크만 표시됩니다.'],
   ask: ['Спросить LM Studio', 'Ask LM Studio', '询问 LM Studio', 'LM Studio에 질문'],
   disclosure: [
     'По этой кнопке локальная модель LM Studio (127.0.0.1:1234) получит вопрос и фрагменты {refs}.',
@@ -145,6 +152,10 @@ export function mountKnowledge(host, api) {
     feedback.textContent = pending ? t(progress[pending]) : message ? t(message) : '';
     evidence.hidden = !results.length;
     sources.textContent = t('sources');
+    for (const node of list.querySelectorAll('[data-relation-label]')) {
+      const label = t(node.dataset.relationLabel);
+      if (node.textContent !== label) node.textContent = label;
+    }
     ask.textContent = t('ask');
     ask.disabled = !!pending;
     const refs = results.slice(0, 3).map((_, i) => '[' + (i + 1) + ']').join(', ');
@@ -153,18 +164,61 @@ export function mountKnowledge(host, api) {
     reply.hidden = !answer.textContent;
   }
 
+  // Keep the surrounding result, focus and disclosure state intact on locale changes.
+  function showRelations(item, name, {outgoing = [], incoming = [], truncated} = {}) {
+    const count = outgoing.length + incoming.length;
+    if (!count && !truncated) return;
+    const details = element('details', item, 'knowledge-links');
+    const summary = element('summary', details);
+    const caption = element('span', summary);
+    caption.dataset.relationLabel = 'relations';
+    caption.id = name.id + '-links';
+    summary.setAttribute('aria-labelledby', caption.id + ' ' + name.id);
+    if (count) summary.append(' · ' + count);
+    summary.onkeydown = event => {
+      if (event.key === 'Escape' && details.open) {
+        event.preventDefault();
+        event.stopPropagation();
+        details.open = false;
+      }
+    };
+    const statusLabels = {missing:'brokenLink', ambiguous:'multipleLinks', anchor:'missingAnchor'};
+    if (count) {
+      const groups = element('dl', details);
+      for (const [direction, rows] of [['outgoing', outgoing], ['incoming', incoming]]) {
+        if (!rows.length) continue;
+        element('dt', groups).dataset.relationLabel = direction;
+        for (const {target, path, line, status} of rows) {
+          const entry = element('dd', groups);
+          if (target && target !== path) {
+            element('bdi', entry).textContent = target;
+            if (path) entry.append(' → ');
+          }
+          if (path) element('bdi', entry).textContent = path + (line ? ':' + line : '');
+          if (Object.hasOwn(statusLabels, status)) {
+            element('span', entry, 'knowledge-issue').dataset.relationLabel = statusLabels[status];
+          }
+        }
+      }
+    }
+    if (truncated) element('p', details, 'knowledge-muted').dataset.relationLabel = 'limitedLinks';
+  }
+
   function showResults(items, query = '') {
     searched = query;
     results = items;
     list.replaceChildren();
     list.scrollTop = 0;
     answer.textContent = '';
-    items.forEach(({title, path, excerpt, line}, i) => {
+    items.forEach(({title, path, excerpt, line, relations}, i) => {
       const item = element('li', list);
       element('span', item, 'knowledge-ref').textContent = '[' + (i + 1) + ']';
-      element('bdi', item, 'knowledge-name').textContent = title;
+      const name = element('bdi', item, 'knowledge-name');
+      name.id = 'knowledge-source-' + i;
+      name.textContent = title;
       element('bdi', item, 'knowledge-path').textContent = path + ':' + line;
       element('p', item).textContent = excerpt;
+      if (relations) showRelations(item, name, relations);
     });
   }
 
@@ -202,7 +256,7 @@ export function mountKnowledge(host, api) {
     if (!result?.ok) {
       const code = result?.code;
       if (code === 'session') reset();
-      if (code === 'stale') showResults([]);
+      if (code === 'stale' || op === 'refresh') showResults([]);
       if (code !== 'cancelled') message = Object.hasOwn(labels, code) ? code : 'failed';
     } else if (op === 'select' || op === 'refresh') {
       if (op === 'select') reset();

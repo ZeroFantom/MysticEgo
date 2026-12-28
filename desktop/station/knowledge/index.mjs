@@ -1,6 +1,8 @@
 import {constants} from 'node:fs';
 import {lstat, open, opendir, readFile, readlink, realpath} from 'node:fs/promises';
 import {basename, isAbsolute, join, parse, resolve} from 'node:path';
+import {parseMetadata} from './metadata.mjs';
+import {buildGraph} from './graph.mjs';
 
 const MAX_NOTES = 500, MAX_ENTRIES = 5000, MAX_DEPTH = 20;
 const MAX_FILE = 512 * 1024, MAX_TOTAL = 8 * 1024 * 1024;
@@ -17,44 +19,26 @@ const details = new WeakMap();
 function parseNote(path, bytes) {
   let body = decoder.decode(bytes).replace(/\r\n?/g, '\n');
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(body)) throw skip;
-  let start = 1;
+  let start = 1, frontmatter = '';
   if (/^---[ \t]*(?:\n|$)/.test(body)) {
     const end = /\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(body);
     if (!end) throw skip; // Never fall back to exposing malformed front matter.
+    frontmatter = body.slice(body.indexOf('\n') + 1, end.index);
     const offset = end.index + end[0].length;
     start += body.slice(0, offset).split('\n').length - 1;
     body = body.slice(offset);
   }
   // Avoid pathological Unicode normalisation of corrupted or adversarial notes.
   if (!body.trim() || /\p{M}{64}/u.test(body)) throw skip;
-  let title = '', fence;
+  const metadata = parseMetadata(body, frontmatter, start);
   const links = new Set();
-  for (const raw of body.split('\n')) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
-    if (fence) {
-      if (marker?.[0] === fence[0] && marker.length >= fence.length &&
-          raw.trim() === marker) fence = undefined;
-    } else if (marker) {
-      fence = marker;
-    } else {
-      if (!title && /^ {0,3}#[ \t]+/.test(raw)) {
-        // Trim optional closing hashes on the bounded heading only.
-        const heading = raw.trim().slice(1).trim();
-        title = heading.length > 200 ? clip(heading, 0, 200) : heading.replace(/[ \t]+#+$/, '');
-      }
-      if (links.size < 32) {
-        for (const match of raw.matchAll(/\[\[([^\[\]\n]{1,512})\]\]/g)) {
-          const key = match[1].split(/[|#]/, 1)[0].trim().normalize('NFC');
-          if (key && key.length <= 200 && !unsafe.test(key) &&
-              !key.split('/').some(part => !part || part.startsWith('.'))) links.add(key);
-          if (links.size === 32) break;
-        }
-      }
-    }
+  for (const {target} of metadata.refs) {
+    // Relative navigation is resolved only by the graph within the selected snapshot.
+    if (target && !target.split('/').some(part => part.startsWith('.'))) links.add(target);
   }
-  const note = {path, title: title || basename(path).slice(0, -3), body, links: [...links]};
-  // Keep the offset of stripped metadata and folded text only while this note is live.
-  details.set(note, {start, text: fold(body)});
+  const note = {path, title: metadata.title || basename(path).slice(0, -3), body, links: [...links]};
+  // Keep the search metadata private to the snapshot. No raw front matter in the note or IPC.
+  details.set(note, {start, text: fold(body), metadata, aliases: metadata.aliases.map(fold)});
   return note;
 }
 
@@ -167,7 +151,9 @@ export async function indexVault(root, {signal} = {}) {
     truncated = true;
   }
   notes.sort((a, b) => compare(a.path, b.path));
-  return {notes, skipped, truncated};
+  const graph = buildGraph(notes, note => details.get(note).metadata);
+  signal?.throwIfAborted();
+  return {notes, skipped, truncated, graph};
 }
 
 function clip(text, match, length) {
@@ -228,17 +214,17 @@ export function searchNotes(notes, query, limit = 8) {
   if (!terms.length) return [];
   const matches = [];
   for (const note of notes) {
-    const {start, text} = details.get(note) ?? {start: 1, text: fold(note.body)};
+    const {start, text, aliases = []} = details.get(note) ?? {start: 1, text: fold(note.body)};
     const label = fold(note.title), targets = fold(note.links.join('\n'));
     let score = 0;
     for (const term of terms) {
-      if (label.includes(term)) score += 5;
+      if (label.includes(term) || aliases.some(alias => alias.includes(term))) score += 5;
       else if (targets.includes(term)) score += 3;
       else if (text.includes(term)) score++;
     }
     if (!score) continue;
     if (text.includes(phrase)) score += 4;
-    if (label === phrase) score += 12;
+    if (label === phrase || aliases.includes(phrase)) score += 12;
     matches.push({score, note, start, text});
   }
   matches.sort((a, b) => b.score - a.score || compare(a.note.path, b.note.path));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {indexVault} from './index.mjs';
@@ -136,3 +136,44 @@ for (const stage of ['index', 'answer']) for (const action of ['forget', 'logout
     assert.deepEqual(await session.request({op:'refresh', generation}), error('folder'));
   });
 }
+
+test('shows local relations and resolves aliases without sharing metadata or other files with the model', async t => {
+  const {root, run, answer} = await fixture(t);
+  await writeFile(join(root,'Hall.md'), '---\naliases: [Вега, Auditorium]\nsecret: PRIVATE\n---\n# Зал\n## Вход\nВторой этаж.');
+  await writeFile(join(root,'Plan.md'), '# Маршрут\nВстреча в пятницу.\n[[Вега#Вход|подробнее]]\n[[Lost]]');
+  await run('select');
+  const results = (await run('search', 'Auditorium')).results;
+  assert.equal(results.length, 1);
+  assert.equal(results[0].path, 'Hall.md');
+  assert.equal(results[0].line, 5);
+  assert.deepEqual(results[0].relations.incoming, [{path:'Plan.md', line:3}]);
+  assert.ok(!JSON.stringify(results).includes('PRIVATE'));
+  assert.deepEqual((await run('search', 'PRIVATE')).results, []);
+  const [hit] = (await run('search', 'Встреча')).results;
+  assert.deepEqual(hit.relations.outgoing, [
+    {target:'Вега#Вход', status:'resolved', path:'Hall.md', line:6},
+    {target:'Lost', status:'missing'}
+  ]);
+  assert.equal((await run('ask','Встреча')).ok, true);
+  assert.deepEqual(answer.mock.calls[0].arguments[1], [{excerpt:'Встреча в пятницу.'}]);
+});
+
+test('refresh rebuilds edges on rename and deletion, then forget discards the graph', async t => {
+  const {root, run} = await fixture(t);
+  await writeFile(join(root, 'Source.md'), 'Переход [[Target]]');
+  const target = join(root, 'Target.md');
+  await writeFile(target, 'Материал');
+  await run('select');
+  const lookup = async q => (await run('search',q)).results[0].relations;
+  assert.equal((await lookup('Переход')).outgoing[0].status, 'resolved');
+  assert.deepEqual((await lookup('Материал')).incoming, [{path:'Source.md',line:1}]);
+  await rename(target, join(root, 'Renamed.md'));
+  await run('refresh');
+  assert.equal((await lookup('Переход')).outgoing[0].status, 'missing');
+  assert.equal(await lookup('Материал'), undefined);
+  await rm(join(root, 'Source.md'));
+  await run('refresh');
+  assert.deepEqual((await run('search','Переход')).results, []);
+  await run('forget');
+  assert.deepEqual(await run('search','Материал'), error('folder'));
+});

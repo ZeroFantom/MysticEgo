@@ -39,7 +39,7 @@
   font-size:.9rem;
 }
 #knowledge input::placeholder { color:var(--muted) }
-#knowledge :is(input,button,ol):focus-visible { outline:2px solid var(--ink);outline-offset:3px }
+#knowledge :is(input,button,ol,summary):focus-visible { outline:2px solid var(--ink);outline-offset:3px }
 #knowledge .knowledge-evidence { display:grid;gap:.65rem }
 #knowledge ol {
   margin:0;
@@ -62,6 +62,30 @@
 #knowledge li :is(.knowledge-path,p) { grid-column:2 }
 #knowledge li p { margin-top:.3rem }
 #knowledge :is(li,.knowledge-reply) p { white-space:pre-wrap;unicode-bidi:plaintext }
+#knowledge ol:has(details[open]) { max-height:clamp(16rem,54vh,33rem) }
+#knowledge .knowledge-links { grid-column:2;font-size:.81rem;margin-top:.35rem }
+#knowledge .knowledge-links summary {
+  width:fit-content;
+  padding:.38rem .55rem;
+  border-radius:.5rem;
+  color:color-mix(in srgb, var(--ink) 65%, var(--accent));
+  font-variant-numeric:tabular-nums;
+}
+#knowledge .knowledge-links summary:is(:hover,:focus-visible),
+#knowledge .knowledge-links[open] summary { color:var(--ink);background:var(--button) }
+#knowledge .knowledge-links dl {
+  margin:.45rem 0 0 .45rem;
+  padding-inline-start:.85rem;
+  border-inline-start:2px solid var(--memory-line);
+}
+#knowledge .knowledge-links dt { font-weight:650;color:var(--muted) }
+#knowledge .knowledge-links dt:not(:first-child) { margin-top:.65rem }
+#knowledge .knowledge-links dd { margin:.25rem 0 0 }
+#knowledge .knowledge-issue {
+  display:inline-block;
+  margin-inline-start:.45rem;
+  color:color-mix(in srgb, var(--ink) 72%, #ed8c46);
+}
 #knowledge .knowledge-evidence .knowledge-row { padding-top:.7rem;border-top:1px solid var(--border) }
 #knowledge .knowledge-evidence .knowledge-row p { flex:1 1 16rem;min-width:0 }
 #knowledge .knowledge-reply {
