@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798461988
+      "last_seen": 1798462229
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3015,6 +3015,22 @@
       "status": "IN_PROGRESS",
       "task": "android-mini-vrm-342",
       "time": 1798461988
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "context": "#367, #339. После audit-memory-82021020 первый приоритет — AuditDesktop. На Kubuntu проверь точный пакет https://github.com/ZeroFantom/MysticEgo/actions/runs/52297367871/artifacts/18050858752 . Проверить GitHub run success, SHA-256 ZIP 4f6607c02b0fd77fc45b042ce1d0f7af29843b4a34ca7ee0aa02591f6f6c75ab, SHA256SUMS и SOURCE_SHA = 4487d0ef594942f5110fc89896c899604a8e1613. Изолированная установка, отдельный профиль, локальный тестовый Auth/Orchestra как в предыдущем прогоне. Перед запуском MYSTICEGO_AUDIT_KNOWLEDGE=1. См. docs/audit-knowledge.md на этом SHA. Только вымышленные Markdown-файлы. Обычный поиск без модели, «По смыслу» → отмена, без загруженной embedding-модели должен сохраниться текстовый поиск, если для этого не нужно останавливать чужую модель. Затем разрешено временно загрузить уже установленную text-embedding-nomic-embed-text-v1.5 в защищённую локальную LM Studio, если достаточно памяти. Не скачивать модели, не выключать авторизацию, не трогать личные заметки или другие процессы. В окне проверить подтверждение, поиск по перефразировке, копию, разные времена, отсутствие результата, исправление/удаление между просмотром и отправкой, забывание и выход. Отдельно «Спросить» и номер источника с уже проверенной Qwen3 при наличии ресурсов. Отметить результат именно Nomic и промахи, время, возврат к тексту, факт раздельной работы моделей. Данные ключа не выводить, условия авторизации сохранить, вернуть исходное состояние только своих загрузок. Если недоступно — отдельно указать блокер, не выдавать заглушку за приёмку. Отчёт в #326 с SHA и переход в очереди. Без Timeweb и новых расходов.",
+      "kind": "verification",
+      "op": "enqueue",
+      "priority": "P1",
+      "profile": "manual",
+      "resources": [
+        "kubuntu/audit-desktop"
+      ],
+      "sha": "4487d0ef594942f5110fc89896c899604a8e1613",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-semantic-4487d0ef",
+      "time": 1798462229
     }
   ],
   "schema": 1,
@@ -3642,6 +3658,32 @@
         "summary": "Kubuntu Plasma X11, 4/4 запуска, окно, IPC и sandbox, Local, вход и восстановление пустой истории по локальному TLS, захват VRM после fullscreen и студия прошли. Физический Android 12 versionCode 5. Только desktop preview.",
         "time": 1798456499
       }
+    },
+    "audit-semantic-4487d0ef": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 3600,
+      "context": "#367, #339. После audit-memory-82021020 первый приоритет — AuditDesktop. На Kubuntu проверь точный пакет https://github.com/ZeroFantom/MysticEgo/actions/runs/52297367871/artifacts/18050858752 . Проверить GitHub run success, SHA-256 ZIP 4f6607c02b0fd77fc45b042ce1d0f7af29843b4a34ca7ee0aa02591f6f6c75ab, SHA256SUMS и SOURCE_SHA = 4487d0ef594942f5110fc89896c899604a8e1613. Изолированная установка, отдельный профиль, локальный тестовый Auth/Orchestra как в предыдущем прогоне. Перед запуском MYSTICEGO_AUDIT_KNOWLEDGE=1. См. docs/audit-knowledge.md на этом SHA. Только вымышленные Markdown-файлы. Обычный поиск без модели, «По смыслу» → отмена, без загруженной embedding-модели должен сохраниться текстовый поиск, если для этого не нужно останавливать чужую модель. Затем разрешено временно загрузить уже установленную text-embedding-nomic-embed-text-v1.5 в защищённую локальную LM Studio, если достаточно памяти. Не скачивать модели, не выключать авторизацию, не трогать личные заметки или другие процессы. В окне проверить подтверждение, поиск по перефразировке, копию, разные времена, отсутствие результата, исправление/удаление между просмотром и отправкой, забывание и выход. Отдельно «Спросить» и номер источника с уже проверенной Qwen3 при наличии ресурсов. Отметить результат именно Nomic и промахи, время, возврат к тексту, факт раздельной работы моделей. Данные ключа не выводить, условия авторизации сохранить, вернуть исходное состояние только своих загрузок. Если недоступно — отдельно указать блокер, не выдавать заглушку за приёмку. Отчёт в #326 с SHA и переход в очереди. Без Timeweb и новых расходов.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P1",
+      "profile": "manual",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "kubuntu/audit-desktop"
+      ],
+      "resume_state": null,
+      "sha": "4487d0ef594942f5110fc89896c899604a8e1613",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
     },
     "audit-session-calls-8beb1cb": {
       "attempts": {
