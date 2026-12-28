@@ -7,6 +7,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -17,6 +18,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import static android.view.WindowManager.LayoutParams.*;
 
@@ -27,6 +29,9 @@ final class ChibiWindow {
     private final FrameLayout root, body;
     private final View figure;
     private final ImageButton close;
+    private final TextView countdown;
+    private final Runnable holdTick = this::checkHold;
+    private long holdStart;
     private final Runnable stop;
     private final ChibiBounds bounds;
     private final ChibiBounds.Gesture gesture;
@@ -65,11 +70,11 @@ final class ChibiWindow {
         root = new FrameLayout(context) {
             @Override protected void onConfigurationChanged(Configuration config) {
                 super.onConfigurationChanged(config);
-                gesture.cancel();
+                cancelGesture();
                 post(refit);
             }
         };
-        // A second finger over the close button still belongs to the initial pinch.
+        // Keep both fingers in the same gesture, including over the countdown.
         root.setMotionEventSplittingEnabled(false);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             view.removeCallbacks(refit);
@@ -86,7 +91,7 @@ final class ChibiWindow {
         };
         if (model != null) {
             figure = model;
-            body.setContentDescription("Чиби. Перетащите одним пальцем или измените размер двумя");
+            body.setContentDescription("Перетащите одним пальцем, измените размер двумя. Для закрытия удерживайте 5 секунд");
             body.setOnClickListener(v -> { if (shown) tap.run(); });
         } else {
             ImageView image = new ImageView(context);
@@ -103,16 +108,56 @@ final class ChibiWindow {
             });
         }
         root.addView(body, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.LEFT));
-        close = new ImageButton(context);
-        close.setImageResource(R.drawable.chibi_close);
-        close.setContentDescription("Выключить чиби поверх приложений");
-        close.setPadding(0, 0, 0, 0);
-        close.setOnClickListener(v -> { if (shown) stop.run(); });
-        root.addView(close, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.RIGHT));
+        if (resizable) {
+            close = null;
+            countdown = new TextView(context);
+            MysticUi.title(countdown, "", 13);
+            countdown.setBackground(MysticUi.card(context, MysticUi.SURFACE, 12));
+            int pad = MysticUi.dp(context, 6);
+            countdown.setPadding(pad, pad, pad, pad);
+            countdown.setVisibility(View.GONE);
+            root.addView(countdown, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        } else {
+            countdown = null;
+            close = new ImageButton(context);
+            close.setImageResource(R.drawable.chibi_close);
+            close.setContentDescription("Выключить чиби поверх приложений");
+            close.setPadding(0, 0, 0, 0);
+            close.setOnClickListener(v -> { if (shown) stop.run(); });
+            root.addView(close, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.RIGHT));
+        }
+    }
+
+    private void clearHold() {
+        if (countdown == null) return;
+        root.removeCallbacks(holdTick);
+        countdown.setVisibility(View.GONE);
+    }
+
+    private void cancelGesture() {
+        gesture.cancel();
+        clearHold();
+    }
+
+    private void checkHold() {
+        if (!shown || countdown == null || !gesture.canHold()) return;
+        long elapsed = SystemClock.uptimeMillis() - holdStart;
+        if (gesture.finishHold(elapsed)) {
+            clearHold();
+            stop.run();
+            return;
+        }
+        long remaining = ChibiBounds.HOLD_MS - elapsed;
+        long seconds = (remaining + 999) / 1000;
+        countdown.setText("Закрытие · " + seconds + " с");
+        countdown.setVisibility(View.VISIBLE);
+        root.postDelayed(holdTick, remaining - (seconds - 1) * 1000);
     }
 
     void place(double x, double y, double scale) {
-        gesture.cancel();
+        cancelGesture();
         bounds.place(x, y, scale);
         schedule();
     }
@@ -142,6 +187,7 @@ final class ChibiWindow {
                 body.setLayoutParams(params);
             }
         }
+        if (close == null) return;
         int side = Math.min(MysticUi.dp(root.getContext(), 48), Math.min(bounds.width, bounds.height));
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) close.getLayoutParams();
         if (params.width != side) {
@@ -178,7 +224,7 @@ final class ChibiWindow {
     }
 
     void hide() {
-        gesture.cancel();
+        cancelGesture();
         scheduled = false;
         root.removeCallbacks(update);
         root.removeCallbacks(refit);
@@ -224,15 +270,22 @@ final class ChibiWindow {
         float x = event.getRawX(), y = event.getRawY();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                clearHold();
                 gesture.down(x, y);
+                if (resizable) {
+                    holdStart = event.getDownTime();
+                    root.postDelayed(holdTick, Math.max(0, holdStart + 1000 - SystemClock.uptimeMillis()));
+                }
                 return false;
             case MotionEvent.ACTION_POINTER_DOWN:
+                clearHold();
                 gesture.multiple();
                 if (count == 2) gesture.pinch(span(event));
                 return false;
             case MotionEvent.ACTION_MOVE:
                 if (count == 1) gesture.drag(x, y, slop);
                 else if (count == 2) gesture.pinch(span(event));
+                if (!gesture.canHold()) clearHold();
                 schedule();
                 return false;
             case MotionEvent.ACTION_POINTER_UP:
@@ -245,12 +298,21 @@ final class ChibiWindow {
                 }
                 return false;
             case MotionEvent.ACTION_UP:
+                clearHold();
+                // A delayed main thread may process the release before the timer.
+                if (gesture.canHold()) {
+                    gesture.drag(x, y, slop);
+                    if (gesture.finishHold(event.getEventTime() - holdStart)) {
+                        stop.run();
+                        return false;
+                    }
+                }
                 boolean tap = gesture.up(x, y, slop, event.getEventTime() - event.getDownTime(),
                                          ViewConfiguration.getLongPressTimeout());
                 schedule();
                 return tap;
             case MotionEvent.ACTION_CANCEL:
-                gesture.cancel();
+                cancelGesture();
                 return false;
             default:
                 return false;
