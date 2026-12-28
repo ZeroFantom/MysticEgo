@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798456169
+      "last_seen": 1798456499
     }
   },
   "log": [
@@ -2548,6 +2548,17 @@
       "summary": "Заменено единым прогоном audit-memory-609fa11 (#364, #365, #366), обе платформы прошли установочные проверки. Задача ещё не была принята. Два раза устанавливать приложение не требуется.",
       "task": "audit-memory-7331fbb",
       "time": 1798456359
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "298e047da981b318c867d8251a22088ae86dae4d",
+      "lease": 261,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8148394392",
+      "status": "VALIDATED",
+      "summary": "Kubuntu Plasma X11, 4/4 запуска, окно, IPC и sandbox, Local, вход и восстановление пустой истории по локальному TLS, захват VRM после fullscreen и студия прошли. Физический Android 12 versionCode 5. Только desktop preview.",
+      "task": "audit-refactor-298e047",
+      "time": 1798456499
     }
   ],
   "schema": 1,
@@ -3091,12 +3102,7 @@
       "context": "Выполнять первым вместо повторения старых прогонов 3256424. После зелёного Actions 52100407248 проверить SHA256SUMS и SOURCE_SHA, установить Audit preview в изолированный профиль Kubuntu. Проверить меню, рабочий стол, повторный запуск, масштаб и кнопки окна, отсутствие SIGTRAP, обнаружение Local без паролей, вход и восстановление связи с разрешённым тестовым аккаунтом. Личный Avatar Studio — своя запись + Rhubarb JSON, пауза, перемотка, конец и остановка до выдачи разрешения на микрофон. Не изменять политику sandbox и рабочий профиль. Сообщить в #326 обезличенный результат с точным SHA, слоем приложения и окружением. Отдельно указать доступность физического Android и установленный versionCode без идентификаторов. Не заменять подписанный клиент отладочным, не очищать данные. Не отмечать релизную приёмку по preview.",
       "depends": [],
       "kind": "verification",
-      "lease": {
-        "expires": 1798458318,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 261
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P0",
@@ -3108,9 +3114,15 @@
       ],
       "resume_state": null,
       "sha": "298e047da981b318c867d8251a22088ae86dae4d",
-      "status": "LOCAL_TESTING",
+      "status": "VALIDATED",
       "target": "MYSTICEGO-LOCAL",
-      "validation": null
+      "validation": {
+        "actor": "MYSTICEGO-LOCAL",
+        "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8148394392",
+        "sha": "298e047da981b318c867d8251a22088ae86dae4d",
+        "summary": "Kubuntu Plasma X11, 4/4 запуска, окно, IPC и sandbox, Local, вход и восстановление пустой истории по локальному TLS, захват VRM после fullscreen и студия прошли. Физический Android 12 versionCode 5. Только desktop preview.",
+        "time": 1798456499
+      }
     },
     "audit-session-calls-8beb1cb": {
       "attempts": {
