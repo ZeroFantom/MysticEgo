@@ -172,8 +172,8 @@ public final class MainActivity extends ComponentActivity {
         bar.setBackground(MysticUi.card(this,MysticUi.SURFACE,32));
         workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
         navigation = new Button[]{
-            button("Чаты", "Чаты, личные сообщения", () -> web.loadUrl(chatUrl())),
-            button("Ассистент", "Ассистент", () -> web.loadUrl(MobileNavigation.assistant(workspace))),
+            button("Чаты", "Чаты, личные сообщения", () -> openTab(MobileNavigation.CHATS)),
+            button("Ассистент", "Ассистент", () -> openTab(MobileNavigation.ASSISTANT)),
             button("Телефон", "Телефон и контакты", () -> startActivity(new Intent(this, PhoneActivity.class))),
             button("Избранное", "Избранное на этом телефоне", this::openSaved),
             button("Ещё", MobileNavigation.moreDescription(workspace), this::showTools)
@@ -249,6 +249,7 @@ public final class MainActivity extends ComponentActivity {
             }
             @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload) {
                 super.doUpdateVisitedHistory(view,url,reload);
+                followWorkspace(url);
                 int active=MobileNavigation.selected(url);
                 for(int i=0;i<navigation.length;i++){
                     Button item=navigation[i];
@@ -357,8 +358,19 @@ public final class MainActivity extends ComponentActivity {
         workspace=MobileWorkspace.normalize(mode);
         navigation[MobileNavigation.MORE].setContentDescription(MobileNavigation.moreDescription(workspace));
     }
-    private String chatUrl(){
-        return MobileRoutes.resolve("mysticego://open/"+(MobileWorkspace.ORCHESTRA.equals(workspace)?"collective":"audit-collective"));
+    // History (including SPA navigation and Back) changes the live workspace, never the saved preference.
+    private void followWorkspace(String url){
+        String next=MobileNavigation.workspaceForPage(url,workspace);
+        if(next.equals(workspace))return;
+        setWorkspace(next);
+        chibi.close();
+        auditNotices.reset();
+        auditCards.reset();
+    }
+    private void openTab(int tab){
+        String visibleUrl=web.getVisibility()==android.view.View.VISIBLE?web.getUrl():null;
+        String target=MobileNavigation.tabTarget(tab,visibleUrl,workspace);
+        if(target!=null)web.loadUrl(target);
     }
     private void openSaved(){startActivity(new Intent(this,SavedActivity.class));}
     private void showOffline(){
@@ -527,6 +539,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showTools(){
+        followWorkspace(web.getUrl());
         class Sheet {
             final java.util.ArrayList<String> labels=new java.util.ArrayList<>(),marks=new java.util.ArrayList<>();
             final java.util.ArrayList<Runnable> handlers=new java.util.ArrayList<>();
@@ -608,7 +621,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void openIntent(Intent intent) {
         String data = intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.getDataString() : null;
-        if(data==null){web.loadUrl(chatUrl());return;}
+        if(data==null){web.loadUrl(MobileNavigation.chats(workspace));return;}
         String target=MobileRoutes.resolve(data);
         setWorkspace(MobileWorkspace.fromPage(target));
         web.loadUrl(target);

@@ -37,10 +37,10 @@ final class AuditCardBridge {
     private final WebView web;
     private final Supplier<String> workspace;
     private final Handler timer=new Handler(Looper.getMainLooper());
-    private String pending,owner,peer;
+    private String pending,operation,owner,peer;
     private Consumer<Reply> callback;
     private final Runnable timeout=()->finish(null);
-    private Runnable invalidate;
+    private Runnable invalidate,caller;
     private boolean enabled;
 
     AuditCardBridge(WebView web,Supplier<String> workspace){
@@ -72,23 +72,26 @@ final class AuditCardBridge {
             return path.startsWith("/audit-portal/")&&!path.contains("%")&&uri.normalize().getRawPath().equals(path);
         }catch(RuntimeException ignored){return false;}
     }
-    void reset(){finish(null);if(invalidate!=null)invalidate.run();}
-    void destroy(){enabled=false;reset();invalidate=null;if(current()==this)current.clear();}
+    void reset(){finish(null);if(invalidate!=null)invalidate.run();if(caller!=null)caller.run();}
+    void destroy(){enabled=false;reset();invalidate=null;caller=null;if(current()==this)current.clear();}
     void watch(Runnable listener){invalidate=listener;}
-    void cancel(){timer.removeCallbacks(timeout);pending=owner=peer=null;callback=null;}
+    boolean idle(){return pending==null;}
+    void watchCaller(Runnable listener){caller=listener;}
+    void cancel(){timer.removeCallbacks(timeout);pending=operation=owner=peer=null;callback=null;}
     private void finish(Reply result){
         Consumer<Reply> destination=callback;
         cancel();
         if(destination!=null)destination.accept(result);
     }
-    void list(Consumer<Reply> done){send(null,null,done);}
-    void detail(String owner,String peer,Consumer<Reply> done){send(owner,peer,done);}
-    private void send(String owner,String peer,Consumer<Reply> done){
+    void owner(Consumer<Reply> done){send("owner",null,null,done);}
+    void list(Consumer<Reply> done){send("list",null,null,done);}
+    void detail(String owner,String peer,Consumer<Reply> done){send("detail",owner,peer,done);}
+    private void send(String operation,String owner,String peer,Consumer<Reply> done){
         cancel();
-        if(!available()){done.accept(null);return;}
-        this.owner=owner;this.peer=peer;callback=done;pending=UUID.randomUUID().toString();
+        if(!available()||!WebViewFeature.isFeatureSupported(WebViewFeature.POST_WEB_MESSAGE)){done.accept(null);return;}
+        this.operation=operation;this.owner=owner;this.peer=peer;callback=done;pending=UUID.randomUUID().toString();
         try{
-            JSONObject request=new JSONObject().put("request",pending).put("op",peer==null?"list":"detail");
+            JSONObject request=new JSONObject().put("request",pending).put("op",operation);
             if(peer!=null)request.put("owner",owner).put("id",peer);
             timer.postDelayed(timeout,9500);
             WebViewCompat.postWebMessage(web,new WebMessageCompat(request.toString()),Uri.parse(MobileRoutes.ORIGIN));
@@ -119,8 +122,9 @@ final class AuditCardBridge {
             if("reset".equals(op)){finish(null);return;}
             String account=uuid(message.getString("owner"));
             boolean detail=peer!=null;
-            if(detail?!"detail".equals(op)||!account.equals(owner):!"list".equals(op))return;
+            if(!op.equals(operation)||(detail&&!account.equals(owner)))return;
             Reply result=new Reply(account);
+            if("owner".equals(op)){finish(result);return;}
             JSONArray entries=detail?new JSONArray().put(message):message.getJSONArray("people");
             if(entries.length()>200)return;
             for(int i=0;i<entries.length();i++){

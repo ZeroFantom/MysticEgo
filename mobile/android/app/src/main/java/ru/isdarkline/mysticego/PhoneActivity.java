@@ -345,7 +345,9 @@ public final class PhoneActivity extends ComponentActivity {
                              TextView identity,Button link,boolean choose){
         if(!active(sheet)||bridge==null)return;
         link.setEnabled(false);link.setText("Проверяем Audit…");
-        bridge.list(reply->{
+        // An automatic check asks only for the current local WebView account.
+        // An explicit choice by the user is required to fetch the picker.
+        java.util.function.Consumer<AuditCardBridge.Reply> callback=reply->{
             if(!active(sheet))return;
             link.setEnabled(true);link.setText("Связать с Audit");
             if(reply==null){
@@ -388,7 +390,8 @@ public final class PhoneActivity extends ComponentActivity {
                             if(active(sheet))loadProfile(contact,sheet,portrait,identity,link,key,reply.owner,person.id,true);
                         }).setNegativeButton("Отмена",null).show();
                 }).setNegativeButton("Отмена",null).show();
-        });
+        };
+        if(choose)bridge.list(callback);else bridge.owner(callback);
     }
 
     private void clearProfiles(){

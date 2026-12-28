@@ -17,6 +17,7 @@ final class ContactPortrait extends FrameLayout {
     private final int[][] colors={{0xff5d3cab,0xff884e9f},{0xff254277,0xff255d82},
         {0xff96355c,0xff6a396a},{0xff18564f,0xff28646f},{0xff533888,0xff364580}};
 
+    ContactPortrait(Context context){this(context,false);}
     ContactPortrait(Context context,boolean large){
         super(context);
         this.large=large;
@@ -64,20 +65,27 @@ final class ContactPortrait extends FrameLayout {
     static final class Sky extends FrameLayout {
         private final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float scale;
+        private final Path star=new Path();
+        private static final int[] TILTS={-12,13};
+        private RadialGradient glow;
         Sky(Context context){
             super(context);
             scale=getResources().getDisplayMetrics().density;
             setWillNotDraw(false);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
+        @Override protected void onSizeChanged(int width,int height,int oldWidth,int oldHeight){
+            super.onSizeChanged(width,height,oldWidth,oldHeight);
+            glow=new RadialGradient(width/2f,height/2f,148*scale,0x885d4199,0x00272336,Shader.TileMode.CLAMP);
+        }
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
             float x=getWidth()/2f,y=getHeight()/2f;
             brush.setStyle(Paint.Style.FILL);
-            brush.setShader(new RadialGradient(x,y,148*scale,0x885d4199,0x00272336,Shader.TileMode.CLAMP));
+            brush.setShader(glow);
             canvas.drawRect(0,0,getWidth(),getHeight(),brush);
             brush.setShader(null);brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(scale*.8f);
-            for(int tilt:new int[]{-12,13}){
+            for(int tilt:TILTS){
                 canvas.save();canvas.rotate(tilt,x,y);brush.setColor(0x608971b9);
                 canvas.drawOval(x-132*scale,y-28*scale,x+132*scale,y+28*scale,brush);
                 canvas.restore();
@@ -88,7 +96,7 @@ final class ContactPortrait extends FrameLayout {
                 float sy=y+((i*37)%86-43)*scale;
                 brush.setColor(i%4==0?0xffead1ff:0x999985c6);
                 if(i%4==0){
-                    Path star=new Path();
+                    star.rewind();
                     for(int j=0;j<8;j++){
                         double a=j*Math.PI/4;float r=scale*(j%2==0?4f:1.35f);
                         if(j!=0)star.lineTo(sx+r*(float)Math.cos(a),sy+r*(float)Math.sin(a));

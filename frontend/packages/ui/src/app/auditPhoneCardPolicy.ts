@@ -1,4 +1,4 @@
-type Query={op:'list';request:string}|{op:'detail';request:string;owner:string;id:string};
+type Query={op:'owner';request:string}|{op:'list';request:string}|{op:'detail';request:string;owner:string;id:string};
 type Lookup=(path:string,options:RequestInit)=>Promise<unknown>;
 type Portrait=(path:string)=>{file:string}|undefined;
 type Person={id:string;name:string;avatar:unknown};
@@ -31,7 +31,7 @@ function parse(data:unknown):Query|undefined{
  try{raw=JSON.parse(data)}catch{return}
  if(!record(raw)||!guid(raw.request))return;
  const size=Object.keys(raw).length;
- if(raw.op==='list'&&size===2)return {op:'list',request:raw.request};
+ if((raw.op==='owner'||raw.op==='list')&&size===2)return {op:raw.op,request:raw.request};
  if(raw.op==='detail'&&size===4&&guid(raw.owner)&&guid(raw.id))
   return {op:'detail',request:raw.request,owner:raw.owner.toLowerCase(),id:raw.id.toLowerCase()};
 }
@@ -40,7 +40,8 @@ function accepted(rows:unknown,owner:string,only?:string){
  const people=new Map<string,Person>();
  for(const row of rows){
   if(!record(row)||row.status!=='accepted'||!record(row.person)||!guid(row.person.id))continue;
-  const id=row.person.id.toLowerCase(),name=label(row.person.displayName)||label(row.person.nickname);
+  // Only the separately authorized player card can reveal a display name.
+  const id=row.person.id.toLowerCase(),name=label(row.person.nickname);
   if(!name||id===owner||people.has(id)||(only&&id!==only))continue;
   people.set(id,{id,name,avatar:row.person.avatarUrl});
   if(only||people.size===200)break;
@@ -63,6 +64,7 @@ export function phoneCardSession(account:unknown,read:Lookup,portrait:Portrait,p
   for(const [id,time] of recent)if(now-time>=10000)recent.delete(id);
   if(recent.has(key)||recent.size>=8)return;
   recent.set(key,now);
+  if(q.op==='owner')return reply({op:'owner',request,owner});
   const deny=()=>reply({op:'reset',request});
   if(pending.size>=2||q.op==='detail'&&(q.owner!==owner||q.id===owner))return deny();
   const controller=new AbortController(),{signal}=controller;

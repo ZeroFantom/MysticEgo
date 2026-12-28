@@ -4,6 +4,43 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MobileNavigationTest {
+    @Test public void activeAssistantKeepsDraftAndDoesNotNavigate() {
+        for(String url:new String[]{
+            MobileRoutes.HOME+"assistant",
+            MobileRoutes.HOME+"assistant?tab=chat#search-draft=test",
+            MobileRoutes.ORIGIN+"/assistant?tab=chat",
+            MobileRoutes.ORIGIN+"/assistant/#search-draft=test"
+        }){
+            assertNull(MobileNavigation.tabTarget(MobileNavigation.ASSISTANT,url,MobileWorkspace.AUDIT));
+        }
+        assertNull(MobileNavigation.tabTarget(MobileNavigation.CHATS,MobileRoutes.HOME+"collective?add=test",MobileWorkspace.AUDIT));
+    }
+    @Test public void fundingAndBackChangeMoreAndTabActionsWithHistory() {
+        String audit=MobileRoutes.HOME+"assistant?tab=chat";
+        String funding=MobileRoutes.resolve("mysticego://open/orchestra-funding");
+        String mode=MobileNavigation.workspaceForPage(audit,MobileWorkspace.AUDIT);
+        assertEquals(MobileWorkspace.AUDIT,mode);
+        assertEquals(MobileNavigation.MORE,MobileNavigation.selected(funding));
+        assertEquals(MobileRoutes.ORIGIN+"/assistant",MobileNavigation.tabTarget(MobileNavigation.ASSISTANT,funding,mode));
+        mode=MobileNavigation.workspaceForPage(funding,mode);
+        assertEquals(MobileWorkspace.ORCHESTRA,mode);
+        assertEquals("Orchestra · Сменить пространство",MobileNavigation.workspaceAction(mode));
+        assertEquals(MobileRoutes.ORIGIN+"/profile",MobileNavigation.profile(mode));
+        assertEquals(MobileRoutes.ORIGIN+"/collective",MobileNavigation.tabTarget(MobileNavigation.CHATS,funding,mode));
+        mode=MobileNavigation.workspaceForPage(audit,mode);
+        assertEquals(MobileWorkspace.AUDIT,mode);
+        assertEquals("Ещё, текущее пространство Audit",MobileNavigation.moreDescription(mode));
+        assertEquals(MobileRoutes.HOME+"organizations",MobileNavigation.organizations(mode));
+        assertEquals(MobileRoutes.HOME+"collective",MobileNavigation.tabTarget(MobileNavigation.CHATS,audit,mode));
+        assertNull(MobileNavigation.tabTarget(MobileNavigation.ASSISTANT,audit,mode));
+    }
+    @Test public void untrustedOrHiddenPageCannotSelectWorkspaceOrBlockRetry() {
+        for(String url:new String[]{null,"about:blank","https://example.invalid/audit-portal/assistant",
+                MobileRoutes.ORIGIN+":8443/audit-portal/assistant"}){
+            assertEquals(MobileWorkspace.ORCHESTRA,MobileNavigation.workspaceForPage(url,MobileWorkspace.ORCHESTRA));
+            assertEquals(MobileRoutes.ORIGIN+"/assistant",MobileNavigation.tabTarget(MobileNavigation.ASSISTANT,url,MobileWorkspace.ORCHESTRA));
+        }
+    }
     @Test public void workspaceIsAnnouncedOnMoreAndItsFirstAction() {
         String mode=MobileWorkspace.fromPage(MobileRoutes.ORIGIN + "/assistant");
         assertEquals("Ещё, текущее пространство Orchestra",MobileNavigation.moreDescription(mode));

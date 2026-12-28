@@ -36,7 +36,20 @@ test('only native messages on the same HTTPS Audit portal',()=>{
   assert.equal(nativePhoneCardMessage({...event,...change},origin),false);
  assert.equal(phoneCardSession('00000000-0000-0000-0000-000000000000'),undefined);
 });
-test('list exposes only accepted, unique peers and names, capped at 200',async()=>{
+test('owner query is local, scoped to this session and accepts only a fresh UUID',async()=>{
+ const f=fixture(),query={op:'owner',request:randomUUID()};
+ for(const invalid of [{op:'owner'},{...query,id},{...query,owner:randomUUID()},{...query,request:'invalid'},
+  {...query,request:'00000000-0000-0000-0000-000000000000'}])await f.send(invalid);
+ assert.deepEqual(f.output,[]);
+ await f.send(query);
+ await f.send(query);
+ assert.deepEqual(f.output,[{...query,owner}]);
+ f.close();
+ await f.send({...query,request:randomUUID()});
+ assert.deepEqual(f.output,[{...query,owner},{op:'reset'}]);
+ assert.deepEqual(f.paths,[]);
+});
+test('list exposes only accepted, unique peers and nicknames, capped at 200',async()=>{
  const rows=[null,{...friend,status:'pending'},friend,friend,{...friend,person:{id:owner,nickname:'Me'}},
   {...friend,person:{id:randomUUID(),nickname:'X'.repeat(65)}},...Array.from({length:220},()=>({status:'accepted',person:{id:randomUUID(),nickname:'Other'}}))];
  const f=fixture(rows),q=list();
@@ -47,7 +60,7 @@ test('list exposes only accepted, unique peers and names, capped at 200',async()
  assert.equal(result.owner,owner);assert.equal(result.request,q.request);assert.equal(result.op,'list');
  assert.equal(result.people.length,200);
  assert.equal(new Set(result.people.map(x=>x.id)).size,200);
- assert.deepEqual(result.people[0],{id,name:'Sample'});
+ assert.deepEqual(result.people[0],{id,name:'Player'});
  assert.ok(result.people.slice(1).every(p=>p.name==='Other'&&p.id!==owner));
 });
 test('detail rechecks friendship and privacy, passes only catalog filename and valid rank',async()=>{
@@ -130,7 +143,7 @@ test('a contact removed after selection cannot be read from an earlier snapshot'
  await session.receive(JSON.stringify(q));
  await session.receive(JSON.stringify(pick));
  assert.equal(calls,2);
- assert.deepEqual(replies,[{...q,owner,people:[{id,name:'Sample'}]},{op:'reset',request:pick.request}]);
+ assert.deepEqual(replies,[{...q,owner,people:[{id,name:'Player'}]},{op:'reset',request:pick.request}]);
 });
 
 test('hidden display name stays hidden, and an invalid name cannot invalidate the whole picker',async()=>{
@@ -140,9 +153,16 @@ test('hidden display name stays hidden, and an invalid name cannot invalidate th
  const visible=fixture([friend],{...card,displayName:'Лира'});
  await visible.send(q);
  assert.equal(visible.output[0].name,'Лира');
- const rows=[{...friend,person:{id:randomUUID(),displayName:'a\u200db'}},friend];
+ const rows=[{...friend,person:{id:randomUUID(),displayName:'Private'}},
+  {...friend,person:{id:randomUUID(),displayName:'Private',nickname:'a\u200db'}},friend];
  const g=fixture(rows);await g.send(list());
- assert.deepEqual(g.output[0].people,[{id,name:'Sample'}]);
+ assert.deepEqual(g.output[0].people,[{id,name:'Player'}]);
+});
+test('the picker and link confirmation never expose a contact display name before a permitted card',async()=>{
+ const q=list(),pick=detail(),f=fixture([friend],{...card,allowed:false,displayName:'Private'});
+ await f.send(q);
+ await f.send(pick);
+ assert.deepEqual(f.output,[{...q,owner,people:[{id,name:friend.person.nickname}]},{op:'reset',request:pick.request}]);
 });
 test('a saved friend beyond the picker limit is rechecked separately',async()=>{
  const others=Array.from({length:200},()=>({...friend,person:{...friend.person,id:randomUUID()}}));

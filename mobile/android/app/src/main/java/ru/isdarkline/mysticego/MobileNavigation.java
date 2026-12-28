@@ -14,6 +14,23 @@ final class MobileNavigation {
     static String workspaceAction(String workspace) {
         return workspaceName(workspace) + " · Сменить пространство";
     }
+    static String workspaceForPage(String url, String fallback) {
+        return MobileRoutes.trustedPage(url) ? MobileWorkspace.fromPage(url) : MobileWorkspace.normalize(fallback);
+    }
+    static String chats(String workspace) {
+        return MobileRoutes.resolve(MobileWorkspace.ORCHESTRA.equals(workspace)
+            ? "mysticego://open/collective" : "mysticego://open/audit-collective");
+    }
+    // A selected web tab is already open. Loading its canonical URL would discard the draft.
+    static String tabTarget(int tab, String visibleUrl, String fallback) {
+        if (selected(visibleUrl) == tab) return null;
+        String workspace = workspaceForPage(visibleUrl, fallback);
+        return switch (tab) {
+            case CHATS -> chats(workspace);
+            case ASSISTANT -> assistant(workspace);
+            default -> null;
+        };
+    }
     static String assistant(String workspace) {
         return MobileRoutes.resolve(MobileWorkspace.ORCHESTRA.equals(workspace)
             ? "mysticego://open/assistant" : "mysticego://open/audit-assistant");
@@ -30,8 +47,8 @@ final class MobileNavigation {
     static int selected(String url) {
         if (!MobileRoutes.trustedPage(url)) return -1;
         return switch (java.net.URI.create(url).getPath()) {
-            case "/collective", "/audit-portal/collective" -> CHATS;
-            case "/assistant", "/audit-portal/assistant" -> ASSISTANT;
+            case "/collective", "/collective/", "/audit-portal/collective", "/audit-portal/collective/" -> CHATS;
+            case "/assistant", "/assistant/", "/audit-portal/assistant", "/audit-portal/assistant/" -> ASSISTANT;
             default -> MORE;
         };
     }
