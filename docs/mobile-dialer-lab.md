@@ -1,12 +1,21 @@
-# MysticEgo Phone Lab — experimental default dialer
+# Карточки звонков MysticEgo
 
-The debug APK only contains a second launcher icon, MysticEgo Phone Lab, and Android Telecom ACTION_DIAL / InCallService registrations. The release manifest does not contain these components. Android 10+ may request ROLE_DIALER after explicit confirmation on a spare device. Notifications and full-screen incoming call permissions must be allowed first. No automatic role request on startup, no cloud account requirement and no transfer of the call or contact data to MysticEgo servers.
+В Android-клиенте один значок запуска. В debug доступны «Телефон» → ⋮ → «Входящие звонки». Действие Android `ACTION_DIAL` открывает набор без автоматического вызова. В release отсутствует регистрация системного телефона.
 
-The lab provides existing native number entry, system TelecomManager.placeCall, incoming and ongoing call cards, caller display name/number only when presentation is allowed, answer as audio, reject/end, hold/resume if supported, private call notification with full-screen intent if permitted, return to current calls and a link to restore the original phone app. Multiple calls are displayed individually. Android handles audio and carrier signaling. The app does not provide its own cellular or emergency call transport. The system retains emergency handling. Do not use the debug role on a primary or emergency-dependent phone.
+## Два вида звонков
 
-Not complete: hardware validation of DTMF/audio routes/Bluetooth, conference merge, video-call UI for carrier/managed calls, notification answer/reject actions, missed calls, OEM restrictions, call waiting and multi-SIM selection require testing/implementation. No release role until a full Telecom implementation and device acceptance. Test incoming/outgoing, locked/unlocked, notifications denied, screen off, process restart, call waiting, role withdrawal, accessibility, emergency routing (using emulator or operator-approved testing, not a real emergency call), privacy, battery and restoration of stock dialer. Debug CI compile is not proof of call delivery. See https://developer.android.com/develop/connectivity/telecom/dialer-app .
+* В Audit при входящем вызове показываются уведомление и экран звонка. Портрет из каталога и разрешённый ранг доступны для подтверждённого контакта с открытым профилем. Скрытый профиль не раскрывается через социальное имя. Открытие уведомления само по себе не принимает вызов.
+* При звонке через SIM полноэкранная карточка относится к [InCallService](https://developer.android.com/reference/android/telecom/InCallService). Для проверки нужен назначенный владельцем телефон по умолчанию. При разблокированном устройстве Android может показать сначала системное уведомление. Откройте его для перехода к карточке. В уведомлении нет имени, изображения и номера. Конкретный способ показа выбирает Android.
 
-Stacked on #160, do not merge independently of its parent.
+## Проверка на тестовой SIM
+
+1. Откройте «Предпросмотр карточки звонка». Это только вымышленные данные. Проверьте варианты с портретом, без фото и со скрытым номером. «Ответить», «Отклонить» и «Завершить» в предпросмотре меняют только его вид.
+2. Для реального испытания на Android 10+ сначала запомните прежнюю звонилку. Включите уведомления приложения и высокую важность канала входящих, на Android 14+ проверьте разрешение полноэкранного вызова. Нажмите «Выбрать MysticEgo для звонков» и подтвердите роль в Android. Проверьте, как открыть «Приложения по умолчанию» для возврата к прежней звонилке. Для контактных фото требуется доступ к адресной книге.
+3. Проверьте обычный и скрытый номер, блокировку, два разных контакта с одним номером и второй вызов при открытой DTMF-клавиатуре. На заблокированном экране скрываются персональные данные. В неоднозначном случае персональное фото не подставляется. Для Audit нужна явно сохранённая привязка, действующий WebView личного пространства и разрешение владельца профиля. При холодном старте возможны только локальные сведения. Номер и данные Android не уходят в Audit. При проверке профиля сервер получает запрос по ID Audit. Привязка не удостоверяет личность звонящего.
+4. Звук звонка обеспечивает Android. Проверьте кнопки уведомления, ответ голосом, удержание, переключение аудио, Bluetooth, выбор SIM и DTMF. Старая кнопка отклонения не должна завершить уже принятый вызов. Перед выпуском отдельно проверить OEM-ограничения, пропущенные вызовы, видеосвязь оператора и конференции. Не используйте для испытаний экстренные номера.
+5. Верните штатное приложение через «Настройки Android» → «Приложения по умолчанию» → «Телефон». Сверьте результат в системе. Не оставляйте экспериментальную сборку основной на устройстве, от которого зависит приём важных звонков.
+
+Историю можно открыть отдельно после назначения роли и предоставления доступа. Привязки в истории и проверяемые связи в карточках адресной книги имеют разные правила.
 
 ## In-call controls
 

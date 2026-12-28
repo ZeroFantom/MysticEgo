@@ -64,8 +64,13 @@ public final class PhoneActivity extends ComponentActivity {
         menuParams.leftMargin=dp(12);
         header.addView(options,menuParams);
         options.setOnClickListener(v->MysticActions.show(this,"Телефон",
-            new String[]{"Добавить введённый номер в контакты","Приложения по умолчанию","Написать SMS"},new String[]{"＋","⚙","✉"},index->{
+            BuildConfig.DEBUG?
+                new String[]{"Добавить введённый номер в контакты","Входящие звонки","Написать SMS"}:
+                new String[]{"Добавить введённый номер в контакты","Приложения по умолчанию","Написать SMS"},
+            new String[]{"＋","⚙","✉"},index->{
                 Intent action=new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+                if(index==1&&BuildConfig.DEBUG)
+                    action=new Intent().setClassName(this,"ru.isdarkline.mysticego.DialerLabActivity");
                 if(index==2){
                     String target=android.telephony.PhoneNumberUtils.stripSeparators(number.getText().toString());
                     if(!validNumber(target)){number.setError("Введите номер");return;}

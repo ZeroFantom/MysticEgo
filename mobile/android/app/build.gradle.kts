@@ -27,13 +27,19 @@ if (labHost != null) {
         "mysticegoDebugHost must be a separate lowercase DNS hostname without port, path or credentials"
     }
 }
+// Shared source only. No Mini application plugin, launcher or separate installation.
+val integratedMini = providers.gradleProperty("mysticegoUnifiedMini").orNull == "true"
 android {
+    sourceSets.getByName("main").java.srcDir("../mini/src/main/java")
+    sourceSets.getByName("test").java.srcDir("../mini/src/test/java")
+    if (integratedMini) sourceSets.getByName("main").assets.srcDir("build/generated/miniAssets")
     buildFeatures { buildConfig = true }
     namespace = "ru.isdarkline.mysticego"
     compileSdk = 36
     defaultConfig {
         applicationId = "ru.isdarkline.mysticego"
         buildConfigField("String", "PANEL_HOST", "\"$canonicalHost\"")
+        buildConfigField("boolean", "HAS_MINI", integratedMini.toString())
         minSdk = 26
         targetSdk = 36
         buildConfigField("String", "PASSKEY_CERT_SHA256", "\""+(passkeyCert ?: "")+"\"")
@@ -67,4 +73,20 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0-beta02")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     testImplementation("junit:junit:4.13.2")
+}
+
+if (integratedMini) {
+    val checkMiniAssets by tasks.registering {
+        val assets = layout.buildDirectory.dir("generated/miniAssets")
+        inputs.dir(assets).optional()
+        doLast {
+            val root = assets.get().asFile
+            require(root.resolve("source-revision.txt").takeIf { it.isFile }?.readText()?.trim() ==
+                "0d362f8a46957b23b331e1270ccf518021c9ab4a"
+                && listOf("index.html", "mini.css", "mini.js").all { root.resolve("mini/$it").length() > 0 }) {
+                "Run mobile/android/prepare-mini-assets.sh before building with -PmysticegoUnifiedMini=true"
+            }
+        }
+    }
+    tasks.named("preBuild").configure { dependsOn(checkMiniAssets) }
 }
