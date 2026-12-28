@@ -15,7 +15,7 @@
         "dotnet10",
         "node"
       ],
-      "last_seen": 1798461772
+      "last_seen": 1798461907
     }
   },
   "log": [
@@ -2989,6 +2989,17 @@
       "actor": "MYSTICEGO-LOCAL",
       "op": "heartbeat",
       "time": 1798461772
+    },
+    {
+      "actor": "MYSTICEGO-LOCAL",
+      "evidence_sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
+      "lease": 318,
+      "op": "transition",
+      "result": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-8150643999",
+      "status": "FIX_REQUIRED",
+      "summary": "На Android 12 прошли Scout, 65 с наложения и обмен ПК с телефоном. Подтверждена потеря времени танца при кадрах длиннее 50 мс. В #393 на 109301d исправлены темп и закрытие удержанием 5 с, физический тест отдельной сборки прошёл. Нужна проверка интеграции.",
+      "task": "android-mini-vrm-342",
+      "time": 1798461907
     }
   ],
   "schema": 1,
@@ -3003,12 +3014,7 @@
       "context": "https://github.com/ZeroFantom/MysticEgo/issues/326#issuecomment-7804137596 . Отдельный APK для оверлея с 3D VRM. Подготовить установщики для PC ⇄ Android, проверку фазы и временных разрешений, не менять работу LOCAL над контактами.",
       "depends": [],
       "kind": "change",
-      "lease": {
-        "expires": 1798462205,
-        "owner": "MYSTICEGO-LOCAL",
-        "retry_state": "LOCAL_TEST_REQUIRED",
-        "token": 318
-      },
+      "lease": null,
       "max_attempts": 3,
       "merge_sha": null,
       "priority": "P1",
@@ -3021,7 +3027,7 @@
       ],
       "resume_state": null,
       "sha": "09a7946b003e30b7daeeff1cd5f8d0348f00b391",
-      "status": "LOCAL_TESTING",
+      "status": "FIX_REQUIRED",
       "target": "MYSTICEGO-CLOUD",
       "validation": null
     },
