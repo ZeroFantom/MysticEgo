@@ -65,6 +65,16 @@
 }
 #knowledge :is(input,button,ol,summary):focus-visible { outline:2px solid var(--ink);outline-offset:3px }
 #knowledge .knowledge-evidence { display:grid;gap:.65rem }
+#knowledge .knowledge-question {
+  border-inline-start:3px solid var(--memory-line);
+  padding-inline-start:.7rem;
+  white-space:pre-wrap;
+  font-size:.9rem;
+}
+#knowledge .knowledge-copies { margin-inline-start:.7rem;font-variant-numeric:tabular-nums }
+#knowledge .knowledge-review { font-weight:600;color:color-mix(in srgb, var(--ink) 72%, #ed8c46) }
+#knowledge .knowledge-evidence [data-op=cancelSemantic] { margin-inline-start:0 }
+#knowledge .knowledge-evidence [data-op=semantic] { margin-inline-start:auto }
 #knowledge ol {
   margin:0;
   max-height:clamp(11rem,32vh,22rem);
