@@ -289,12 +289,15 @@ export function mountDecisions(host, api) {
     clearTimeout(expiryTimer);
     const now = Date.now();
     entries = entries.filter(entry => Date.parse(entry.expiresAt) > now);
-    if ((draft?.version != null && !present(draft)) || (confirmation?.entry && !entries.includes(confirmation.entry))) {
+    // Missing rows during a wallet outage do not prove the entry was removed.
+    // The original expiry still applies to an unsaved edit.
+    if ((draft?.version != null && !validEdit(draft, now)) || (confirmation?.entry && !entries.includes(confirmation.entry))) {
       if (draft?.version != null) discardDraft();
       confirmation = undefined;
       notice = storageUnavailable ? 'storage' : 'stale';
     }
-    const next = Math.min(...entries.map(entry => Date.parse(entry.expiresAt)));
+    const next = Math.min(draft?.expiresAt ? Date.parse(draft.expiresAt) : Infinity,
+      ...entries.map(entry => Date.parse(entry.expiresAt)));
     if (Number.isFinite(next)) expiryTimer = setTimeout(expire, Math.min(next - now, 2147483647));
     render();
   }
@@ -303,15 +306,23 @@ export function mountDecisions(host, api) {
     return entries.some(row => row.entryId === entry.entryId && row.sourceId === entry.sourceId && row.version === entry.version);
   }
 
+  function validEdit(entry, now) {
+    // A retry still carries the original id and version for the main process
+    // to revalidate against storage. Never infer a new version from a failure.
+    return Date.parse(entry.expiresAt) > now && (present(entry) || (storageUnavailable && entry === draft));
+  }
+
   function current(entry) {
-    if (present(entry) && Date.parse(entry.expiresAt) > Date.now()) return true;
+    if (validEdit(entry, Date.now())) return true;
     expire();
     return false;
   }
 
   function startDraft(entry, editing = false) {
     if (!active || pending || draft || confirmation || (editing && !current(entry))) return;
-    draft = editing ? entry : {sourceId:entry.sourceId, role:entry.role, sourceAt:entry.sourceAt, shortened:entry.text.length > maxLength};
+    const {sourceId,role,sourceAt,entryId,version,expiresAt} = entry;
+    draft = editing ? {sourceId,role,sourceAt,entryId,version,expiresAt}
+      : {sourceId,role,sourceAt,shortened:entry.text.length > maxLength};
     const duration = Math.round((Date.parse(entry.expiresAt) - Date.parse(entry.updatedAt)) / 86400000);
     retention.input.value = String(editing && days.includes(duration) ? duration : 7);
     text.input.value = entry.text.slice(0,maxLength).replace(/[\uD800-\uDBFF]$/, '');
@@ -351,10 +362,10 @@ export function mountDecisions(host, api) {
     triggers.clear();
   }
 
-  function reset() {
+  function reset({keepTriggers = false} = {}) {
     ++revision;
     clearTimeout(expiryTimer);
-    detach();
+    if (!keepTriggers) detach();
     panel.open = false;
     entries = [];
     discardDraft();
@@ -390,7 +401,12 @@ export function mountDecisions(host, api) {
       notice = {save:'saved',edit:'saved',delete:'deleted',export:'exported',clear:'cleared'}[op] || '';
     } else {
       const code = result?.code;
-      if (code === 'session') reset();
+      if (code === 'session') {
+        active = false;
+        host.hidden = true;
+        reset({keepTriggers:true});
+        return;
+      }
       if (code === 'storage') {
         entries = [];
         storageUnavailable = true;
@@ -442,13 +458,16 @@ export function mountDecisions(host, api) {
     renderList();
   };
   document.addEventListener('visibilitychange', () => {
-    if (active && !document.hidden && entries.length) expire();
+    if (active && !document.hidden && (entries.length || draft?.expiresAt)) expire();
   });
   return {attach, detach, cleared:reset, update({visible, generation:next, language:locale}) {
     const show = visible === true && Number.isSafeInteger(next);
     const index = languages.indexOf(languages.includes(locale) ? locale : 'en');
     if (show === active && generation === next && index === language) return;
-    if ((active && !show) || (Number.isSafeInteger(generation) && generation !== next)) reset();
+    // Unchanged chat history is not rendered again after a token refresh.
+    // Retain hidden buttons only for the same login, never across accounts.
+    if (Number.isSafeInteger(generation) && generation !== next) reset();
+    else if (active && !show) reset({keepTriggers:true});
     active = show;
     host.hidden = !show;
     generation = next;

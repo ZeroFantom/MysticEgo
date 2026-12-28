@@ -234,19 +234,43 @@ try {
   assert.equal(await host.locator('.decisions-entry').count(), 0);
   assert.deepEqual((await calls()).at(-1), {generation:8,op:'list'});
 
-  // Expiry while the machine was asleep invalidates an open editor, without IPC.
-  await reply({ok:true,entries:[edited]});
+  // A locked wallet hides cached rows, but must not destroy the user's edits.
+  await reply({ok:true,entries:[first]});
   await op('refresh').click();
   await op('edit').click();
-  assert.equal(await text.inputValue(), edited.text);
-  const started = (await calls()).length;
-  await page.clock.setFixedTime(new Date(edited.expiresAt));
-  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await text.fill('Исправление при блокировке');
+  await days.selectOption('1');
+  await reply({ok:false,code:'storage'});
+  await op('save').click();
   assert.equal(await entries.count(), 0);
+  assert.equal(await text.inputValue(), 'Исправление при блокировке');
+  assert.equal(await days.inputValue(), '1');
+  await reply({ok:true,entries:[edited]});
+  await op('save').click();
+  assert.deepEqual((await calls()).at(-1), {generation:8,op:'edit',sourceId:user.id,
+    entryId:first.entryId,version:1,text:'Исправление при блокировке',days:1});
   assert.equal(await text.inputValue(), '');
-  assert(!await text.isVisible());
-  assert.equal((await calls()).length, started);
-  await page.clock.setFixedTime(new Date(now));
+
+  // Expiry while the machine was asleep invalidates an open editor, without IPC.
+  for (const locked of [false,true]) {
+    await reply({ok:true,entries:[edited]});
+    await op('refresh').click();
+    await op('edit').click();
+    assert.equal(await text.inputValue(), edited.text);
+    if (locked) {
+      await reply({ok:false,code:'storage'});
+      await op('save').click();
+      assert.equal(await text.inputValue(), edited.text);
+    }
+    const started = (await calls()).length;
+    await page.clock.setFixedTime(new Date(edited.expiresAt));
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    assert.equal(await entries.count(), 0);
+    assert.equal(await text.inputValue(), '');
+    assert(!await text.isVisible());
+    assert.equal((await calls()).length, started);
+    await page.clock.setFixedTime(new Date(now));
+  }
 
   // Even when the storage backend fails, clearing local data needs explicit confirmation.
   await reply({ok:false,code:'storage'});
@@ -276,6 +300,20 @@ try {
   await clean();
   await update('ru',8);
   await clean();
+  // A refresh in the same login does not necessarily redraw chat messages.
+  assert(await draft.isVisible());
+  await reply({ok:false,code:'session'});
+  await menu.click();
+  await host.waitFor({state:'hidden'});
+  assert(!await draft.isVisible());
+  await update('ru',8);
+  assert(await draft.isVisible());
+  await reply({ok:true,entries:[]});
+  await draft.click();
+  assert.equal((await text.inputValue()).length, 2000);
+  await update('ru',9);
+  await clean();
+  assert.equal(await draft.count(), 0);
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]), [0,0]);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
