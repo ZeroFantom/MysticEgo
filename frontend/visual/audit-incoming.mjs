@@ -18,14 +18,20 @@ const result=await build({root,configFile:false,logLevel:'error',build:{
   import {MemoryRouter} from 'react-router-dom';
   import {NodeApi} from './packages/sdk/src/index.ts';
   import {CTX} from './packages/ui/src/app/context.tsx';
+  import {changePresentation} from './packages/ui/src/app/presentation.ts';
   import './packages/ui/src/styles.css';
   import './packages/ui/src/app/panel-surface.css';
   import './packages/ui/src/app/appearance.css';
   import {AuditCallNotice} from './packages/ui/src/app/AuditCallNotice.tsx';
+  import {IncomingAuditCall} from './packages/ui/src/app/IncomingAuditCall.tsx';
   import {AuditCalls} from './packages/ui/src/pages/AuditCalls.tsx';
   const api=new NodeApi(location.origin,()=>'fixture'),app=createRoot(document.getElementById('root'));
   const detail=location.pathname==='/calls';
   const read=api.request.bind(api);
+  window.selectLanguage=language=>changePresentation({language});
+  window.renderError=()=>app.render(h(CTX.Provider,{value:{api,preferenceScope:'fixture-error'}},
+   h(IncomingAuditCall,{call:{id:'demo',kind:'audio',peer:'',expires:''},contacts:null,
+    busy:true,error:'Не удалось завершить вызов. Повторите попытку.',accept(){},decline(){}})));
   window.profiles=0;
   api.request=async(path,options)=>{
    const response=await read(path,options);
@@ -57,6 +63,82 @@ const browser=await chromium.launch({
  chromiumSandbox:true,
  args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 const errors=[];
+const translations={
+ ru:['Входящий звонок','Входящий аудиозвонок','Входящий видеозвонок','Открыть вызов','Принять','Отклонить','До завершения вызова','Ранг SS','Контакт Audit'],
+ en:['Incoming call','Incoming audio call','Incoming video call','Open call','Answer','Decline','Time left to answer','Rank SS','Audit contact'],
+ 'zh-CN':['来电','语音来电','视频来电','查看来电','接听','拒接','剩余接听时间','等级 SS','Audit 联系人'],
+ ko:['전화 수신','음성 전화 수신','영상 전화 수신','통화 열기','받기','거절','응답까지 남은 시간','등급 SS','Audit 연락처'],
+};
+async function checkLayout(ring,width){
+ const fits=await ring.evaluate(el=>[el,...el.querySelectorAll('a,button,strong,[role=status],.audit-ringing-meta')].every(node=>{
+  const r=node.getBoundingClientRect();
+  return r.x>=0&&r.right<=innerWidth+1&&node.scrollWidth<=node.clientWidth+1&&(!node.matches('a,button')||r.height>=52);
+ }));
+ assert.ok(fits,'card layout at '+width);
+}
+async function checkAppearance(page,path,ring,scenario){
+ const primary=ring.locator('.audit-ring-primary'),decline=ring.locator('.audit-ring-decline');
+ await primary.focus();
+ await page.keyboard.press('Tab');
+ assert.ok(await decline.evaluate(el=>el.matches(':focus-visible')&&parseFloat(getComputedStyle(el).outlineWidth)>=3));
+ await page.keyboard.press('Escape');
+ assert.ok(await decline.evaluate(el=>el===document.activeElement));
+ for(const [language,labels] of Object.entries(translations)){
+  await page.evaluate(language=>window.selectLanguage(language),language);
+  await page.getByRole('complementary',{name:labels[0],exact:true}).waitFor();
+  await ring.getByText(labels[path==='/'?1:2],{exact:true}).waitFor();
+  await ring.getByRole(path==='/'?'link':'button',{name:labels[path==='/'?3:4],exact:true}).waitFor();
+  await ring.getByRole('button',{name:labels[5],exact:true}).waitFor();
+  await ring.getByRole('timer',{name:labels[6]}).waitFor();
+  await ring.getByText(labels[scenario==='valid'?7:8],{exact:true}).waitFor();
+  assert.ok(await decline.evaluate(el=>el===document.activeElement),'language change moved focus');
+  if(scenario!=='valid')continue;
+  for(const theme of ['dark','light']){
+   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   for(const [width,height,size] of [[390,780,100],[768,390,100],[1440,810,100],[320,640,175]]){
+    await page.setViewportSize({width,height});
+    await page.evaluate(size=>document.documentElement.style.fontSize=size+'%',size);
+    await checkLayout(ring,width);
+   }
+   await page.evaluate(()=>document.documentElement.style.fontSize='');
+   for(const action of [primary,decline]){
+    await action.hover();
+    const contrast=await action.evaluate(el=>{
+     function luminance(css){
+      const [r,g,b]=css.match(/\d+/g).map(Number).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
+      return .2126*r+.7152*g+.0722*b;
+     }
+     const style=getComputedStyle(el),a=luminance(style.color),b=luminance(style.backgroundColor);
+     return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    });
+    assert.ok(contrast>=4.5,'hover contrast '+contrast);
+   }
+  }
+ }
+ if(scenario==='private'){
+  await page.evaluate(()=>window.renderError());
+  for(const [language,expected] of Object.entries({
+   ru:'Не удалось завершить вызов. Повторите попытку.',en:'Could not end the call. Try again.',
+   'zh-CN':'无法结束通话。请重试。',ko:'통화를 종료할 수 없습니다. 다시 시도해 주세요.'})){
+   await page.evaluate(language=>window.selectLanguage(language),language);
+   await ring.getByText(expected,{exact:true}).waitFor();
+   assert.equal(await ring.getByRole('alert').innerText(),expected);
+  }
+  assert.equal(await ring.locator('button:disabled').count(),2);
+  assert.equal(await ring.locator('img,small,[role=timer]').count(),0);
+  return;
+ }
+ const motion=()=>ring.locator('.audit-ring-comet').evaluate(el=>getComputedStyle(el).animationName);
+ assert.equal(await motion(),'none');
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ for(const mode of ['off','low','normal']){
+  await page.evaluate(mode=>document.documentElement.dataset.uiMotion=mode,mode);
+  assert.equal(await motion(),mode==='normal'?'audit-call-orbit':'none');
+ }
+ await page.emulateMedia({reducedMotion:'reduce'});
+ assert.equal(await motion(),'none');
+}
+
 async function open(path,scenario){
  const page=await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:320,height:680}});
  page.setDefaultTimeout(5000);
@@ -124,14 +206,12 @@ async function open(path,scenario){
  }else assert.equal(await photo.count(),0);
  await ring.getByRole(path==='/'?'link':'button',{name:path==='/'?'Открыть вызов':'Принять',exact:true}).waitFor();
  await ring.getByRole('button',{name:'Отклонить',exact:true}).waitFor();
- for(const width of [320,390,720,1366]){
+ for(const width of [320,390,720,768,1366,1440]){
   await page.setViewportSize({width,height:760});
-  const fits=await ring.evaluate(el=>[el,...el.querySelectorAll('a,button,strong')].every(node=>{
-   const r=node.getBoundingClientRect();
-   return r.x>=0&&r.right<=innerWidth+1&&node.scrollWidth<=node.clientWidth+1&&(!node.matches('a,button')||r.height>=44);
-  }));
-  assert.ok(fits,'card layout at '+width);
+  await checkLayout(ring,width);
  }
+ if(['valid','private'].includes(scenario))await checkAppearance(page,path,ring,scenario);
+ assert.equal(players,accepted?1:0,'appearance changes must not repeat profile requests');
  assert.equal(await page.evaluate(()=>window.captureAttempts),0);
  await page.close();
 }

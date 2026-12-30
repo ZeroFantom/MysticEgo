@@ -14,64 +14,140 @@
 @media(max-width:500px){.audit-call-notice-actions{width:100%}.audit-call-notice-actions .btn{flex:1;justify-content:center}}
 @media(prefers-reduced-motion:reduce){.audit-call-notice{animation:none}}
 
-/* The same incoming card appears above the workspace and on the calls page. */
+/* The incoming card is shared by the workspace and the calls page. Base layout
+   wraps without container queries on older Android WebViews. */
 .audit-ringing{
- display:flex;flex-wrap:wrap;align-items:center;gap:18px 24px;
- margin:0 0 18px;padding:clamp(16px,2.4vw,28px);
- border:1px solid #a692d687;border-radius:22px;color:#fffbff;
- background:linear-gradient(98deg,#17132aee 5%,#1d1739c9 37%,#18163054 67%,#190e29af),
-  url('./appearance-art/immersive-dark-header.webp') 69% center/cover no-repeat,#211d3a;
- box-shadow:inset 0 1px #ffffff12,0 8px 26px #0f09261a;
- animation:audit-call-enter 180ms ease-out both;
+ --ring-ink:#fffaff;--ring-detail:#ebe4ff;--ring-gold:#ffe1a5;--ring-line:#bca1ea;
+ --ring-accent:#a5f9df;--ring-back:#201736;--ring-chip:#47324b;
+ --ring-art:url('./appearance-art/immersive-dark-header.webp');
+ --ring-wash:linear-gradient(98deg,#16132dec 2%,#211635d9 35%,#25163d62 71%,#1b112994);
+ --ring-answer:#99f2d4;--ring-answer-ink:#0b352c;--ring-answer-hover:#c1ffea;
+ --ring-end:#582d48;--ring-end-ink:#ffe3eb;--ring-end-hover:#723653;
+ --ring-edge:#ef9ab5;--ring-focus:#fff;
+ container:incoming-call / inline-size;
+ margin:0 0 18px;padding:clamp(16px,2vw,26px);
+ border:1px solid #aa91db94;border-radius:26px;
+ background:var(--ring-wash),var(--ring-art) 78% center/cover no-repeat,var(--ring-back);
+ color:var(--ring-ink);box-shadow:inset 0 1px #ffffff1a,0 8px 26px #160c311a;
 }
-.audit-ringing-peer{display:flex;flex:1 1 280px;min-width:0;gap:clamp(15px,2vw,24px);align-items:center}
+:root[data-theme=light] .audit-ringing{
+ --ring-ink:#211733;--ring-detail:#423854;--ring-gold:#754414;--ring-line:#7047ae;
+ --ring-accent:#0b725c;--ring-back:#f6eeff;--ring-chip:#fff3dc;
+ --ring-art:url('./appearance-art/immersive-light-header.webp');
+ --ring-wash:linear-gradient(101deg,#fbf8fff2 5%,#f4edffe1 41%,#fff8ff73 73%,#f5eefe9c);
+ --ring-answer:#08644f;--ring-answer-ink:white;--ring-answer-hover:#024b39;
+ --ring-end:#fff0f3;--ring-end-ink:#8f2247;--ring-end-hover:#ffdce6;
+ --ring-edge:#c75a7c;--ring-focus:#40236b;
+ border-color:#cdbfe6;
+}
+:root[data-interface=simplified][data-theme=dark] .audit-ringing{--ring-art:url('./appearance-art/simplified-dark-header.webp')}
+:root[data-interface=simplified][data-theme=light] .audit-ringing{--ring-art:url('./appearance-art/simplified-light-header.webp')}
+.audit-ringing-stage,.audit-ringing-peer,.audit-ringing-actions,.audit-ringing-meta{
+ display:flex;align-items:center;min-width:0;
+}
+.audit-ringing-stage{gap:20px;flex-wrap:wrap}
+.audit-ringing-peer{gap:clamp(20px,2.4vw,34px);flex:1 1 320px}
+.audit-ringing-sky{
+ display:grid;place-items:center;flex:none;isolation:isolate;position:relative;
+ width:clamp(96px,10vw,140px);height:clamp(94px,9vw,120px);
+}
+.audit-ringing-orbit{
+ position:absolute;width:136%;height:100%;pointer-events:none;z-index:-1;
+ color:var(--ring-gold);fill:currentColor;
+}
+.audit-ringing-orbit ellipse{fill:none;stroke:var(--ring-line);stroke-width:1.2;opacity:.72}
+.audit-ringing-orbit .audit-ring-comet{
+ stroke:currentColor;stroke-width:2.5;stroke-dasharray:3 97;stroke-linecap:round;opacity:1;
+}
 .audit-ringing-portrait{
- flex:none;position:relative;display:grid;place-items:center;
- width:clamp(72px,8vw,92px);aspect-ratio:1;border-radius:50%;
- color:#ffe8bc;background:linear-gradient(145deg,#584380,#241939);
- border:2px solid #ffdfa8;box-shadow:0 0 0 4px #23193a,0 0 0 5px #ecd0ff85,0 0 26px #ad94ff63;
- font-size:clamp(21px,2.5vw,29px);font-weight:650;
+ position:relative;display:grid;place-items:center;aspect-ratio:1;width:clamp(78px,7vw,100px);
+ border-radius:50%;border:2px solid #ffe2af;color:#fff4db;
+ background:linear-gradient(145deg,#674496,#281e44);
+ box-shadow:0 0 0 4px var(--ring-back),0 0 0 5px var(--ring-line),0 4px 28px #5b3b9290;
+ font-size:clamp(22px,2.4vw,30px);font-weight:650;
 }
 .audit-ringing-portrait::before{
- content:"";position:absolute;inset:-6px;border:1px solid #e8cffa;border-radius:50%;
- animation:audit-ring-glow 2.4s ease-out 2 forwards;
+ content:"";position:absolute;inset:-6px;border:1.5px solid var(--ring-line);border-radius:50%;opacity:0;
 }
-@keyframes audit-ring-glow{from{transform:scale(1);opacity:.7}to{transform:scale(1.23);opacity:0}}
-.audit-ringing-portrait>img{width:100%;height:100%;object-fit:cover;border-radius:50%}
-.audit-ringing-portrait>.lucide-sparkle{position:absolute;right:-4px;top:-3px;filter:drop-shadow(0 1px 5px #3e2558)}
-.audit-ringing-label{min-width:0;overflow-wrap:anywhere;text-shadow:0 1px 6px #140b28}
+.audit-ringing-portrait>img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.audit-ringing-portrait>.lucide-sparkle{position:absolute;right:-5px;top:-3px;color:var(--ring-gold);filter:drop-shadow(0 1px 3px #55365f77)}
+.audit-ringing-label{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .audit-ringing-label [role=status]>span,.audit-ringing-meta>*{
- display:flex;align-items:center;gap:6px;color:#ebe2ff;font-size:.81rem;font-weight:550;line-height:1.35;
+ display:flex;align-items:center;gap:7px;color:var(--ring-detail);
+ font-size:.91rem;line-height:1.4;font-weight:550;
 }
 .audit-ringing-label svg,.audit-ringing-actions svg{flex:none}
-.audit-ringing-label [role=status]>span svg{color:#8cebc9}
-.audit-ringing-label strong{display:block;color:#fffcff;margin-block:5px 8px;font-size:clamp(1.2rem,2.3vw,1.65rem);letter-spacing:-.02em;line-height:1.17}
-.audit-ringing-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
-.audit-ringing-meta small{border:1px solid #e4c28e80;background:#43314b;color:#ffe1a8;padding:2px 8px;border-radius:12px;font-size:.77rem}
+.audit-ringing-label [role=status]>span svg{color:var(--ring-accent)}
+.audit-ringing-label strong{
+ display:block;color:var(--ring-ink);margin-block:5px 9px;
+ font-size:clamp(1.55rem,2.5vw,2rem);font-weight:700;letter-spacing:-.025em;line-height:1.15;
+}
+.audit-ringing-meta{flex-wrap:wrap;gap:6px 14px}
+.audit-ringing-meta small{
+ background:var(--ring-chip);color:var(--ring-gold);padding:3px 10px;
+ border-radius:16px;font-size:.84rem;box-shadow:inset 0 0 0 1px #c0996780;
+}
 .audit-ringing-clock{font-variant-numeric:tabular-nums}
-.audit-ringing-actions{display:flex;flex:1 1 285px;justify-content:flex-end;align-items:stretch;gap:10px;min-width:0}
-.audit-ringing .audit-ringing-actions .btn{
- display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:0;
- gap:8px;padding:10px 18px;border-radius:15px;line-height:1.3;font-size:.88rem;
- white-space:normal;overflow-wrap:anywhere;text-align:center;box-shadow:0 4px 10px #0e092130;
+.audit-ringing-actions{flex:1 1 288px;justify-content:flex-end;align-items:stretch;gap:12px}
+.audit-ringing .audit-ringing-actions>:is(a,button){
+ display:inline-flex;align-items:center;justify-content:center;min-height:56px;min-width:0;
+ gap:9px;padding:12px 20px;border-radius:19px;border:1px solid transparent;
+ font:inherit;font-weight:650;font-size:1rem;line-height:1.3;
+ white-space:normal;overflow-wrap:anywhere;text-align:center;text-decoration:none;
+ color:var(--action-ink);background:var(--action-bg);box-shadow:0 4px 14px #15092222;
+ cursor:pointer;-webkit-tap-highlight-color:transparent;
 }
-.audit-ringing .audit-ringing-actions .audit-ring-primary{color:#102f29;background:#93efcf;border-color:#bcf9df}
-.audit-ringing .audit-ringing-actions .audit-ring-decline{color:#ffd7df;background:#47263b;border-color:#b17189}
-.audit-ringing .audit-ringing-actions .audit-ring-primary:hover:not(:disabled){background:#b3f7de;color:#102f29}
-.audit-ringing .audit-ringing-actions .audit-ring-decline:hover:not(:disabled){background:#66304e;color:#ffe8ec}
-:root .audit-ringing .audit-ringing-actions .btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
-.audit-ringing>[role=alert]{flex-basis:100%;color:#ffe7eb;background:#3d2336;border-radius:10px;padding:8px}
-@media(max-width:720px),(min-width:851px) and (max-width:1020px){
- .audit-ringing{gap:16px;background-image:linear-gradient(115deg,#16132cec 9%,#19142fca 62%,#21153075),url('./appearance-art/immersive-dark-header.webp')}
- .audit-ringing-actions{flex-basis:100%;gap:8px}
- .audit-ringing .audit-ringing-actions .btn{flex:1;padding-inline:6px;gap:6px;font-size:.82rem}
+.audit-ring-primary{--action-bg:var(--ring-answer);--action-ink:var(--ring-answer-ink);--action-over:var(--ring-answer-hover)}
+.audit-ring-decline{--action-bg:var(--ring-end);--action-ink:var(--ring-end-ink);--action-over:var(--ring-end-hover)}
+.audit-ringing .audit-ringing-actions>button.audit-ring-decline{border-color:var(--ring-edge)}
+.audit-ring-decline svg{transform:rotate(135deg)}
+.audit-ringing .audit-ringing-actions>:is(a,button):hover:not(:disabled){
+ background:var(--action-over);color:var(--action-ink);text-decoration:none;
 }
-@media(max-width:360px){
- .audit-ringing{padding-inline:12px}
- .audit-ringing-label [role=status]>span,.audit-ringing .audit-ringing-actions .btn{font-size:.77rem}
- .audit-ringing-portrait{width:64px}
+.audit-ringing .audit-ringing-actions>button:disabled{opacity:.72;cursor:progress}
+:root .audit-ringing .audit-ringing-actions>:focus-visible{outline:3px solid var(--ring-focus);outline-offset:3px;box-shadow:0 0 0 6px var(--ring-back)}
+.audit-ringing>[role=alert]{
+ display:block;overflow-wrap:anywhere;color:var(--ring-end-ink);background:var(--ring-end);
+ margin-top:14px;padding:10px 14px;border-radius:14px;
 }
-@media(prefers-reduced-motion:reduce){
- .audit-ringing,.audit-ringing-portrait::before{animation:none}
+@container incoming-call (max-width:43rem){
+ .audit-ringing-stage{gap:16px}
+ .audit-ringing-peer,.audit-ringing-actions{flex-basis:100%}
+ .audit-ringing .audit-ringing-actions>:is(a,button){flex:1;padding-inline:8px;gap:7px}
 }
-:root[data-ui-motion=off] .audit-ringing,:root[data-ui-motion=off] .audit-ringing-portrait::before{animation:none}
+@media(min-height:520px){
+ @container incoming-call (max-width:29rem){
+  .audit-ringing-peer{flex-direction:column;text-align:center;gap:6px}
+  .audit-ringing-sky{width:174px;height:118px}
+  .audit-ringing-orbit{width:118%}
+  .audit-ringing-portrait{width:92px}
+  .audit-ringing-meta,.audit-ringing-label [role=status]>span{justify-content:center}
+  .audit-ringing-label strong{margin-block:4px 7px;font-size:1.7rem}
+ }
+}
+@container incoming-call (max-width:21rem){
+ .audit-ringing-actions{gap:10px}
+ .audit-ringing .audit-ringing-actions>:is(a,button){flex-direction:column;gap:5px;padding:10px 6px}
+}
+@media(max-width:600px){
+ :root[data-interface=immersive][data-theme=dark] .audit-ringing{--ring-art:url('./appearance-art/immersive-dark-hero.webp')}
+ :root[data-interface=immersive][data-theme=light] .audit-ringing{--ring-art:url('./appearance-art/immersive-light-hero.webp')}
+ .audit-ringing{
+  background-image:linear-gradient(#1b143940,#211634eb 44%,#17122df5),var(--ring-art);
+  background-position:center,87% center;
+ }
+ :root[data-theme=light] .audit-ringing{background-image:linear-gradient(#f3eaff48,#f5edffeb 44%,#fcf8fff5),var(--ring-art)}
+}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-ui-motion=off]) .audit-ringing{animation:audit-call-enter 210ms ease-out backwards}
+ :root:not([data-ui-motion=off]) .audit-ringing-actions>*{transition:background-color .16s ease,transform .16s ease}
+ :root:not([data-ui-motion=off],[data-ui-motion=low]) .audit-ring-comet{animation:audit-call-orbit 2.2s ease-in-out 2}
+ :root:not([data-ui-motion=off],[data-ui-motion=low]) .audit-ringing-portrait::before{animation:audit-call-signal 1.8s ease-out 2}
+ :root:not([data-ui-motion=off],[data-ui-motion=low]) .audit-ringing-actions>:active:not(:disabled){transform:scale(.97)}
+}
+@keyframes audit-call-orbit{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}
+@keyframes audit-call-signal{from{opacity:.95;transform:scale(1)}to{opacity:0;transform:scale(1.3)}}
+@media(forced-colors:active){
+ .audit-ringing .audit-ringing-actions>:is(a,button){border:2px solid ButtonText}
+ :root .audit-ringing .audit-ringing-actions>:focus-visible{outline-color:Highlight}
+}

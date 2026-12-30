@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.ContactsContract;
 import android.telecom.TelecomManager;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.*;
 import androidx.activity.ComponentActivity;
 
@@ -20,7 +22,9 @@ public final class PhoneActivity extends ComponentActivity {
     private ContactsAdapter contactsAdapter;
     private java.util.ArrayList<PhoneBook.Contact> all=new java.util.ArrayList<>();
     private ScrollView keypadScroll;
-    private Button toggle;
+    private ImageButton toggle;
+    private Button dial;
+    private PhoneUi ui;
     private static final int CALL=502;
     private ListView phonebook;
     private AlertDialog card;
@@ -41,64 +45,84 @@ public final class PhoneActivity extends ComponentActivity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         photos=new ContactPhotos(this);
+        ui=new PhoneUi(this);
+        ui.window(this);
+        android.content.res.Configuration config=getResources().getConfiguration();
+        boolean split=PhoneUi.twoColumns(config.screenWidthDp,config.screenHeightDp);
+        int pad=dp(split?12:16);
         LinearLayout page=new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(MysticUi.BACK);
+        page.setOrientation(split?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        page.setGravity(split?Gravity.CENTER_VERTICAL:Gravity.TOP);
+        page.setBackground(ui.gradient(false));
         page.setFocusableInTouchMode(true);
-        int pad=dp(16);
+        LinearLayout directory=new LinearLayout(this);
+        directory.setOrientation(LinearLayout.VERTICAL);
+        page.addView(directory,split?new LinearLayout.LayoutParams(0,-1,1):new LinearLayout.LayoutParams(-1,0,1));
+
         LinearLayout header=new LinearLayout(this);
-        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        header.setPadding(pad,dp(4),pad,0);
-        page.addView(header);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(pad,dp(8),pad,0);
+        directory.addView(header);
         TextView title=new TextView(this);
-        MysticUi.title(title,"Контакты",26);
+        ui.label(title,getString(R.string.phone_contacts),split?22:26,true);
+        title.setMaxLines(2);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         status=new TextView(this);
-        MysticUi.body(status,"");
-        header.addView(status);
-        Button options=new Button(this);
-        MysticUi.button(options,false);
-        options.setText("⋮");
-        options.setContentDescription("Действия телефона");
+        ui.label(status,"",14,false);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ImageButton options=new ImageButton(this);
+        options.setImageDrawable(ui.icon(R.drawable.nav_menu,ui.ink));
+        options.setBackground(ui.touch(ui.surface,ui.line,20));
+        options.setContentDescription(getString(R.string.phone_options));
         LinearLayout.LayoutParams menuParams=new LinearLayout.LayoutParams(dp(48),dp(48));
-        menuParams.leftMargin=dp(12);
+        menuParams.setMarginStart(dp(8));
         header.addView(options,menuParams);
-        options.setOnClickListener(v->MysticActions.show(this,"Телефон",
+        options.setOnClickListener(v->MysticActions.show(this,getString(R.string.phone_title),
             BuildConfig.DEBUG?
-                new String[]{"Добавить введённый номер в контакты","Входящие звонки","Написать SMS"}:
-                new String[]{"Добавить введённый номер в контакты","Приложения по умолчанию","Написать SMS"},
+                new String[]{getString(R.string.phone_add),getString(R.string.phone_incoming),getString(R.string.phone_sms)}:
+                new String[]{getString(R.string.phone_add),getString(R.string.phone_default_apps),getString(R.string.phone_sms)},
             new String[]{"＋","⚙","✉"},index->{
                 Intent action=new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
                 if(index==1&&BuildConfig.DEBUG)
                     action=new Intent().setClassName(this,"ru.isdarkline.mysticego.DialerLabActivity");
                 if(index==2){
                     String target=android.telephony.PhoneNumberUtils.stripSeparators(number.getText().toString());
-                    if(!validNumber(target)){number.setError("Введите номер");return;}
+                    if(!validNumber(target)){number.setError(getString(R.string.phone_enter));return;}
                     action=new Intent(this,SmsActivity.class).putExtra("number",target);
                 }
                 if(index==0){
                     String target=android.telephony.PhoneNumberUtils.stripSeparators(number.getText().toString());
-                    if(!validNumber(target)){number.setError("Введите номер");return;}
+                    if(!validNumber(target)){number.setError(getString(R.string.phone_enter));return;}
                     action=new Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI)
                         .putExtra(ContactsContract.Intents.Insert.PHONE,target);
                 }
-                try{startActivity(action);}catch(android.content.ActivityNotFoundException ex){status.setText("Недоступно на этом устройстве.");}
+                try{startActivity(action);}catch(android.content.ActivityNotFoundException ex){status.setText(getString(R.string.phone_unavailable));}
             }));
 
         search=new EditText(this);
         search.setSingleLine(true);
-        search.setTextSize(15);
-        search.setHint("Имя или номер");
-        search.setPadding(pad,0,pad,0);
-        search.setBackground(MysticUi.card(this,MysticUi.SURFACE,28));
-        LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(-1,dp(48));
-        searchParams.setMargins(pad,dp(8),pad,dp(6));
-        page.addView(search,searchParams);
+        search.setTextSize(16);
+        search.setHint(getString(R.string.phone_search));
+        ui.field(search);
+        search.setCompoundDrawablePadding(dp(10));
+        search.setCompoundDrawablesRelativeWithIntrinsicBounds(ui.icon(R.drawable.phone_search,ui.accent),null,null,null);
+        LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(-1,-2);
+        searchParams.setMargins(pad,dp(10),pad,0);
+        directory.addView(search,searchParams);
+        status.setPadding(pad,dp(6),pad,dp(2));
+        directory.addView(status);
         phonebook=new ListView(this);
         phonebook.setPadding(pad,0,pad,0);
-        phonebook.setDivider(new android.graphics.drawable.ColorDrawable(0x224F426C));
-        phonebook.setDividerHeight(dp(1));
-        page.addView(phonebook,new LinearLayout.LayoutParams(-1,0,1));
+        phonebook.setDivider(new android.graphics.drawable.ColorDrawable(ui.line));
+        phonebook.setDividerHeight(1);
+        phonebook.setSelector(ui.touch(android.graphics.Color.TRANSPARENT,ui.line,16));
+        directory.addView(phonebook,new LinearLayout.LayoutParams(-1,0,1));
+        TextView empty=new TextView(this);
+        ui.label(empty,getString(R.string.phone_empty),16,false);
+        empty.setGravity(Gravity.CENTER);
+        empty.setVisibility(View.GONE);
+        directory.addView(empty,new LinearLayout.LayoutParams(-1,0,1));
+        phonebook.setEmptyView(empty);
         contactsAdapter=new ContactsAdapter();
         phonebook.setAdapter(contactsAdapter);
         phonebook.setOnItemClickListener((parent,view,position,id)->showContact(contactsAdapter.getItem(position)));
@@ -107,33 +131,55 @@ public final class PhoneActivity extends ComponentActivity {
             public void afterTextChanged(android.text.Editable value){}
             public void onTextChanged(CharSequence value,int start,int before,int count){contactsAdapter.refresh();}
         });
-        LinearLayout dock=new LinearLayout(this);
+        // Measure the whole dock against the actual window after insets and rotation.
+        // Only the digits scroll. The number and the confirmation action stay in view.
+        LinearLayout dock=new LinearLayout(this){
+            @Override protected void onMeasure(int width,int height){
+                if(MeasureSpec.getMode(height)==MeasureSpec.AT_MOST){
+                    int limit=PhoneUi.dockLimit(MeasureSpec.getSize(height),dp(244),split);
+                    height=MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(width,height);
+            }
+        };
         dock.setOrientation(LinearLayout.VERTICAL);
-        dock.setBackground(MysticUi.card(this,MysticUi.SURFACE,30));
-        dock.setPadding(dp(12),dp(4),dp(12),dp(6));
-        page.addView(dock,new LinearLayout.LayoutParams(-1,-2));
+        dock.setBackground(ui.gradient(true));
+        dock.setPadding(dp(12),dp(10),dp(12),dp(10));
+        LinearLayout.LayoutParams dockParams=split?new LinearLayout.LayoutParams(0,-2,1)
+                :new LinearLayout.LayoutParams(-1,-2);
+        dockParams.setMargins(dp(10),dp(6),dp(10),dp(10));
+        page.addView(dock,dockParams);
         LinearLayout entry=new LinearLayout(this);
-        entry.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        entry.setGravity(Gravity.CENTER_VERTICAL);
         dock.addView(entry);
-        toggle=new Button(this);
-        MysticUi.button(toggle,false);
+        toggle=new ImageButton(this);
+        toggle.setBackground(ui.touch(ui.surface,ui.line,18));
         toggle.setOnClickListener(v->setExpanded(keypadScroll.getVisibility()!=android.view.View.VISIBLE));
-        entry.addView(toggle,new LinearLayout.LayoutParams(dp(52),dp(48)));
+        entry.addView(toggle,new LinearLayout.LayoutParams(dp(52),dp(52)));
         LinearLayout dialCard=new LinearLayout(this);
         dialCard.setOrientation(LinearLayout.VERTICAL);
-        number=new EditText(this);number.setHint("Введите номер");number.setTextColor(MysticUi.INK);number.setHintTextColor(MysticUi.MUTED);
-        number.setBackgroundColor(android.graphics.Color.TRANSPARENT);number.setShowSoftInputOnFocus(false);number.setTextSize(23);number.setGravity(android.view.Gravity.CENTER);number.setSingleLine(true);
+        number=new EditText(this);
+        number.setHint(split||config.fontScale>=1.35f?R.string.phone_short_number:R.string.phone_enter);
+        ui.field(number);
+        number.setShowSoftInputOnFocus(false);
+        number.setTextSize(20);
+        number.setGravity(Gravity.CENTER);
+        number.setTextDirection(View.TEXT_DIRECTION_LTR);
+        number.setSingleLine(true);
         number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);number.setSelectAllOnFocus(false);
         number.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
-        number.setContentDescription("Номер телефона");entry.addView(number,new LinearLayout.LayoutParams(0,-2,1));
+        number.setContentDescription(getString(R.string.phone_number));
+        LinearLayout.LayoutParams numberParams=new LinearLayout.LayoutParams(0,-2,1);
+        numberParams.setMarginStart(dp(8));
+        entry.addView(number,numberParams);
         if(Intent.ACTION_DIAL.equals(getIntent().getAction())&&getIntent().getData()!=null&&"tel".equals(getIntent().getData().getScheme())){
             String proposed=getIntent().getData().getSchemeSpecificPart();if(validNumber(proposed))number.setText(proposed);
         }
         GridLayout keypad=new GridLayout(this);keypad.setColumnCount(3);
         String[] keys={"1","2","3","4","5","6","7","8","9","+","0","⌫"};
         for(int i=0;i<keys.length;i++){
-            String key=keys[i];Button b=new Button(this);b.setText(key);MysticUi.button(b,false);b.setTextSize(26);
-            b.setContentDescription(key.equals("⌫")?"Удалить последнюю цифру":key.equals("+")?"Плюс":key);
+            String key=keys[i];Button b=new Button(this);b.setText(key);ui.button(b,false);b.setTextSize(24);
+            b.setContentDescription(key.equals("⌫")?getString(R.string.phone_backspace):key.equals("+")?getString(R.string.phone_plus):key);
             b.setOnClickListener(v->{
                 String value=number.getText().toString();
                 if(key.equals("⌫")){if(!value.isEmpty())number.setText(value.substring(0,value.length()-1));}
@@ -141,23 +187,25 @@ public final class PhoneActivity extends ComponentActivity {
                 number.setSelection(number.length());
             });
             GridLayout.LayoutParams cell=new GridLayout.LayoutParams(GridLayout.spec(i/3),GridLayout.spec(i%3,1f));cell.width=0;cell.height=-2;
-            b.setBackground(MysticUi.ripple(this,android.graphics.Color.TRANSPARENT,28));
-            cell.height=MysticUi.dp(this,48);int margin=MysticUi.dp(this,4);cell.setMargins(margin,margin,margin,margin);keypad.addView(b,cell);
+            b.setBackground(ui.touch(ui.surface,ui.line,20));
+            b.setPadding(dp(4),dp(4),dp(4),dp(4));
+            int margin=dp(3);
+            cell.setMargins(margin,margin,margin,margin);
+            keypad.addView(b,cell);
         }
         dialCard.addView(keypad,new LinearLayout.LayoutParams(-1,-2));
-        Button dial=new Button(this);dial.setText("Позвонить");MysticUi.button(dial,true);dial.setOnClickListener(v->confirmCall());
-        LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(-1,-2);dialParams.topMargin=MysticUi.dp(this,12);dialCard.addView(dial,dialParams);
-        keypadScroll=new ScrollView(this){
-            @Override protected void onMeasure(int width,int height){
-                int usable=page.getHeight()-page.getPaddingTop()-page.getPaddingBottom();
-                if(usable<=0)usable=dp(getResources().getConfiguration().screenHeightDp);
-                int max=Math.max(dp(56),usable/2);
-                super.onMeasure(width,MeasureSpec.makeMeasureSpec(max,MeasureSpec.AT_MOST));
-            }
-        };
+        dial=new Button(this);
+        dial.setText(getString(R.string.phone_dial));
+        ui.callAction(dial,true,false);
+        dial.setOnClickListener(v->confirmCall());
+        LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(-1,-2);
+        dialParams.topMargin=dp(8);
+        keypadScroll=new ScrollView(this);
+        keypadScroll.setPadding(0,dp(6),0,0);
         keypadScroll.addView(dialCard);
-        dock.addView(keypadScroll);
-        setExpanded(state==null?getResources().getConfiguration().screenHeightDp>=520:state.getBoolean("expanded"));
+        dock.addView(keypadScroll,new LinearLayout.LayoutParams(-1,-2,1));
+        dock.addView(dial,dialParams);
+        setExpanded(state==null?(split||config.screenHeightDp>=520):state.getBoolean("expanded"));
         if(state!=null){number.setText(state.getString("number"));search.setText(state.getString("search"));pendingNumber=state.getString("pending");}
         search.setOnFocusChangeListener((v,focused)->{if(focused)setExpanded(false);});
         MysticUi.safeInsets(page,0);
@@ -165,9 +213,12 @@ public final class PhoneActivity extends ComponentActivity {
     }
     private int dp(int value){return MysticUi.dp(this,value);}
     private void setExpanded(boolean expanded){
-        keypadScroll.setVisibility(expanded?android.view.View.VISIBLE:android.view.View.GONE);
-        toggle.setText(expanded?"⌄":"⠿");
-        toggle.setContentDescription(expanded?"Свернуть набор номера":"Открыть набор номера");
+        boolean opening=expanded&&keypadScroll.getVisibility()!=View.VISIBLE;
+        keypadScroll.setVisibility(expanded?View.VISIBLE:View.GONE);
+        dial.setVisibility(expanded?View.VISIBLE:View.GONE);
+        toggle.setImageDrawable(ui.icon(expanded?R.drawable.phone_collapse:R.drawable.phone_pad,ui.accent));
+        toggle.setContentDescription(expanded?getString(R.string.phone_collapse):getString(R.string.phone_expand));
+        if(opening&&keypadScroll.isAttachedToWindow())MysticUi.appear(keypadScroll);
         if(expanded && search.hasFocus()){
             search.clearFocus();
             getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(),0);
@@ -180,7 +231,7 @@ public final class PhoneActivity extends ComponentActivity {
         getSharedPreferences(LINKS,MODE_PRIVATE).edit().clear().apply();
         all.clear();
         contactsAdapter.refresh();
-        status.setText("Нет доступа");
+        status.setText(getString(R.string.phone_denied));
         return false;
     }
 
@@ -189,20 +240,20 @@ public final class PhoneActivity extends ComponentActivity {
         final TextView label,detail;
         Entry(){
             super(PhoneActivity.this);
-            setOrientation(HORIZONTAL);setGravity(android.view.Gravity.CENTER_VERTICAL);
-            setMinimumHeight(dp(72));setPadding(dp(6),dp(8),dp(10),dp(8));
+            setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(dp(78));setPadding(dp(6),dp(8),dp(10),dp(8));
             portrait=new ContactPortrait(getContext(),false);
-            addView(portrait,new LayoutParams(dp(47),dp(47)));
+            addView(portrait,new LayoutParams(dp(50),dp(50)));
             LinearLayout lines=new LinearLayout(getContext());
             lines.setOrientation(VERTICAL);lines.setPadding(dp(14),0,dp(8),0);
-            label=new TextView(getContext());MysticUi.title(label,"",16);
-            detail=new TextView(getContext());MysticUi.body(detail,"");detail.setTextSize(13);
+            label=new TextView(getContext());ui.label(label,"",17,true);
+            detail=new TextView(getContext());ui.label(detail,"",14,false);
             for(TextView field:new TextView[]{label,detail}){
                 field.setSingleLine(true);field.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 lines.addView(field);
             }
             addView(lines,new LayoutParams(0,-2,1));
-            TextView next=new TextView(getContext());MysticUi.body(next,"›");next.setTextSize(24);
+            TextView next=new TextView(getContext());ui.label(next,"›",24,false);
             next.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(next);
         }
         void bind(PhoneBook.Contact contact){
@@ -210,9 +261,9 @@ public final class PhoneActivity extends ComponentActivity {
             AuditCardBridge.Peer profile=verified.get(contact);
             portrait.bind(contact,photos,profile);
             String summary=profile!=null?"Audit · "+profile.name:
-                contact.numbers.size()==1?contact.numbers.values().iterator().next():"Номеров: "+contact.numbers.size();
+                contact.numbers.size()==1?contact.numbers.values().iterator().next():getString(R.string.phone_count,contact.numbers.size());
             detail.setText(summary);
-            setContentDescription(contact.name+", "+summary+", открыть карточку");
+            setContentDescription(getString(R.string.phone_open_card,contact.name,summary));
         }
     }
 
@@ -226,10 +277,10 @@ public final class PhoneActivity extends ComponentActivity {
         LinearLayout content=new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16),dp(10),dp(16),dp(14));
-        content.setBackground(MysticUi.card(this,0xff211d30,28));
+        content.setBackground(ui.gradient(true));
         scroll.addView(content);
         android.view.View grip=new android.view.View(this);
-        grip.setBackground(MysticUi.card(this,0xff766986,3));
+        grip.setBackground(MysticUi.card(this,ui.line,3));
         LinearLayout.LayoutParams gripParams=new LinearLayout.LayoutParams(dp(36),dp(4));
         gripParams.gravity=android.view.Gravity.CENTER_HORIZONTAL;
         content.addView(grip,gripParams);
@@ -239,17 +290,16 @@ public final class PhoneActivity extends ComponentActivity {
         sky.addView(portrait,new FrameLayout.LayoutParams(dp(100),dp(100),android.view.Gravity.CENTER));
         content.addView(sky,new LinearLayout.LayoutParams(-1,dp(124)));
         TextView heading=new TextView(this);
-        MysticUi.title(heading,contact.name,24);
+        ui.label(heading,contact.name,24,true);
         heading.setGravity(android.view.Gravity.CENTER);
         heading.setPadding(dp(12),0,dp(12),dp(5));
         content.addView(heading);
         TextView identity=new TextView(this);
-        MysticUi.body(identity,"Контакт телефона");
+        ui.label(identity,getString(R.string.phone_local),15,false);
         identity.setGravity(android.view.Gravity.CENTER);
-        identity.setTextSize(13);
-        identity.setTextColor(0xffdccbff);
+        identity.setTextColor(ui.accent);
         identity.setPadding(dp(12),dp(5),dp(12),dp(5));
-        identity.setBackground(MysticUi.card(this,0xff372c50,20));
+        identity.setBackground(MysticUi.card(this,ui.raised,20));
         LinearLayout.LayoutParams chip=new LinearLayout.LayoutParams(-2,-2);
         chip.gravity=android.view.Gravity.CENTER_HORIZONTAL;
         chip.bottomMargin=dp(17);
@@ -257,39 +307,39 @@ public final class PhoneActivity extends ComponentActivity {
 
         LinearLayout numbers=new LinearLayout(this);
         numbers.setOrientation(LinearLayout.VERTICAL);
-        numbers.setBackground(MysticUi.card(this,0xff2e293f,20));
+        numbers.setBackground(MysticUi.card(this,ui.surface,20));
         content.addView(numbers);
         for(java.util.Map.Entry<String,String> entry:contact.numbers.entrySet()){
             String target=entry.getKey(),type=entry.getValue();
             if(numbers.getChildCount()>0){
                 android.view.View line=new android.view.View(this);
-                line.setBackgroundColor(0xff4b415e);
+                line.setBackgroundColor(ui.line);
                 LinearLayout.LayoutParams divider=new LinearLayout.LayoutParams(-1,1);
                 divider.setMargins(dp(62),0,dp(18),0);
                 numbers.addView(line,divider);
             }
             LinearLayout row=new LinearLayout(this);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12),dp(11),dp(14),dp(11));
-            row.setBackground(MysticUi.ripple(this,android.graphics.Color.TRANSPARENT,20));
+            row.setBackground(ui.touch(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT,20));
             ImageView icon=new ImageView(this);
-            icon.setImageResource(R.drawable.nav_phone);icon.setColorFilter(0xffdbccff);
-            icon.setBackground(MysticUi.card(this,0xff453861,24));
+            icon.setImageResource(R.drawable.nav_phone);icon.setColorFilter(ui.accent);
+            icon.setBackground(MysticUi.card(this,ui.raised,24));
             icon.setPadding(dp(9),dp(9),dp(9),dp(9));
             row.addView(icon,new LinearLayout.LayoutParams(dp(38),dp(38)));
             LinearLayout lines=new LinearLayout(this);
             lines.setOrientation(LinearLayout.VERTICAL);lines.setPadding(dp(12),0,dp(4),0);
             TextView label=new TextView(this);
-            MysticUi.body(label,type);label.setTextSize(13);
+            ui.label(label,type,14,false);
             lines.addView(label);
             TextView value=new TextView(this);
-            MysticUi.title(value,target,18);
+            ui.label(value,target,19,true);
             value.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
             lines.addView(value);
             row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));
-            TextView next=new TextView(this);MysticUi.body(next,"›");next.setTextSize(24);row.addView(next);
+            TextView next=new TextView(this);ui.label(next,"›",24,false);row.addView(next);
             row.setFocusable(true);
-            row.setContentDescription(type+", "+target+". Подставить в поле набора");
+            row.setContentDescription(getString(R.string.phone_insert,type,target));
             row.setOnClickListener(v->{
                 if(!checkContacts()||!validNumber(target))return;
                 card.dismiss();selectNumber(target);
@@ -297,32 +347,32 @@ public final class PhoneActivity extends ComponentActivity {
             numbers.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
         TextView hint=new TextView(this);
-        MysticUi.body(hint,"Нажмите на номер для подстановки в поле набора");
-        hint.setTextSize(12);hint.setGravity(android.view.Gravity.CENTER);
+        ui.label(hint,getString(R.string.phone_insert_hint),14,false);
+        hint.setGravity(android.view.Gravity.CENTER);
         hint.setPadding(dp(4),dp(10),dp(4),dp(12));content.addView(hint);
         Button link=new Button(this);
-        MysticUi.button(link,true);link.setText("Связать с Audit");
-        content.addView(link,new LinearLayout.LayoutParams(-1,-2));
+        ui.button(link,true);link.setText(getString(R.string.phone_link));
+        content.addView(link,actionRow());
         link.setVisibility(contact.lookup!=null&&bridge!=null&&bridge.available()?android.view.View.VISIBLE:android.view.View.GONE);
         if(contact.lookup!=null){
             Button open=new Button(this);
-            MysticUi.button(open,false);
-            open.setText("Открыть в контактах");
+            ui.button(open,false);
+            open.setText(getString(R.string.phone_open));
             open.setOnClickListener(v->{
                 if(!checkContacts())return;
                 try{startActivity(new Intent(Intent.ACTION_VIEW,contact.lookup));}
                 catch(android.content.ActivityNotFoundException|SecurityException ex){
-                    Toast.makeText(this,"Системная карточка недоступна",Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this,getString(R.string.phone_missing),Toast.LENGTH_SHORT).show();
                 }
             });
-            content.addView(open,new LinearLayout.LayoutParams(-1,-2));
+            content.addView(open,actionRow());
         }
         Button close=new Button(this);
-        MysticUi.button(close,false);
-        close.setText("Закрыть");
+        ui.button(close,false);
+        close.setText(getString(R.string.phone_close));
         close.setOnClickListener(v->card.dismiss());
-        content.addView(close,new LinearLayout.LayoutParams(-1,-2));
-        AlertDialog sheet=new AlertDialog.Builder(this).setView(scroll).create();
+        content.addView(close,actionRow());
+        AlertDialog sheet=ui.dialog().setView(scroll).create();
         card=sheet;
         sheet.setOnDismissListener(dialog->{
             if(dialog==card){
@@ -342,6 +392,12 @@ public final class PhoneActivity extends ComponentActivity {
         }
     }
 
+    private LinearLayout.LayoutParams actionRow(){
+        LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(-1,-2);
+        row.topMargin=dp(8);
+        return row;
+    }
+
     private boolean active(AlertDialog sheet){
         return card==sheet&&sheet.isShowing()&&!isFinishing()&&!isDestroyed()&&checkContacts();
     }
@@ -349,14 +405,14 @@ public final class PhoneActivity extends ComponentActivity {
     private void loadAccount(PhoneBook.Contact contact,AlertDialog sheet,ContactPortrait portrait,
                              TextView identity,Button link,boolean choose){
         if(!active(sheet)||bridge==null)return;
-        link.setEnabled(false);link.setText("Проверяем Audit…");
+        link.setEnabled(false);link.setText(getString(R.string.phone_checking));
         // An automatic check asks only for the current local WebView account.
         // An explicit choice by the user is required to fetch the picker.
         java.util.function.Consumer<AuditCardBridge.Reply> callback=reply->{
             if(!active(sheet))return;
-            link.setEnabled(true);link.setText("Связать с Audit");
+            link.setEnabled(true);link.setText(getString(R.string.phone_link));
             if(reply==null){
-                identity.setText("Контакт телефона · Audit недоступен");
+                identity.setText(getString(R.string.phone_offline));
                 return;
             }
             if(!reply.owner.equals(verifiedOwner)){
@@ -367,7 +423,7 @@ public final class PhoneActivity extends ComponentActivity {
             android.content.SharedPreferences store=getSharedPreferences(LINKS,MODE_PRIVATE);
             String saved=store.getString(key,null);
             if(saved!=null){
-                link.setText("Отвязать от Audit");
+                link.setText(getString(R.string.phone_unlink));
                 link.setOnClickListener(v->{
                     store.edit().remove(key).apply();forget(contact);showContact(contact);
                 });
@@ -377,7 +433,7 @@ public final class PhoneActivity extends ComponentActivity {
             }
             if(!choose)return;
             if(reply.people.isEmpty()){
-                identity.setText("Нет подтверждённых контактов Audit");return;
+                identity.setText(getString(R.string.phone_no_friends));return;
             }
             java.util.ArrayList<AuditCardBridge.Peer> people=new java.util.ArrayList<>(reply.people.values());
             String[] labels=new String[people.size()];
@@ -385,16 +441,16 @@ public final class PhoneActivity extends ComponentActivity {
                 AuditCardBridge.Peer person=people.get(i);
                 labels[i]=person.name+" · "+person.id.substring(0,8);
             }
-            picker=new AlertDialog.Builder(this).setTitle("Контакты Audit")
+            picker=ui.dialog().setTitle(getString(R.string.phone_friends))
                 .setItems(labels,(d,index)->{
                     if(!active(sheet))return;
                     AuditCardBridge.Peer person=people.get(index);
-                    picker=new AlertDialog.Builder(this).setTitle("Связать с профилем «"+person.name+"»?")
-                        .setMessage("Привязка сохранится только на этом телефоне. Номер не передаётся в Audit. Выбор профиля не подтверждает владельца номера.")
-                        .setPositiveButton("Связать",(confirm,which)->{
+                    picker=ui.dialog().setTitle(getString(R.string.phone_confirm_link,person.name))
+                        .setMessage(getString(R.string.phone_privacy))
+                        .setPositiveButton(getString(R.string.phone_connect),(confirm,which)->{
                             if(active(sheet))loadProfile(contact,sheet,portrait,identity,link,key,reply.owner,person.id,true);
-                        }).setNegativeButton("Отмена",null).show();
-                }).setNegativeButton("Отмена",null).show();
+                        }).setNegativeButton(getString(R.string.phone_cancel),null).show();
+                }).setNegativeButton(getString(R.string.phone_cancel),null).show();
         };
         if(choose)bridge.list(callback);else bridge.owner(callback);
     }
@@ -423,13 +479,13 @@ public final class PhoneActivity extends ComponentActivity {
             AuditCardBridge.Peer peer=reply==null?null:reply.people.get(id);
             if(peer==null){
                 forget(contact);portrait.bind(contact,photos,null);
-                identity.setText("Профиль Audit недоступен");return;
+                identity.setText(getString(R.string.phone_unavailable_profile));return;
             }
             if(remember)getSharedPreferences(LINKS,MODE_PRIVATE).edit().putString(key,id).apply();
             verified.put(contact,peer);contactsAdapter.notifyDataSetChanged();
             portrait.bind(contact,photos,peer);
-            identity.setText("Audit · "+peer.name+(peer.rank.isEmpty()?"":"   ✦   Ранг "+peer.rank));
-            link.setText("Отвязать от Audit");
+            identity.setText("Audit · "+peer.name+(peer.rank.isEmpty()?"":"   ✦   "+getString(R.string.phone_rank,peer.rank)));
+            link.setText(getString(R.string.phone_unlink));
             link.setOnClickListener(v->{
                 getSharedPreferences(LINKS,MODE_PRIVATE).edit().remove(key).apply();
                 forget(contact);showContact(contact);
@@ -438,8 +494,8 @@ public final class PhoneActivity extends ComponentActivity {
             expireVisible=()->{
                 if(!active(sheet))return;
                 portrait.bind(contact,photos,null);
-                identity.setText("Контакт телефона");
-                link.setText("Обновить профиль Audit");
+                identity.setText(getString(R.string.phone_local));
+                link.setText(getString(R.string.phone_refresh));
                 link.setOnClickListener(v->loadAccount(contact,sheet,portrait,identity,link,true));
             };
             expiry.postAtTime(()->expire(contact),contact,android.os.SystemClock.uptimeMillis()+PROFILE_TTL_MS);
@@ -470,7 +526,7 @@ public final class PhoneActivity extends ComponentActivity {
             if(isDestroyed() || isFinishing())return;
             all=available?contacts:new java.util.ArrayList<>();
             contactsAdapter.refresh();
-            status.setText(available?String.valueOf(all.size()):"Нет доступа");
+            status.setText(available?getString(R.string.phone_directory_count,all.size()):getString(R.string.phone_denied));
         });
     }
     @Override protected void onStop(){
@@ -502,13 +558,13 @@ public final class PhoneActivity extends ComponentActivity {
     }
     private void confirmCall(){
         String target=number.getText().toString().trim().replaceAll("[ ().-]","");
-        if(!validNumber(target)){status.setText("Введите обычный телефонный номер. USSD и специальные команды не поддерживаются.");return;}
-        new AlertDialog.Builder(this).setTitle("Позвонить "+target+"?")
-            .setMessage("Будет использована системная мобильная связь. Возможна тарификация оператором.")
-            .setPositiveButton("Позвонить",(d,w)->{
+        if(!validNumber(target)){number.setError(getString(R.string.phone_invalid));return;}
+        ui.dialog().setTitle(getString(R.string.phone_call_number,target))
+            .setMessage(getString(R.string.phone_charges))
+            .setPositiveButton(getString(R.string.phone_dial),(d,w)->{
                 if(checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED)place(target);
                 else{pendingNumber=target;requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL);}
-            }).setNegativeButton("Отмена",null).show();
+            }).setNegativeButton(getString(R.string.phone_cancel),null).show();
     }
     private void place(String target){
         if(!validNumber(target)||checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED)return;
@@ -516,14 +572,14 @@ public final class PhoneActivity extends ComponentActivity {
         try{
             if(telecom==null)throw new IllegalStateException();
             telecom.placeCall(Uri.fromParts("tel",target,null),new Bundle());
-        }catch(SecurityException|IllegalStateException ex){status.setText("Системная телефония недоступна. Используйте штатное приложение телефона.");}
+        }catch(SecurityException|IllegalStateException ex){status.setText(getString(R.string.phone_unavailable_system));}
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
         if(request==CALL){
             String target=pendingNumber;pendingNumber=null;
             if(target!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED){
-                new AlertDialog.Builder(this).setTitle("Подтвердите звонок "+target).setPositiveButton("Позвонить",(d,w)->place(target)).setNegativeButton("Отмена",null).show();
+                ui.dialog().setTitle(getString(R.string.phone_confirm_number,target)).setPositiveButton(getString(R.string.phone_dial),(d,w)->place(target)).setNegativeButton(getString(R.string.phone_cancel),null).show();
             }
         }
     }

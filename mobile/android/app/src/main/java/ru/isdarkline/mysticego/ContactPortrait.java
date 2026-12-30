@@ -31,6 +31,7 @@ final class ContactPortrait extends FrameLayout {
         initials.setTextColor(Color.WHITE);
         initials.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         initials.setSingleLine();
+        initials.setAutoSizeTextTypeUniformWithConfiguration(9,large?29:16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         addView(initials,new FrameLayout.LayoutParams(-1,-1));
         photo=new ImageView(context);
         photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -61,22 +62,66 @@ final class ContactPortrait extends FrameLayout {
         }else loader.load(contact,photo,large);
     }
 
-    /** The header artwork is local. No photo, identity or rank is baked into the decoration. */
+    /** Draw a local starfield and a short incoming signal. No personal data in the artwork. */
     static final class Sky extends FrameLayout {
         private final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float scale;
         private final Path star=new Path();
-        private static final int[] TILTS={-12,13};
+        private final RectF orbit=new RectF();
+        private static final int[] TILTS={-15,19};
+        private final boolean light,ringing;
         private RadialGradient glow;
-        Sky(Context context){
+        private android.animation.ValueAnimator signal;
+        private float phase;
+        private boolean played;
+
+        Sky(Context context){this(context,false);}
+        Sky(Context context,boolean ringing){
             super(context);
+            this.ringing=ringing;
+            light=new PhoneUi(context).light;
             scale=getResources().getDisplayMetrics().density;
             setWillNotDraw(false);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            for(int i=0;i<8;i++){
+                double angle=i*Math.PI/4;
+                float r=scale*(i%2==0?4f:1.35f);
+                if(i==0)star.moveTo(r,0);
+                else star.lineTo(r*(float)Math.cos(angle),r*(float)Math.sin(angle));
+            }
+            star.close();
         }
+
+        @Override protected void onWindowVisibilityChanged(int visibility){
+            super.onWindowVisibilityChanged(visibility);
+            if(visibility!=VISIBLE){stopSignal();return;}
+            if(!ringing||played||!android.animation.ValueAnimator.areAnimatorsEnabled())return;
+            played=true;
+            signal=android.animation.ValueAnimator.ofFloat(0f,1f);
+            signal.setDuration(2100);
+            signal.setRepeatCount(1);
+            signal.addUpdateListener(value->{
+                phase=(float)value.getAnimatedValue();
+                invalidate();
+            });
+            signal.start();
+        }
+
+        private void stopSignal(){
+            if(signal!=null){signal.cancel();signal=null;}
+            phase=0f;
+        }
+        @Override protected void onDetachedFromWindow(){
+            stopSignal();
+            super.onDetachedFromWindow();
+        }
+
         @Override protected void onSizeChanged(int width,int height,int oldWidth,int oldHeight){
             super.onSizeChanged(width,height,oldWidth,oldHeight);
-            glow=new RadialGradient(width/2f,height/2f,148*scale,0x885d4199,0x00272336,Shader.TileMode.CLAMP);
+            float rx=Math.min(width*.46f,144*scale),ry=Math.min(height*.21f,33*scale);
+            orbit.set(-rx,-ry,rx,ry);
+            glow=new RadialGradient(width/2f,height/2f,148*scale,
+                    light?0x558568d2:0x995d4199,0x005d4199,Shader.TileMode.CLAMP);
         }
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
@@ -84,27 +129,34 @@ final class ContactPortrait extends FrameLayout {
             brush.setStyle(Paint.Style.FILL);
             brush.setShader(glow);
             canvas.drawRect(0,0,getWidth(),getHeight(),brush);
-            brush.setShader(null);brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(scale*.8f);
+            brush.setShader(null);
+            canvas.save();
+            canvas.translate(x,y);
+            brush.setStyle(Paint.Style.STROKE);
             for(int tilt:TILTS){
-                canvas.save();canvas.rotate(tilt,x,y);brush.setColor(0x608971b9);
-                canvas.drawOval(x-132*scale,y-28*scale,x+132*scale,y+28*scale,brush);
+                canvas.save();canvas.rotate(tilt);
+                brush.setColor(light?0x997047ae:0x99bca1ea);
+                brush.setStrokeWidth(scale);
+                canvas.drawOval(orbit,brush);
+                if(tilt<0){
+                    brush.setColor(light?0xff965428:0xffffdfa8);
+                    brush.setStrokeWidth(scale*2.2f);
+                    canvas.drawArc(orbit,360*phase-30,18,false,brush);
+                }
                 canvas.restore();
             }
             brush.setStyle(Paint.Style.FILL);
-            for(int i=0;i<24;i++){
-                float sx=x+(i%2==0?1:-1)*(57+(i*31)%108)*scale;
-                float sy=y+((i*37)%86-43)*scale;
-                brush.setColor(i%4==0?0xffead1ff:0x999985c6);
+            for(int i=0;i<20;i++){
+                float sx=(i%2==0?1:-1)*orbit.right*(.43f+((i*31)%61)/100f);
+                float sy=y*((i*37)%156-78)/100f;
+                brush.setColor(i%4==0?(light?0xff875421:0xffffdfa8):(light?0x998360c1:0x99d4b8ff));
                 if(i%4==0){
-                    star.rewind();
-                    for(int j=0;j<8;j++){
-                        double a=j*Math.PI/4;float r=scale*(j%2==0?4f:1.35f);
-                        if(j!=0)star.lineTo(sx+r*(float)Math.cos(a),sy+r*(float)Math.sin(a));
-                        if(j==0)star.moveTo(sx+r,sy);
-                    }
-                    star.close();canvas.drawPath(star,brush);
+                    canvas.save();canvas.translate(sx,sy);
+                    float pulse=1f+.35f*(float)Math.sin(phase*Math.PI*2);
+                    canvas.scale(pulse,pulse);canvas.drawPath(star,brush);canvas.restore();
                 }else canvas.drawCircle(sx,sy,scale,brush);
             }
+            canvas.restore();
         }
     }
 }

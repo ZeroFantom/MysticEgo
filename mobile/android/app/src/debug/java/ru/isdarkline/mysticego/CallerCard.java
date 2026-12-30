@@ -1,11 +1,9 @@
 package ru.isdarkline.mysticego;
 
 import android.content.Context;
-import android.graphics.Color;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.*;
 
 /** A SIM call and the offline rehearsal share the same portrait, typography and controls. */
@@ -13,7 +11,8 @@ final class CallerCard extends LinearLayout {
     private final TextView title,number,profile;
     private final ContactPortrait portrait;
     private final ContactPhotos photos;
-    private final boolean compact;
+    private final PhoneUi ui;
+
     private int dp(int size){return MysticUi.dp(getContext(),size);}
     private LayoutParams block(int top){
         LayoutParams p=new LayoutParams(-1,-2);p.topMargin=dp(top);return p;
@@ -21,88 +20,106 @@ final class CallerCard extends LinearLayout {
     private TextView line(String value,int sp,int color){
         TextView text=new TextView(getContext());
         text.setText(value);text.setTextColor(color);text.setTextSize(sp);
-        text.setGravity(Gravity.CENTER);text.setIncludeFontPadding(false);
+        text.setGravity(Gravity.CENTER);
+        text.setLineSpacing(dp(2),1f);
         return text;
     }
+
     CallerCard(Context context,ContactPhotos photos,String state,boolean compact,boolean ringing,
                Runnable accept,Runnable end){
         super(context);
-        this.photos=photos;this.compact=compact;
-        setOrientation(VERTICAL);setGravity(Gravity.CENTER_HORIZONTAL);
-        int h=dp(compact?12:20),v=dp(compact?12:25);
-        setPadding(h,v,h,v);
-        GradientDrawable panel=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0xff342552,0xff231d36,0xff1d192b});
-        panel.setCornerRadius(dp(32));panel.setStroke(dp(1),0xff514069);
-        setBackground(panel);
-        TextView status=line(state,13,0xffe6d9ff);
-        status.setLetterSpacing(.04f);
-        status.setBackground(MysticUi.card(context,0x44392359,24));
-        status.setPadding(dp(16),dp(8),dp(16),dp(8));
-        status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        addView(status);
-        ContactPortrait.Sky sky=new ContactPortrait.Sky(context);
+        this.photos=photos;
+        ui=new PhoneUi(context);
+        Configuration config=getResources().getConfiguration();
+        boolean shortCard=compact||config.fontScale>=1.35f||config.screenHeightDp<620;
+        boolean wide=shortCard&&config.screenWidthDp>=460;
+        setOrientation(VERTICAL);
+        setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad=dp(shortCard?12:22);
+        setPadding(pad,pad,pad,pad);
+        setBackground(ui.gradient(true));
+
+        LinearLayout identity=new LinearLayout(context);
+        identity.setOrientation(wide?HORIZONTAL:VERTICAL);
+        identity.setGravity(Gravity.CENTER);
+        addView(identity,block(0));
+        ContactPortrait.Sky sky=new ContactPortrait.Sky(context,ringing);
         portrait=new ContactPortrait(context,true);
-        int size=dp(compact?84:148);
+        int size=dp(shortCard?76:134);
         sky.addView(portrait,new FrameLayout.LayoutParams(size,size,Gravity.CENTER));
-        addView(sky,new LayoutParams(-1,dp(compact?105:200)));
-        title=line("",compact?22:30,MysticUi.INK);
+        identity.addView(sky,new LayoutParams(wide?dp(140):-1,dp(shortCard?104:188)));
+
+        LinearLayout info=new LinearLayout(context);
+        info.setOrientation(VERTICAL);
+        info.setGravity(Gravity.CENTER_HORIZONTAL);
+        identity.addView(info,wide?new LayoutParams(0,-2,1):block(0));
+        TextView status=line(state,15,ringing?ui.accent:ui.muted);
+        status.setLetterSpacing(.025f);
+        status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        info.addView(status);
+        title=line("",shortCard?22:30,ui.ink);
         title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        addView(title,block(0));
-        number=line("",16,0xffcbbddb);
-        number.setTextDirection(TEXT_DIRECTION_LTR);addView(number,block(7));
-        profile=line("",14,0xffe4d8ff);
-        profile.setBackground(MysticUi.card(context,0xff403259,24));
-        profile.setPadding(dp(15),dp(7),dp(15),dp(7));
-        LayoutParams badge=new LayoutParams(-2,-2);badge.topMargin=dp(12);addView(profile,badge);
+        info.addView(title,block(4));
+        number=line("",16,ui.muted);
+        number.setTextDirection(TEXT_DIRECTION_LTR);info.addView(number,block(3));
+        profile=line("",15,ui.accent);
+        profile.setBackground(MysticUi.card(context,ui.raised,20));
+        profile.setPadding(dp(13),dp(6),dp(13),dp(6));
+        profile.setMaxLines(2);profile.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LayoutParams badge=new LayoutParams(-2,-2);badge.topMargin=dp(8);info.addView(profile,badge);
+
         LinearLayout actions=new LinearLayout(context);
         actions.setGravity(Gravity.CENTER);
-        if(end!=null)addAction(actions,ringing?"Отклонить":"Завершить",false,end);
-        if(accept!=null)addAction(actions,"Ответить",true,accept);
-        if(actions.getChildCount()>0)addView(actions,block(compact?14:32));
+        actions.setBaselineAligned(false);
+        boolean shortScreen=config.screenHeightDp<540;
+        int available=Math.min(config.screenWidthDp,shortScreen?680:460)-(shortScreen?16:32)-(shortCard?24:44);
+        boolean separate=end!=null&&accept!=null&&PhoneUi.separateActions(available,config.fontScale);
+        if(separate)actions.setOrientation(VERTICAL);
+        boolean stacked=!separate&&(!wide||config.fontScale>1.3f);
+        if(end!=null)addAction(actions,ringing?R.string.phone_decline:R.string.phone_end,false,stacked,end);
+        if(accept!=null)addAction(actions,R.string.phone_answer,true,stacked,accept);
+        if(actions.getChildCount()>0)addView(actions,block(shortCard?12:24));
     }
-    private void addAction(LinearLayout row,String label,boolean answer,Runnable run){
-        Context c=getContext();
-        LinearLayout target=new LinearLayout(c);
-        target.setOrientation(VERTICAL);target.setGravity(Gravity.CENTER);
-        target.setFocusable(true);target.setContentDescription(label);
-        target.setOnClickListener(v->run.run());
-        target.setBackground(MysticUi.ripple(c,Color.TRANSPARENT,30));
-        int size=dp(compact?54:72);
-        ImageView icon=new ImageView(c);icon.setImageResource(R.drawable.nav_phone);
-        int p=dp(compact?14:20);icon.setPadding(p,p,p,p);
-        icon.setColorFilter(answer?0xff11382c:0xff541427);
-        if(!answer)icon.setRotation(135);
-        icon.setBackground(MysticUi.card(c,answer?0xff83e3c2:0xffff91a7,50));
-        icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        target.addView(icon,new LayoutParams(size,size));
-        TextView caption=line(label,14,answer?0xffacefd6:0xffffb9c9);
-        caption.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        target.addView(caption,block(8));
-        row.addView(target,new LayoutParams(0,-2,1));
+
+    private void addAction(LinearLayout row,int label,boolean answer,boolean stacked,Runnable run){
+        Button button=new Button(getContext());
+        ui.callAction(button,answer,stacked);
+        button.setText(label);
+        button.setOnClickListener(v->run.run());
+        boolean separate=row.getOrientation()==VERTICAL;
+        LayoutParams cell=separate?block(row.getChildCount()>0?10:0):new LayoutParams(0,-1,1);
+        if(!separate&&row.getChildCount()>0)cell.setMarginStart(dp(12));
+        row.addView(button,cell);
     }
+
     void display(PhoneBook.Contact contact,String phone,AuditCardBridge.Peer audit){
         title.setText(contact.name);
         number.setText(phone);number.setVisibility(phone==null||phone.equals(contact.name)?GONE:VISIBLE);
         profile.setVisibility(audit==null?GONE:VISIBLE);
-        profile.setText(audit==null?"":"Audit · "+audit.name+(audit.rank.isEmpty()?"":"   ✦   Ранг "+audit.rank));
+        profile.setText(audit==null?"":"Audit · "+audit.name+(audit.rank.isEmpty()?"":"   ✦   "+
+                getContext().getString(R.string.phone_rank,audit.rank)));
         portrait.bind(contact,photos,audit);
     }
+
     static LinearLayout screen(android.app.Activity activity,String heading){
+        PhoneUi ui=new PhoneUi(activity);
+        ui.window(activity);
         ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(true);
-        scroll.setBackground(MysticUi.backdrop());
+        scroll.setBackground(ui.gradient(false));
         LinearLayout column=new LinearLayout(activity);
         column.setGravity(Gravity.CENTER);column.setOrientation(VERTICAL);
-        int pad=MysticUi.dp(activity,16);
+        boolean shortScreen=activity.getResources().getConfiguration().screenHeightDp<540;
+        int pad=MysticUi.dp(activity,shortScreen?8:16);
         column.setPadding(pad,pad,pad,pad);
-        TextView brand=new TextView(activity);MysticUi.body(brand,heading);
-        brand.setGravity(Gravity.CENTER);brand.setLetterSpacing(.08f);
+        TextView brand=new TextView(activity);
+        ui.label(brand,"✦  MysticEgo   ·   "+heading,14,false);
+        brand.setGravity(Gravity.CENTER);brand.setLetterSpacing(.04f);
         brand.setPadding(0,0,0,pad);
         column.addView(brand);
         LinearLayout stack=new LinearLayout(activity){
             @Override protected void onMeasure(int width,int height){
-                int max=Math.min(MeasureSpec.getSize(width),MysticUi.dp(activity,460));
+                int max=Math.min(MeasureSpec.getSize(width),MysticUi.dp(activity,shortScreen?680:460));
                 super.onMeasure(MeasureSpec.makeMeasureSpec(max,MeasureSpec.EXACTLY),height);
             }
         };

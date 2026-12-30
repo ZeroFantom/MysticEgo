@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity;
 /** Debug call UI. No recording, phonebook upload or automatic answer. */
 public final class InCallLabActivity extends ComponentActivity {
     private LinearLayout body;
+    private PhoneUi ui;
     private Call keypadFor,firstRinging;
     private final Runnable observer=this::render;
     @Override public void onCreate(Bundle state){
@@ -17,8 +18,9 @@ public final class InCallLabActivity extends ComponentActivity {
         if(android.os.Build.VERSION.SDK_INT>=27){setShowWhenLocked(true);setTurnScreenOn(true);}
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED|WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_SECURE);
+        ui=new PhoneUi(this);
         photos=new ContactPhotos(this);
-        body=CallerCard.screen(this,"✦  MysticEgo   ·   Телефон");
+        body=CallerCard.screen(this,getString(R.string.phone_title));
         showDialpad=getIntent().getBooleanExtra(InCallLabService.EXTRA_SHOW_DIALPAD,false);
     }
     private boolean started,showDialpad,locked;
@@ -143,7 +145,7 @@ public final class InCallLabActivity extends ComponentActivity {
         if(id==null&&reveal){
             id=new Identity(phone);identities.put(call,id);lookup(call,id);
         }
-        String label=locked||privateScreen()?"Телефонный вызов":phone==null?"Номер скрыт":"Неизвестный номер";
+        String label=locked||privateScreen()?getString(R.string.phone_generic):phone==null?getString(R.string.phone_hidden):getString(R.string.phone_unknown);
         if(phone!=null&&d.getCallerDisplayNamePresentation()==TelecomManager.PRESENTATION_ALLOWED){
             String networkName=CallerPolicy.label(d.getCallerDisplayName());
             if(!networkName.isEmpty())label=networkName;
@@ -151,7 +153,7 @@ public final class InCallLabActivity extends ComponentActivity {
         card.display(id!=null&&id.local!=null?id.local:new PhoneBook.Contact(label,null),phone,id==null?null:id.peer);
     }
     private void button(LinearLayout panel,String text,boolean primary,Runnable action){
-        Button b=new Button(this);b.setText(text);MysticUi.button(b,primary);
+        Button b=new Button(this);b.setText(text);ui.button(b,primary);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=MysticUi.dp(this,8);
         panel.addView(b,lp);b.setOnClickListener(v->action.run());
     }
@@ -182,12 +184,12 @@ public final class InCallLabActivity extends ComponentActivity {
             int state=c.getState();
             boolean ring=state==Call.STATE_RINGING;
             String label=switch(state){
-                case Call.STATE_RINGING -> "Входящий звонок";
-                case Call.STATE_ACTIVE -> "Идёт разговор";
-                case Call.STATE_HOLDING -> "На удержании";
-                case Call.STATE_DISCONNECTING -> "Завершение";
-                case Call.STATE_SELECT_PHONE_ACCOUNT -> "Выберите SIM";
-                default -> "Соединение";
+                case Call.STATE_RINGING -> getString(R.string.phone_ringing);
+                case Call.STATE_ACTIVE -> getString(R.string.phone_active);
+                case Call.STATE_HOLDING -> getString(R.string.phone_held);
+                case Call.STATE_DISCONNECTING -> getString(R.string.phone_ending);
+                case Call.STATE_SELECT_PHONE_ACCOUNT -> getString(R.string.phone_sim);
+                default -> getString(R.string.phone_connecting);
             };
             CallerCard card=new CallerCard(this,photos,label,compact,ring,
                 ring?()->service.answer(c):null,ring?()->service.reject(c):()->service.disconnect(c));
@@ -203,15 +205,15 @@ public final class InCallLabActivity extends ComponentActivity {
                     });
                 }
             }
-            if(state==Call.STATE_HOLDING||state==Call.STATE_ACTIVE&&d.can(Call.Details.CAPABILITY_HOLD))button(card,state==Call.STATE_HOLDING?"Продолжить":"Удержать",false,()->service.toggleHold(c));
+            if(state==Call.STATE_HOLDING||state==Call.STATE_ACTIVE&&d.can(Call.Details.CAPABILITY_HOLD))button(card,state==Call.STATE_HOLDING?getString(R.string.phone_resume):getString(R.string.phone_hold),false,()->service.toggleHold(c));
             if(!ringingNow&&state==Call.STATE_ACTIVE){
-                button(card,keypadFor==c?"Скрыть клавиатуру":"Клавиатура · DTMF",false,()->{keypadFor=keypadFor==c?null:c;render();});
+                button(card,keypadFor==c?getString(R.string.phone_hide_keypad):getString(R.string.phone_dtmf),false,()->{keypadFor=keypadFor==c?null:c;render();});
                 if(keypadFor==c){
                     GridLayout grid=new GridLayout(this);grid.setColumnCount(3);
                     String keys="123456789*0#";
                     for(int i=0;i<keys.length();i++){
-                        char digit=keys.charAt(i);Button key=new Button(this);key.setText(String.valueOf(digit));MysticUi.button(key,false);
-                        key.setContentDescription(digit=='*'?"Звёздочка":digit=='#'?"Решётка":String.valueOf(digit));
+                        char digit=keys.charAt(i);Button key=new Button(this);key.setText(String.valueOf(digit));ui.button(key,false);
+                        key.setContentDescription(digit=='*'?getString(R.string.phone_star):digit=='#'?getString(R.string.phone_hash):String.valueOf(digit));
                         key.setOnClickListener(v->service.digit(c,digit));
                         GridLayout.LayoutParams cell=new GridLayout.LayoutParams(GridLayout.spec(i/3),GridLayout.spec(i%3,1f));cell.width=0;cell.height=-2;
                         int margin=MysticUi.dp(this,4);cell.setMargins(margin,margin,margin,margin);grid.addView(key,cell);
@@ -222,13 +224,23 @@ public final class InCallLabActivity extends ComponentActivity {
         }
         if(service.hasAudio()&&!ringingNow){
             LinearLayout audio=new LinearLayout(this);audio.setOrientation(LinearLayout.VERTICAL);
-            int pad=MysticUi.dp(this,16);audio.setPadding(pad,pad,pad,pad);audio.setBackground(MysticUi.card(this,MysticUi.SURFACE,20));body.addView(audio,section());
-            TextView heading=new TextView(this);MysticUi.title(heading,"Звук",20);audio.addView(heading);
-            button(audio,service.muted()?"Включить микрофон":"Выключить микрофон",false,service::toggleMute);
+            int pad=MysticUi.dp(this,16);audio.setPadding(pad,pad,pad,pad);audio.setBackground(MysticUi.card(this,ui.surface,20));body.addView(audio,section());
+            TextView heading=new TextView(this);ui.label(heading,getString(R.string.phone_sound),20,true);audio.addView(heading);
+            button(audio,service.muted()?getString(R.string.phone_unmute):getString(R.string.phone_mute),false,service::toggleMute);
             if(!locked&&!privateScreen())for(InCallLabService.AudioChoice choice:service.audioChoices())
-                button(audio,(choice.selected()?"✓  ":"")+choice.name(),choice.selected(),choice.choose());
-            if(!service.audioError().isEmpty()){TextView message=new TextView(this);MysticUi.body(message,service.audioError());audio.addView(message);}
+                button(audio,(choice.selected()?"✓  ":"")+audioLabel(choice.name()),choice.selected(),choice.choose());
+            if(!service.audioError().isEmpty()){TextView message=new TextView(this);ui.label(message,getString(R.string.phone_audio_error),15,false);audio.addView(message);}
         }
+    }
+    private String audioLabel(String name){
+        // Newer Android versions already provide a localized endpoint or device name.
+        if(android.os.Build.VERSION.SDK_INT>=34)return name;
+        return switch(name){
+            case "Динамик у уха" -> getString(R.string.phone_earpiece);
+            case "Громкая связь" -> getString(R.string.phone_speaker);
+            case "Проводная гарнитура" -> getString(R.string.phone_wired);
+            default -> name;
+        };
     }
     private LinearLayout.LayoutParams section(){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=MysticUi.dp(this,10);return p;
