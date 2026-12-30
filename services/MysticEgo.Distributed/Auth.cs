@@ -29,6 +29,14 @@ public static class NodeSecurity
             {
                 if(context.Principal?.FindFirst("mystic_session") is null)return;
                 var auth=context.Request.Headers.Authorization.ToString();
+                // This earlier status check must never send a personal bearer to an origin
+                // the subsequent strict Orchestra boundary would reject.
+                var authUrl = options.AuthUrl;
+                if(options.Kind == NodeKind.Orchestra &&
+                   context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<PersonalConversationAttribute>() is not null &&
+                   (LiveAccountSession.TrustedEndpoint(authUrl) is null ||
+                    LiveAccountBoundary.Decide(context.Principal, true, false) != LiveAccountBoundary.Decision.Validate))
+                { context.Fail("Personal session requires a valid account and trusted Auth origin"); return; }
                 // Only the configured Auth origin receives the bearer. No redirect or proxy.
                 if(!System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(auth,out var header)||header.Scheme!="Bearer")
                 {context.Fail("Missing account bearer");return;}
@@ -36,7 +44,7 @@ public static class NodeSecurity
                 {
                     var factory=context.HttpContext.RequestServices.GetRequiredService<IHttpClientFactory>();
                     using var client=factory.CreateClient("mysticego-logged-api");
-                    using var request=new HttpRequestMessage(HttpMethod.Get,options.AuthUrl.TrimEnd('/')+"/api/auth/sessions/current");
+                    using var request=new HttpRequestMessage(HttpMethod.Get,authUrl.TrimEnd('/')+"/api/auth/sessions/current");
                     request.Headers.Authorization=header;
                     using var timeout=CancellationTokenSource.CreateLinkedTokenSource(context.HttpContext.RequestAborted);
                     timeout.CancelAfter(TimeSpan.FromSeconds(5));

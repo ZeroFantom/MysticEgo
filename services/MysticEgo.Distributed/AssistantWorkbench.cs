@@ -66,6 +66,9 @@ public sealed class AssistantWorkbenchController(ILocalAssistantService assistan
         Пользователь сначала увидит черновик и сможет изменить его перед сохранением. /no_think
         """;
 
+    private string? ConversationActor => Account != Guid.Empty &&
+        LiveAccountBoundary.Decide(User, true, false) == LiveAccountBoundary.Decision.Validate ? Actor : null;
+
     private bool MobileAccount => node.Kind==NodeKind.Orchestra && Actor is not null && Account!=Guid.Empty && !User.HasClaim("token_use","device") && Guid.TryParse(User.FindFirst("mystic_session")?.Value,out _);
 
     [HttpGet("mobile/providers")]
@@ -85,18 +88,18 @@ public sealed class AssistantWorkbenchController(ILocalAssistantService assistan
         Ok(new { service = await assistant.StatusAsync(ct), character = await personas.Read(actor, ct),
             model = node.Kind is NodeKind.Orchestra or NodeKind.Global ? "Qwen3 8B Q4_K_M" : node.Kind == NodeKind.Local ? "Qwen3 4B Q4_K_M" : "Qwen3 1.7B Q4_K_M" }) : Forbid();
 
-    [HttpPost("workbench/chat")]
+    [HttpPost("workbench/chat"), PersonalConversation]
     public Task<IActionResult> Chat(LmChatRequest request, CancellationToken ct) =>
-        Actor is { } actor && Account != Guid.Empty ? Run(() => conversations.Reply(Account, actor, assistant, request, DeviceActor is not null, ct)) : Task.FromResult<IActionResult>(Forbid());
+        ConversationActor is { } actor ? Run(() => conversations.Reply(Account, actor, assistant, request, DeviceActor is not null, ct)) : Task.FromResult<IActionResult>(Forbid());
 
-    [HttpGet("workbench/history")]
-    public Task<IActionResult> History(CancellationToken ct) => Actor is not null && Account != Guid.Empty ?
+    [HttpGet("workbench/history"), PersonalConversation]
+    public Task<IActionResult> History(CancellationToken ct) => ConversationActor is not null ?
         Run(() => conversations.Read(Account, ct)) : Task.FromResult<IActionResult>(Forbid());
 
-    [HttpDelete("workbench/history")]
+    [HttpDelete("workbench/history"), PersonalConversation]
     public async Task<IActionResult> Clear(CancellationToken ct)
     {
-        if (Actor is null || Account == Guid.Empty) return Forbid();
+        if (ConversationActor is null) return Forbid();
         try { await conversations.Clear(Account, ct); return NoContent(); }
         catch (AssistantApiException error) { return StatusCode(error.StatusCode, new { error = error.Message }); }
     }
