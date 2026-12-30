@@ -46,7 +46,7 @@ sealed partial class CloudDesk {
         var result=string.Join(" · ",parts);
         return credential.Length>0?result.Replace(credential,"[REDACTED]",StringComparison.Ordinal):result;
     }
-    static object TimewebErrorSelftest() {
+    static async Task<object> TimewebErrorSelftest() {
         int passed=0;
         void Test(bool condition){if(!condition)throw new Exception("Timeweb diagnostic selftest failed");passed++;}
         var id="94608d15-8672-4eed-8ab6-28bd6fa3cdf7";
@@ -57,6 +57,6 @@ sealed partial class CloudDesk {
         Test(!TimewebError("GET",1,"servers",400,"{\"message\":\"password: secret-value\",\"password\":\"secret-value\"}","").Contains("secret-value"));
         Test(TimewebError("GET",2,"domains/example.org/dns-records",400,"<html>secret-value</html>","").Contains("не вернуло распознаваемое"));
         Test(TimewebError("POST",1,"servers",409,"{\"error_code\":\"location_not_available\"}","").Contains("Timeweb отклонил заказ"));
-        return new{passed};
+        return new{passed,floatingIpChecks=await FloatingIpSelftest()};
     }
 }
