@@ -22,7 +22,8 @@ import {RuntimeTests} from '../pages/RuntimeTests';
 import {ControlGraphs} from '../pages/ControlGraphs';
 import {InfrastructureWorkspace,type InfrastructureSection} from '../pages/InfrastructureWorkspace';
 import './workspace-rail.css';
-import './navigation-groups.css';
+import {NavigationGroups, type Section} from './NavigationGroups';
+import {MysticMark} from './PublicNavigation';
 import './workspace-polish.css';
 import './motion.css';
 import {ErrorBanner} from '../components/primitives';
@@ -31,7 +32,8 @@ import {ReleaseStatus,ProjectBranches} from '../pages/ProjectConsole';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {BrowserRouter,Link,NavLink,Navigate,Route,Routes,useLocation} from 'react-router-dom';
 import {
-  Activity,Bell,BookOpen,Boxes,ChevronDown,ChevronRight,Clapperboard,Cloud,Cog,
+  Aperture,Layers,MessageCircle,Phone,RefreshCw,ScanLine,GitBranch,
+  Activity,BookOpen,Boxes,ChevronDown,ChevronRight,Clapperboard,Cloud,Cog,
   HardDrive,House,LayoutDashboard,LogOut,Menu,Network,Rocket,ShieldCheck,Sparkles,UsersRound,
   UserRound,Clock3,Bot,ServerCog,X,Building2,Container,BrainCircuit,Database,Radio
 } from 'lucide-react';
@@ -86,8 +88,6 @@ const modes={
   agent:{name:'Agent',subtitle:'Рабочая станция',icon:HardDrive},
   audit:{name:'Audit',subtitle:'Личное пространство',icon:House}
 };
-type Navigation={to:string;label:string;icon:typeof Bell};
-type Section={name:string;items:Navigation[]};
 
 function navigation(mode:NodeMode,portal:boolean):Section[]{
   const device=mode==='agent'||mode==='audit'&&!portal;
@@ -101,14 +101,14 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
         {to:'/automation',label:'Автоматизация',icon:Clapperboard}
       ]:[]),
       ...(manager?[{to:'/setup',label:mode==='local'?'Комплект Agent':'Развёртывание',icon:Rocket}]:[]),
-      ...(['local','global'].includes(mode)?[{to:'/updates',label:'Обновления Agent',icon:Rocket}]:[]),
+      ...(['local','global'].includes(mode)?[{to:'/updates',label:'Обновления Agent',icon:RefreshCw}]:[]),
       ...(mode==='audit'?[{to:'/organizations',label:'Организации',icon:Building2}]:[]),
       ...(['audit','orchestra'].includes(mode)?[{to:'/development-team',label:'Команда разработки',icon:UsersRound}]:[])
     ]},
     {name:'Личное пространство',items:[
-      {to:'/collective',label:'Коллектив',icon:UsersRound},
-      ...(mode==='audit'?[{to:'/dimensions',label:'Параллельные измерения',icon:UsersRound},{to:'/nearby',label:'Пространственный разлом',icon:UsersRound}]:[]),
-      ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:UsersRound},{to:'/streams',label:'Трансляции',icon:Radio},{to:'/creator-hub',label:'Creator Hub',icon:Radio}]:[]),
+      {to:'/collective',label:'Коллектив',icon:MessageCircle},
+      ...(mode==='audit'?[{to:'/dimensions',label:'Параллельные измерения',icon:Layers},{to:'/nearby',label:'Пространственный разлом',icon:ScanLine}]:[]),
+      ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:Phone},{to:'/streams',label:'Трансляции',icon:Radio},{to:'/creator-hub',label:'Creator Hub',icon:Aperture}]:[]),
       ...(device?[{to:'/system',label:'Мой компьютер',icon:HardDrive}]:[]),
       ...(device||mode==='audit'?[
         {to:'/assistant',label:'Ассистент',icon:Bot},
@@ -121,37 +121,6 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
       {to:'/settings',label:'Настройки',icon:Cog}
     ]}
   ];
-}
-
-function NavigationGroups({sections,pathname,onSelect}:{sections:Section[];pathname:string;onSelect:()=>void}){
-  const t=useLocale();
-  const id=useId();
-  const contains=(section:Section)=>section.items.some(item=>
-    item.to===pathname || item.to!=='/' && pathname.startsWith(item.to+'/') || item.to==='/infrastructure/graphs/macro' && pathname==='/infrastructure/graphs/micro');
-  const active=sections.find(contains)?.name;
-  const [expanded,setExpanded]=useState<string|null>(()=>active??null);
-  useEffect(()=>setExpanded(active??null),[pathname,active]);
-
-  return <nav data-interface-nav className="workspace-groups" aria-label={t('Главная навигация')}>
-    {sections.map((section,index)=>{
-      const open=expanded===section.name;
-      const panel=id+'-'+index;
-      return <div className="nav-section workspace-group" key={section.name} data-current={contains(section)}>
-        <button type="button" className="workspace-group-trigger" data-interface-group
-          aria-expanded={open} aria-controls={panel}
-          onClick={()=>setExpanded(value=>value===section.name?null:section.name)}>
-          <span>{t(section.name)}</span>
-        </button>
-        <div id={panel} className="workspace-group-body" data-open={open} hidden={!open} inert={!open}>
-          {section.items.map(item=><NavLink key={item.to} to={item.to} data-interface-path={item.to}
-            aria-label={t(item.label)} title={t(item.label)} end={item.to==='/'} onClick={onSelect}
-            className={({isActive})=>'nav-link '+(isActive||item.to==='/infrastructure/graphs/macro'&&pathname==='/infrastructure/graphs/micro'?'active':'')}>
-            <item.icon size={17} aria-hidden="true"/><span>{t(item.label)}</span>
-          </NavLink>)}
-        </div>
-      </div>;
-    })}
-  </nav>;
 }
 
 function AccountMenu({logout}:{logout:()=>void}){
@@ -213,7 +182,7 @@ function Workspace({logout}:{logout:()=>void}){
   if(cloudDownloads)nav.splice(nav.length-1,0,{name:'Development',items:[{to:'/development-workspace',label:'Tasks & discussions',icon:UsersRound}]});
   const infrastructureOwner=mode==='orchestra'&&developer.value?.owner===true;
   if(infrastructureOwner)nav.splice(nav.length-1,0,{name:'Инфраструктура',items:[{to:'/infrastructure/services',label:'Сервисы',icon:Container},{to:'/infrastructure/ai',label:'AI и речь',icon:BrainCircuit},{to:'/infrastructure/database',label:'Базы данных',icon:Database},{to:'/infrastructure/metrics',label:'Мониторинг',icon:Radio},{to:'/infrastructure/graphs/macro',label:'Контрольные графы',icon:Network},{to:'/infrastructure/self-tests',label:'Автотесты',icon:Activity},{to:'/infrastructure/capacity',label:'Capacity & resilience',icon:Activity},{to:'/infrastructure/billing',label:'Timeweb · баланс',icon:Activity},{to:'/infrastructure/funding',label:'Финансы проекта',icon:Activity},{to:'/infrastructure/studios',label:'Студии и клоны',icon:Network}]});
-  if(mode==='orchestra')nav[0].items.push({to:'/project-branches',label:'Ветки GitHub',icon:Network});
+  if(mode==='orchestra')nav[0].items.push({to:'/project-branches',label:'Ветки GitHub',icon:GitBranch});
   if(cloudDownloads)nav[0].items.push({to:'/clouddesk-downloads',label:'Скачать CloudDesk',icon:Cloud});
   const current=nav.flatMap(section=>section.items).find(item=>item.to===pathname||item.to==='/infrastructure/graphs/macro'&&pathname==='/infrastructure/graphs/micro')?.label??(pathname==='/profile'?'Мой профиль':modes[mode].name);
   const [mobile,setMobile]=useState(false);
@@ -257,7 +226,7 @@ function Workspace({logout}:{logout:()=>void}){
   return <div className="app-shell mystic-workspace" data-workspace={mode} data-mobile-app={android?'true':undefined} data-drawer-open={drawerOpen}>
     <aside id="workspace-navigation" ref={drawer} className={'sidebar '+(drawerOpen?'open':'')} inert={narrow&&!drawerOpen} role={drawerOpen?'dialog':undefined} aria-modal={drawerOpen?true:undefined} aria-label={t("Навигация MysticEgo")}>
       <button ref={closeDrawer} className="icon-btn drawer-close" type="button" aria-label={t("Закрыть меню")} onClick={()=>setMobile(false)}><X size={20}/></button>
-      <Link to="/" className="brand" aria-label="MysticEgo" onClick={()=>setMobile(false)}><div className="brand-mark"><img src={"/mystic-mark.png"} alt=""/></div><strong>MysticEgo</strong></Link>
+      <Link to="/" className="brand" aria-label="MysticEgo" onClick={()=>setMobile(false)}><MysticMark/><strong>MysticEgo</strong></Link>
       <div className="node-label"><span className="node-icon"><ModeIcon size={18}/></span><div><strong>{t(modes[mode].name)}</strong><small>{t(modes[mode].subtitle)}</small></div></div>
       <NavigationGroups sections={nav} pathname={pathname} onSelect={()=>setMobile(false)}/>
       <footer className="workspace-project">

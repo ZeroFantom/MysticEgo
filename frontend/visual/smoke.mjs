@@ -142,7 +142,7 @@ async function noHorizontalOverflow(page){
   const layout=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
   assert(layout.scroll<=layout.width+2,'horizontal document overflow: '+JSON.stringify(layout));
 }
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
 try{
   for(const role of roles){
     const {server,origin}=await serve(role);
@@ -418,6 +418,19 @@ async function assertModalCentered(locator,viewport){
               const system=workspace.getByRole('button',{name:'Система',exact:true});
               assert.equal(await system.getAttribute('aria-expanded'),'true');
               assert.equal(await work.getAttribute('aria-expanded'),'false');
+              const pointer=workspace.locator('a[aria-current=page] .workspace-pointer');
+              assert.equal(await pointer.count(),1);
+              await visible(pointer);
+              await system.press('Home');
+              assert(await work.evaluate(e=>document.activeElement===e));
+              await work.press('ArrowUp');
+              assert(await system.evaluate(e=>document.activeElement===e));
+              await system.press('ArrowDown');
+              assert(await work.evaluate(e=>document.activeElement===e));
+              await work.press('End');
+              assert(await system.evaluate(e=>document.activeElement===e));
+              assert(await workspace.locator('button[data-interface-group],a.nav-link:visible')
+                .evaluateAll(items=>items.every(el=>el.clientHeight>=42&&el.scrollWidth<=el.clientWidth+1)));
               await work.click();
               assert.equal(await system.getAttribute('aria-expanded'),'false');
               await visible(workspace.getByRole('link',{name:role==='audit'?'Главная':'Обзор',exact:true}));
@@ -487,8 +500,52 @@ async function assertModalCentered(locator,viewport){
             await check(page,prefix+'-overview',async()=>{
               await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
               await visible(page.locator('.dashboard-hero'));
+              if(role==='orchestra') {
+                const lights=page.locator('.dashboard-constellation .light-route');
+                const motion=()=>lights.evaluate(node=>getComputedStyle(node).animationName);
+                assert.equal(await motion(),'none');
+                if(viewport.width===1440){
+                  await page.emulateMedia({reducedMotion:'no-preference'});
+                  await page.waitForFunction(()=>document.documentElement.dataset.uiMotion==='normal');
+                  assert.equal(await motion(),'mystic-sky-crossing');
+                  await page.emulateMedia({reducedMotion:'reduce'});
+                  assert.equal(await motion(),'none');
+                }
+                if(viewport.width===390){
+                  for(const width of [320,360,viewport.width]){
+                    await page.setViewportSize({...viewport,width});
+                    assert(await page.locator('.orchestral-topbar').evaluate(el=>{
+                      const head=el.getBoundingClientRect();
+                      const bell=el.querySelector('.bell-button').getBoundingClientRect();
+                      const nav=el.querySelector('.mobile-toggle').getBoundingClientRect();
+                      return head.height<=76&&bell.left>=nav.right&&bell.right<=head.right&&Math.abs((nav.top+nav.bottom)-(bell.top+bell.bottom))<4;
+                    }),'Single compact toolbar at '+width);
+                  }
+                  const tiles=await page.locator('.dashboard-metrics .metric').evaluateAll(items=>items.map(node=>node.getBoundingClientRect().toJSON()));
+                  assert.equal(tiles.length,4);
+                  assert.equal(tiles[0].y,tiles[1].y);
+                  assert.equal(tiles[2].y,tiles[3].y);
+                  assert(tiles[0].bottom<=tiles[2].top && tiles[0].right<=tiles[1].left);
+                  const list=page.locator('.dashboard-organizations');
+                  await visible(list.locator('tbody td').first());
+                  assert(await list.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'Organization row exceeds mobile viewport');
+                  assert(await list.locator('tbody tr').first().evaluate(row=>{
+                    const [link,people,sites,state]=[...row.cells].map(cell=>cell.getBoundingClientRect());
+                    return link.bottom<=people.top&&people.right<=sites.left&&state.bottom<=row.getBoundingClientRect().bottom+1;
+                  }),'Keep name, counts and current status visible together');
+                }
+              }
               if(role==='audit'){await visible(page.getByRole('link',{name:'Открыть игровой профиль',exact:true}));await visible(page.getByRole('link',{name:'Открыть коллектив',exact:true}));await visible(page.getByRole('link',{name:'Открыть VRM Studio',exact:true}));}
-              if(['orchestra','global','local'].includes(role))await visible(page.locator('.dashboard-network .network-card').first());
+              if(['orchestra','global','local'].includes(role)){
+                const tree=page.locator('.dashboard-network .topology-preview');
+                await visible(tree.getByRole('link').first());
+                assert(await tree.evaluate(el=>el.clientWidth+1>=el.scrollWidth &&
+                  [...el.querySelectorAll('a')].every(a=>a.clientWidth+1>=a.scrollWidth && a.clientHeight>=44)
+                ),'A topology link exceeds its panel');
+                assert.match(await tree.getByRole('link').first().getAttribute('href'),/nodes\?node=/);
+                assert(!/Global\s*Global|Local\s*Local|Agent\s*Agent/.test(await tree.innerText()),'Avoid repeated role names');
+                assert(!(await tree.locator('[href*="audit"]').count()),'No personal Audit shortcut in the organization tree');
+              }
               if(role==='orchestra')await visible(page.locator('.dashboard-monitor-grid .chart-gap-bridge').first());
               for(const [theme,style] of combinations){
                 await switchAppearance(page,theme,style);

@@ -131,11 +131,16 @@
 :root[data-interface="simplified"][data-theme="light"]{--mystic-header-art:url("./appearance-art/simplified-light-header.webp");--mystic-sidebar-art:url("./appearance-art/simplified-light-sidebar.webp")}
 :root[data-interface="immersive"][data-theme="dark"]{--mystic-header-art:url("./appearance-art/immersive-dark-header.webp");--mystic-sidebar-art:url("./appearance-art/immersive-dark-sidebar.webp")}
 :root[data-interface="immersive"][data-theme="light"]{--mystic-header-art:url("./appearance-art/immersive-light-header.webp");--mystic-sidebar-art:url("./appearance-art/immersive-light-sidebar.webp")}
+/* Keep the whole narrow illustration. Fade the edges into the rail on short
+   displays, where the 169–173 × 708 artwork cannot span its full width. */
 :root[data-interface][data-theme] .mystic-workspace .sidebar{
- background:linear-gradient(180deg,var(--mystic-surface) 16%,var(--mystic-veil) 42%,transparent 100%),var(--mystic-sidebar-art) center bottom/contain no-repeat,var(--mystic-surface)
+ --art-edge:max(0px,calc(50% - 11.9svh));
+ --rail-edges:linear-gradient(90deg,var(--mystic-surface) var(--art-edge),transparent calc(var(--art-edge) + 22px),transparent calc(100% - var(--art-edge) - 22px),var(--mystic-surface) calc(100% - var(--art-edge)));
+ --rail-shade:linear-gradient(180deg,var(--mystic-surface) 16%,color-mix(in srgb,var(--mystic-surface) 74%,transparent) 42%,color-mix(in srgb,var(--mystic-surface) 52%,transparent) 100%);
+ background:var(--rail-edges),var(--rail-shade),var(--mystic-sidebar-art) center bottom/contain no-repeat,var(--mystic-surface)
 }
 :root[data-interface=simplified][data-theme] .mystic-workspace .sidebar{
- background:linear-gradient(180deg,var(--mystic-surface) 45%,var(--mystic-veil) 68%,transparent 160%),var(--mystic-sidebar-art) center bottom/contain no-repeat,var(--mystic-surface)
+ --rail-shade:linear-gradient(180deg,var(--mystic-surface) 45%,color-mix(in srgb,var(--mystic-surface) 78%,transparent) 68%,color-mix(in srgb,var(--mystic-surface) 58%,transparent) 100%);
 }
 
 /* Art direction by surface, not one shared landscape. Overview preserves the
@@ -147,9 +152,27 @@
 /* A restrained lavender-grey UI. Never add a white veil across the art. */
 :root[data-theme=light]{--mystic-bg:#eae7ef;--mystic-surface:#f4f1f6;--mystic-raised:#e5e0eb;--mystic-line:#d1c9dc;--mystic-ink:#282139;--mystic-muted:#574d66;--mystic-veil:#f4f1f65c;--mystic-primary:#6040a3}
 :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar{
- aspect-ratio:1414/167;min-height:76px;height:auto;
+ min-height:72px;height:auto;
  background:var(--mystic-header-art) center bottom/100% auto no-repeat,var(--mystic-surface);
  border-color:var(--mystic-line);
+}
+/* Keep the contrast layer local so the horizon remains visible between the controls. */
+:root[data-interface][data-theme] .orchestral-topbar .top-actions {
+ position:relative;
+ isolation:isolate;
+}
+:root[data-interface][data-theme] .orchestral-topbar .top-actions::before {
+ content:"";
+ position:absolute;
+ z-index:-1;
+ pointer-events:none;
+ inset:-5px -6px;
+ border-radius:26px;
+ background:color-mix(in srgb,var(--mystic-surface) 94%,transparent);
+ box-shadow:0 2px 12px #160e2819;
+}
+:root[data-interface][data-theme] .orchestral-topbar .interface-control>button:not([aria-pressed=true]){
+ color:var(--mystic-ink);
 }
 :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar .breadcrumb{
  width:fit-content;max-width:100%;padding:7px 11px;border-radius:10px;
@@ -197,7 +220,7 @@
  :root[data-interface][data-theme] .auth-experience .auth-visual{background-image:linear-gradient(90deg,#130d24dc 0%,#130d24a0 35%,transparent 76%),var(--mystic-art)}
 }
 @media(max-width:650px){
- :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar{aspect-ratio:auto;min-height:0;padding-bottom:calc(12vw + 10px);align-items:flex-start}
+ :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar{aspect-ratio:auto;min-height:0;padding-bottom:10px;align-items:center}
  :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar .breadcrumb{padding:5px 7px}
 
 }

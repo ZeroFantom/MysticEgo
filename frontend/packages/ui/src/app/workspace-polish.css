@@ -66,28 +66,57 @@
   :root[data-interface] .mystic-workspace .row-actions{flex-wrap:wrap}
   :root[data-interface] .mystic-workspace .row-actions>.btn{max-width:100%;overflow-wrap:anywhere}
 }
-/* Keep the full set of account controls reachable on narrow screens. */
-@media (max-width:480px) {
+/* A single thumb-height toolbar. Keep the route name in the reading order. */
+@media (max-width:530px) {
   :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar {
     display:grid;
     grid-template-columns:auto minmax(0,1fr);
+    min-height:64px;
     align-items:center;
-    gap:8px 12px;
-    padding:10px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left));
+    gap:6px;
+    padding:9px max(9px,env(safe-area-inset-right)) 9px max(9px,env(safe-area-inset-left));
   }
-  :root[data-interface] .mystic-workspace .orchestral-topbar .breadcrumb {
-    justify-self:start;
-    max-width:100%;
+  :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar .breadcrumb {
+    position:absolute;
+    width:1px;
+    height:1px;
+    padding:0;
+    overflow:hidden;
+    clip-path:inset(50%);
   }
   :root[data-interface] .mystic-workspace .orchestral-topbar .top-actions {
-    grid-column:1 / -1;
     min-width:0;
+    justify-self:end;
+    max-width:100%;
     justify-content:flex-end;
     flex-wrap:wrap;
+    gap:4px;
+  }
+  :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar .top-actions::before {
+    inset:-4px;
   }
   :root[data-interface] .mystic-workspace .account-menu .account-popover {
     max-width:calc(100vw - 78px);
   }
+}
+@media(max-width:530px) {
+  .mystic-workspace .orchestral-topbar .topbar-light {
+    background:linear-gradient(to bottom,var(--mystic-surface) 0%,var(--mystic-surface) 45%,transparent 100%);
+  }
+}
+@media(max-width:355px) {
+  :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar {
+    padding-inline: max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right));
+    gap:4px;
+  }
+  :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar .top-actions {gap:2px}
+  :root[data-interface] .orchestral-topbar .mystic-language-menu summary svg:last-child {display:none}
+  :root[data-interface] .orchestral-topbar .mystic-language-menu summary {
+    padding-inline:3px;
+    min-width:32px;
+    justify-content:center;
+  }
+  :root[data-interface][data-theme] .mystic-workspace .orchestral-topbar .mobile-toggle {width:38px;min-width:38px}
 }
 @media(max-width:390px){
   :root[data-interface] .mystic-workspace .metrics{grid-template-columns:minmax(0,1fr)}
