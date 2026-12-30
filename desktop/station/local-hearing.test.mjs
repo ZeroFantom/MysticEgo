@@ -138,3 +138,56 @@ test('background listening needs separate consent and a live system indicator',a
   assert.equal(unavailable.inBackground,false);
   unavailable.stop();
 });
+
+test('late microphone consent is discarded on mode or account change, even after switching back',async()=>{
+  for(const reason of ['owner','mode','roundTrip']){
+    let mode='offline',show,approve;
+    const pending=new Promise(resolve=>{show=resolve});
+    const {hearing,script}=setup({
+      mode:()=>mode,
+      confirm:(_questions,_background,destination)=>{
+        show(destination);
+        return new Promise(resolve=>{approve=resolve});
+      }
+    });
+    assert.equal(await hearing.start(4,true,true,'online'),'denied');
+    const offer=hearing.start(4,true,true,'offline');
+    assert.equal(await pending,'offline');
+    assert.equal(hearing.engaged,true);
+    if(reason==='owner')script.generation++;
+    else mode='online';
+    if(reason==='roundTrip'){
+      hearing.stop();
+      mode='offline';
+    }
+    approve(true);
+    assert.equal(await offer,'cancelled');
+    assert.equal(hearing.active,false);
+    assert.equal(hearing.engaged,false);
+    assert.equal(await hearing.hear(4,webm,'offline'),null);
+  }
+});
+
+test('a late local transcript cannot cross to the shared chat or a replacement microphone session',async()=>{
+  let mode='offline',complete,calls=0;
+  const {hearing}=setup({
+    mode:()=>mode,
+    request:async(_url,options)=>{
+      if(!options.body)return Response.json({status:'ready'});
+      calls++;
+      return new Promise(resolve=>{complete=resolve});
+    }
+  });
+  assert.equal(await hearing.start(4,true,false,'offline'),'ready');
+  assert.equal(await hearing.hear(4,webm,'online'),null);
+  assert.equal(calls,0);
+  const old=hearing.hear(4,webm,'offline');
+  mode='online';
+  hearing.stop();
+  assert.equal(await hearing.start(4,true,false,mode),'ready');
+  assert.equal(await hearing.hear(4,webm,'offline'),null);
+  complete(Response.json({text:'Мистик, личный вопрос'}));
+  assert.equal(await old,null);
+  assert.equal(hearing.active,true);
+  assert.equal(calls,1);
+});

@@ -185,10 +185,21 @@ public sealed class LocalAssistantService(ILmStudioClient client, IAssistantProp
         var system = "Ты — локальный помощник MysticEgo. Отвечай на языке собеседника. Подтверждения действий выдаёт человек. " +
             "Стиль персонажа: " + character.Name + ", " + character.Tone + ", " + character.Detail + ". Интересы: " + character.Interests;
         if (!string.IsNullOrWhiteSpace(node.ClubDescription)) system += ". Справка клуба: " + node.ClubDescription;
-        var result = await client.CompleteAsync([..(context ?? []), new("user", request.Text.Trim())], system + " /no_think",
-            request.Model, deviceTools, deviceTools, ct);
+        var direct = request.PersonalAvatar ? AssistantAvatar.Direct(request.Text) : null;
+        if (request.PersonalAvatar) system += AssistantAvatar.Instruction;
+        var offerTools = deviceTools && direct is null;
+        LocalModelReply result;
+        try
+        {
+            result = await client.CompleteAsync([..(context ?? []), new("user", request.Text.Trim())], system + " /no_think",
+                request.Model, offerTools, offerTools, ct);
+        }
+        catch (AssistantApiException error) when (direct is not null && error.StatusCode is 502 or 503 or 504 && !ct.IsCancellationRequested)
+        {
+            result = new(direct.Acknowledgement(), default);
+        }
         var proposals = new List<(string Type, string Argument)>();
-        if (deviceTools && result.Tools.ValueKind == JsonValueKind.Array)
+        if (offerTools && result.Tools.ValueKind == JsonValueKind.Array)
         {
             foreach (var call in result.Tools.EnumerateArray().Take(4))
             {
@@ -208,8 +219,12 @@ public sealed class LocalAssistantService(ILmStudioClient client, IAssistantProp
                 catch (JsonException) { }
             }
         }
-        if (result.Text.Length == 0 && proposals.Count == 0) throw new AssistantApiException(502, "Модель не вернула итоговый ответ.");
-        return new(result.Text.Length > 8000 ? result.Text[..8000] : result.Text, store.Create(owner, proposals));
+        var answer = result.Text;
+        AssistantAvatar? avatar = null;
+        if (request.PersonalAvatar) (answer, avatar) = AssistantAvatar.Read(answer, direct);
+        if (answer.Length == 0 && direct is not null) answer = direct.Acknowledgement();
+        if (answer.Length == 0 && proposals.Count == 0) throw new AssistantApiException(502, "Модель не вернула итоговый ответ.");
+        return new(answer.Length > 8000 ? answer[..8000] : answer, store.Create(owner, proposals)) { Avatar = avatar };
     }
 
     public async Task<object> ConfirmAsync(string owner, Guid id, CancellationToken ct)

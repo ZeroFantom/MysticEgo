@@ -65,9 +65,17 @@ test('station UI is bundled, browser destinations are external, and chat belongs
   assert.match(main,/const decisions=isAgent\?null:createDecisions\(/);
   const channels=source=>Array.from(source.matchAll(/handle\('(chat-[^']+|decisions)'/g),m=>m[1]).sort();
   const auditBlocks=Array.from(main.matchAll(/^  if\(!isAgent\)\{([\s\S]*?)^  \}/gm),m=>m[1]).join('\n');
-  assert.deepEqual(channels(auditBlocks),['chat-clear','chat-history','chat-send','decisions']);
+  assert.deepEqual(channels(auditBlocks),['chat-clear','chat-history','chat-mode','chat-send','decisions']);
   assert.deepEqual(channels(main),channels(auditBlocks));
   assert.match(auditBlocks,/if\(knowledgeEnabled\)handle\('decisions'/);
+  // The account-scoped chat is now constructed before the window, so that
+  // revocation and locking can cancel it. The Agent must never construct one.
+  assert.match(main,/const chat=isAgent\?null:createPersonalChat\(\{/);
+  const routes=source=>[...source.matchAll(/handle\('(chat-[\w-]+)'/g)].map(match=>match[1]).sort();
+  const personal=[...main.matchAll(/^  if\(!isAgent\)\{\r?\n[\s\S]*?^  \}/gm)].map(match=>match[0]);
+  const expected=['chat-clear','chat-history','chat-mode','chat-send'];
+  assert.deepEqual(personal.flatMap(routes).sort(),expected,'Missing Audit-only IPC registration');
+  assert.deepEqual(routes(main),expected,'Unexpected chat handler outside Audit');
   assert.match(read('main.mjs'),/shell\.openExternal\(address\(target\)\)/);
   assert.match(read('main.mjs'),/shell\.openExternal\(address\(org\.publicUrl/);
   assert.doesNotMatch(read('index.html'),/<(iframe|webview)|id="(embedded|panel|portal)"/);

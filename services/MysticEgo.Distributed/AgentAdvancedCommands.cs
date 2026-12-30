@@ -70,7 +70,7 @@ public sealed class IntegrationsStatusCommand : ICommand
         }catch(HttpRequestException){}catch(TaskCanceledException) when(!ct.IsCancellationRequested){}
         ct.ThrowIfCancellationRequested();
         return CommandResult.Ok(structured:new {
-            openRgb=Running("OpenRGB"),logitechGHub=Running("lghub"),
+            openRgb=(await OpenRgbService.Local.Inspect(ctx.CallerLogin, ct)).available,logitechGHub=Running("lghub"),
             msiCenter=Running("MSI.CentralServer")||Running("MSI_Center"),
             nvidia=Running("nvcontainer")||Running("NVIDIA App"),
             lmStudioApi=lm,note="Статус процессов не является полной проверкой установки ПО"

@@ -29,7 +29,9 @@ const server=createServer(async(req,res)=>{
     const two=[...one,['assistant',first],['user',mobile]];
     const content=isDeepStrictEqual(turns,one)?first:isDeepStrictEqual(turns,two)?second:null;
     if(!content)return res.writeHead(400).end();
-    reply({choices:[{message:{role:'assistant',content}}]});
+    if(!request.messages[0].content.includes('[[avatar:'))return res.writeHead(400).end();
+    const cue=content===first?'wave:happy':'nod:neutral';
+    reply({choices:[{message:{role:'assistant',content:content+'\n[[avatar:'+cue+']]'}}]});
   }catch{res.writeHead(400).end()}
 });
 server.listen(1234,'127.0.0.1',()=>console.log('ready'));

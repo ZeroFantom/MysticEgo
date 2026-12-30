@@ -61,6 +61,13 @@ def front_window(Gdk, figure_id=None):
                 return None
             hidden = bool(figure_id and figure_covered(stack[:i], figure_id, frame))
             return active, frame, covered, hidden
+        # The companion approaches a control on a transparent surface. Its own
+        # rectangular X11 bounds must not hide that control on the next read.
+        # All other overlapping windows still exclude it.
+        if figure_id:
+            from gi.repository import GdkX11
+            if GdkX11.X11Window.get_xid(window) == figure_id:
+                continue
         covered.append(frame)
     return None
 
@@ -160,7 +167,7 @@ def controls(bus, Atspi, frame, covered):
         flags = bus.state(ref)
         if has(flags, state.EDITABLE) or not all(has(flags, f) for f in (state.VISIBLE, state.SHOWING)):
             continue
-        if kind in roles:
+        if kind in roles and has(flags, state.ENABLED) and has(flags, state.SENSITIVE):
             rect = bus.rect(ref)
             if rect and contains(frame, rect) and not any(overlaps(other, rect) for other in covered):
                 found.append(dict(role=roles[kind], **rect))

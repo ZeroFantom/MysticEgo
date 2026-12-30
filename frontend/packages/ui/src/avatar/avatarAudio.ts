@@ -8,5 +8,5 @@ export function inferVisualMood(text:string):AvatarMood {
  if(/невероят|удив|сюрприз|wow/.test(lower))return 'surprised';
  return 'neutral';
 }
-export {useAvatarVoice} from './voice/useAvatarVoice';
-export {useMusicBeat} from './musicBeat';
+export {useAvatarVoice} from './voice/useAvatarVoice.ts';
+export {createMusicInput,useMusicBeat} from './musicBeat.ts';

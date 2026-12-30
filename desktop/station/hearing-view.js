@@ -1,13 +1,13 @@
 // Capture is explicit and session-only. The main process validates the live
 // account and limits audio delivery to the local speech service.
-export function mountHearing(api,t,owner,submit){
+export function mountHearing(api,t,owner,submit,chatMode){
   const el=id=>document.getElementById('hearing-'+id);
   const start=el('start'),stop=el('stop'),questions=el('questions'),state=el('state');
   const background=el('background');
   let session=null,speaking=false;
   const show=text=>{state.textContent=text?t(text):''};
   const release=stream=>stream?.getTracks().forEach(track=>track.stop());
-  const live=s=>session===s&&owner()===s.owner;
+  const live=s=>session===s&&owner()===s.owner&&chatMode()===s.mode;
   function discard(s){
     clearInterval(s.timer);
     if(s.recorder?.state==='recording')s.recorder.stop();
@@ -49,7 +49,7 @@ export function mountHearing(api,t,owner,submit){
       try{
         const bytes=new Uint8Array(await data.arrayBuffer());
         if(!live(s)||version!==s.version)return;
-        const text=await api['hearing-segment'](s.owner,bytes);
+        const text=await api['hearing-segment'](s.owner,bytes,s.mode);
         if(!live(s)||version!==s.version)return;
         if(text===null){finish('Распознавание остановлено. Проверьте локальный Whisper и вход в Audit.');return}
         if(text)await submit(text);
@@ -75,12 +75,13 @@ export function mountHearing(api,t,owner,submit){
     },100);
   }
   start.onclick=async event=>{
-    if(!event.isTrusted||session||owner()===null||document.hidden)return;
-    const s=session={owner:owner(),version:0};
+    const mode=chatMode();
+    if(!event.isTrusted||session||owner()===null||document.hidden||!mode)return;
+    const s=session={owner:owner(),mode,version:0};
     start.disabled=background.disabled=questions.disabled=true;
     show('Проверка локального распознавания…');
     try{
-      const answer=await api['hearing-start'](s.owner,questions.checked,background.checked);
+      const answer=await api['hearing-start'](s.owner,questions.checked,background.checked,s.mode);
       if(!live(s))return;
       s.background=answer==='background';
       if(!s.background&&answer!=='ready'){

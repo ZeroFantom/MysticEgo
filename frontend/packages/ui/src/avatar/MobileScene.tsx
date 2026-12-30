@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Camera,CameraOff,ScanLine,X} from 'lucide-react';
+import {Camera,CameraOff,MessageSquare,ScanLine,X} from 'lucide-react';
 import {AvatarStage} from './AvatarStage';
 import {usePersonalAvatar,useAvatarMedia,defaultAppearance,accountAvatar} from './PersonalAvatar';
 import {useApp} from '../app/context';
@@ -9,25 +9,34 @@ import {useIncomingAvatar,type Snapshot} from './avatarTransferState';
 import {MobileChibiPicker} from './MobileCompanion';
 import {stopOverlay} from './mobileOverlay';
 import {useMobileLabels} from './mobileLabels';
-import {createStarterVrm} from './createStarterVrm';
+import {useStarterAvatar} from './useStarterAvatar';
+import {AssistantChat,type AssistantStatus} from './AssistantChat';
+import {useAvatarReaction} from './useAvatarReaction';
+import {hitAvatar} from './avatarInteraction';
 
 const motions=['idle','wave','nod','dance','sit','walk'] as const satisfies readonly Snapshot['motion'][];
 type View='off'|'preview'|'waiting'|'camera';
-export function MobileScene(){
+type SceneProps={status?:AssistantStatus|null};
+export function MobileScene({status}:SceneProps){
  const {preferenceScope}=useApp();
- return <PersonalScene key={preferenceScope}/>;
+ return <PersonalScene key={preferenceScope} status={status}/>;
 }
 
-function PersonalScene(){
- const {mode}=useApp(),t=useMobileLabels();
+function PersonalScene({status}:SceneProps){
+ const {mode,preferenceScope}=useApp(),t=useMobileLabels();
+ const reaction=useAvatarReaction(preferenceScope);
+ const [chat,setChat]=useState(false);
  const library=usePersonalAvatar(mode==='audit');
  const selection=library.value?.selection;
  const [view,setView]=useState<View>('off');
  const [motion,setMotion]=useState<Snapshot['motion']>('idle'),[play,setPlay]=useState(0);
- const [blocked,setBlocked]=useState(false),[starter,setStarter]=useState(''),[failed,setFailed]=useState(false);
+ const [blocked,setBlocked]=useState(false);
  const [imported,setImported]=useState<Snapshot|null>(null);
- useIncomingAvatar('ar',value=>{setImported(value);setMotion(value.motion);setPlay(x=>x+1)});
  const playback=useRef(0);
+ useIncomingAvatar('ar',value=>{
+  reaction.stop();playback.current=value.phaseSeconds;
+  setImported(value);setMotion(value.motion);setPlay(x=>x+1);
+ });
  const [position,setPosition]=useState({x:50,y:52}),[scale,setScale]=useState(.85);
  const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),generation=useRef(0);
  const open=view!=='off';
@@ -37,15 +46,11 @@ function PersonalScene(){
   (library.value?.path??accountAvatar)+'/asset/',undefined,open&&!library.loading);
  // The mobile portal can be served without the desktop bundle. Build its fallback locally.
  const demo=open&&!library.loading&&(!asset||!!media.error&&!media.model);
- useEffect(()=>{
-  if(!demo)return;
-  let cancelled=false,url='';
-  setFailed(false);
-  void createStarterVrm('violet').then(file=>{
-   if(!cancelled){url=URL.createObjectURL(file);setStarter(url)}
-  }).catch(()=>{if(!cancelled)setFailed(true)});
-  return ()=>{cancelled=true;if(url)URL.revokeObjectURL(url);setStarter('')};
- },[demo]);
+ const {url:starter,failed}=useStarterAvatar(demo);
+ const viewOptions={...defaultAppearance,...selection?.appearance};
+ const animate=mode==='audit'&&viewOptions.animateReplies;
+ const playing=animate?(reaction.motion??(reaction.speaking?'talk':motion)):motion;
+ const mood=(animate?reaction.mood:undefined)??imported?.mood??'neutral';
 
  const release=useCallback(()=>{
   generation.current++;
@@ -53,7 +58,7 @@ function PersonalScene(){
   stream.current=null;
   if(video.current)video.current.srcObject=null;
  },[]);
- const stop=useCallback(()=>{release();setView('off')},[release]);
+ const stop=useCallback(()=>{release();reaction.stop();setChat(false);setView('off')},[release,reaction.stop]);
  useEffect(()=>{
   const hide=()=>{if(document.hidden)stop()};
   document.addEventListener('visibilitychange',hide);
@@ -83,7 +88,7 @@ function PersonalScene(){
  const width=72*scale,height=92*scale;
  const bounded=(value:number,size:number)=>Math.max(size/2,Math.min(100-size/2,value));
  const avatar=demo?starter:media.model?.url;
- return <section className="panel stack mobile-scene">
+ return <section className="panel stack mobile-scene" data-chat={chat}>
   <h2>{t('title')}</h2>
   {!open?<>{mode==='audit'&&<MobileChibiPicker/>}
    <h3>{t('camera')}</h3>
@@ -96,25 +101,32 @@ function PersonalScene(){
    </details>
    <AvatarTransfer snapshot={()=>({motion,mood:imported?.mood??'neutral',phaseSeconds:Math.min(3600,playback.current)})}/>
   </>:<>
-   <button className="btn secondary" type="button" onClick={stop}><X size={18}/>{t(view==='preview'?'close':'stop')}</button>
+   <div className="mobile-scene-tools">
+    <button className="btn secondary" type="button" onClick={stop}><X size={18}/>{t(view==='preview'?'close':'stop')}</button>
+    {mode==='audit'&&view!=='waiting'&&<button type="button" className="btn secondary" aria-pressed={chat} onClick={()=>setChat(!chat)}><MessageSquare size={18}/>{t('sceneChat')}</button>}
+   </div>
    <div className="mobile-ar" data-scene={view} onPointerDown={e=>{
+    if(hitAvatar(e.nativeEvent))return;
     const rect=e.currentTarget.getBoundingClientRect();
     setPosition({x:(e.clientX-rect.left)/rect.width*100,y:(e.clientY-rect.top)/rect.height*100});
    }}>
     {view!=='preview'&&<video ref={video} playsInline muted autoPlay/>}
     {view==='waiting'?<span role="status">{t('busy')}</span>:failed&&demo?<span role="alert">{t('failed')}</span>:
       avatar&&<div className="mobile-ar-avatar" style={{left:bounded(position.x,width)+'%',top:bounded(position.y,height)+'%',width:width+'%',height:height+'%'}}>
-       <AvatarStage url={avatar} mime={demo?'.vrm':media.model?.mime} motion={motion} mood={imported?.mood??'neutral'}
-        initialPhase={imported?.phaseSeconds??0} onPlayback={(_,seconds)=>{playback.current=seconds}} play={play}
-        appearance={{...defaultAppearance,...selection?.appearance}} animations={demo?undefined:media.clips}/>
+       <AvatarStage url={avatar} mime={demo?'.vrm':media.model?.mime} motion={playing} mood={mood}
+        onInteract={animate?reaction.tap:undefined} speech={animate?reaction.speech:0} viseme={reaction.viseme}
+        initialPhase={reaction.motion?0:imported?.phaseSeconds??0} onPlayback={(_,seconds)=>{playback.current=seconds}} play={play+reaction.play}
+        appearance={viewOptions} animations={demo?undefined:media.clips}/>
       </div>}
     {demo&&<small>{t('demo')} · DarkLie:Zero</small>}
    </div>
-   <small>{t('place')}</small>
+   {chat&&mode==='audit'?<AssistantChat status={status} compact sceneReaction={reaction} animateReplies={animate}/>:<>
+   <small>{t(animate?'interact':'place')}</small>
    <div className="mobile-scene-scale"><label>{t('size')}<input type="range" min={0.45} max={1} step={0.05} value={scale} onChange={e=>setScale(Number(e.target.value))}/></label>
     <button className="btn secondary" type="button" onClick={()=>setPosition({x:50,y:52})}>{t('reset')}</button>
    </div>
-   <div className="mobile-scene-motions">{motions.map(m=><button type="button" className="btn secondary" key={m} aria-pressed={motion===m} onClick={()=>{setImported(null);setMotion(m);setPlay(x=>x+1)}}>{t(m)}</button>)}</div>
+   <div className="mobile-scene-motions">{motions.map(m=><button type="button" className="btn secondary" key={m} aria-pressed={motion===m} onClick={()=>{reaction.stop();setImported(null);setMotion(m);setPlay(x=>x+1)}}>{t(m)}</button>)}</div>
+   </>}
   </>}
  </section>;
 }

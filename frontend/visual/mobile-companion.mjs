@@ -77,6 +77,7 @@ try{
     '/api/v1/collective/notifications':[],'/api/v1/avatars/account/profile':{assets:[]},
     '/api/v1/assistant/workbench':{service:{ready:true,message:'Готов'},character:{name:'Мика'}},
     '/api/v1/assistant/workbench/history':[],
+    '/api/v1/assistant/workbench/chat':{received:{id:'1',role:'assistant',text:'Отлично получилось, спасибо, подруга.',avatar:{motion:'dance',mood:'happy'}}},
    };
    return route.fulfill({status:path in routes?200:404,json:routes[path]??{}});
   }
@@ -89,6 +90,13 @@ try{
  await page.locator('#auth-password').fill('fixture-password');
  await page.locator('.auth-submit').click();
  const button=name=>page.getByRole('button',{name,exact:true});
+ await page.locator('.assistant-main-chat [data-phase=ready]').waitFor();
+ assert.equal(await page.locator('.mystic-avatar-stage canvas').count(),1);
+ await page.locator('.assistant-main-chat textarea').fill('Привет!');
+ await page.locator('.assistant-main-chat button[aria-label="Отправить ассистенту"]').click();
+ await page.locator('.assistant-main-chat [data-motion="dance"][data-mood="happy"]').waitFor();
+ await page.locator('.assistant-main-chat button[aria-label="Остановить реакцию"]').click();
+ assert.equal(await page.evaluate(()=>window.calls.length),0);
  await button('AR').click();
  await page.locator('.mobile-chibi-options button').first().click();
  const chibi=page.locator('.mobile-chibi');
@@ -133,6 +141,19 @@ try{
  await page.waitForFunction(()=>window.overlayEvents.at(-1)==='stop');
  await page.locator('.mobile-ar [data-phase=ready]').waitFor();
  await chibi.waitFor({state:'hidden'});
+ await button('Чат в AR').click();
+ assert.equal(await page.locator('.mystic-avatar-stage canvas').count(),1);
+ assert.equal(await page.locator('.mobile-ar canvas').count(),1);
+ await page.locator('.mobile-scene textarea').fill('Привет!');
+ await page.locator('.mobile-scene button[aria-label="Отправить ассистенту"]').click();
+ await page.locator('.mobile-ar [data-motion="dance"][data-mood="happy"]').waitFor();
+ await page.locator('.mobile-scene button[aria-label="Остановить реакцию"]').click();
+ await page.locator('.mobile-ar [data-motion="idle"][data-mood="neutral"][data-viseme=""]').waitFor();
+ const hero=await page.locator('.mobile-ar canvas').boundingBox();
+ await page.touchscreen.tap(hero.x+hero.width*.5,hero.y+hero.height*.37);
+ await page.locator('.mobile-ar [data-motion="wave"][data-mood="happy"]').waitFor();
+ await shot('reaction');
+ await button('Чат в AR').click();
  await button('Танец').click();
  assert.equal(await page.evaluate(()=>window.calls.length),0);
  await button('Вернуться').click();
@@ -175,7 +196,7 @@ try{
  await page.locator('#auth-login').waitFor();
  await page.waitForFunction(()=>window.overlayEvents.at(-1)==='stop');
  assert.deepEqual(errors,[]);
- console.log('PASS mobile chibi, Android port consent, disable, logout, responsive layout, focus, camera denial, VRM preview, page hide and late stream cleanup');
+ console.log('PASS single VRM in chat and AR, touch greeting, reply cancellation, mobile chibi, Android port consent, disable, logout, responsive layout, focus, camera denial, VRM preview, page hide and late stream cleanup');
 }catch(error){
  await shot('failed');console.error(errors);
  throw error;

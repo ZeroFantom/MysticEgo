@@ -1,9 +1,21 @@
 import {localPresence} from './local-presence.mjs';
+import {claimStation} from './single-instance.mjs';
+import {createVrmSettings} from './vrm-settings.mjs';
+import {createAssistantLaunch} from './assistant-launch.mjs';
+import {buttonPosition,createSpeechAvatar} from './speech-avatar.mjs';
+import {createDevicePermissions} from './device-permissions.mjs';
+import {createDeviceCatalog} from './device-catalog.mjs';
+import {createDevicePackages} from './device-packages.mjs';
+import {probeUsb} from './device-probe.mjs';
+import {createRatbag} from './ratbag-led.mjs';
 import {downloadNames} from './download-check.mjs';
 import {createHearing} from './local-hearing.mjs';
 import {createSpeechService} from './speech-service.mjs';
+import {createEnvironmentCheck} from './audit-environment.mjs';
+import {createEspeak} from './speech-espeak.mjs';
 import {createCloudVoice} from './cloud-voice.mjs';
-import {createPersonalChat} from './personal-chat.mjs';
+import {clearPersonalHistory,createOrchestraConnection,createPersonalChat} from './personal-chat.mjs';
+import {createMessageNotices} from './message-notices.mjs';
 import {frameOptions, installWindowFrame} from '../control/window-frame.mjs';
 import interfaceMcp from '../interface-mcp.cjs';
 import {app,BrowserWindow,screen,dialog,ipcMain,Menu,nativeImage,Notification,powerMonitor,safeStorage,shell,Tray} from 'electron';
@@ -26,6 +38,7 @@ import {createObsidian} from './knowledge/obsidian.mjs';
 import {developmentTeam} from './development-team.mjs';
 import {createDuplicateSearch} from './duplicate-scan.mjs';
 import {readPersonalDiagnostics} from './personal-diagnostics.mjs';
+import {captureOwnerProfile,createOwnerPanel} from './owner-panel.mjs';
 import {getDotnet} from '../launch-runtime.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -66,8 +79,43 @@ async function refreshTeam(force=false){
 }
 let tray,quitRequested=false,agentPaused=false;
 let window,recording,runner,companion,closing=false,profile,profileFile,assignment,actor,refreshing,discovering=false;
+let screenLocked=false;
+const devices=isAgent?null:createDeviceCatalog({
+  probe:probeUsb,packages:createDevicePackages(),ratbag:createRatbag(),
+  active:g=>!closing&&!screenLocked&&actor?.central?.startsWith('https://')&&g===accountGeneration&&
+    window&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized(),
+  authorize:createDevicePermissions({
+    authorized,request:accountSecurityRequest,identity:peripheralIdentity,
+    confirm:async scopes=>{
+      const permissions=[];
+      if(scopes.includes('peripherals'))permissions.push('Управлять периферией, запускать службу ratbagd и изменять подсветку.');
+      if(scopes.includes('vendor-updates'))permissions.push('Устанавливать приложения для совместимых устройств через системный менеджер пакетов.');
+      return (await dialog.showMessageBox(window,{type:'question',title:'Audit · Доступ на этом компьютере',
+        message:'Разрешить Audit эти действия в вашей учётной записи?',
+        detail:permissions.join('\n')+'\n\nРазрешение сохранится на этом ПК. Отозвать его можно в разделе «Безопасность аккаунта». Действие с выбранным устройством вы подтвердите отдельно.',
+        buttons:['Отмена','Разрешить на этом ПК'],defaultId:0,cancelId:0,noLink:true})).response===1;
+    }
+  }),
+  confirm:async({kind,view,args})=>{
+    const label=view.label+(view.revision?' · '+view.revision:'');
+    const action=kind==='install'?'Установить '+view.provider:
+      kind==='activate'?'Запустить службу ratbagd':
+      (args.color==='restore'?'Восстановить подсветку':'Установить цвет '+args.color)+' · светодиод '+(args.zone+1);
+    const detail=kind==='install'?'Установка через системный менеджер пакетов. Права и условия лицензии подтверждаете вы.'+
+      (args.automatic?' При повторном подключении этой модели и ревизии в текущем сеансе разрешена повторная установка этого пакета без запроса Audit. Разрешение можно отозвать.':''):
+      kind==='activate'?'Служба обнаружит совместимые устройства.':'Изменение может сохраниться в памяти устройства.';
+    return (await dialog.showMessageBox(window,{type:'question',title:'Audit · '+label,message:action+'?',detail,
+      buttons:['Отмена','Подтвердить'],defaultId:0,cancelId:0})).response===1;
+  }
+});
+const offline=isAgent?null:createEspeak();
+const avatar=createSpeechAvatar({account:()=>!isAgent&&!closing&&actor?.expiration>Date.now()&&
+  personalProfile?.endpoints.ownerLogin===actor.login&&personalProfile.endpoints.orchestraUrl===actor.central
+    ?accountGeneration:null});
 const speechOutput=isAgent?null:createSpeechService({
-  env:process.env,account:()=>actor&&!closing?accountGeneration:null,session:()=>actor,
+  onReset:avatar.endVoice,
+  offline,
+  env:process.env,account:()=>actor?.expiration>Date.now()&&!closing&&!screenLocked?accountGeneration:null,session:()=>actor,
   confirmCloud:async(origin,kind)=>{
     const choice=await dialog.showMessageBox(window,{
       type:'question',title:'AuditDesktop · Озвучивание',
@@ -82,7 +130,32 @@ const speechOutput=isAgent?null:createSpeechService({
 // Keep provider credentials out of child processes.
 delete process.env.MYSTICEGO_AUDIT_TTS_CLOUD_KEY;
 delete process.env.MYSTICEGO_AUDIT_TTS_LOCAL_KEY;
+const orchestra=createOrchestraConnection(json,()=>accountGeneration);
+// Poll from the main process. Chromium throttles background renderers and
+// the station renderer deliberately has no notification permission.
+const messageNotices=isAgent?null:createMessageNotices({
+  session:()=>{
+    if(!actor||closing||screenLocked||features.messageNotices===false||chat.mode==='offline'||
+        !window||window.isDestroyed()||powerMonitor.getSystemIdleState(1)==='locked')return null;
+    const {id,central,expiration,token}=actor;
+    return {generation:accountGeneration,id,central,expiration,token};
+  },
+  background:()=>window.isMinimized()||!window.isVisible(),
+  verify:async auth=>{
+    const response=await accountSecurityRequest(auth,'sessions/current');
+    if(!response.ok&&response.status!==401&&response.status!==403)throw Error();
+    return response.ok&&(await response.json()).active===true;
+  },
+  Notification,open:showStation,log
+});
+const chat=isAgent?null:createPersonalChat({
+  authorized,isAgent,generation:()=>actor&&!closing?accountGeneration:null,
+  sessionActive:()=>!screenLocked&&actor?.expiration>Date.now(),
+  json:orchestra.json,prepareReply:avatar.prepareReply,
+  onSwitch:()=>{messageNotices?.reset();stopHearing();speechOutput.reset();avatar.stop()}
+});
 let personalProfile, personalFile, personalRunner, openingAudit;
+let lastCentral='';
 let beacon='',clubAvailable=false,clubSource=null,playerGlobals=[],features={allow:true,processes:'notepad, mspaint, calc',apps:{}};
 
 function log(line){logs.push(new Date().toLocaleTimeString('ru-RU')+'  '+String(line).slice(0,1200));if(logs.length>150)logs.shift()}
@@ -142,6 +215,7 @@ async function readAuth(){
         body:JSON.stringify({refreshToken:previous.refreshToken})});
       if(generation!==accountGeneration)return actor;
       actor={...previous,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt)};
+      if(!isAgent&&data.user)actor.ownerProfile=data.user.id===previous.id?captureOwnerProfile(data.user):null;
       return actor;
     };
     refreshing=refreshing().catch(async error=>{if(generation===accountGeneration&&[401,403].includes(error.status))await clearRevokedAccount(generation);return actor&&Date.now()<actor.expiration?actor:null}).finally(()=>{refreshing=null});
@@ -157,7 +231,8 @@ async function topology(){
   if(!actor)return [];
   const generation=accountGeneration;
   const {token,central}=await authorized();
-  const rows=await json(central+'/api/v1/managed/topology',{headers:{Authorization:'Bearer '+token}});
+  if(generation!==accountGeneration)return [];
+  const rows=await orchestra.json(central+'/api/v1/managed/topology',{headers:{Authorization:'Bearer '+token}});
   if(generation!==accountGeneration)return [];
   playerGlobals=rows.filter(row=>row.node.kind==='global'&&row.node.publicUrl&&row.report?.healthy?.includes('global')).map(row=>row.node);
   return playerGlobals;
@@ -193,16 +268,23 @@ async function userSession(input){
   }
   const data=await json(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({login,password})});
+  messageNotices?.reset();
   stopHearing();
   resetPrivateMemory();
   duplicateSearch.cancel();
-  speechOutput?.reset();accountGeneration++;
+  chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;
   actor={id:data.user?.id,login:data.user?.login||login,token:data.accessToken,refreshToken:data.refreshToken,expiration:Date.parse(data.expiresAt),central:base};
-  if(!isAgent)await topology().catch(()=>{});
+  if(!isAgent)actor.ownerProfile=captureOwnerProfile(data.user);
+  void messageNotices?.poll();
+  const generation=accountGeneration;
+  if(!isAgent){lastTopology=Date.now();void topology().catch(()=>{})}
   teamStatus=null;teamChecked=0;
   void refreshTeam();
+  lastCentral=base;
   await fs.writeFile(path.join(home,'connection.json'),JSON.stringify({central:base}),{mode:0o600});
-  if(!isAgent)await activateHome().catch(error=>log(error.message));
+  if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
+  // The shared chat must be usable even if local node enrolment takes a while.
+  if(!isAgent)void activateHome().catch(error=>{if(generation===accountGeneration)log(error.message)});
   return 'Вход выполнен';
 }
 async function start(options={},passive=false){
@@ -236,22 +318,28 @@ async function stopRunner(process){
 }
 function activateHome(){
   if(isAgent)throw Error('Для личного профиля запустите AuditDesktop.');
-  if(openingAudit)return openingAudit;
-  openingAudit=openPersonal().finally(()=>{openingAudit=null});
-  return openingAudit;
-}
-async function openPersonal(){
-  const session=await authorized();
   const generation=accountGeneration;
+  if(openingAudit?.generation===generation)return openingAudit.task;
+  const task=openPersonal(generation).finally(()=>{if(openingAudit?.task===task)openingAudit=null});
+  openingAudit={generation,task};
+  return task;
+}
+async function openPersonal(generation){
+  const session=await authorized();
+  if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
   if(personalProfile?.endpoints.ownerLogin!==session.login||personalProfile.endpoints.orchestraUrl!==session.central){
     await stopRunner(personalRunner);
+    const machine=await fingerprint();
+    if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
     const added=parseProfile(await json(session.central+'/api/v1/managed/home/connect',{method:'POST',headers:{'Content-Type':'application/json',
-      Authorization:'Bearer '+session.token},body:JSON.stringify({machine:await fingerprint()})}));
+      Authorization:'Bearer '+session.token},body:JSON.stringify({machine})}));
     if(added.credentials[0].kind!=='audit'||added.endpoints.ownerLogin!==session.login||added.endpoints.orchestraUrl!==session.central)
       throw Error('Orchestra вернула неподходящую конфигурацию Audit.');
     if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
-    personalFile=path.join(home,'personal-'+added.credentials[0].identityId+'.json');
-    await storeProfile(added,personalFile);
+    const file=path.join(home,'personal-'+added.credentials[0].identityId+'.json');
+    await storeProfile(added,file);
+    if(generation!==accountGeneration||closing)throw Error('Учётная запись изменилась.');
+    personalFile=file;
     personalProfile=added;
   }
   const node=current(personalProfile);
@@ -343,6 +431,18 @@ async function localGrantIdentity(auth,scope){
   const key=createHash('sha256').update(JSON.stringify([auth.central,auth.id,deviceId,scope])).digest('hex');
   return {deviceId,scope,file:path.join(dataRoot,'device-grants',key+'.json')};
 }
+// Avoid launching the fingerprint helper for every scope on every USB scan.
+// Auth refresh/relogin replaces the account object. The grant file, server
+// record and policy are always read again, never cached with this path.
+const peripheralIdentities=new WeakMap();
+function peripheralIdentity(auth,scope){
+  if(!peripheralIdentities.has(auth))peripheralIdentities.set(auth,new Map());
+  const paths=peripheralIdentities.get(auth);
+  if(!paths.has(scope)){
+    paths.set(scope,localGrantIdentity(auth,scope).catch(error=>{paths.delete(scope);throw error}));
+  }
+  return paths.get(scope);
+}
 async function accountSecurityRequest(auth,route,body){
   return fetch(auth.central+'/api/auth/'+route,{
     method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+auth.token,...(body===undefined?{}:{'Content-Type':'application/json'})},
@@ -351,8 +451,7 @@ async function accountSecurityRequest(auth,route,body){
 }
 // Personal Audit only. The optional switch can disable memory, never grant it to a station.
 const knowledgeEnabled=!isAgent&&process.env.MYSTICEGO_AUDIT_KNOWLEDGE!=='0';
-const chat=isAgent?null:createPersonalChat({authorized,isAgent,generation:()=>accountGeneration,json});
-const memoryGeneration=()=>!isAgent&&!closing&&actor?.id!=null&&actor.token&&Date.now()<actor.expiration?accountGeneration:null;
+const memoryGeneration=()=>!isAgent&&!closing&&!screenLocked&&actor?.id!=null&&actor.token&&Date.now()<actor.expiration?accountGeneration:null;
 const memoryOwner=()=>({id:actor.id,central:actor.central});
 const openObsidian=knowledgeEnabled?createObsidian({
   hasHandler:()=>app.getApplicationNameForProtocol('obsidian:').trim(),
@@ -453,24 +552,30 @@ function createMicIndicator(){
   }catch{close();return null}
 }
 const hearing=createHearing({
-  indicator:createMicIndicator,
-  allowed:generation=>!isAgent&&!closing&&actor?.central?.startsWith('https://')&&generation===accountGeneration,
+  indicator:createMicIndicator,mode:()=>chat?.mode,
+  allowed:generation=>!isAgent&&!closing&&!screenLocked&&actor?.expiration>Date.now()&&
+    actor.central.startsWith('https://')&&generation===accountGeneration,
   authorize:async generation=>{
     const auth=await authorized();
-    return generation===accountGeneration&&(await accountSecurityRequest(auth,'sessions/current')).ok;
+    if(generation!==accountGeneration)return false;
+    const session=await accountSecurityRequest(auth,'sessions/current');
+    return session.ok&&(await session.json()).active===true;
   },
-  confirm:async (questions,background)=>{
+  confirm:async (questions,background,mode)=>{
+    const destination=mode==='offline'
+      ?'Запрос обработает LM Studio на этом ПК (127.0.0.1:1234). В общий чат текст не отправляется. Для проверки входа нужна связь с сервером.'
+      :'Текст запроса отправится в общий чат Orchestra.';
     const {response}=await dialog.showMessageBox(window,{type:'question',title:'AuditDesktop · Микрофон',
       message:background?'Разрешить доступ к микрофону и при свёрнутом AuditDesktop?':'Включить голосовое участие до остановки или сворачивания?',
       detail:(background?'Для остановки нажмите красный значок в трее. При блокировке компьютера микрофон отключится. ':'')+
         'Речь распознаёт локальная служба Whisper на 127.0.0.1:1237. Убедитесь, что она ваша, и получите согласие собеседников. '+
-        (questions?'В личный чат Orchestra попадут обращения к Мистику и короткие вопросы без имени.':'В личный чат Orchestra попадут только фразы после обращения «Мистик».'),
+        (questions?'Распознаются обращения к Мистику и короткие вопросы без имени. ':'Для запроса скажите «Мистик» перед фразой. ')+destination,
       buttons:['Отмена','Включить микрофон'],defaultId:0,cancelId:0});
     return response===1;
   }
 });
 function stopHearing(){
-  const notify=hearing.active;
+  const notify=hearing.engaged;
   hearing.stop();
   if(notify&&window&&!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('station:hearing-ended');
 }
@@ -492,33 +597,45 @@ const duplicateSearch = createDuplicateSearch({
   }
 });
 async function approveAvatarGrant(auth,generation){
-  const state=await grantStatus(auth,'avatar-desktop');
+  return approveLocalFeature(auth,generation,'avatar-desktop');
+}
+async function approveLocalFeature(auth,generation,scope){
+  const state=await grantStatus(auth,scope);
+  if(generation!==accountGeneration||closing)return false;
+  const launch=scope==='desktop-control';
+  if(launch&&!state.enabled)return false;
   if(!state.enabled)throw Error('Enable desktop avatar in Account Security and accept current documents first.');
   if(state.allowed)return true;
-  const answer=await dialog.showMessageBox(window,{type:'question',title:'MysticEgo · VRM',
+  const answer=await dialog.showMessageBox(window,launch?{
+    type:'question',title:'Audit · Управление на этом ПК',
+    message:'Разрешить управление рабочим столом для этого аккаунта на этом ПК?',
+    detail:'Разрешение сохраняется до отзыва в разделе безопасности аккаунта. Каждый запуск приложения потребует отдельного подтверждения.',
+    buttons:['Отмена','Разрешить на этом ПК'],defaultId:0,cancelId:0,noLink:true
+  }:{type:'question',title:'MysticEgo · VRM',
     message:'Allow this account to move the avatar onto this desktop?',
     detail:'This device approval is remembered for this account. You can revoke it in Account Security. It does not grant keyboard, mouse, screen capture or administrator access.',
     buttons:['Cancel','Allow on this device'],defaultId:0,cancelId:0});
   if(answer.response!==1||closing||generation!==accountGeneration)return false;
   const grantId=randomUUID(),policyVersion=state.consent.permissionPolicyVersion;
-  const response=await accountSecurityRequest(auth,'device-grants/approve',{deviceId:state.identity.deviceId,scope:'avatar-desktop',grantId,policyVersion});
+  const response=await accountSecurityRequest(auth,'device-grants/approve',{deviceId:state.identity.deviceId,scope,grantId,policyVersion});
   if(!response.ok||generation!==accountGeneration)return false;
   await fs.mkdir(path.dirname(state.identity.file),{recursive:true,mode:0o700});
   const tmp=state.identity.file+'.'+randomUUID()+'.tmp';
   try{await fs.writeFile(tmp,JSON.stringify({grantId,policyVersion}),{mode:0o600,flag:'wx'});await fs.rename(tmp,state.identity.file)}
   finally{await fs.rm(tmp,{force:true}).catch(()=>{})}
-  return (await grantStatus(auth,'avatar-desktop')).allowed;
+  return (await grantStatus(auth,scope)).allowed;
 }
 async function clearRevokedAccount(generation){
   if(generation!==accountGeneration)return;
+  messageNotices?.reset();
   stopHearing();
   resetPrivateMemory();
   duplicateSearch.cancel();
-  speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
+  chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
   if(recording)recording.child.stdin.end('\n');
   if(companion)companion.child.kill();companionGrant=null;
-  await stopRunner(personalRunner);
   personalProfile=undefined;personalFile=undefined;
+  await stopRunner(personalRunner);
 }
 async function checkAccountSecurity(){
   if(checkingAccount||!actor||closing)return;
@@ -530,13 +647,21 @@ async function checkAccountSecurity(){
     if(generation!==accountGeneration)return;
     if(!response.ok)stopHearing();
     if(response.status===401||response.status===403){await clearRevokedAccount(generation);return;}
+    if(response.ok)void messageNotices?.poll();
+    else messageNotices?.pause();
+    if(devices?.active&&generation===accountGeneration){
+      if(!response.ok)devices.clear();
+      else await devices.recheck(generation);
+    }
     if(duplicateSearch.active&&(!response.ok||!(await grantStatus(auth,'desktop-control')).enabled)&&
         generation===accountGeneration)duplicateSearch.cancel();
     if(companionGrant&&companion&&(!response.ok||!(await grantStatus(auth,companionGrant)).allowed)){companion.child.kill();companionGrant=null;}
   }catch{
     if(generation===accountGeneration){
+      messageNotices?.pause();
       stopHearing();
       duplicateSearch.cancel();
+      devices?.clear();
       if(companionGrant&&companion){companion.child.kill();companionGrant=null;}
     }
   }
@@ -621,7 +746,6 @@ async function open(){
   }
   try{features={...features,...JSON.parse(await fs.readFile(path.join(home,'preferences.json'),'utf8'))}}catch{}
   const nearby=localPresence();
-  let lastCentral='';
   try{
     const saved=JSON.parse(await fs.readFile(path.join(home,'connection.json'),'utf8'));
     lastCentral=address(saved.central);
@@ -642,8 +766,15 @@ async function open(){
     const minimize=()=>{if(!hearing.inBackground)stopHearing()};
     window.on('minimize',minimize);
     window.on('hide',minimize);
+    powerMonitor.on('lock-screen',()=>{screenLocked=true;resetPrivateMemory();devices.clear();if(chat.mode==='offline')chat.cancel();speechOutput.reset();avatar.stop()});
+    powerMonitor.on('unlock-screen',()=>{screenLocked=false});
+    powerMonitor.on('suspend',()=>devices.clear());
+    window.webContents.on('render-process-gone',()=>devices.clear());
+    window.webContents.on('did-start-loading',()=>devices.clear());
     powerMonitor.on('lock-screen',stopHearing);
     powerMonitor.on('suspend',stopHearing);
+    powerMonitor.on('lock-screen',messageNotices.reset);
+    powerMonitor.on('suspend',messageNotices.reset);
     window.webContents.on('render-process-gone',stopHearing);
     window.webContents.on('did-start-loading',stopHearing);
     const micAllowed=(contents,permission,details)=>permission==='media'&&hearing.active&&
@@ -666,7 +797,8 @@ async function open(){
   window.on('close',async event=>{
     if(closing)return;
     if(tray&&!quitRequested){event.preventDefault();window.hide();return;}
-    event.preventDefault();stopHearing();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
+    messageNotices?.reset();
+    event.preventDefault();stopHearing();chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();closing=true;clearInterval(discovery);clearInterval(handoffs);clearInterval(accountChecks);
     resetPrivateMemory();
     duplicateSearch.cancel();
     if(recording)recording.child.stdin.end('\n');
@@ -678,7 +810,9 @@ async function open(){
     void refreshTeam();
     if(actor&&Date.now()-lastTopology>18000){lastTopology=Date.now();void topology().catch(()=>{})}
     const [online,personalOnline]=await Promise.all([health(),personalProfile?health(current(personalProfile)):false]);
-    return {releaseHighlights:highlights.get(),knowledgeReady:knowledge?.ready()===true,isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,
+    return {chatMode:chat?.mode,companionRunning:!isAgent&&!!companion,
+      orchestraOnline:!isAgent&&actor?(actor.expiration>Date.now()?orchestra.online:false):null,
+      releaseHighlights:highlights.get(),knowledgeReady:knowledge?.ready()===true,isAgent,node:current(),online,running:!!runner,personalOnline,personalRunning:!!personalRunner,recording:!!recording,features,
       agentPaused,hasInvitation:!!assignment,invitationExpired:!!assignment&&Date.parse(assignment.validUntil)<=Date.now(),
       clubAvailable:isAgent&&online&&clubAvailable,clubSource:isAgent&&online&&clubAvailable?clubSource:null,
       downloadNames:isAgent&&actor&&online&&clubAvailable?profile?.downloadNames:null,
@@ -701,15 +835,16 @@ async function open(){
   });
   handle('auth',userSession);
   handle('logout',async()=>{
+    messageNotices?.reset();
     stopHearing();
     resetPrivateMemory();
     duplicateSearch.cancel();
-    speechOutput?.reset();accountGeneration++;
+    chat?.reset();avatar.detach();devices?.clear();speechOutput?.reset();accountGeneration++;
     const old=actor;actor=null;playerGlobals=[];teamStatus=null;teamChecked=0;
     if(recording)recording.child.stdin.end('\n');
     if(companion)companion.child.kill();
-    await stopRunner(personalRunner);
     personalProfile=undefined;personalFile=undefined;
+    await stopRunner(personalRunner);
     if(current()?.kind==='audit')await stop();
     if(old)void fetch(old.central+'/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({refreshToken:old.refreshToken}),signal:AbortSignal.timeout(3000)}).catch(()=>{});
@@ -727,16 +862,82 @@ async function open(){
   handle('stop',async()=>{await authorized();if(isAgent)agentPaused=true;return stop()});
   handle('home',activateHome);
   if(!isAgent){
+    for(const action of ['list','install','activate','apply','revoke'])handle('devices-'+action,devices[action]);
+    handle('audit-environment',createEnvironmentCheck({root,dotnet,installer,offline}));
     handle('hearing-start',hearing.start);
     handle('hearing-stop',stopHearing);
     handle('hearing-segment',hearing.hear);
+    let commandEpoch=0;
+    const ownerActive=g=>!closing&&!screenLocked&&actor?.expiration>Date.now()&&actor?.central?.startsWith('https://')&&
+      g===accountGeneration&&!window.isDestroyed()&&window.isVisible()&&!window.isMinimized();
+    const ownerPanel=createOwnerPanel({isAgent,active:ownerActive,authorized,request:accountSecurityRequest,home});
+    handle('message-notices',async(g,enabled)=>{
+      if(!ownerActive(g)||!window.isFocused()||typeof enabled!=='boolean')throw Error('Проверьте вход в Audit.');
+      if(!enabled)messageNotices.reset();
+      const previous=features.messageNotices;
+      features.messageNotices=enabled;
+      try{
+        await fs.writeFile(path.join(home,'preferences.json'),JSON.stringify(features),{mode:0o600});
+      }catch{
+        features.messageNotices=previous;
+        throw Error('Не удалось сохранить настройку уведомлений.');
+      }
+      if(enabled&&ownerActive(g))void messageNotices.poll();
+    });
+    handle('owner-profile',ownerPanel.profile);
+    handle('pc-stats',ownerPanel.stats);
+    const canAim=g=>ownerActive(g)&&window.isFocused()&&!window.isFullScreen();
+    handle('assistant-current',canAim);
+    for(const event of ['lock-screen','suspend'])powerMonitor.on(event,()=>{commandEpoch++});
+    for(const event of ['render-process-gone','did-start-loading'])window.webContents.on(event,()=>{commandEpoch++});
+    const launchApp=createAssistantLaunch({
+      epoch:()=>commandEpoch,apps:()=>features.apps,
+      active:ownerActive,
+      authorize:async(g,first)=>{
+        const auth=await authorized();
+        if(!ownerActive(g)||!(await accountSecurityRequest(auth,'sessions/current')).ok||!ownerActive(g))return false;
+        return first?approveLocalFeature(auth,g,'desktop-control'):(await grantStatus(auth,'desktop-control')).allowed;
+      },
+      confirm:async(alias,file)=>(await dialog.showMessageBox(window,{
+        type:'question',title:'Audit · Команда помощника',message:'Запустить «'+alias+'» на этом компьютере?',
+        detail:file,buttons:['Отмена','Запустить'],defaultId:0,cancelId:0,noLink:true
+      })).response===1
+    });
+    handle('assistant-launch',launchApp);
+    handle('chat-mode',chat.select);
     handle('chat-history',chat.history);
-    handle('chat-send',(text,generation)=>speechOutput.send(chat.send,text,generation));
-    handle('tts-options',speechOutput.options);
-    handle('tts-enable',speechOutput.enable);
+    handle('chat-send',(text,generation,mode)=>speechOutput.send((input,g)=>chat.send(input,g,mode),text,generation));
+    handle('tts-options',generation=>{
+      const options=speechOutput.options(generation);
+      return chat.mode==='offline'?{...options,orchestra:null,cloud:null}:options;
+    });
+    handle('tts-enable',(kind,generation,language)=>{
+      if(chat.mode==='offline'&&!['system','espeak','local'].includes(kind))return false;
+      return speechOutput.enable(kind,generation,language);
+    });
     handle('tts-disable',speechOutput.disable);
-    handle('tts-speak',speechOutput.speak);
-    handle('chat-clear',(expected=accountGeneration)=>decisions.clearHistory(expected,chat.clear));
+    handle('tts-speak',generation=>avatar.speak(speechOutput,generation));
+    handle('tts-frame',avatar.frame);
+    handle('vrm-setting',createVrmSettings({
+      active:g=>ownerActive(g)&&personalProfile?.endpoints.ownerLogin===actor.login&&
+        personalProfile.endpoints.orchestraUrl===actor.central,
+      target:()=>companion?.child,epoch:()=>commandEpoch,
+      pick:async()=>{
+        const choice=await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'VRM',extensions:['vrm']}]});
+        return choice.canceled?null:choice.filePaths[0];
+      }
+    }));
+    handle('avatar-command',(g,motion,mood,point)=>{
+      if(!ownerActive(g))return {ok:false};
+      if(point===undefined)return avatar.command(g,motion,mood);
+      if(!canAim(g))return {ok:false};
+      const target=buttonPosition(point,window.getContentBounds(),window.webContents.getZoomFactor());
+      return target?avatar.command(g,motion,mood,target):{ok:false};
+    });
+    handle('chat-clear',(generation=accountGeneration,mode='online')=>{
+      if(generation===accountGeneration)avatar.stop();
+      return clearPersonalHistory(chat,decisions,generation,mode);
+    });
     if(knowledgeEnabled)handle('decisions',payload=>decisions.request(payload));
     handle('cloud-voice',createCloudVoice({
       isAgent,authorized,json,generation:()=>!closing&&actor?accountGeneration:null,
@@ -746,6 +947,7 @@ async function open(){
   }
   handle('audit-stop',async()=>{
     await authorized();
+    avatar.stop();
     return stopRunner(personalRunner);
   });
   handle('team-apply',async()=>{
@@ -772,7 +974,7 @@ async function open(){
     if(documents.required)await shell.openExternal(documents[kind].url);
   });
   handle('account-security',async value=>{
-    const base=address(value,false);
+    const base=address(!isAgent&&actor?actor.central:value,false);
     if(new URL(base).protocol!=='https:')throw Error('Для безопасности аккаунта требуется HTTPS.');
     await shell.openExternal(base+(isAgent?'/account-security':'/audit-portal/account-security'));
   });
@@ -785,11 +987,13 @@ async function open(){
     const personalOwner=!isAgent&&role==='audit'&&auth&&personalProfile?.endpoints.ownerLogin===auth.login&&
       personalProfile.endpoints.orchestraUrl===auth.central;
     companion=launch(process.execPath,[path.join(root,'desktop')],root,log,{
+      MYSTICEGO_AUDIT_BRIDGE:personalOwner?'1':'0',
       MYSTICEGO_PERSONAL_COMPANION:personalOwner?'1':'0', MYSTICEGO_COMPANION_OWNER:personalOwner?auth.login:'',
       MYSTICEGO_PERSONAL_AUTH:personalOwner?auth.central:'',
       MYSTICEGO_DOTNET:dotnet,MYSTICEGO_DESKTOP_API_URL:node.url,MYSTICEGO_DESKTOP_AUTH_URL:node.url,MYSTICEGO_DESKTOP_SCOPE:node.kind
     });
-    companion.done.catch(error=>log(error.message)).finally(()=>{companion=null});
+    if(personalOwner)avatar.attach(companion.child,generation);
+    companion.done.catch(error=>log(error.message)).finally(()=>{avatar.detach();companion=null});
   });
   handle('app',async(name,remove)=>{
     await authorized();
@@ -846,7 +1050,7 @@ async function open(){
   handle('mcp-menu',()=>{menu?.popup({window})});
   void followClub();
 }
-if(!app.requestSingleInstanceLock())app.quit();
+if(!claimStation(app,product))app.quit();
 else{
   app.on('second-instance',showStation);
   app.on('before-quit',()=>{quitRequested=true});

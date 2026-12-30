@@ -51,6 +51,21 @@ test('automation stays out of quick commands, including saved and station-only e
   assert.equal(prepareDispatch({...online,command:undefined,args}).request,null);
 });
 
+test('only the dedicated station lighting controls may submit an RGB change',()=>{
+  const ids=['rgb.set','RGB.SET','Rgb.Set',' rgb.set','rgb.set '];
+  const rows=ids.map((commandId,index)=>({id:String(index),name:'legacy',data:{commandId,rawArgs:'#ABCDEF'}}));
+  const presets=commandPresets(rows);
+  assert.deepEqual(presets,commandPresets([]));
+  assert.ok(presets.some(item=>item.commandId==='rgb.status'));
+  const items=ids.map(id=>command(id));
+  const {commands,availableIds}=commandCatalog(items,{session,items},session);
+  assert.deepEqual([...availableIds],['rgb.set']);
+  assert.deepEqual(commands.map(item=>item.id),['rgb.set']);
+  const pending=prepareDispatch({...online,command:commands[0],args});
+  assert.equal(pending.needsConfirm,true);
+  assert.equal(pending.request,null);
+});
+
 test('no fields and single fields preserve the raw wire representation',()=>{
   assert.deepEqual(commandForm([],{}).args,{namedArgs:{},rawArgs:''});
   assert.deepEqual(commandForm([],{},'legacy').args,{namedArgs:{},rawArgs:'legacy'});

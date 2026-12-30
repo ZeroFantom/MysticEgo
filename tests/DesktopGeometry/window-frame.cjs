@@ -24,6 +24,12 @@ async function run(){
   const {frameOptions,installWindowFrame}=await import('../../desktop/control/window-frame.mjs');
   let agent=false;
   ipcMain.handle('station:snapshot',()=>({isAgent:agent,actor:null,logs:[],globals:[],features:{apps:{}}}));
+  let probes=0;
+  ipcMain.handle('station:audit-environment',()=>{
+    probes++;
+    return {runtime:'found',avatar:'found',model:'found',graphics:'wayland',
+      playback:'noPlayer',voice:'missing',hearing:probes===1?'unavailable':'ready'};
+  });
   ipcMain.handle('desktop-update:status',()=>({phase:'unsupported'}));
   for(const name of ['audit','agent']){
     agent=name==='agent';
@@ -38,6 +44,13 @@ async function run(){
     await win.loadFile(page);
     await until(()=>js("document.querySelectorAll('.window-actions button').length===3"),'Missing controls');
     await until(()=>js('document.body.dataset.product==='+JSON.stringify(name)),'Wrong station');
+    assert.equal(await js("document.getElementById('audit-environment').hidden"),agent);
+    if(!agent){
+      await until(()=>js("document.querySelectorAll('#environment-results [data-state=limited]').length===4"),'Missing Audit environment');
+      await js("document.getElementById('audit-environment').open=true;document.getElementById('environment-retry').click()");
+      await until(()=>js("document.querySelectorAll('#environment-results [data-state=limited]').length===3"),'Recheck failed');
+    }
+    assert.equal(probes,2);
     const expected=(agent?'AgentDesktop':'AuditDesktop')+' · MysticEgo';
     await until(()=>win.getTitle()===expected,'Wrong OS window title for '+name);
     assert.equal(await js('document.title'),expected);

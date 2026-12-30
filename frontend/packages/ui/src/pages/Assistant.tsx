@@ -80,7 +80,7 @@ function PersonalAssistant(){
        {!portal&&<div className="assistant-daily-card"><div className="assistant-daily-title"><Workflow size={18}/><h2>{t('Автоматизация')}</h2></div><p>{t('Создавайте и запускайте разрешённые сценарии.')}</p><Link className="btn secondary" to="/automation">{t('Открыть')}<ArrowUpRight size={15}/></Link></div>}
       </aside>
     </div>}
-    {active==='ar'&&<MobileScene/>}
+    {active==='ar'&&<MobileScene status={status.value}/>}
     {active==='spatial'&&<SpatialAvatar/>}
     {active==='compute'&&<RemoteInference key={session.token+session.url}/>}
     {active==='persona'&&<div className="assistant-persona">

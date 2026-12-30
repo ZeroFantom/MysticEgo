@@ -1,8 +1,13 @@
+import {mountProfile} from './profile-view.js';
+import {mountDevices} from './device-view.js';
+import {mountEnvironment} from './audit-environment-view.js';
 import {renderStation} from './agent-readiness.js';
 import {mountDownloadCheck} from './download-view.js';
 import {mountPeripheralCheck} from './peripheral-check.js';
 import {mountSpeechOutput} from './speech-output.js';
 import {mountCloudVoice} from './cloud-voice-view.js';
+import {mountButtonGuide} from './assistant-buttons.mjs';
+import {mountCharacter,renderConnections} from './audit-panel.js';
 import {mountChat} from './chat-view.js';
 import {mountFrame} from '../control/window-frame.js';
 import {mountDesktopUpdate} from '../control/desktop-update-view.js';
@@ -15,7 +20,13 @@ const $=id=>document.getElementById(id);
 const api=window.station;
 mountDesktopUpdate($('desktop-update-root'),window.desktopUpdates);
 const decisions=mountDecisions($('decisions'),window.auditKnowledge);
-const chat=mountChat(api,t,decisions);
+const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
+for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
+const profile=mountProfile(api,t);
+const character=mountCharacter(api,t,run);
+const chat=mountChat(api,t,showScreen,mountButtonGuide(api,screens),(generation,mode)=>speech.bind(generation,mode),decisions);
+const devices=mountDevices(api,t);
+const environment=mountEnvironment(api,t);
 const cloudVoice=mountCloudVoice(api,t);
 const speech=mountSpeechOutput(api,t);
 const peripherals=mountPeripheralCheck(t);
@@ -26,7 +37,6 @@ function showPassword(visible){
   $('toggle-password').setAttribute('aria-label',t(visible?'Скрыть пароль':'Показать пароль'));
 }
 $('toggle-password').onclick=()=>showPassword($('password').type==='password');
-const screens=[...document.querySelectorAll('.station-nav [data-screen]')];
 function showScreen(name, focusHeading=true){
   const selected=screens.find(item=>item.dataset.screen===name&&!item.hidden);
   if(!selected)return;
@@ -37,21 +47,37 @@ function showScreen(name, focusHeading=true){
     if(active)item.setAttribute('aria-current','page');
     else item.removeAttribute('aria-current');
   }
+  document.body.dataset.screen=name;
+  profile.visible(name);
+  document.querySelector('.station-main').scrollTop=0;
   $('screen-title').textContent=selected.lastElementChild.textContent;
   if(name!=='account')showPassword(false);
   $('workspace').scrollTop=0;
   if(focusHeading)$('screen-title').focus({preventScroll:true});
   chat.visible(name==='chat');
   speech.visible(name==='chat');
-  if(name!=='tools'){peripherals.reset();downloads.reset()}
+  if(name!=='tools')downloads.reset();
+  if(name!==(document.body.dataset.product==='agent'?'tools':'devices'))peripherals.reset();
 }
-for(const button of screens)button.onclick=()=>showScreen(button.dataset.screen);
 for(const button of document.querySelectorAll('[data-open-screen]')){
   button.onclick=()=>showScreen(button.dataset.openScreen);
 }
+// Shortcuts only navigate. The session controls inside the conversation remain opt-in.
+for(const button of document.querySelectorAll('[data-audit-target]')){
+  button.onclick=()=>{
+    if(button.closest('[hidden]'))return;
+    showScreen('chat',false);
+    const target=$(button.dataset.auditTarget);
+    if($('screen-chat').hidden||target.hidden)return;
+    if(target.tagName==='DETAILS')target.open=true;
+    (target.querySelector('summary')||target).focus({preventScroll:true});
+    target.scrollIntoView({block:'center'});
+  };
+}
+let lastState,refreshId=0,renderedId=0;
 let initialized=false,centralEdited=false,register=false;
 let documents=null;
-let documentRequest=0;
+let documentRequest=0,signingIn=false;
 const effects=initEffects($('design'),{onChange:patch=>void savePref(patch)});
 const guestLanguage=languages.find(([code])=>code.split('-')[0]===navigator.language.split('-')[0])?.[0]??'en';
 let prefs={language:guestLanguage,font:'modern'},owner=null,serverGeneration=0,preferenceGeneration=0,saveChain=Promise.resolve();
@@ -82,7 +108,34 @@ $('knowledge-jump').onclick=()=>{
   const input=section.querySelector('form:not([hidden]) input:enabled');
   (input||section.querySelector('button:enabled:not([hidden])'))?.focus({preventScroll:true});
 };
-function applyPrefs(){effects?.applyAccount(prefs);applyPresentation(prefs);if(!$('knowledge').hidden)syncKnowledge(true,serverGeneration);showPassword($('password').type==='text');languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
+function applyPrefs(){
+ effects?.applyAccount(prefs);
+ applyPresentation(prefs);
+ if(!$('knowledge').hidden)syncKnowledge(true,serverGeneration);
+ showPassword($('password').type==='text');
+ for(const check of $('registration-scopes').querySelectorAll('input')){
+   check.nextSibling.nodeValue=t('permission.'+check.value);
+ }
+ if(lastState){
+   $('product-subtitle').textContent=t(lastState.isAgent?'Клубная рабочая станция':'Личный профиль MysticEgo');
+   if(!lastState.actor)$('rail-owner').textContent=t('Гость');
+ }
+ if(lastState&&!lastState.isAgent){
+   $('tools-shortcut').querySelector('strong').textContent=t('Устройства и подсветка');
+   $('home').textContent=t(lastState.personalRunning?'Узел запускается':'Запустить узел');
+   renderConnections(lastState,t);
+   character.bind(lastState);
+ }
+ profile.translate();
+ if(lastState)profile.bind(lastState);
+ chat.translate();
+ for(const button of screens){
+   const text=button.lastElementChild.textContent;
+   button.title=text;
+   button.setAttribute('aria-label',text);
+   if(button.hasAttribute('aria-current'))$('screen-title').textContent=text;
+ }
+ environment.render();devices.render();languageSelect.value=prefs.language;fontSelect.value=prefs.font;$('global-panel').dataset.options='';$('login-title').textContent=t(register?'Создайте аккаунт Audit':'Войдите в MysticEgo');$('login-button').textContent=t(register?'Создать аккаунт':'Войти');$('register').textContent=t(register?'У меня есть аккаунт':'Создать аккаунт');}
 applyPrefs();
 async function savePref(patch){
  const generation=preferenceGeneration,expected=serverGeneration;prefs={...prefs,...patch};applyPrefs();
@@ -109,23 +162,47 @@ async function bindOwner(next,expected){
  finally{if(generation===preferenceGeneration){languageSelect.disabled=fontSelect.disabled=false;$('design').inert=false}}
 }
 async function refresh(){
+  const requestId=++refreshId;
   const state=await api.snapshot();
-  if(state.accountGeneration<serverGeneration)return;
+  // Accept the newest response even if health checks take longer than the poll interval.
+  if(requestId<=renderedId)return;
+  renderedId=requestId;
+  // Ignore a slow snapshot from before sign-out.
+  if(Number.isSafeInteger(state.accountGeneration)&&state.accountGeneration<serverGeneration)return;
   renderReleaseHighlights(state.releaseHighlights,api['release-highlights-dismiss']);
   const node=state.node,authorized=Boolean(state.actor);
   downloads.bind(state);
-  const canChat=authorized&&!state.isAgent;
-  chat.bind(canChat?state.accountGeneration:null);
+  const canChat=authorized&&state.isAgent===false&&Number.isSafeInteger(state.accountGeneration);
+  environment.bind(state.isAgent===false);
+  devices.bind(authorized&&state.isAgent===false?state.accountGeneration:null,state.actor);
+  chat.bind(canChat?state.accountGeneration:null,state.chatMode);
+  $('notice-preference').hidden=!canChat;
+  if(!$('message-notices').disabled)$('message-notices').checked=state.features.messageNotices!==false;
   cloudVoice.bind(authorized&&state.isAgent===false?state.accountGeneration:null);
-  speech.bind(canChat?state.accountGeneration:null);
-  screens.find(item=>item.dataset.screen==='chat').hidden=!canChat;
-  if(!canChat&&!$('screen-chat').hidden)showScreen('overview',false);
-  await bindOwner(state.actor?JSON.stringify([state.central,state.actor]):null,state.accountGeneration);
-  if(state.accountGeneration!==serverGeneration)return;
+
+  for(const name of ['chat','character','devices'])screens.find(item=>item.dataset.screen===name).hidden=!canChat;
+  if(!canChat&&['chat','character','devices'].includes(document.body.dataset.screen))showScreen('overview',false);
+  const opening=canChat&&lastState?.accountGeneration!==state.accountGeneration;
+  lastState=state;
+  profile.bind(state);
+  void bindOwner(state.actor?JSON.stringify([state.central,state.actor]):null,state.accountGeneration);
+
   document.body.dataset.product=state.isAgent?'agent':'audit';
   const product=state.isAgent?'AgentDesktop':'AuditDesktop';
   $('product-title').textContent=product;
   if(document.title!==product+' · MysticEgo')document.title=product+' · MysticEgo';
+  $('connections').hidden=state.isAgent;
+  $('state').hidden=!state.isAgent;
+  if(state.isAgent&&$('peripherals').parentElement!==$('screen-tools'))$('screen-tools').prepend($('peripherals'));
+  if(!state.isAgent){
+    $('tools-shortcut').dataset.openScreen='devices';
+    $('tools-shortcut').querySelector('strong').textContent=t('Устройства и подсветка');
+    character.bind(state);
+  }
+  if(opening||!document.body.dataset.screen){
+    if(opening)$('message').textContent='';
+    if(!opening||$('screen-chat').hidden)showScreen(canChat?'chat':'overview',false);
+  }
   $('product-subtitle').textContent=state.isAgent?t("Клубная рабочая станция"):t("Личный профиль MysticEgo");
   const icon=state.isAgent?'agent-icon.png':'audit-icon.png';
   if($('product-icon').getAttribute('src')!==icon)$('product-icon').src=icon;
@@ -139,9 +216,8 @@ async function refresh(){
   $('screen-title').textContent=screens.find(item=>item.hasAttribute('aria-current')).lastElementChild.textContent;
   $('device-card').hidden=!state.isAgent;
   $('register').hidden=state.isAgent;
-  $('personal-assistant').hidden=state.isAgent||!authorized;
-  $('home').hidden=$('audit-companion').hidden=$('audit-stop').hidden=state.isAgent||!authorized;
-  if(!initialized&&!authorized&&!state.isAgent)showScreen('account',false);
+  $('audit-quick').hidden=!authorized||state.isAgent!==false;
+  $('home').hidden=!canChat||state.personalOnline;
   if(!initialized){$('allow').checked=state.features.allow;$('processes').value=state.features.processes;initialized=true}
   if(!centralEdited&&state.central)$('central').value=state.central;
   const nearby=$('local-presence');
@@ -151,12 +227,10 @@ async function refresh(){
   $('identity').hidden=!authorized;$('login-box').hidden=authorized;$('identity-name').textContent=state.actor??'';
   if(!state.isAgent&&signedInNow&&!$('screen-account').hidden)showScreen('overview');
   if(state.isAgent)renderStation(state,t);
-  else{
-    $('state').textContent=t(state.personalOnline?'В сети':state.personalRunning?'Узел запускается':'Ожидание подключения');
-    $('state').classList.toggle('online',state.personalOnline);
-  }
+  else renderConnections(state,t);
   const global=$('global-panel');
-  const tag=JSON.stringify(state.globals);
+  global.parentElement.hidden=!state.isAgent&&!state.globals.length;
+  const tag=JSON.stringify([prefs.language,state.globals]);
   if(global.dataset.options!==tag){
     global.dataset.options=tag;
     global.replaceChildren(new Option(t('Global в браузере'),''),...state.globals.map(org=>new Option(org.name,org.id)));
@@ -176,7 +250,7 @@ async function refresh(){
   $('start').disabled=!node||state.running||state.online;$('stop').disabled=!state.running;
   $('companion').disabled=!state.online||!['audit','agent'].includes(node?.kind)||node?.kind==='audit'&&!authorized;
   $('home').disabled=!authorized||state.personalOnline||state.personalRunning;
-  $('home').textContent=state.personalOnline?t("Audit запущен"):state.personalRunning?t("Audit запускается…"):t("Запустить Audit");
+  $('home').textContent=t(state.personalRunning?'Узел запускается':'Запустить узел');
   $('audit-companion').disabled=!state.personalOnline;
   $('avatar-hint').hidden=state.isAgent||!authorized||state.personalOnline;
   $('audit-stop').disabled=!state.personalRunning;
@@ -201,53 +275,91 @@ async function run(action){
     $('message').textContent=error.message?.endsWith(secure)?t(secure):error.message;
   }
 }
-async function loadRegistrationDocuments(){
-  const request=++documentRequest;
-  documents=null;
-  $('registration-document-box').hidden=true;
-  $('accept-terms').checked=false;$('registration-scopes').replaceChildren();
-  if(!register)return;
-  await run(async()=>{
-    const result=await api['registration-documents']($('central').value);
-    if(request!==documentRequest||!register)return;
-    documents=result;
-    for(const scope of result.scopes){const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=scope;label.append(check,document.createTextNode(t('permission.'+scope)));$('registration-scopes').append(label)}
-    $('registration-document-box').hidden=false;
-  });
-}
-$('central').oninput=()=>{
-  centralEdited=true;
-  documents=null;
-  $('registration-document-box').hidden=true;
+function resetDocuments(){
   documentRequest++;
+  documents=null;
+  $('registration-document-box').hidden=true;
+  $('documents-loading').hidden=$('documents-failure').hidden=$('terms-warning').hidden=true;
+  $('accept-terms').checked=false;
+  $('registration-scopes').replaceChildren();
+  $('login-button').disabled=register||signingIn;
+}
+async function loadRegistrationDocuments(){
+  resetDocuments();
+  if(!register)return;
+  const request=documentRequest;
+  $('documents-loading').hidden=false;
+  try{
+    const result=await api['registration-documents']($('central').value);
+    if(request!==documentRequest)return;
+    for(const scope of result.scopes){
+      const label=document.createElement('label'),check=document.createElement('input');
+      check.type='checkbox';
+      check.value=scope;
+      label.append(check,document.createTextNode(t('permission.'+scope)));
+      $('registration-scopes').append(label);
+    }
+    documents=result;
+    $('registration-document-box').hidden=false;
+    $('login-button').disabled=signingIn;
+  }catch{
+    if(request===documentRequest)$('documents-failure').hidden=false;
+  }finally{
+    if(request===documentRequest)$('documents-loading').hidden=true;
+  }
+}
+$('documents-retry').onclick=()=>void loadRegistrationDocuments();
+$('accept-terms').onchange=()=>{$('terms-warning').hidden=true};
+$('central').oninput=()=>{
+  $('password').value='';
+  centralEdited=true;
+  resetDocuments();
 };
 $('central').onchange=()=>{
+  $('password').value='';
   centralEdited=true;
   void loadRegistrationDocuments();
 };
 for(const [button,kind] of [['terms-document','terms'],['privacy-document','privacy'],['license-document','license']]){
   $(button).onclick=()=>void run(()=>api['registration-document-open'](kind,$('central').value));
 }
-$('register').onclick=()=>{
+function setRegistration(enabled){
   showPassword(false);
-  register=!register;$('nickname-label').hidden=!register;$('nickname').required=register;
+  register=enabled;
+  if(!register)$('nickname').value='';
+  $('nickname-label').hidden=!register;$('nickname').required=register;
   $('login-title').textContent=register?t("Создайте аккаунт Audit"):t("Войдите в MysticEgo");
   $('login-button').textContent=register?t("Создать аккаунт"):t("Войти");
   $('register').textContent=register?t("У меня есть аккаунт"):t("Создать аккаунт");
   $('password').autocomplete=register?'new-password':'current-password';
   void loadRegistrationDocuments();
-};
+}
+$('register').onclick=()=>setRegistration(!register);
 $('login-form').onsubmit=event=>{
-  event.preventDefault();$('login-button').disabled=true;
+  event.preventDefault();
+  if(signingIn||register&&!documents)return;
+  if(register&&documents.required&&!$('accept-terms').checked){
+    $('terms-warning').hidden=false;
+    $('accept-terms').focus();
+    return;
+  }
+  signingIn=true;
+  $('register').disabled=$('login-button').disabled=true;
   void run(async()=>{
     try{
-      if(register&&!documents)throw Error('Дождитесь загрузки документов регистрации.');
-      if(register&&documents?.required&&!$('accept-terms').checked)throw Error('Примите условия использования.');
-      return await api.auth({login:$('login').value,password:$('password').value,register,nickname:$('nickname').value,
+      const result=await api.auth({login:$('login').value,password:$('password').value,register,nickname:$('nickname').value,
         central:$('central').value,
         termsVersion:documents?.terms?.version,privacyVersion:documents?.privacy?.version,licenseVersion:documents?.license?.version,permissionPolicyVersion:documents?.permissionPolicyVersion,enabledScopes:Array.from($('registration-scopes').querySelectorAll('input:checked'),el=>el.value)});
+      if(register)setRegistration(false);
+      return result;
     }
-    finally{showPassword(false);$('password').value='';$('login-button').disabled=false}
+    finally{
+      showPassword(false);
+      $('password').value='';
+      signingIn=false;
+      $('register').disabled=false;
+      $('login-button').disabled=register&&!documents;
+    }
   });
 };
 $('join-form').onsubmit=event=>{
@@ -266,11 +378,23 @@ $('team-apply').onclick=async()=>{
 $('orchestra').onclick=()=>run(api.orchestra);
 $('global-panel').onchange=event=>{const id=event.currentTarget.value;event.currentTarget.value='';if(id)void run(()=>api.global(id))};
 $('account-security').onclick=()=>run(()=>api['account-security']($('central').value));
+$('message-notices').onchange=async event=>{
+  const box=event.target;
+  if(!event.isTrusted||lastState?.isAgent!==false||!lastState.actor){
+    box.checked=lastState?.features.messageNotices!==false;
+    return;
+  }
+  box.disabled=true;
+  try{await run(()=>api['message-notices'](lastState.accountGeneration,box.checked))}
+  finally{box.disabled=false;box.checked=lastState.features.messageNotices!==false}
+};
 $('logout').onclick=()=>{
   downloads.reset();
+  profile.bind(null);
   chat.bind(null);
   cloudVoice.bind(null);
   speech.bind(null);
+  character.clear();
   peripherals.reset();
   $('diagnostics-result').textContent='';
   diagnosticsRequest++;
@@ -316,18 +440,18 @@ $('duplicate-start').onclick=async()=>{
   duplicateBusy=$('duplicate-start').disabled=true;
   $('duplicate-cancel').disabled=false;
   results.replaceChildren();
-  status.textContent='Выберите папку в системном окне. Проверка начнётся после выбора.';
+  status.textContent=t('Выберите папку в системном окне. Проверка начнётся после выбора.');
   try{
     const result=await api['duplicate-scan']();
     if(generation!==serverGeneration)return;
-    if(result.status==='cancelled'){status.textContent='Поиск отменён.';return;}
-    if(result.status==='limited'){status.textContent='Достигнут лимит проверки. Выберите папку меньшего размера.';return;}
-    status.textContent=result.groups.length?'Групп совпадений: '+result.groups.length+'.':'Совпадений среди проверенных файлов нет.';
-    if(result.skipped)status.textContent+=' Пропущено объектов: '+result.skipped+'.';
-    if(result.omitted)status.textContent+=' Показана часть совпадений.';
+    if(result.status==='cancelled'){status.textContent=t('Поиск отменён.');return;}
+    if(result.status==='limited'){status.textContent=t('Достигнут лимит проверки. Выберите папку меньшего размера.');return;}
+    status.textContent=result.groups.length?t('Группы совпадений')+' · '+result.groups.length:t('Совпадений среди проверенных файлов нет.');
+    if(result.skipped)status.textContent+=' '+t('Пропущено')+' · '+result.skipped;
+    if(result.omitted)status.textContent+=' '+t('Показана часть совпадений.');
     for(const group of result.groups){
       const heading=document.createElement('h3'),list=document.createElement('ul');
-      heading.textContent=group.files.length+' файла · '+group.size.toLocaleString(prefs.language)+' Б каждый';
+      heading.textContent=t('Файлы')+' · '+group.files.length+' × '+group.size.toLocaleString(prefs.language)+' B';
       for(const file of group.files){
         const item=document.createElement('li');
         item.textContent=file;
