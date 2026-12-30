@@ -32,7 +32,7 @@ import {ReleaseStatus,ProjectBranches} from '../pages/ProjectConsole';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {BrowserRouter,Link,NavLink,Navigate,Route,Routes,useLocation} from 'react-router-dom';
 import {
-  Aperture,Layers,MessageCircle,Phone,RefreshCw,ScanLine,GitBranch,
+  MessageCircle,RefreshCw,GitBranch,
   Activity,BookOpen,Boxes,ChevronDown,ChevronRight,Clapperboard,Cloud,Cog,
   HardDrive,House,LayoutDashboard,LogOut,Menu,Network,Rocket,ShieldCheck,Sparkles,UsersRound,
   UserRound,Clock3,Bot,ServerCog,X,Building2,Container,BrainCircuit,Database,Radio
@@ -107,8 +107,8 @@ function navigation(mode:NodeMode,portal:boolean):Section[]{
     ]},
     {name:'Личное пространство',items:[
       {to:'/collective',label:'Коллектив',icon:MessageCircle},
-      ...(mode==='audit'?[{to:'/dimensions',label:'Параллельные измерения',icon:Layers},{to:'/nearby',label:'Пространственный разлом',icon:ScanLine}]:[]),
-      ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:Phone},{to:'/streams',label:'Трансляции',icon:Radio},{to:'/creator-hub',label:'Creator Hub',icon:Aperture}]:[]),
+      ...(mode==='audit'?[{to:'/dimensions',label:'Параллельные измерения',icon:UsersRound},{to:'/nearby',label:'Пространственный разлом',icon:UsersRound}]:[]),
+      ...(mode==='audit'?[{to:'/calls',label:'Звонки',icon:UsersRound},{to:'/streams',label:'Трансляции',icon:Radio},{to:'/creator-hub',label:'Creator Hub',icon:Radio}]:[]),
       ...(device?[{to:'/system',label:'Мой компьютер',icon:HardDrive}]:[]),
       ...(device||mode==='audit'?[
         {to:'/assistant',label:'Ассистент',icon:Bot},

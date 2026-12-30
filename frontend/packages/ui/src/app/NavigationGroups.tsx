@@ -1,11 +1,16 @@
 import {useId, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react';
-import {ChevronDown, type LucideIcon} from 'lucide-react';
+import {Aperture, ChevronDown, Layers, Phone, ScanLine, type LucideIcon} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {useLocale} from './presentation';
 import './navigation-groups.css';
 
 type Destination={to:string;label:string;icon:LucideIcon};
 export type Section={name:string;items:Destination[]};
+
+// Personal destinations with distinct symbols in the expanded rail.
+const railIcons:Partial<Record<string,LucideIcon>>={
+  '/dimensions':Layers, '/nearby':ScanLine, '/calls':Phone, '/creator-hub':Aperture,
+};
 
 function matches(to:string,path:string){
   return to===path || (to!=='/' && path.startsWith(to+'/'))
@@ -64,10 +69,11 @@ export function NavigationGroups({sections,pathname,onSelect}:{
           {section.items.map(item=>{
             const active=matches(item.to,pathname);
             const label=t(item.label);
+            const Icon=railIcons[item.to]??item.icon;
             return <Link key={item.to} to={item.to} data-interface-path={item.to} onClick={onSelect}
               className={'nav-link'+(active?' active':'')} aria-current={active?'page':undefined}
               aria-label={label} title={label}>
-              <item.icon size={18} strokeWidth={1.75} aria-hidden="true"/>
+              <Icon size={18} strokeWidth={1.75} aria-hidden="true"/>
               <span>{label}</span>
               {active&&<i aria-hidden="true" className="workspace-pointer"/>}
             </Link>;

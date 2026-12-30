@@ -102,8 +102,8 @@
   bottom:50%;
   width:calc(var(--indent)*.54);
   height:calc(50% + 4px);
-  border-inline-start:1.5px solid var(--rail-line);
-  border-bottom:1.5px solid var(--rail-line);
+  border-inline-start:1.5px solid var(--rail-line,var(--mystic-line));
+  border-bottom:1.5px solid var(--rail-line,var(--mystic-line));
   border-bottom-left-radius:9px;
   pointer-events:none;
 }
@@ -124,11 +124,11 @@
   overflow-wrap:anywhere;
 }
 :root[data-interface] .dashboard-network .topology-link:is(:hover,:focus-visible) {
-  border-color:var(--rail-color);
+  border-color:var(--rail-color,var(--mystic-primary));
   color:var(--mystic-ink);
-  background:var(--rail-fill);
+  background:var(--rail-fill,var(--mystic-raised));
 }
-.topology-link>svg {color:var(--rail-color)}
+.topology-link>svg {color:var(--rail-color,var(--mystic-primary))}
 .topology-label small {display:block;font-size:.81rem;color:var(--mystic-muted)}
 .topology-condition {
   display:inline-flex;

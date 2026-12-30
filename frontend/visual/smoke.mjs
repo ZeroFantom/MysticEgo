@@ -536,7 +536,14 @@ async function assertModalCentered(locator,viewport){
                 }
               }
               if(role==='audit'){await visible(page.getByRole('link',{name:'Открыть игровой профиль',exact:true}));await visible(page.getByRole('link',{name:'Открыть коллектив',exact:true}));await visible(page.getByRole('link',{name:'Открыть VRM Studio',exact:true}));}
-              if(['orchestra','global','local'].includes(role)){
+              const sites=role==='global'&&apiResponse('/api/v1/managed/organization/sites',origin);
+              if(sites) {
+                await visible(page.getByRole('heading',{name:sites.organizationName}));
+                await visible(page.getByText(sites.sites[0].name,{exact:true}));
+                await visible(page.getByText('Отчёт устарел',{exact:true}));
+                const lastReport=sites.sites.find(site=>site.reportState==='stale').lastReportAt;
+                assert.equal(await page.locator('.global-site-card time').last().getAttribute('datetime'),lastReport);
+              } else if(['orchestra','global','local'].includes(role)){
                 const tree=page.locator('.dashboard-network .topology-preview');
                 await visible(tree.getByRole('link').first());
                 assert(await tree.evaluate(el=>el.clientWidth+1>=el.scrollWidth &&
