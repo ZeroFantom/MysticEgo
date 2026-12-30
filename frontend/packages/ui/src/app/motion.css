@@ -59,22 +59,14 @@
 @keyframes mystic-chat-action-in {
   from {opacity:0;translate:0 4px}
 }
-:root[data-interface] .cinematic-preview video{animation:var(--mystic-reveal) var(--mystic-page-time) var(--mystic-ease) backwards}
-/* Artwork remains static: no large background repaints or autoplay video. */
-.cinematic-preview>.cinematic-media{display:grid;place-items:center;aspect-ratio:16/9;min-width:0;width:100%;max-height:440px;background:var(--mystic-bg);border-radius:12px;overflow:hidden}
-.cinematic-preview .cinematic-media :is(img,video){display:block;width:100%;height:100%;min-width:0;min-height:0;max-height:440px;object-fit:contain}
-.cinematic-motion-note{color:var(--mystic-muted);font-size:.8rem}
-:root[data-interface] .cinematic-preview .cinematic-media img{animation:var(--mystic-reveal) var(--mystic-time) var(--mystic-ease) backwards}
-:root[data-ui-motion=off] .cinematic-media img{animation:none!important}
-@media(prefers-reduced-motion:reduce){.cinematic-media img{animation:none!important}}
 /* Don't animate any controls or decorative pseudo-elements if motion is disabled. */
-:root[data-ui-motion=off] :is(.motion-disclosure,.page-motion,.cinematic-preview video,.notification-preview,.sticker-picker,.emoji-menu,.chat-action-menu,.chat-compose-context,.chat-forward,.voice-draft,.auth-visual,.appearance-quick button,.btn,.icon-btn,.account-trigger,.bell-button,.studio-button,.nav-link){
+:root[data-ui-motion=off] :is(.motion-disclosure,.page-motion,.notification-preview,.sticker-picker,.emoji-menu,.chat-action-menu,.chat-compose-context,.chat-forward,.voice-draft,.auth-visual,.appearance-quick button,.btn,.icon-btn,.account-trigger,.bell-button,.studio-button,.nav-link){
   animation:none!important;transition:none!important;translate:none!important;scale:1!important
 }
 :root[data-ui-motion=off] .page-motion::before{display:none!important}
 :root[data-ui-motion=off] .mystic-workspace label.check-row input[type=checkbox]::before{transition:none!important}
 @media(prefers-reduced-motion:reduce){
-  :root[data-interface] :is(.motion-disclosure,.page-motion,.cinematic-preview video,.notification-preview,.sticker-picker,.emoji-menu,.chat-action-menu,.chat-compose-context,.chat-forward,.voice-draft,.auth-visual,.appearance-quick button,.btn,.icon-btn,.account-trigger,.bell-button,.studio-button,.nav-link){
+  :root[data-interface] :is(.motion-disclosure,.page-motion,.notification-preview,.sticker-picker,.emoji-menu,.chat-action-menu,.chat-compose-context,.chat-forward,.voice-draft,.auth-visual,.appearance-quick button,.btn,.icon-btn,.account-trigger,.bell-button,.studio-button,.nav-link){
     animation:none!important;transition:none!important;translate:none!important;scale:1!important
   }
   :root[data-interface] .page-motion::before{display:none!important}
@@ -111,27 +103,6 @@
   .auth-top-actions{top:10px;right:12px;gap:6px}
 }
 
-/* The generated still is a 21:9 panorama; the original videos retain their own media frame. */
-.cinematic-preview>.cinematic-media[data-playing=false]{aspect-ratio:21/9}
-
-/* An explicit, short cinematic using the complete generated 21:9 artwork.
-   Only overlay opacity/transform animate; the underlying scene never zooms. */
-.cinematic-preview>.cinematic-media.cinematic-live{position:relative;isolation:isolate;aspect-ratio:21/9;max-height:none}
-.cinematic-preview .cinematic-live>img{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;animation:none!important}
-.cinematic-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.cinematic-effects{position:absolute;inset:0;pointer-events:none;overflow:hidden;--scene-tint:rgba(172,104,255,.24);--scene-petal:#f3a8e2}
-.cinematic-live[data-light=true] .cinematic-effects{--scene-tint:rgba(255,226,182,.35);--scene-petal:#b75b9a}
-.cinematic-live[data-immersive=false] .cinematic-effects{--scene-tint:rgba(169,144,220,.15)}
-.cinematic-haze,.cinematic-glow{position:absolute;inset:0;opacity:0}
-.cinematic-haze{background:radial-gradient(ellipse at 68% 75%,var(--scene-tint),transparent 62%);animation:mystic-scene-haze 12s ease-in-out both}
-.cinematic-glow{background:radial-gradient(ellipse at 85% 23%,var(--scene-tint),transparent 42%);animation:mystic-scene-glow 12s ease-in-out both}
-.cinematic-petal{position:absolute;width:var(--petal-size);height:calc(var(--petal-size)*.7);background:var(--scene-petal);border-radius:75% 25% 65% 35%;opacity:0;animation:mystic-scene-petal calc(12s - var(--petal-delay)) var(--petal-delay) ease-in-out both}
-.cinematic-live[data-running=false] :is(.cinematic-haze,.cinematic-glow,.cinematic-petal){animation-play-state:paused}
-@keyframes mystic-scene-haze{0%,100%{opacity:0}28%,72%{opacity:.72}50%{opacity:.35}}
-@keyframes mystic-scene-glow{0%,100%{opacity:0}40%{opacity:.75}65%{opacity:.25}}
-@keyframes mystic-scene-petal{0%{opacity:0;transform:translate(0,0) rotate(-20deg)}22%,70%{opacity:.8}100%{opacity:0;transform:translate(var(--petal-x),var(--petal-y)) rotate(150deg)}}
-:root[data-ui-motion=off] .cinematic-effects{display:none!important}
-@media(prefers-reduced-motion:reduce){.cinematic-effects{display:none!important}}
 
 @media (prefers-reduced-motion:no-preference) {
   :root[data-ui-motion=normal] .mystic-workspace .page-motion {animation-duration:240ms}

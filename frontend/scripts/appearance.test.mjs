@@ -91,25 +91,16 @@ assert(updater.includes('src/appearance-art/simplified-dark.svg')&&updater.inclu
 
 const motion=read('frontend/packages/ui/src/app/motion.css');
 const notifications=read('frontend/packages/ui/src/app/notifications.tsx');
-const cinematic=read('frontend/packages/ui/src/app/CinematicPreview.tsx');
 assert(shell.includes("import './motion.css'")&&shell.includes('data-motion-open={open} inert={!open}'));
 assert(notifications.includes('data-motion-open={open} inert={!open}')&&notifications.includes('aria-controls={drawerId}'));
 assert(motion.includes('@starting-style')&&motion.includes('allow-discrete')&&motion.includes('pointer-events:none'));
 assert(motion.includes('var(--mystic-page-time) var(--mystic-ease) backwards')&&motion.includes('--motion-step:0ms'));
 assert(motion.includes('data-ui-motion=off')&&motion.includes('prefers-reduced-motion:reduce'));
-assert(cinematic.includes('IntersectionObserver')&&cinematic.includes('visibilitychange')&&cinematic.includes('visible&&pageVisible'));
-assert(cinematic.includes("state==='playing'")&&cinematic.includes('data-running={running}')&&!cinematic.includes('autoPlay'));
-assert(cinematic.includes('loading="lazy"')&&motion.includes('aspect-ratio:16/9')&&motion.includes('object-fit:contain'));
 
 assert(web.includes('var(--mystic-entry-art) center/cover no-repeat')&&web.includes('@media(max-width:780px)'));
-assert(motion.includes('data-playing=false]{aspect-ratio:21/9}'));
 
 for(const css of [web,desktopCss,cloudCss])assert(css.includes('var(--mystic-header-art) center bottom/100% auto no-repeat'));
 for(const css of [web,cloudCss])assert(css.includes('var(--mystic-sidebar-art) center bottom/contain no-repeat'));
-assert(cinematic.includes('Смотреть сцену')&&cinematic.includes('Остановить')&&cinematic.includes('mystic-scene-haze'));
-assert(motion.includes('.cinematic-live[data-running=false]')&&motion.includes('animation-play-state:paused')&&motion.includes('aspect-ratio:21/9;max-height:none'));
-// Reset playback on theme/motion changes without remounting the media element.
-assert(!cinematic.includes('.webm')&&!cinematic.includes('<Scene key=')&&cinematic.includes("useEffect(()=>setState('idle'),[poster,allowed])"));
 
 const dashboardCss=read('frontend/packages/ui/src/components/dashboard.css');
 const dashboardHero=read('frontend/packages/ui/src/components/DashboardHero.tsx');
@@ -133,7 +124,7 @@ for(const [name,width,height] of [
 const landing=read('frontend/packages/ui/src/pages/Studio.tsx');
 const landingCss=read('frontend/packages/ui/src/pages/studio.css');
 assert(landing.includes('data-landing="studio"')&&landing.includes('data-landing="developer"')&&landing.includes('id="experience"')&&landing.includes('href="/finance"'));
-assert(landingCss.includes('min-height:calc(100svh - 76px)')&&landingCss.includes('max-width:none;width:100%;padding:0'));
+assert(landingCss.includes('min-height:100svh')&&landingCss.includes('max-width:none;width:100%;padding:0'));
 assert(web.includes('background:transparent;color:#fff9ff;text-shadow:')&&web.includes('--landing-art:var(--mystic-profile-art)'));
 
 for(const name of ['studio-office','studio-club','studio-bar']){
@@ -143,3 +134,6 @@ for(const name of ['studio-office','studio-club','studio-bar']){
  assert(landing.includes(name+'.webp'));
 }
 assert(landing.includes('Концептуальные визуализации, созданные ИИ')&&landing.includes('id="spaces"'));
+
+assert(!landing.includes('CinematicPreview')&&!landing.includes('landing-scene'));
+assert(landing.includes('aria-pressed=')&&landing.includes('id="studio-stories"'));

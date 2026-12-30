@@ -66,7 +66,7 @@ export function PasskeySignIn({session,onLogin,onCancel}:{session:Session;onLogi
   catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}
  }
  return <form className="stack auth-form" onSubmit={submit}>
-  <p className="footnote">Passkeys · Local HTTPS pilot</p>
+  <p className="footnote">Passkeys · {t('Пилотный режим по локальному HTTPS')}</p>
   <div className="auth-field"><label htmlFor="passkey-login">{t('Логин')}</label><input id="passkey-login" required autoComplete="username" maxLength={160} value={login} disabled={busy} onChange={e=>setLogin(e.target.value)}/></div>
   <div className="auth-field"><label htmlFor="passkey-code">TOTP · {t('Код подтверждения')}</label>
    <input id="passkey-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} disabled={busy} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,''))}/>

@@ -10,15 +10,8 @@ export const roles={
   agent:{title:'Agent',description:'Рабочая станция и инструменты диагностики MysticEgo.',tone:[240,181,109]},
   audit:{title:'Audit',description:'Личное пространство, профиль и инструменты MysticEgo.',tone:[224,142,222]}
 };
-export const publicPages={
-  game:{title:'Ether and Chaos',description:'Игровой прототип, история трёх миров и художественные материалы MysticEgo.',image:'orchestra'},
-  finance:{title:'Финансирование MysticEgo',description:'Цели пилота, модель затрат и форматы поддержки разработки.',image:'orchestra'},
-  investors:{title:'Инвесторам и партнёрам MysticEgo',description:'Проверяемые результаты, риски и этапы партнёрского пилота.',image:'orchestra'},
-  license:{title:'Лицензия MysticEgo',description:'PolyForm Noncommercial 1.0.0: условия использования, полный оригинальный текст и запрос коммерческого разрешения.',image:'orchestra'},
-  studio:{title:'Студия MysticEgo',description:'Независимая студия: инфраструктура MysticEgo, CloudDesk, персональный ИИ с VRM и игровой мир Ether And Chaos.',image:'orchestra'},
-  developer:{title:'Разработчик MysticEgo',description:'Автор MysticEgo: C#/.NET, распределённые системы, автоматизация, настольные приложения и интеграция ИИ.',image:'orchestra'},
-  'desktop-downloads':{title:'Приложения MysticEgo',description:'Настольные приложения и инструменты подключения к экосистеме MysticEgo.',image:'agent'}
-};
+import publicPages from '../packages/ui/src/app/publicPages.json' with {type:'json'};
+export {publicPages};
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function metadata(role,page='root'){
   if(!Object.hasOwn(roles,role))throw Error('Unknown panel role: '+role);
@@ -26,7 +19,7 @@ export function metadata(role,page='root'){
   const info=roles[role],extra=role==='orchestra'?publicPages[page]:undefined;
   const title=extra?.title??'MysticEgo · '+info.title;
   const description=extra?.description??info.description;
-  const path=page==='root'?'/':'/'+page;
+  const path=page==='root'?'/':page==='investors'?'/finance':'/'+page;
   const image='/og/'+(extra?.image??role)+'.png';
   const meta=(property,value,attr='property')=>'<meta '+attr+'="'+escape(property)+'" content="'+escape(value)+'"/>';
   return ['<!-- mysticego-social-start -->',
@@ -43,14 +36,13 @@ export function panelHtml(template,role,page='root'){
     throw Error('Shared Vite HTML template changed');
   const title=(role==='orchestra'?publicPages[page]?.title:undefined)??'MysticEgo · '+roles[role].title;
   const extra=role==='orchestra'?publicPages[page]:undefined;
-  const links=Object.entries(publicPages).map(([path,entry])=>'<li><a href="/'+path+'">'+escape(entry.title)+'</a> — '+escape(entry.description)+'</li>').join('');
-  // The same public content is readable before React starts, for users and crawlers alike.
+  const links=Object.entries(publicPages).filter(([page])=>page!=='investors').map(([path,entry])=>'<li><a href="/'+path+'">'+escape(entry.title)+'</a> — '+escape(entry.description)+'</li>').join('');
+  // Preserve a readable fallback for browsers with scripting disabled.
   const fallback=extra?'<main><h1>'+escape(extra.title)+'</h1><p>'+escape(extra.description)+'</p><nav aria-label="Публичные страницы"><ul>'+links+'</ul></nav><p><a href="https://github.com/ZeroFantom/MysticEgo">Исходный код MysticEgo</a></p></main>':'<main><h1>'+escape(title)+'</h1><p>'+escape(roles[role].description)+'</p></main>';
-  // Entry pages must never paint the crawler/no-JS text while the JS app starts.
-  // Keep public share and editorial pages readable before React, and preserve metadata.
-  const entry=page==='root';
-  const boot='<div class="mystic-entry-boot" role="status" aria-label="Загрузка MysticEgo"><span aria-hidden="true"></span></div>';
-  const entryStyle='<style id="mystic-entry-style">#root>.mystic-entry-boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--mystic-bg,#101019);color:var(--mystic-primary,#c0a8ff)}.mystic-entry-boot>span{width:28px;height:28px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;opacity:.75;animation:mystic-entry-spin .85s linear infinite}@keyframes mystic-entry-spin{to{transform:rotate(360deg)}}@view-transition{navigation:auto}::view-transition-old(root),::view-transition-new(root){animation-duration:220ms}@media(prefers-reduced-motion:reduce){.mystic-entry-boot>span,::view-transition-old(root),::view-transition-new(root){animation:none!important}}:root[data-ui-motion=off] .mystic-entry-boot>span,:root[data-ui-motion=off]::view-transition-old(root),:root[data-ui-motion=off]::view-transition-new(root){animation:none!important}@media(prefers-color-scheme:light){#root>.mystic-entry-boot{background:var(--mystic-bg,#f7f6fc);color:var(--mystic-primary,#6842b9)}}</style>';
+  // A full document load should never flash the fallback list before the client mounts.
+  const entry=page!=='share';
+  const boot='<div class="mystic-entry-boot" role="status" aria-label="Загрузка MysticEgo"><span aria-hidden="true">✦</span></div>';
+  const entryStyle='<style id="mystic-entry-style">#root>.mystic-entry-boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--mystic-bg,#101019);color:var(--mystic-primary,#c0a8ff)}.mystic-entry-boot>span{font:44px/1 system-ui;text-shadow:0 0 24px currentColor;animation:mystic-entry-pulse .9s ease-in-out infinite alternate}@keyframes mystic-entry-pulse{from{opacity:.5;transform:scale(.8) rotate(-12deg)}to{opacity:1;transform:scale(1) rotate(12deg)}}@view-transition{navigation:auto}::view-transition-old(root),::view-transition-new(root){animation-duration:220ms}@media(prefers-reduced-motion:reduce){.mystic-entry-boot>span,::view-transition-old(root),::view-transition-new(root){animation:none!important}}:root[data-ui-motion=off] .mystic-entry-boot>span,:root[data-ui-motion=off]::view-transition-old(root),:root[data-ui-motion=off]::view-transition-new(root){animation:none!important}@media(prefers-color-scheme:light){#root>.mystic-entry-boot{background:var(--mystic-bg,#f7f6fc);color:var(--mystic-primary,#6842b9)}}</style>';
   const initial=entry?boot+'<noscript><style>.mystic-entry-boot{display:none!important}</style>'+fallback+'</noscript>':fallback;
   return template.replace('<div id="root"></div>','<div id="root">'+initial+'</div>').replace('data-role="orchestra"','data-role="'+role+'"')
     .replace('<title>MysticEgo</title>','<title>'+escape(title)+'</title>')

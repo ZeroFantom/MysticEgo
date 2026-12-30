@@ -40,12 +40,12 @@ export function MfaSignIn({session,onLogin,onCancel}:{session:Session;onLogin:(s
   finally{setBusy(false)}
  }
  return <form className="stack auth-form" onSubmit={submit}>
-  <p className="footnote">{t('MFA')} · Local HTTPS pilot</p>
+  <p className="footnote">{t('MFA')} · {t('Пилотный режим по локальному HTTPS')}</p>
   {!pending?<><div className="auth-field"><label htmlFor="mfa-login">{t('Логин')}</label><input id="mfa-login" autoComplete="username" required maxLength={160} disabled={busy} value={login} onChange={e=>setLogin(e.target.value)}/></div>
    <div className="auth-field"><label htmlFor="mfa-password">{t('Пароль')}</label><input id="mfa-password" type="password" autoComplete="current-password" required maxLength={1024} disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></div></>:
    <div className="auth-field"><label htmlFor="mfa-code">TOTP · {t('Код подтверждения')}</label>
     <input id="mfa-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={busy} value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,''))}/>
-    <small>5 min · 5 attempts</small></div>}
+    <small>{t('5 минут · 5 попыток')}</small></div>}
   <ErrorBanner text={error}/>
   <button className="btn auth-submit" type="submit" disabled={busy}>{busy?t('Подождите…'):pending?t('Подтвердить'):t('Войти')}</button>
   <button className="btn secondary" type="button" disabled={busy} onClick={()=>void cancel()}>{t('Отмена')}</button>

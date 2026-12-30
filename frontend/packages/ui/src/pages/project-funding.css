@@ -1,0 +1,139 @@
+.project-funding {
+  --funding-gap:clamp(2rem,6vw,7.5rem);
+  --funding-side:max(var(--landing-gutter,5vw),calc((100% - 96rem) / 2));
+  overflow-wrap:anywhere;
+}
+.project-funding :is(p,h1,h2,h3) {margin:0}
+.project-funding p {max-width:65ch;line-height:1.65;text-wrap:pretty}
+.project-funding :is(p,h3) + p {margin-top:.7rem}
+.project-funding :is(h1,h2,h3) {text-wrap:balance;color:var(--studio-text)}
+.project-site .project-funding h2 {margin:0 0 1.1rem;font-size:clamp(1.95rem,3.8vw,4rem);line-height:1.06;font-weight:550;letter-spacing:-.043em}
+.project-funding h3 {font-size:clamp(1.25rem,1.7vw,1.7rem);font-weight:550;line-height:1.25;letter-spacing:-.025em}
+.project-funding :is(a,summary,button) {color:var(--studio-accent);font-weight:600;line-height:1.4;cursor:pointer}
+.project-funding :is(a,summary,button):focus-visible {outline:2px solid currentColor;outline-offset:4px}
+.project-funding :is(a,summary) svg {flex:none}
+.project-funding .funding-actions {display:flex;align-items:center;flex-wrap:wrap;gap:.55rem 1.5rem;margin-top:1.6rem}
+.project-funding .funding-actions a {min-height:44px;font-size:.95rem;max-width:100%}
+.project-funding a:hover {color:var(--studio-text);text-decoration:none}
+.project-funding .funding-action {
+  min-height:48px;
+  padding:.85rem 1.4rem;
+  background:var(--studio-accent);
+  color:var(--mystic-on-primary,#191124);
+  border-radius:999px;
+}
+.project-funding .funding-action:hover {background:color-mix(in srgb,var(--studio-accent) 87%,var(--studio-text));color:var(--mystic-on-primary,#191124)}
+.project-funding .funding-cover {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  display:flex;
+  align-items:center;
+  min-height:clamp(34rem,84svh,58rem);
+  padding:calc(var(--public-safe-top,104px) + 2rem) var(--funding-side) clamp(5rem,8vw,10rem);
+  background:var(--studio-bg);
+}
+.funding-cover>img,.funding-cover::after {position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.funding-cover>img {object-fit:cover;object-position:90% 45%}
+.funding-cover::after {
+  content:"";
+  background:linear-gradient(90deg,var(--studio-bg) 3%,color-mix(in srgb,var(--studio-bg) 91%,transparent) 34%,color-mix(in srgb,var(--studio-bg) 73%,transparent) 52%,transparent 81%),
+    linear-gradient(0deg,#100b21b8,transparent 17%);
+}
+.funding-cover .funding-intro {max-width:min(51vw,50rem)}
+.funding-intro .funding-marker {display:flex;align-items:center;gap:.75rem;font-size:.77rem;font-weight:650;letter-spacing:.18em;text-transform:uppercase;color:var(--studio-accent)}
+.project-funding .funding-cover h1 {margin:.3em 0;letter-spacing:-.057em;font-size:clamp(3rem,6.45vw,6.8rem);line-height:1.05;font-weight:550}
+.funding-cover h1 span {display:block;color:var(--studio-accent)}
+.funding-cover .funding-intro>p:not(.funding-marker) {max-width:44ch;font-size:clamp(1.05rem,1.35vw,1.3rem);color:var(--studio-text);line-height:1.55}
+.funding-cover small {position:absolute;right:var(--funding-side);bottom:1.4rem;font-size:.78rem;color:#fff4ff;text-shadow:0 1px 5px #090718}
+.funding-cover .funding-actions a:not(.funding-action) {color:var(--studio-text)}
+.studio-site .project-funding>section {
+  padding:clamp(3rem,6vw,6.5rem) var(--funding-side);
+  scroll-margin-top:1rem;
+  border-bottom:1px solid var(--studio-line);
+}
+.project-funding :is(.funding-plan,.funding-partners) {
+  display:grid;
+  grid-template-columns:minmax(0, .9fr) minmax(0,1.1fr);
+  gap:var(--funding-gap);
+}
+.project-funding .funding-plan ol {list-style:none;padding:0;margin:0}
+.funding-plan li {display:flex;align-items:baseline;gap:clamp(.85rem,2vw,2rem);margin:0}
+.funding-plan li>span {flex:none;font-size:.92rem;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:.1em;color:var(--studio-accent)}
+.funding-plan li+li {padding-top:1.45rem;border-top:1px solid var(--studio-line);margin-top:1.45rem}
+
+.project-funding .economics {background:var(--studio-panel)}
+.project-funding .economics .studio-section-heading {margin-bottom:2rem}
+.project-funding .economics-layout {grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:clamp(1.5rem,5vw,5rem)}
+.project-funding :is(.economics fieldset,.economics-results) {padding:0;border:0;background:transparent}
+.project-funding .economics fieldset {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.3rem 1rem}
+.project-funding .economics legend {padding:0;margin-bottom:1rem;font-size:1.2rem;font-weight:550}
+.project-funding .economics label {align-content:end;margin:0;gap:.5rem}
+.project-funding .economics label span,.project-funding .economics-metrics dt {font-size:.88rem;line-height:1.4}
+.project-funding :is(.economics,.funding-creators) input {
+  padding:.8rem;
+  min-width:0;
+  width:100%;
+  border-radius:.75rem;
+  border:1px solid var(--studio-line);
+  background:var(--studio-bg);
+  color:var(--studio-text);
+  font-size:1rem;
+}
+.project-funding input:focus-visible {outline:2px solid var(--studio-accent);outline-offset:2px}
+.project-funding button.studio-button {grid-column:1/-1;justify-self:start;border-radius:999px;border-color:var(--studio-line)}
+.project-funding button.studio-button:hover {border-color:var(--studio-accent)}
+.project-funding .economics-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:0 0 1.75rem}
+.project-funding .economics-metrics dd {font-size:clamp(1.25rem,1.85vw,2rem);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:-.025em}
+.project-funding .economics-metrics>div:last-child dd {color:var(--studio-accent)}
+.project-funding .economics figcaption {font-size:1.05rem;font-weight:550}
+.project-funding .economics-row {padding:.42rem 0;font-size:.88rem;grid-template-columns:3.75rem minmax(28px,1fr) minmax(6rem,30%)}
+.project-funding .economics-track {height:.6rem;background:var(--studio-bg);border-radius:1rem}
+.project-funding .economics-track::before {content:"";position:absolute;top:-.28rem;bottom:-.28rem;left:50%;width:1px;background:var(--studio-line)}
+.project-funding .economics-track .loss {background:#d56378}
+.project-funding .economics .studio-note {max-width:110ch;margin:2rem 0 0}
+.project-funding summary {display:flex;gap:.75rem;align-items:center;min-height:48px;list-style:none;font-size:1rem}
+.project-funding summary:hover {color:var(--studio-text)}
+.project-funding summary::-webkit-details-marker {display:none}
+.project-funding summary svg:last-child {margin-inline-start:auto}
+.project-funding details[open]>summary svg:last-child {rotate:180deg}
+.funding-partners details {margin-top:1.2rem;border-top:1px solid var(--studio-line)}
+.funding-partners details a {margin-top:.8rem}
+.funding-creators {padding:1.3rem var(--funding-side)}
+.project-funding .funding-creators .studio-section {padding:2rem 0;border:0}
+.project-funding .funding-creators .studio-card {
+  width:min(100%,46rem);
+  margin:1.5rem 0;
+  border:0;
+  padding:0;
+  background:transparent;
+}
+.funding-creators .studio-card label {display:grid;min-width:0;gap:.5rem}
+.funding-creators .studio-card p {font-size:.88rem}
+.funding-creators [role="status"]:empty {display:none}
+@media(min-width:861px) and (max-width:1140px) {
+  .project-funding .economics-layout {gap:2rem}
+  .project-funding .economics fieldset {gap:.85rem}
+}
+@media(max-width:860px) {
+  .project-funding :is(.funding-plan,.funding-partners,.economics-layout) {grid-template-columns:minmax(0,1fr)}
+  .project-funding .funding-cover {align-items:end;min-height:0;padding:calc(var(--public-safe-top,104px) + clamp(9rem,37vw,20rem)) var(--funding-side) 3rem}
+  .funding-cover>img {height:calc(var(--public-safe-top,104px) + clamp(13rem,48vw,25rem));object-position:center}
+  .funding-cover::after {height:calc(var(--public-safe-top,104px) + clamp(13rem,48vw,25rem));background:linear-gradient(0deg,var(--studio-bg) 2%,color-mix(in srgb,var(--studio-bg) 93%,transparent) 24%,transparent 51%),linear-gradient(180deg,#100b21bf 28%,transparent 50%)}
+  .funding-cover .funding-intro {max-width:100%}
+  .project-funding .funding-cover h1 {font-size:clamp(2.4rem,10vw,4rem)}
+  .funding-cover small {bottom:auto;top:var(--public-safe-top,104px);font-size:.7rem}
+}
+@media(max-width:500px) {
+  .project-funding .economics fieldset {display:block}
+  .project-funding .economics label {margin-bottom:1.05rem}
+  .project-funding .economics input {padding:.65rem}
+  .project-funding .economics-row {font-size:.8rem;grid-template-columns:3.2rem minmax(28px,1fr) minmax(5rem,37%)}
+}
+@media(prefers-reduced-motion:no-preference) {
+  :root:not([data-ui-motion=off]) .project-funding :is(a,summary,summary svg,.funding-actions svg) {transition:color .2s,background .2s,rotate .2s,translate .2s}
+  :root:not([data-ui-motion=off]) .funding-actions a:hover svg:last-child {translate:2px -2px}
+  :root:not([data-ui-motion=off]) .funding-cover a[href^="#"]:hover svg:last-child {translate:0 3px}
+  :root:not([data-ui-motion=off]):not([data-ui-motion=low]) .funding-cover>img {animation:funding-arrive 1.1s cubic-bezier(.19,.8,.25,1) both}
+}
+@keyframes funding-arrive {from{transform:scale(1.035)}to{transform:none}}

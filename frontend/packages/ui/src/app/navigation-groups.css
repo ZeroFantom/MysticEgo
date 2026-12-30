@@ -1,44 +1,182 @@
+/* One rail for every workspace, touch and keyboard use the same controls. */
+:root[data-interface] .mystic-workspace {
+  --rail-color:color-mix(in srgb,var(--workspace-accent) 78%,var(--mystic-ink));
+  --rail-fill:color-mix(in srgb,var(--workspace-accent) 12%,var(--mystic-surface));
+  --rail-line:color-mix(in srgb,var(--workspace-accent) 24%,var(--mystic-line));
+}
+@media(min-width:1050px) {
+  :root[data-interface] .mystic-workspace .sidebar {
+    width:clamp(236px,18.3vw,280px);
+    min-width:clamp(236px,18.3vw,280px);
+  }
+}
+:root[data-interface] .mystic-workspace .sidebar .brand {
+  height:72px;
+  padding-inline-start:22px;
+  text-decoration:none;
+  gap:10px;
+}
+.mystic-workspace .brand .mystic-mark {
+  flex:none;
+  color:var(--mystic-primary);
+  filter:drop-shadow(0 1px 8px color-mix(in srgb,var(--mystic-primary) 38%,transparent));
+}
+:root[data-interface] .mystic-workspace .sidebar .brand strong {
+  white-space:nowrap;
+  font-size:clamp(16px,1.35rem,23px);
+  letter-spacing:-.04em;
+}
+:root[data-interface] .mystic-workspace .sidebar .node-label {
+  margin:0 14px 14px;
+  border:0;
+  border-bottom:1px solid var(--mystic-line);
+  padding:0 7px 17px;
+  background:none;
+  border-radius:0;
+  gap:11px;
+}
+:root[data-interface] .mystic-workspace .node-label strong {font-size:.96rem;line-height:1.35}
+:root[data-interface] .mystic-workspace .node-label small {
+  margin-top:.12rem;
+  color:var(--mystic-muted);
+  font-size:.78rem;
+  line-height:1.42;
+  text-wrap:pretty;
+}
+:root[data-interface] .mystic-workspace .node-label>div {min-width:0;overflow-wrap:anywhere}
+:root[data-interface] .mystic-workspace .node-label .node-icon {
+  width:38px;height:38px;
+  border:1px solid var(--rail-line);
+  border-radius:50%;
+  color:var(--rail-color);
+  background:radial-gradient(circle at 30% 20%,var(--rail-fill),var(--mystic-surface));
+}
 :root[data-interface] .mystic-workspace .sidebar .workspace-groups {
   display:grid;
+  grid-template-columns:minmax(0,1fr);
   gap:6px;
-  padding:0 12px 12px;
+  padding:0 12px 14px;
 }
 .workspace-group-trigger {
   display:flex;
   align-items:center;
-  justify-content:flex-start;
+  justify-content:space-between;
   gap:8px;
   width:100%;
-  min-height:40px;
-  padding:7px 10px;
+  min-height:42px;
+  padding:8px 10px;
   border:1px solid transparent;
-  border-radius:9px;
+  border-radius:11px;
   background:transparent;
-  color:var(--ink);
+  color:var(--mystic-muted);
   font:inherit;
   font-size:.85rem;
+  line-height:1.35;
+  letter-spacing:.005em;
   font-weight:650;
   text-align:start;
   cursor:pointer;
 }
 .workspace-group-trigger span {min-width:0;overflow-wrap:anywhere}
-.workspace-group-trigger svg {flex:none;color:var(--subtle)}
-.workspace-group-trigger:hover {
-  background:var(--raised);
-  border-color:var(--line);
+.workspace-group-trigger svg {flex:none;stroke-width:1.8}
+.workspace-group[data-current=true] .workspace-group-trigger {color:var(--rail-color)}
+.workspace-group-trigger[aria-expanded=true] {color:var(--mystic-ink)}
+.workspace-group-trigger[aria-expanded=true] svg {rotate:180deg}
+.workspace-group-trigger:hover {background:var(--mystic-raised);color:var(--mystic-ink)}
+.mystic-workspace .sidebar :is(a,button):focus-visible {
+  outline:2px solid var(--mystic-primary);
+  outline-offset:2px;
 }
-.workspace-group-trigger:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
-.workspace-group-trigger[aria-expanded=true] {color:var(--ink)}
-.workspace-group-trigger[aria-expanded=false] {color:var(--subtle)}
 .workspace-group-body:not([hidden]) {
   display:grid;
+  grid-template-columns:minmax(0,1fr);
   gap:3px;
-  margin:4px 0 2px 6px;
-  padding-inline-start:6px;
-  border-inline-start:1px solid var(--line);
+  margin:0 0 6px;
+}
+:root[data-interface] .mystic-workspace .workspace-group-body .nav-link {
+  position:relative;
+  min-height:42px;
+  padding:9px 16px 9px 12px;
+  margin:0;
+  gap:12px;
+  border:1px solid transparent;
+  border-radius:12px;
+  color:color-mix(in srgb,var(--mystic-ink) 70%,var(--mystic-muted));
+  background-color:color-mix(in srgb,var(--mystic-surface) 48%,transparent);
+  text-decoration:none;
+  font-size:.895rem;
+  line-height:1.38;
+  font-weight:500;
+}
+.mystic-workspace .workspace-group-body .nav-link svg {color:var(--mystic-muted)}
+:root[data-interface] .mystic-workspace .workspace-group-body .nav-link:is(:hover,:focus-visible) {
+  color:var(--mystic-ink);
+  background:var(--mystic-raised);
+  transform:none;
+}
+:root[data-interface] .mystic-workspace .workspace-group-body .nav-link.active {
+  background:linear-gradient(105deg,var(--rail-fill),color-mix(in srgb,var(--rail-fill) 40%,var(--mystic-surface)));
+  border-color:var(--rail-line);
+  color:var(--mystic-ink);
+  box-shadow:none;
+  font-weight:690;
+}
+:root[data-interface] .mystic-workspace .workspace-group-body .nav-link:is(:hover,:focus-visible,.active) svg {
+  color:var(--rail-color);
+}
+.workspace-pointer {
+  position:absolute;
+  right:8px;
+  top:calc(50% - 4px);
+  height:8px;width:8px;
+  pointer-events:none;
+  color:var(--rail-color);
+  filter:drop-shadow(0 0 4px currentColor);
+}
+.workspace-pointer::before {
+  content:"";
+  display:block;
+  height:100%;
+  background:currentColor;
+  clip-path:polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%);
+}
+:root[data-interface] .mystic-workspace .workspace-project {
+  margin:0 14px 12px;
+  padding:12px;
+  gap:8px 15px;
+  border:0;
+  border-radius:14px;
+  background:color-mix(in srgb,var(--mystic-surface) 91%,transparent);
+  font-size:.79rem;
+  line-height:1.45;
+}
+:root[data-interface] .mystic-workspace .workspace-project :is(a,button) {
+  color:var(--mystic-muted);
+  text-decoration:none;
+  text-align:start;
+  overflow-wrap:anywhere;
+}
+:root[data-interface] .mystic-workspace .workspace-project :is(a,button):hover {color:var(--mystic-ink)}
+:root[data-interface] .mystic-workspace .sidebar .release-status {
+  background:color-mix(in srgb,var(--mystic-surface) 89%,transparent);
+  border:1px solid var(--mystic-line);
+  padding:10px 12px;
+  border-radius:12px;
+  line-height:1.42;
+}
+@media(max-width:850px),(pointer:coarse) {
+  .workspace-group-trigger,
+  :root[data-interface] .mystic-workspace .workspace-group-body .nav-link {min-height:46px;font-size:.95rem}
+  .mystic-workspace .workspace-project :is(a,button) {min-height:42px;display:inline-flex;align-items:center}
 }
 @media (prefers-reduced-motion:no-preference) {
-  :root[data-ui-motion=normal] .workspace-group-trigger svg {transition:rotate 160ms ease}
-  :root[data-ui-motion=normal] .workspace-group-body:not([hidden]) {animation:workspace-group-in 160ms ease-out backwards}
+  :root[data-ui-motion=normal] .workspace-group-trigger svg {transition:rotate .2s var(--mystic-ease)}
+  :root[data-ui-motion=normal] .workspace-group-body:not([hidden]) {animation:workspace-group-in .19s var(--mystic-ease) backwards}
+  :root[data-ui-motion=normal] .workspace-group-body .nav-link svg {transition:translate .18s ease,color .18s ease}
+  :root[data-ui-motion=normal] .workspace-group-body .nav-link:hover svg {translate:2px 0}
+  :root[data-ui-motion=normal] .workspace-pointer::before {animation:workspace-glint .38s ease-out}
+  :root[data-ui-motion=normal] .sidebar .brand:hover .mystic-mark {animation:workspace-turn .48s var(--mystic-ease)}
 }
-@keyframes workspace-group-in {from {opacity:.2;translate:0 -4px} to {opacity:1;translate:0 0}}
+@keyframes workspace-group-in {from {opacity:.25;translate:0 -.35rem}}
+@keyframes workspace-glint {from {scale:.4;opacity:.3} 60% {scale:1.35}}
+@keyframes workspace-turn {to {rotate:90deg}}

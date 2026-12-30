@@ -1,10 +1,11 @@
-import {useLocale} from '../app/presentation';
+import {useLocale,usePresentation} from '../app/presentation';
 import {usePanelPreference} from '../app/panelPreferences';
+import {TopologyPreview} from '../components/TopologyPreview';
 import {ControlGraph} from '../components/ControlGraph';
 import type {GraphNode,GraphEdge} from '../components/ControlGraph';
 import {GlobalTimeweb} from "./GlobalTimeweb";
 import {useMemo,useState,type FormEvent} from 'react';
-import {Link,useNavigate,useSearchParams} from 'react-router-dom';
+import {Link,useSearchParams} from 'react-router-dom';
 import {Activity,ArrowUpRight,Building2,Cloud,Network,Plus,Rows3,UserRound} from 'lucide-react';
 import {useApp,useRemote} from '../app/context';
 import {Panel,Header,ErrorBanner,Badge} from '../components/primitives';
@@ -31,7 +32,7 @@ export function useNetwork(){
 export function OrchestraOverview(){
   const t=useLocale();
   const {mode}=useApp();
-  const navigate=useNavigate();
+  const {value:{language}}=usePresentation();
   const {context,topology}=useNetwork();
   const globals=topology.value?.filter(x=>x.node.kind==='global')??[];
   const people=globals.reduce((sum,x)=>sum+x.people,0);
@@ -41,56 +42,74 @@ export function OrchestraOverview(){
   return <>
     <DashboardHero title={mode==='orchestra'?'Оркестр MysticEgo':mode==='global'?'Обзор организации':'Обзор площадки'} eyebrow={mode==='orchestra'?'ORCHESTRA · ОБЗОР':mode.toUpperCase()+' · ОБЗОР'}
       description={mode==='orchestra'?'Организации, площадки и состояние сети в едином пространстве.':'Доступные организации и площадки сети MysticEgo.'}
-      status={<span role="status">{t(topology.error?'Обновление недоступно':topology.value?'Топология получена':'Загрузка топологии…')}</span>}
+      status={<>
+        <span role="status">{t(topology.error?'Обновление недоступно':topology.value?'Топология получена':'Загрузка топологии…')}</span>
+        {topology.lastSuccess!==null&&<time dateTime={new Date(topology.lastSuccess).toISOString()}>
+          {new Date(topology.lastSuccess).toLocaleTimeString(language)}
+        </time>}
+      </>}
       action={<><Link className="btn secondary" to="/nodes"><Network size={17}/> {t("Схема сети")}</Link>{(context.value?.owner??context.value?.developer)&&<Link className="btn" to="/setup"><Plus size={17}/> {t("Развернуть Global")}</Link>}</>}/>
     <ErrorBanner text={topology.error}/>
     {topology.value&&topology.error&&<p className="monitor-empty">{t("Показаны последние полученные данные; обновление не удалось.")}</p>}
     <div className="metrics summary-grid dashboard-metrics">
       {[{icon:Cloud,count:globals.length,label:'Организации Global'},{icon:UserRound,count:people,label:'Участники'},
-        {icon:Building2,count:sites,label:'Площадки Local'},{icon:Activity,count:up,label:'Global в сети'}].map(tile=>
-        <article className="metric summary-metric" key={t(tile.label)}><tile.icon size={20}/><strong>{topology.value?tile.count:topology.loading?'…':'—'}</strong><span>{tile.label}</span></article>)}
+        {icon:Building2,count:sites,label:'Площадки Local'},{icon:Activity,count:topology.error?'—':up,label:'Global в сети'}].map(tile=>
+        <article className="metric summary-metric" key={tile.label}><tile.icon size={20}/><strong>{topology.value?tile.count:topology.loading?'…':'—'}</strong><span>{t(tile.label)}</span></article>)}
     </div>
     <div className="dashboard-monitor-grid">
       <Panel title="Топология сети" aside={<Link className="text-link" to="/nodes">{t("Открыть")} <ArrowUpRight size={15}/></Link>}>
-        <div className="dashboard-network">{context.value&&topology.value?<TreeGraph compact root={context.value.rootId} selected="" choose={row=>navigate('/nodes?node='+encodeURIComponent(row.node.id))}
-          rows={[{node:{id:context.value.rootId,kind:'orchestra',name:context.value.rootName||'Оркестр',parentId:'',mode:'native',enabled:true},people:0,sites:0},...topology.value.filter(row=>row.node.id!==context.value!.rootId)]}/>:<p className="monitor-empty">{t(topology.error||context.error?'Топология недоступна':'Загружаем топологию…')}</p>}</div>
+        <div className="dashboard-network">
+          {context.value&&topology.value?<TopologyPreview nodes={[
+            {id:context.value.rootId,parentId:'',kind:'orchestra',name:context.value.rootName&&context.value.rootName!=='Оркестр'?context.value.rootName:t('Оркестр'),
+              role:t('Оркестр'),state:topology.error?'pending':'online',status:t(topology.error?'Обновление недоступно':'В сети')},
+            ...topology.value.flatMap(row=>{
+              const {id,parentId,kind,name}=row.node;
+              if(id===context.value!.rootId || (kind!=='global'&&kind!=='local'&&kind!=='agent'))return [];
+              return [{id,parentId,kind,name,role:kindNames[kind],state:topology.error?'pending':nodeState(row),status:t(topology.error?'Обновление недоступно':nodeLabel(row))}];
+            })
+          ]}/>:<p className="monitor-empty">{t(topology.error||context.error?'Топология недоступна':'Загружаем топологию…')}</p>}
+        </div>
       </Panel>
       {mode==='orchestra'?<DashboardTelemetry/>:<Panel title="Состояние организаций">
-        <div className="dashboard-health-list">{globals.length?globals.map(row=><div className="line" key={row.node.id}><Cloud size={18}/><div className="grow"><strong>{row.node.name}</strong></div><Badge ok={online(row)} text={nodeLabel(row)}/></div>):<p className="monitor-empty">{t(topology.value?'Нет организаций':'Данные недоступны')}</p>}</div>
+        <div className="dashboard-health-list">{globals.length?globals.map(row=><div className="line" key={row.node.id}><Cloud size={18}/><div className="grow"><strong>{row.node.name}</strong></div><Badge ok={!topology.error&&online(row)} text={topology.error?"Обновление недоступно":nodeLabel(row)}/></div>):<p className="monitor-empty">{t(topology.value?'Нет организаций':'Данные недоступны')}</p>}</div>
       </Panel>}
     </div>
     <div className="overview-grid">
       <Panel title="Организации" aside={<span className="muted">{topology.value?globals.length:'—'} Global</span>}>
         {!topology.value?<p className="monitor-empty">{t(topology.error?'Данные организаций недоступны':'Загружаем организации…')}</p>:globals.length===0?<div className="network-empty"><Cloud size={28}/><p>{t("Здесь появятся созданные Global")}</p>
           {(context.value?.owner??context.value?.developer)&&<Link to="/setup" className="btn secondary">{t("Подготовить первую организацию")}</Link>}</div>:
-          <div className="table-wrap"><table><thead><tr><th>{t("Название")}</th><th>{t("Участники")}</th><th>Local</th><th>{t("Состояние")}</th></tr></thead>
-            <tbody>{globals.map(row=><tr key={row.node.id}><td><Link className="text-link" to={'/nodes?node='+row.node.id}><Cloud size={15}/>{row.node.name}</Link></td>
-              <td>{row.people}</td><td>{row.sites}</td><td><Badge ok={online(row)} text={nodeLabel(row)}/></td></tr>)}</tbody></table></div>}
+          <div className="table-wrap dashboard-organizations"><table><thead><tr><th>{t("Название")}</th><th>{t("Участники")}</th><th>Local</th><th>{t("Состояние")}</th></tr></thead>
+            <tbody>{globals.map(row=><tr key={row.node.id}><td><Link className="text-link" to={'/nodes?node='+encodeURIComponent(row.node.id)}><Cloud size={15}/>{row.node.name}</Link></td>
+              <td><span aria-hidden="true">{t("Участники")}</span>{row.people}</td>
+              <td><span aria-hidden="true">Local</span>{row.sites}</td>
+              <td><Badge ok={!topology.error&&online(row)} text={topology.error?"Обновление недоступно":nodeLabel(row)}/></td></tr>)}</tbody></table></div>}
       </Panel>
       <Panel title="Участники и площадки" aside={<span className="chart-legend"><i/>{t("Люди")}<i/>Local</span>}>
         <div className="organization-chart">{!topology.value?<p className="monitor-empty">{t("Нет доступных данных")}</p>:globals.length===0?<p className="footnote">{t("Диаграмма появится после создания Global.")}</p>:
           globals.map(row=><div key={row.node.id} className="organization-bar">
-            <strong>{row.node.name}</strong><div><span style={{width:`${row.people/maximum*100}%`}}/><b>{row.people}</b></div>
-            <div><span style={{width:`${row.sites/maximum*100}%`}}/><b>{row.sites}</b></div>
+            <strong>{row.node.name}</strong>
+            <div><small>{t("Участники")}</small><span style={{width:`${row.people/maximum*100}%`}}/><b>{row.people}</b></div>
+            <div><small>Local</small><span style={{width:`${row.sites/maximum*100}%`}}/><b>{row.sites}</b></div>
           </div>)}</div>
       </Panel>
     </div>
-    <Link className="text-link" to="/nodes"><Network size={17}/> Открыть схему сети <ArrowUpRight size={15}/></Link>
   </>;
 }
 
 function DashboardTelemetry(){
+  const t=useLocale();
+  const {value:{language:locale}}=usePresentation();
   const {api}=useApp();
   const data=useRemote(()=>api.request<Telemetry>('/orchestra/telemetry'),[api],5000,true);
   const ordered=(data.value?.samples??[]).filter(s=>Number.isFinite(Date.parse(s.at))).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
   const last=ordered.at(-1),end=last?Date.parse(last.at):Date.now(),start=end-60_000;
   const points=ordered.filter(s=>Date.parse(s.at)>=start).map(s=>({at:s.at,value:s.cpuPercent}));
   const stale=!!last&&(Date.now()-end>20000||!!data.error);
-  return <Panel title="CPU Оркестра · 1 мин" aside={<Link className="text-link" to="/diagnostics">Диагностика <ArrowUpRight size={15}/></Link>}>
-    {last?<><p className="telemetry-value">{isMeasurement(last.cpuPercent)?new Intl.NumberFormat('ru',{maximumFractionDigits:1}).format(last.cpuPercent)+'%':'—'}</p>
+  return <Panel title="CPU Оркестра · 1 мин" aside={<Link className="text-link" to="/diagnostics">{t("Диагностика")} <ArrowUpRight size={15}/></Link>}>
+    {last?<><p className="telemetry-value">{isMeasurement(last.cpuPercent)?new Intl.NumberFormat(locale,{maximumFractionDigits:1}).format(last.cpuPercent)+'%':'—'}</p>
       <ResourceChart points={points} maximum={100} start={start} end={end} label="CPU Оркестра" formatValue={v=>Math.round(v)+'%'}/>
-      <div className="chart-times"><time dateTime={new Date(start).toISOString()}>{new Date(start).toLocaleTimeString('ru-RU')}</time><time dateTime={new Date(end).toISOString()}>{new Date(end).toLocaleTimeString('ru-RU')}</time></div>
-      <p className="dashboard-note" role="status">{stale?'Последний замер устарел':'Последний замер'} · {new Date(end).toLocaleTimeString('ru-RU')}</p></>:<p className="monitor-empty">{data.error?'Телеметрия недоступна':data.loading?'Загружаем замеры…':'Нет замеров'}</p>}
+      <div className="chart-times"><time dateTime={new Date(start).toISOString()}>{new Date(start).toLocaleTimeString(locale)}</time><time dateTime={new Date(end).toISOString()}>{new Date(end).toLocaleTimeString(locale)}</time></div>
+      <p className="dashboard-note" role="status">{t(stale?'Последний замер устарел':'Последний замер')} · {new Date(end).toLocaleTimeString(locale)}</p></>:<p className="monitor-empty">{t(data.error?'Телеметрия недоступна':data.loading?'Загружаем замеры…':'Нет замеров')}</p>}
   </Panel>;
 }
 

@@ -1,10 +1,5 @@
+import {useLocale, usePresentation} from '../app/presentation';
 import {useState} from 'react';
-
-const currency = new Intl.NumberFormat('ru-RU', {
-  style: 'currency',
-  currency: 'RUB',
-  maximumFractionDigits: 0,
-});
 
 const assumptions = [
   {key: 'investment', label: 'Стартовые вложения, ₽', value: 600_000, step: 10_000, max: 50_000_000},
@@ -27,6 +22,10 @@ const example: Record<InputKey, number> = {
 const months = [0, 3, 6, 9, 12, 18, 24];
 
 export function StudioEconomics() {
+  const t = useLocale();
+  const {value:{language}} = usePresentation();
+  const currency = new Intl.NumberFormat(language, {style:'currency', currency:'RUB', maximumFractionDigits:0});
+  const duration = new Intl.NumberFormat(language, {style:'unit', unit:'month', unitDisplay:'short'});
   const [values, setValues] = useState(example);
   const {investment, sites, price, variable, fixed, reserve} = values;
   const revenue = sites * price;
@@ -38,33 +37,33 @@ export function StudioEconomics() {
 
   return <section id="model" className="studio-section economics" aria-labelledby="economics-title">
     <div className="studio-section-heading">
-      <h2 id="economics-title">Экономика пилота</h2>
-      <p>Редактируемый сценарий. Исходные цифры условные и не отражают выручку, цены или бюджет MysticEgo.</p>
+      <h2 id="economics-title">{t('Экономика пилота')}</h2>
+      <p>{t('Редактируемый сценарий. Исходные цифры условные и не отражают выручку, цены или бюджет MysticEgo.')}</p>
     </div>
     <div className="economics-layout">
       <fieldset>
-        <legend>Допущения</legend>
+        <legend>{t('Допущения')}</legend>
         {assumptions.map(({key, label, step, max}) => <label key={key}>
-          <span>{label}</span>
+          <span>{t(label)}</span>
           <input type="number" min="0" max={max} step={step} value={values[key]}
             onChange={event => {
               const amount = event.target.valueAsNumber;
               setValues(previous => ({...previous, [key]: Number.isFinite(amount) ? Math.min(max, Math.max(0, Math.floor(amount))) : 0}));
             }}/>
         </label>)}
-        <button type="button" className="studio-button" onClick={() => setValues(example)}>Сбросить пример</button>
+        <button type="button" className="studio-button" onClick={() => setValues(example)}>{t('Сбросить пример')}</button>
       </fieldset>
       <div className="economics-results">
         <dl className="economics-metrics" aria-live="polite">
-          <div><dt>Выручка в месяц</dt><dd>{currency.format(revenue)}</dd></div>
-          <div><dt>Резерв в месяц</dt><dd>{currency.format(monthlyReserve)}</dd></div>
-          <div><dt>Остаток за месяц</dt><dd>{currency.format(monthlyCash)}</dd></div>
-          <div><dt>Окупаемость пилота</dt><dd>{payback === null ? 'Не окупается' : payback + ' мес.'}</dd></div>
+          <div><dt>{t('Выручка в месяц')}</dt><dd>{currency.format(revenue)}</dd></div>
+          <div><dt>{t('Резерв в месяц')}</dt><dd>{currency.format(monthlyReserve)}</dd></div>
+          <div><dt>{t('Остаток за месяц')}</dt><dd>{currency.format(monthlyCash)}</dd></div>
+          <div><dt>{t('Окупаемость пилота')}</dt><dd>{payback === null ? t('Не окупается') : duration.format(payback)}</dd></div>
         </dl>
         <figure>
-          <figcaption>Накопленный денежный поток</figcaption>
+          <figcaption>{t('Накопленный денежный поток')}</figcaption>
           {rows.map(({month, total}) => <div className="economics-row" key={month}>
-            <span>{month} мес.</span>
+            <span>{duration.format(month)}</span>
             <span className="economics-track" aria-hidden="true">
               <span className="loss" style={{transform: 'scaleX(' + Math.max(0, -total) / scale + ')'}}/>
               <span className="gain" style={{transform: 'scaleX(' + Math.max(0, total) / scale + ')'}}/>
@@ -74,6 +73,6 @@ export function StudioEconomics() {
         </figure>
       </div>
     </div>
-    <p className="studio-note">Модель предполагает постоянное число площадок с первого месяца. Процент резерва задаёт пользователь. Для примера заложено 8% на налоги и банковские расходы. Фактические ставки и комиссии зависят от договора и статуса заказчика. Сезонность и рост продаж модель не учитывает. Срок окупаемости округлён вверх до полного месяца.</p>
+    <p className="studio-note">{t('Модель предполагает постоянное число площадок с первого месяца. Процент резерва задаёт пользователь. Для примера заложено 8% на налоги и банковские расходы. Фактические ставки и комиссии зависят от договора и статуса заказчика. Сезонность и рост продаж модель не учитывает. Срок окупаемости округлён вверх до полного месяца.')}</p>
   </section>;
 }

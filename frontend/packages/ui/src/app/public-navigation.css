@@ -1,65 +1,123 @@
-.mystic-public-navigation {
+.studio-site.studio-landing, .desktop-downloads-public {
+  --public-safe-top:104px;
   position:relative;
-  z-index:2;
-  display:grid;
-  grid-template-columns:auto minmax(0,1fr) auto;
+  isolation:isolate;
+}
+.mystic-public-navigation {
+  --nav-ink:var(--mystic-ink);
+  --nav-glass:color-mix(in srgb,var(--mystic-surface) 85%,transparent);
+  --nav-accent:var(--mystic-primary);
+  position:absolute;
+  z-index:12;
+  inset:16px 0 auto;
+  margin:auto;
+  width:min(94%,1560px);
+  display:flex;
   align-items:center;
-  gap:12px 20px;
-  padding:12px clamp(12px,4vw,56px);
-  border-bottom:1px solid var(--line);
-  background:var(--mystic-surface,var(--surface));
-  color:var(--ink);
+  gap:clamp(8px,1vw,22px);
+  padding:9px 14px 9px 22px;
+  min-height:66px;
+  border:1px solid color-mix(in srgb,var(--nav-ink) 14%,transparent);
+  border-radius:24px;
+  background:var(--nav-glass);
+  color:var(--nav-ink);
+  box-shadow:0 12px 40px #09001e17, inset 0 1px 0 #ffffff0f;
+  backdrop-filter:blur(24px) saturate(135%);
 }
 .mystic-public-navigation .public-brand {
-  display:inline-flex;align-items:center;gap:8px;font-size:1.05rem;font-weight:750;
+  display:inline-flex;align-items:center;gap:8px;
+  font-size:1.16rem;font-weight:750;letter-spacing:-.04em;
 }
-.mystic-public-navigation :is(.public-brand,nav a) {color:inherit;text-decoration:none}
-.mystic-public-navigation nav {display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap;min-width:0}
+.mystic-mark {color:var(--nav-accent);flex:none;filter:drop-shadow(0 0 8px color-mix(in srgb,currentColor 36%,transparent))}
+.mystic-public-navigation :is(.public-brand,nav a),
+.mystic-public-navigation :is(.public-brand,nav a):hover {color:inherit;text-decoration:none}
+.mystic-public-navigation nav {
+  display:flex;align-items:center;justify-content:center;gap:2px;flex:1;
+}
 .mystic-public-navigation nav a {
-  display:inline-flex;align-items:center;gap:5px;min-height:44px;
-  padding:6px 10px;border:1px solid transparent;border-radius:9px;
-  font-size:.86rem;overflow-wrap:anywhere;
+  display:inline-flex;align-items:center;gap:6px;min-height:40px;
+  padding:6px clamp(9px,.9vw,17px);border:0;border-radius:20px;
+  color:color-mix(in srgb,var(--nav-ink) 85%,transparent);
+  font-size:.875rem;line-height:1.2;font-weight:550;white-space:nowrap;
 }
-.mystic-public-navigation nav a:is(:hover,[aria-current=page]) {
-  border-color:var(--line);background:var(--raised);
+.mystic-public-navigation nav a:hover {
+  background:color-mix(in srgb,var(--nav-ink) 8%,transparent);
 }
-.mystic-public-navigation :is(a,button,select):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-.mystic-public-navigation .public-preferences {min-width:0;justify-self:end}
-@media (max-width:850px) {
-  .mystic-public-navigation {grid-template-columns:minmax(0,1fr) auto}
-  .mystic-public-navigation nav {grid-row:2;grid-column:1 / -1;justify-content:flex-start}
-  .mystic-public-navigation .public-preferences {grid-row:1;grid-column:2}
+.mystic-public-navigation nav a[aria-current=page] {
+  background:color-mix(in srgb,var(--nav-accent) 16%,transparent);
+  color:var(--nav-accent);
 }
-@media (max-width:420px) {
-  .mystic-public-navigation {gap:8px 6px}
-  .mystic-public-navigation nav a {padding-inline:7px}
-  .mystic-public-navigation .public-brand {font-size:.93rem}
-  .mystic-public-navigation .public-brand svg {width:16px;flex:none}
+.mystic-public-navigation nav a[aria-current=page]::before {
+  content:"";width:6px;height:6px;border-radius:1px;transform:rotate(45deg);
+  background:currentColor;box-shadow:0 0 10px currentColor;
 }
-
-/* Keep the language and appearance controls clear of the brand at high zoom. */
-@media (max-width: 360px) {
-  .mystic-public-navigation { grid-template-columns: minmax(0, 1fr); }
-  .mystic-public-navigation .public-preferences {
-    grid-row: 2;
-    grid-column: 1;
-    justify-self: start;
+.mystic-public-navigation nav a.public-login{
+  background:var(--nav-accent);color:var(--mystic-on-primary);padding-inline:19px;
+  font-weight:680;gap:9px;
+}
+.mystic-public-navigation nav a.public-login:is(:hover,:focus-visible) {color:var(--mystic-on-primary);filter:brightness(1.09)}
+.mystic-public-navigation :is(a,button,summary):focus-visible {outline:2px solid var(--nav-accent);outline-offset:3px}
+.mystic-public-navigation .public-preferences {flex:none}
+.mystic-public-navigation .public-nav-toggle {display:none}
+@media(min-width:1201px){
+  .mystic-public-navigation nav {display:contents}
+  .mystic-public-navigation nav a {padding-inline:.72em}
+  .mystic-public-navigation nav a:first-child{margin-inline-start:auto}
+  .mystic-public-navigation .public-preferences {margin-inline-start:auto}
+  .mystic-public-navigation nav a.public-login{order:2}
+}
+@media(max-width:1200px){
+  .mystic-public-navigation .public-nav-toggle {
+    display:inline-flex;align-items:center;justify-content:center;order:2;
+    width:42px;height:42px;flex:none;border-radius:16px;
+    background:var(--mystic-raised);color:inherit;border:0;cursor:pointer;
   }
-  .mystic-public-navigation nav { grid-row: 3; }
-  .mystic-public-navigation .mystic-language-options {inset-inline-start:0;inset-inline-end:auto}
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  :root[data-ui-motion="normal"] .mystic-public-navigation nav a {
-    transition: background-color 160ms ease, border-color 160ms ease;
+  .mystic-public-navigation nav {
+    position:absolute;inset:calc(100% + 8px) 0 auto auto;width:min(100%,360px);
+    display:grid;grid-template-columns:1fr;gap:3px;padding:12px;
+    border-radius:22px;border:1px solid var(--mystic-line);background:var(--mystic-surface);
+    box-shadow:0 22px 60px #0803203b;max-height:calc(100dvh - var(--public-safe-top));overflow:auto;
   }
-}
-
-.public-nav-toggle {display:none}
-@media (max-width:600px) {
-  .mystic-public-navigation .public-nav-toggle {display:inline-flex;align-items:center;justify-content:space-between;grid-column:1/-1;min-height:44px;padding:6px 12px;background:transparent;color:inherit;border:1px solid var(--line);border-radius:8px;font:inherit}
-  .mystic-public-navigation nav {grid-row:auto}
   .mystic-public-navigation nav[data-expanded=false] {display:none}
-  :root .public-preferences .appearance-quick>.presentation-compact {width:115px}
-  .public-preferences .mystic-language-menu summary {gap:4px;padding-inline:6px}
+  .mystic-public-navigation nav a {padding:8px 18px;font-size:1rem;min-height:44px}
+  .mystic-public-navigation .public-preferences {margin-inline-start:auto}
 }
+@media(max-width:600px){
+  .mystic-public-navigation {inset-block-start:10px;width:calc(100% - 24px);min-height:58px;padding:7px 8px 7px 14px;gap:5px;border-radius:20px}
+  .mystic-public-navigation .public-brand {font-size:1rem;gap:5px}
+  .mystic-public-navigation .mystic-mark {width:24px}
+  .mystic-public-navigation .public-nav-toggle {width:38px;height:38px;border-radius:14px}
+}
+@media(max-width:370px){
+  .mystic-public-navigation {padding-inline:10px 6px;gap:2px}
+  .mystic-public-navigation .public-brand{font-size:.92rem}
+  .mystic-public-navigation .mystic-mark{width:20px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  :root:not([data-ui-motion=off]) .mystic-public-navigation nav a {
+    transition:background-color .22s,color .22s,filter .22s;
+  }
+  :root:not([data-ui-motion=off]) .mystic-public-navigation nav[data-expanded=true] {
+    animation:public-menu-open .22s ease-out;
+  }
+}
+@keyframes public-menu-open{from{opacity:0;transform:translateY(-8px)}}
+
+.desktop-downloads-public > .mystic-public-navigation + .desktop-download-hero{padding-top:calc(var(--public-safe-top) + 32px)}
+/* Give the persistent menu its own layer. Only the scenery and copy dissolve. */
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-ui-motion=off]) .mystic-public-navigation{view-transition-name:mystic-nav}
+  :root:has(.mystic-public-navigation):not([data-ui-motion=off])::view-transition-new(root){
+    animation:public-arrive .42s cubic-bezier(.2,.68,.26,1) both;
+  }
+  :root:has(.mystic-public-navigation):not([data-ui-motion=off])::view-transition-old(root){
+    animation:public-depart .3s ease-in both;
+  }
+  @supports not (view-transition-name: mystic-nav) {
+    :root:not([data-ui-motion=off]) :is(.studio-landing main,.desktop-downloads-public .desktop-download-hero) {
+      animation:public-arrive .36s ease-out both;
+    }
+  }
+}
+@keyframes public-arrive{from{opacity:0;transform:translateY(12px)}}
+@keyframes public-depart{to{opacity:0;transform:translateY(-7px)}}

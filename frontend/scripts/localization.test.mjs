@@ -20,3 +20,12 @@ test('Shared shell and dialogs have complete translation keys',()=>{for(const ke
 
 import {identityLabels} from '../packages/ui/src/app/identityStatus.ts';
 test('Identity Center status and warning labels have translations',()=>{for(const key of [...Object.values(identityLabels),"Identity Center · Личность","Локальный тестовый режим. Статус не подтверждает текущий допуск к игре или финансовым операциям.","Начать проверку личности пока нельзя.","Статус недоступен"])assert.ok(catalog[key]?.slice(0,3).every(Boolean),key)});
+
+test('Public page titles and descriptions have no unintended Russian fallback',async()=>{
+ const pages=JSON.parse(await readFile(new URL('../packages/ui/src/app/publicPages.json',import.meta.url),'utf8'));
+ for(const {title,description} of Object.values(pages))for(const phrase of [title,description]){
+  if(!/\p{Script=Cyrillic}/u.test(phrase))continue;
+  assert.ok(catalog[phrase],phrase);
+  for(const translation of catalog[phrase].slice(0,3))assert.doesNotMatch(translation,/\p{Script=Cyrillic}/u,phrase);
+ }
+});
