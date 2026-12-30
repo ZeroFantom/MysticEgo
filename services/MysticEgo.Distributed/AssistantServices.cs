@@ -30,12 +30,16 @@ public sealed class AssistantAccessPolicy(NodeOptions node, INodeAccessPolicy? a
         var user = principal.Identity.Name ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         if (string.IsNullOrWhiteSpace(user)) return null;
         var configuredOwner = Environment.GetEnvironmentVariable("MYSTICEGO_AGENT_OWNER_USER");
+        if (node.Kind == NodeKind.AuditOrchestra &&
+            (LiveAccountBoundary.Decide(principal, true, false) != LiveAccountBoundary.Decision.Validate ||
+             !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var account) || account == Guid.Empty))
+            return null;
         if (node.Kind is NodeKind.Orchestra or NodeKind.Global or NodeKind.Local)
             return access?.Operator(principal) == true ? user : null;
         if (!string.IsNullOrWhiteSpace(configuredOwner) && string.Equals(user, configuredOwner, StringComparison.Ordinal))
             return user;
-        return node.Kind == NodeKind.Agent && node.Managed && access?.Operator(principal) == true ||
-            node.DeploymentMode == "single-machine" && EcosystemHierarchy.IsDeveloper(principal) ? user : null;
+        return node.Kind == NodeKind.Agent && (node.Managed && access?.Operator(principal) == true ||
+            node.DeploymentMode == "single-machine" && EcosystemHierarchy.IsDeveloper(principal)) ? user : null;
     }
 }
 
