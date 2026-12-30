@@ -147,14 +147,6 @@ async function checkArtwork(page,theme,style,selector,kind){
   if(theme==='light'){assert.equal(data.background,'#eae7ef');assert.equal(data.surface,'#f4f1f6')}
 
 }
-async function capture(page,label){
-  await page.evaluate(()=>document.fonts.ready);
-  await page.screenshot({path:resolve(output,label+'.png'),animations:'disabled',fullPage:true,timeout:15000});
-}
-async function noHorizontalOverflow(page){
-  const layout=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
-  assert(layout.scroll<=layout.width+2,'horizontal document overflow: '+JSON.stringify(layout));
-}
 async function checkSiteReports(page,origin,prefix){
   const sites='**/api/v1/managed/organization/sites';
   const stations=sites+'/*/stations';
@@ -270,7 +262,15 @@ async function checkSiteReports(page,origin,prefix){
     await page.unroute(stations);
   }
 }
-const browser=await chromium.launch({headless:true});
+async function capture(page,label){
+  await page.evaluate(()=>document.fonts.ready);
+  await page.screenshot({path:resolve(output,label+'.png'),animations:'disabled',fullPage:true,timeout:15000});
+}
+async function noHorizontalOverflow(page){
+  const layout=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+  assert(layout.scroll<=layout.width+2,'horizontal document overflow: '+JSON.stringify(layout));
+}
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
 try{
   for(const role of roles){
     const {server,origin}=await serve(role);
@@ -591,12 +591,22 @@ async function assertModalCentered(locator,viewport){
               await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
               await visible(page.locator('.dashboard-hero'));
               if(role==='audit'){await visible(page.getByRole('link',{name:'Открыть игровой профиль',exact:true}));await visible(page.getByRole('link',{name:'Открыть коллектив',exact:true}));await visible(page.getByRole('link',{name:'Открыть VRM Studio',exact:true}));}
-              if(['orchestra','local'].includes(role))await visible(page.locator('.dashboard-network .network-card').first());
-              if(role==='global'){
-                await visible(page.getByRole('heading',{name:organization.organizationName}));
-                await visible(page.getByText('Зал 1',{exact:true}));
+              const sites=role==='global'&&apiResponse('/api/v1/managed/organization/sites',origin);
+              if(sites) {
+                await visible(page.getByRole('heading',{name:sites.organizationName}));
+                await visible(page.getByText(sites.sites[0].name,{exact:true}));
                 await visible(page.getByText('Отчёт устарел',{exact:true}));
-                assert.equal(await page.locator('.global-site-card time').last().getAttribute('datetime'),oldReport);
+                const lastReport=sites.sites.find(site=>site.reportState==='stale').lastReportAt;
+                assert.equal(await page.locator('.global-site-card time').last().getAttribute('datetime'),lastReport);
+              } else if(['orchestra','global','local'].includes(role)){
+                const tree=page.locator('.dashboard-network .topology-preview');
+                await visible(tree.getByRole('link').first());
+                assert(await tree.evaluate(el=>el.clientWidth+1>=el.scrollWidth &&
+                  [...el.querySelectorAll('a')].every(a=>a.clientWidth+1>=a.scrollWidth && a.clientHeight>=44)
+                ),'A topology link exceeds its panel');
+                assert.match(await tree.getByRole('link').first().getAttribute('href'),/nodes\?node=/);
+                assert(!/Global\s*Global|Local\s*Local|Agent\s*Agent/.test(await tree.innerText()),'Avoid repeated role names');
+                assert(!(await tree.locator('[href*="audit"]').count()),'No personal Audit shortcut in the organization tree');
               }
               if(role==='orchestra')await visible(page.locator('.dashboard-monitor-grid .chart-gap-bridge').first());
               for(const [theme,style] of combinations){
