@@ -41,24 +41,6 @@ internal static class DistributedRevocationSmoke
         }
     }
 
-    private sealed class ConversationModel : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            if (request.RequestUri?.AbsolutePath == "/api/v1/models" && request.Method == HttpMethod.Get)
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { models = new[] {
-                    new { type = "llm", key = "qwen/qwen3-8b", loaded_instances = new[] { new { id = "fixture" } } }
-                } }) };
-            if (request.RequestUri?.AbsolutePath != "/v1/chat/completions" || request.Method != HttpMethod.Post)
-                throw new Exception("Unexpected model request");
-            var prompt = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
-            if (prompt.TryGetProperty("tools",out _)) throw new Exception("Personal cloud chat requested device tools");
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] {
-                new { message = new { content = "fixture answer" } }
-            } }) };
-        }
-    }
-
     private sealed class DeniedPeer:IExecutionAdmission
     {
         public int Calls;
@@ -272,6 +254,24 @@ internal static class DistributedRevocationSmoke
         if(!typeof(NodeCommandsController).IsDefined(typeof(RequireCurrentAccountAttribute),true))
             throw new Exception("Command endpoints lack live account boundary");
         Console.WriteLine("Distributed revocation smoke passed (HTTP, current role check, revocation/outage, peer denial, two-session personal assistant continuity and account isolation)");
+    }
+
+    private sealed class ConversationModel : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/v1/models" && request.Method == HttpMethod.Get)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { models = new[] {
+                    new { type = "llm", key = "qwen/qwen3-8b", loaded_instances = new[] { new { id = "fixture" } } }
+                } }) };
+            if (request.RequestUri?.AbsolutePath != "/v1/chat/completions" || request.Method != HttpMethod.Post)
+                throw new Exception("Unexpected model request");
+            var prompt = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            if (prompt.TryGetProperty("tools",out _)) throw new Exception("Personal cloud chat requested device tools");
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] {
+                new { message = new { content = "fixture answer" } }
+            } }) };
+        }
     }
 
     private sealed class FixtureHub:Microsoft.AspNetCore.SignalR.Hub<IAgentClient> { }
