@@ -57,3 +57,35 @@ test('a failed embedding batch counts as unavailable and contains only unique sy
   assert.ok(Math.abs(dataset.idealPrecisionAt5 - 10/45) < 1e-12);
   assert.deepEqual(semantic,{status:'unavailable',reason:'embedding'});
 });
+
+test('controls retain all negative questions, even when a note mentions the subject', async t => {
+  const send = t.mock.method(globalThis,'fetch',()=>{throw Error('offline');});
+  const {dataset,lexical,semantic} = await benchmark({suite:'audit-ru-controls-v1'});
+  assert.equal(send.mock.callCount(),0);
+  assert.equal(semantic.status,'disabled');
+  assert.equal(dataset.notes-dataset.passages,1);
+  assert.equal(dataset.scoredQuestions,12);
+  assert.equal(dataset.controlQuestions,12);
+  assert.equal(lexical.controls.length,12);
+  assert.ok(lexical.controls.some(c=>!c.abstained));
+  assert.equal(lexical.abstained,lexical.controls.filter(c=>!c.found.length).length);
+  assert.equal(lexical.returned,[...lexical.controls,...lexical.cases].reduce((n,c)=>n+c.found.length,0));
+  assert.equal(lexical.hitAt1,lexical.cases.filter(c=>c.expected.includes(c.found[0])).length/12);
+  await assert.rejects(benchmark({suite:'custom'}),RangeError);
+});
+
+test('a flat unrelated background yields no sources and counts as a miss for every positive question', async () => {
+  const model = 'lab';
+  const fetchImpl = async (_,options)=>{
+    if (options.method==='GET') return Response.json({models:[{type:'embedding',loaded_instances:[{id:model}]}]});
+    const {input} = JSON.parse(options.body);
+    return Response.json({model,data:input.map((_,index)=>({index,embedding:index?[.8,.6]:[1,0]}))});
+  };
+  const {dataset,semantic} = await benchmark({fetchImpl, suite:'audit-ru-controls-v1'});
+  assert.equal(semantic.status,'measured');
+  assert.equal(semantic.abstained,dataset.controlQuestions);
+  assert.equal(semantic.returned,0);
+  assert.equal(semantic.hitAt5,0);
+  assert.equal(semantic.precisionAt5,0);
+  assert.equal(semantic.conflictDetected,false);
+});
