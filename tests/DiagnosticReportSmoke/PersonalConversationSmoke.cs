@@ -78,8 +78,10 @@ internal static class PersonalConversationSmoke
                 request.Headers.CacheControl?.NoStore == true, "wrong validation endpoint or cacheable Auth call");
             var unavailable = Interlocked.Increment(ref Calls) == FailOn;
             var revoked = request.Headers.Authorization?.Parameter == Revoked;
-            return Task.FromResult(new HttpResponseMessage(unavailable ? HttpStatusCode.TooManyRequests :
-                revoked ? HttpStatusCode.Unauthorized : HttpStatusCode.NoContent));
+            var result = new HttpResponseMessage(unavailable ? HttpStatusCode.TooManyRequests :
+                revoked ? HttpStatusCode.Unauthorized : HttpStatusCode.NoContent) { RequestMessage = request };
+            if (unavailable) result.Headers.RetryAfter = new(TimeSpan.FromSeconds(7));
+            return Task.FromResult(result);
         }
     }
 
@@ -184,6 +186,12 @@ internal static class PersonalConversationSmoke
                     "unexpected Auth request count");
             Check(response.StatusCode == expected, $"{method}: got {(int)response.StatusCode}, expected {(int)expected}");
             Check(response.Headers.CacheControl?.NoStore == true, "response could be cached");
+            if (expected == HttpStatusCode.ServiceUnavailable)
+            {
+                Check(response.Headers.RetryAfter?.Delta == TimeSpan.FromSeconds(7), "missing validation backoff");
+                Check(auth.Calls == auth.FailOn, "validation retried after rate limit");
+            }
+            else Check(response.Headers.RetryAfter is null, "unexpected validation backoff");
             var body = await response.Content.ReadAsStringAsync();
             if (!response.IsSuccessStatusCode)
                 Check(!body.Contains(Prompt) && !body.Contains(Answer) && !body.Contains(token), "private response on failure");
