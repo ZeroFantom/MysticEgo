@@ -29,7 +29,13 @@ if (labHost != null) {
 }
 // Shared source only. No Mini application plugin, launcher or separate installation.
 val integratedMini = providers.gradleProperty("mysticegoUnifiedMini").orNull == "true"
+// Opt-in JVM rendering. No test runtime or fixture is included in an APK.
+val nativeUiTests = providers.gradleProperty("mysticegoNativeUiTests").orNull == "true"
 android {
+    if (nativeUiTests) {
+        sourceSets.getByName("test").java.srcDir("src/uiTest/java")
+        testOptions.unitTests.isIncludeAndroidResources = true
+    }
     sourceSets.getByName("main").java.srcDir("../mini/src/main/java")
     sourceSets.getByName("test").java.srcDir("../mini/src/test/java")
     if (integratedMini) sourceSets.getByName("main").assets.srcDir("build/generated/miniAssets")
@@ -73,6 +79,7 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0-beta02")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     testImplementation("junit:junit:4.13.2")
+    if (nativeUiTests) testImplementation("org.robolectric:robolectric:4.15.1")
 }
 
 if (integratedMini) {

@@ -24,12 +24,12 @@ public class MobileNavigationTest {
         assertEquals(MobileRoutes.ORIGIN+"/assistant",MobileNavigation.tabTarget(MobileNavigation.ASSISTANT,funding,mode));
         mode=MobileNavigation.workspaceForPage(funding,mode);
         assertEquals(MobileWorkspace.ORCHESTRA,mode);
-        assertEquals("Orchestra · Сменить пространство",MobileNavigation.workspaceAction(mode));
+        assertEquals("Orchestra",MobileNavigation.workspaceName(mode));
         assertEquals(MobileRoutes.ORIGIN+"/profile",MobileNavigation.profile(mode));
         assertEquals(MobileRoutes.ORIGIN+"/collective",MobileNavigation.tabTarget(MobileNavigation.CHATS,funding,mode));
         mode=MobileNavigation.workspaceForPage(audit,mode);
         assertEquals(MobileWorkspace.AUDIT,mode);
-        assertEquals("Ещё, текущее пространство Audit",MobileNavigation.moreDescription(mode));
+        assertEquals("Audit",MobileNavigation.workspaceName(mode));
         assertEquals(MobileRoutes.HOME+"organizations",MobileNavigation.organizations(mode));
         assertEquals(MobileRoutes.HOME+"collective",MobileNavigation.tabTarget(MobileNavigation.CHATS,audit,mode));
         assertNull(MobileNavigation.tabTarget(MobileNavigation.ASSISTANT,audit,mode));
@@ -41,12 +41,18 @@ public class MobileNavigationTest {
             assertEquals(MobileRoutes.ORIGIN+"/assistant",MobileNavigation.tabTarget(MobileNavigation.ASSISTANT,url,MobileWorkspace.ORCHESTRA));
         }
     }
-    @Test public void workspaceIsAnnouncedOnMoreAndItsFirstAction() {
-        String mode=MobileWorkspace.fromPage(MobileRoutes.ORIGIN + "/assistant");
-        assertEquals("Ещё, текущее пространство Orchestra",MobileNavigation.moreDescription(mode));
-        assertEquals("Orchestra · Сменить пространство",MobileNavigation.workspaceAction(mode));
-        assertEquals("Ещё, текущее пространство Audit",MobileNavigation.moreDescription(MobileWorkspace.AUDIT));
-        assertEquals("Audit · Сменить пространство",MobileNavigation.workspaceAction("unknown"));
+    @Test public void workspacesHaveConsistentNames() {
+        assertEquals("Orchestra",MobileNavigation.workspaceName(MobileWorkspace.fromPage(MobileRoutes.ORIGIN + "/assistant")));
+        assertEquals("Audit",MobileNavigation.workspaceName(MobileWorkspace.AUDIT));
+        assertEquals("Audit",MobileNavigation.workspaceName("unknown"));
+    }
+    @Test public void shortLabelsOnlyWhenTheFullTitleDoesNotFit() {
+        assertEquals("Ассистент",MobileNavigation.label(92,"Ассистент",92,"ИИ",24));
+        assertEquals("ИИ",MobileNavigation.label(91,"Ассистент",91.5f,"ИИ",24));
+        assertEquals("ИИ",MobileNavigation.label(24,"Ассистент",92,"ИИ",24));
+        assertEquals("",MobileNavigation.label(23,"Ассистент",92,"ИИ",24));
+        assertEquals("聊天",MobileNavigation.label(48,"聊天",42,"聊天",42));
+        assertEquals("",MobileNavigation.label(0,"전화",42,"전화",42));
     }
     @Test public void fixedDestinationsFollowWorkspace() {
         String origin=MobileRoutes.ORIGIN;

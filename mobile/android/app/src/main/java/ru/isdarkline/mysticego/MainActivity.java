@@ -4,12 +4,10 @@ import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 import android.graphics.Bitmap;
 import android.content.Intent;
-import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
@@ -19,8 +17,6 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.ScrollView;
 import android.content.pm.PackageManager;
 import android.Manifest;
 import android.app.ActivityManager;
@@ -28,7 +24,6 @@ import android.os.StatFs;
 import android.util.DisplayMetrics;
 import java.util.Locale;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
@@ -41,11 +36,11 @@ public final class MainActivity extends ComponentActivity {
     private AuditCardBridge auditCards;
     private RiftWifi rift;
     private static final int RIFT_PERMISSION=312;
-    private Button[] navigation;
+    private WorkspaceBar navigation;
     private String workspace=MobileWorkspace.AUDIT;
     private static final String INIT_VERSION = "mobile-init-2";
     private static final int START_PERMISSIONS = 310;
-    private LinearLayout offlinePanel;
+    private WorkspacePage offlinePanel;
     private static final int PICK_DOCUMENT=314;
     private android.webkit.ValueCallback<Uri[]> documentResult;
     private String documentPage;
@@ -81,39 +76,28 @@ public final class MainActivity extends ComponentActivity {
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
         ((ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(memory);
         StatFs storage = new StatFs(getFilesDir().getAbsolutePath());
-        return "Устройство: " + Build.MANUFACTURER + " " + Build.MODEL + "\nAndroid: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\nПатч безопасности: " + Build.VERSION.SECURITY_PATCH + "\nCPU ABI: " + String.join(", ", Build.SUPPORTED_ABIS) + "\nЭкран: " + screen.widthPixels + " × " + screen.heightPixels + " px, " + screen.densityDpi + " dpi\nПамять: " + memory.totalMem / 1048576 + " МиБ\nДоступно для приложения: " + storage.getAvailableBytes() / 1048576 + " МиБ\nЯзык: " + Locale.getDefault().toLanguageTag() + "\nВерсия приложения: " + appVersion();
+        return info(R.string.workspace_model,Build.MANUFACTURER+" "+Build.MODEL)
+                +"\nAndroid · "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")"
+                +"\n"+info(R.string.workspace_security_patch,Build.VERSION.SECURITY_PATCH)
+                +"\nCPU ABI · "+String.join(", ",Build.SUPPORTED_ABIS)
+                +"\n"+info(R.string.workspace_display,screen.widthPixels+" × "+screen.heightPixels+" px, "+screen.densityDpi+" dpi")
+                +"\n"+info(R.string.workspace_ram,memory.totalMem/1048576+" MiB")
+                +"\n"+info(R.string.workspace_space_free,storage.getAvailableBytes()/1048576+" MiB")
+                +"\n"+info(R.string.workspace_language,Locale.getDefault().toLanguageTag())
+                +"\n"+info(R.string.workspace_version,appVersion());
+    }
+
+    private String info(int label, String value) {
+        return getString(label)+" · "+value;
     }
 
     private String appVersion() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
-        catch (PackageManager.NameNotFoundException ex) { return "unknown"; }
+        catch (PackageManager.NameNotFoundException ex) { return getString(R.string.workspace_unknown); }
     }
 
     private void showInitialization() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackground(MysticUi.backdrop());
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setGravity(Gravity.CENTER_VERTICAL);
-        layout.setPadding(dp(28), dp(32), dp(28), dp(32));
-        TextView title = new TextView(this);
-        MysticUi.title(title,"Добро пожаловать в MysticEgo",32);
-        layout.addView(title);
-        TextView description = new TextView(this);
-        MysticUi.body(description,"Камера нужна для QR, микрофон — для голосовых сообщений, телефон — для звонков. Можно включить уведомления и выбирать фото и файлы для загрузки. Контакты и их vCard сохраняются на этом устройстве. При входе сервер получает модель телефона и версию Android.");
-        description.setPadding(0,dp(16),0,dp(32));
-        layout.addView(description);
-        Button allow = button("Разрешить доступ","Разрешить доступ",this::requestStartPermissions);
-        MysticUi.button(allow,true);
-        layout.addView(allow);
-        Button skip = button("Продолжить без доступа","Продолжить без доступа",this::finishInitialization);
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1,-2);
-        gap.topMargin=dp(12);
-        layout.addView(skip,gap);
-        scroll.addView(layout);
-        MysticUi.safeInsets(scroll,0);
-        setContentView(scroll);
+        setContentView(WorkspacePage.welcome(this, this::requestStartPermissions, this::finishInitialization));
     }
 
     private void requestStartPermissions(){
@@ -134,15 +118,15 @@ public final class MainActivity extends ComponentActivity {
 
     private void chooseRift(){
         boolean enabled=getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false);
-        new android.app.AlertDialog.Builder(this).setTitle("Пространственный разлом")
-            .setMessage("При открытом приложении определяем текущую открытую Wi-Fi точку. Хеш идентификатора точки передаётся официальному серверу для поиска комнаты, может быть сопоставлен с локацией. Нет доступа к GPS, сканирования соседних сетей или фонового сбора. Отдельно включите участие в разделе Audit. Android требует разрешение местоположения для BSSID.")
-            .setPositiveButton(enabled?"Отключить":"Разрешить",(d,i)->{
+        new PhoneUi(this).dialog().setTitle(R.string.workspace_rift)
+            .setMessage(R.string.workspace_nearby_consent)
+            .setPositiveButton(enabled?R.string.workspace_disconnect:R.string.workspace_grant,(d,i)->{
                 getPreferences(MODE_PRIVATE).edit().putBoolean("rift_wifi",!enabled).apply();
                 if(enabled){rift.stop();return;}
                 if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},RIFT_PERMISSION);
                 else rift.start();
                 if(web!=null)web.loadUrl(MobileRoutes.ORIGIN+"/audit-portal/nearby");
-            }).setNegativeButton("Отмена",null).show();
+            }).setNegativeButton(R.string.phone_cancel,null).show();
     }
     @Override protected void onResume(){super.onResume();if(rift!=null&&getPreferences(MODE_PRIVATE).getBoolean("rift_wifi",false))rift.start();}
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results) {
@@ -154,64 +138,29 @@ public final class MainActivity extends ComponentActivity {
 
     private void showWorkspace() {
         getSystemService(android.app.NotificationManager.class).createNotificationChannel(
-            new android.app.NotificationChannel(AuditMessageNotices.CHANNEL,"Сообщения MysticEgo",android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            new android.app.NotificationChannel(AuditMessageNotices.CHANNEL,getString(R.string.workspace_channel),android.app.NotificationManager.IMPORTANCE_DEFAULT));
         PhoneBook.refresh(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(MysticUi.backdrop());
+        PhoneUi ui = new PhoneUi(this);
+        ui.window(this);
+        root.setBackgroundColor(ui.back);
         // A single inset owner keeps the WebView and controls above a docked keyboard.
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         else getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         MysticUi.safeInsets(root,0);
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBaselineAligned(false);
-        bar.setPadding(dp(4), dp(3), dp(4), dp(3));
-        bar.setBackground(MysticUi.card(this,MysticUi.SURFACE,32));
         workspace=MobileWorkspace.normalize(getPreferences(MODE_PRIVATE).getString("workspace",MobileWorkspace.AUDIT));
-        navigation = new Button[]{
-            button("Чаты", "Чаты, личные сообщения", () -> openTab(MobileNavigation.CHATS)),
-            button("Ассистент", "Ассистент", () -> openTab(MobileNavigation.ASSISTANT)),
-            button("Телефон", "Телефон и контакты", () -> startActivity(new Intent(this, PhoneActivity.class))),
-            button("Избранное", "Избранное на этом телефоне", this::openSaved),
-            button("Ещё", MobileNavigation.moreDescription(workspace), this::showTools)
-        };
-        int[] icons={R.drawable.nav_chat,R.drawable.nav_assistant,R.drawable.nav_phone,R.drawable.nav_saved,R.drawable.nav_menu};
-        String[] compact={"Чат","ИИ","Тел.","Избр.","Ещё"};
-        for (int i=0;i<navigation.length;i++) {
-            Button action=navigation[i];
-            String full=action.getText().toString(),shortName=compact[i];
-            action.setTooltipText(full);
-            action.setSingleLine(true);
-            action.setGravity(Gravity.CENTER);
-            action.setTextSize(11);
-            action.setMinimumHeight(dp(54));
-            action.setPadding(dp(2),dp(5),dp(2),dp(5));
-            action.setCompoundDrawablesWithIntrinsicBounds(0,icons[i],0,0);
-            action.setCompoundDrawablePadding(dp(3));
-            action.setBackground(MysticUi.ripple(this,Color.TRANSPARENT,24));
-            action.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-                int width=r-l-action.getPaddingLeft()-action.getPaddingRight();
-                String label=action.getPaint().measureText(full)<=width ? full
-                    : action.getPaint().measureText(shortName)<=width ? shortName : "";
-                if(!label.contentEquals(action.getText()))action.setText(label);
-            });
-            bar.addView(action,new LinearLayout.LayoutParams(0,-2,1));
-        }
-        bar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int slots=MobileNavigation.slots(r-l-bar.getPaddingLeft()-bar.getPaddingRight(),dp(48));
-            for(int i=0;i<MobileNavigation.MORE;i++)
-                navigation[i].setVisibility(i<slots-1?android.view.View.VISIBLE:android.view.View.GONE);
-        });
+        navigation=new WorkspaceBar(this,workspace,
+                () -> openTab(MobileNavigation.CHATS), () -> openTab(MobileNavigation.ASSISTANT),
+                () -> startActivity(new Intent(this, PhoneActivity.class)), this::openSaved, this::showTools);
         android.widget.ProgressBar progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MysticUi.ACCENT));
+        progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(ui.accent));
         progress.setVisibility(android.view.View.INVISIBLE);
         root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         web = new WebView(this);
         chibi = new ChibiOverlay(this, web, () -> MobileWorkspace.AUDIT.equals(workspace));
-        web.setBackgroundColor(MysticUi.BACK);
+        web.setBackgroundColor(ui.back);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -244,20 +193,13 @@ public final class MainActivity extends ComponentActivity {
                 if (request.hasGesture() && "mysticego://spatial".equals(url)) { openSpatialBrowser(); return true; }
                 if (MobileRoutes.trustedPage(url)) return false;
                 if (request.hasGesture() && RELEASES.equals(url)) openReleasePage();
-                else Toast.makeText(MainActivity.this, "External navigation blocked", Toast.LENGTH_SHORT).show();
+                else Toast.makeText(MainActivity.this, R.string.workspace_blocked, Toast.LENGTH_SHORT).show();
                 return true;
             }
             @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload) {
                 super.doUpdateVisitedHistory(view,url,reload);
                 followWorkspace(url);
-                int active=MobileNavigation.selected(url);
-                for(int i=0;i<navigation.length;i++){
-                    Button item=navigation[i];
-                    if(item.isSelected()==(active==i))continue;
-                    item.setSelected(active==i);
-                    item.setTextColor(active==i?MysticUi.INK:MysticUi.MUTED);
-                    item.setBackground(MysticUi.ripple(MainActivity.this,active==i?0xFF51416F:Color.TRANSPARENT,24));
-                }
+                navigation.select(view.getVisibility()==android.view.View.VISIBLE ? MobileNavigation.selected(url) : -1);
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 chibi.close();
@@ -272,6 +214,7 @@ public final class MainActivity extends ComponentActivity {
                 }
                 offlinePanel.setVisibility(android.view.View.GONE);
                 web.setVisibility(android.view.View.VISIBLE);
+                navigation.select(MobileNavigation.selected(url));
                 super.onPageStarted(view, url, favicon);
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error){
@@ -283,7 +226,7 @@ public final class MainActivity extends ComponentActivity {
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
                 if(error.getUrl().equals(view.getUrl()))showOffline();
-                Toast.makeText(MainActivity.this, "Secure connection failed", Toast.LENGTH_LONG).show();
+                Toast.makeText(MainActivity.this, R.string.workspace_secure_failed, Toast.LENGTH_LONG).show();
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -324,29 +267,14 @@ public final class MainActivity extends ComponentActivity {
         });
         // Downloads stay disabled. Uploads use a single document grant.
         web.setDownloadListener((url, agent, disposition, mime, length) ->
-            Toast.makeText(this, "Downloads are not supported in this preview", Toast.LENGTH_SHORT).show());
+            Toast.makeText(this, R.string.workspace_download, Toast.LENGTH_SHORT).show());
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        offlinePanel = new LinearLayout(this);
-        offlinePanel.setGravity(Gravity.CENTER_VERTICAL);
-        offlinePanel.setOrientation(LinearLayout.VERTICAL);
-        offlinePanel.setPadding(dp(24),dp(16),dp(24),dp(16));
-        TextView unavailable=new TextView(this);
-        MysticUi.title(unavailable,"Нет связи с сервером",26);
-        offlinePanel.addView(unavailable);
-        TextView detail=new TextView(this);
-        MysticUi.body(detail,"Пока можно записать сообщение в Избранное или открыть контакты телефона.");
-        detail.setPadding(0,dp(8),0,dp(20));
-        offlinePanel.addView(detail);
-        offlinePanel.addView(button("Избранное","Открыть локальные сообщения",this::openSaved));
-        Button retry=button("Повторить подключение","Повторить подключение",()->web.reload());
-        LinearLayout.LayoutParams retryParams=new LinearLayout.LayoutParams(-1,-2);
-        retryParams.topMargin=dp(12);
-        offlinePanel.addView(retry,retryParams);
+        offlinePanel = WorkspacePage.offline(this, web::reload, this::openSaved);
         offlinePanel.setVisibility(android.view.View.GONE);
         root.addView(offlinePanel,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout.LayoutParams navParams=new LinearLayout.LayoutParams(-1,-2);
         navParams.setMargins(dp(6),dp(4),dp(6),dp(6));
-        root.addView(bar,navParams);
+        root.addView(navigation,navParams);
         setContentView(root);
         root.requestApplyInsets();
         openIntent(getIntent());
@@ -356,7 +284,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void setWorkspace(String mode){
         workspace=MobileWorkspace.normalize(mode);
-        navigation[MobileNavigation.MORE].setContentDescription(MobileNavigation.moreDescription(workspace));
+        navigation.workspace(workspace);
     }
     // History (including SPA navigation and Back) changes the live workspace, never the saved preference.
     private void followWorkspace(String url){
@@ -376,7 +304,11 @@ public final class MainActivity extends ComponentActivity {
     private void showOffline(){
         chibi.close();
         web.setVisibility(android.view.View.GONE);
-        offlinePanel.setVisibility(android.view.View.VISIBLE);
+        navigation.select(-1);
+        if (offlinePanel.getVisibility() != android.view.View.VISIBLE) {
+            offlinePanel.setVisibility(android.view.View.VISIBLE);
+            MysticUi.appear(offlinePanel);
+        }
     }
 
     private void confirmLocalAction(String action) {
@@ -384,24 +316,24 @@ public final class MainActivity extends ComponentActivity {
         if(localActionDialog!=null||now-lastLocalAction<1000||web==null||!hasWindowFocus()||!MobileRoutes.trustedPage(web.getUrl()))return;
         lastLocalAction=now;
         String page=web.getUrl();
-        String message;
+        int message;
         switch(action){
-            case "signal-device": message="Подать короткий локальный сигнал?";break;
-            case "open-app-settings": message="Открыть системные настройки именно MysticEgo Mobile?";break;
-            case "show-device-info": message="Показать технические сведения об этом устройстве? Данные останутся на экране.";break;
+            case "signal-device": message=R.string.workspace_signal_confirm;break;
+            case "open-app-settings": message=R.string.workspace_app_confirm;break;
+            case "show-device-info": message=R.string.workspace_device_confirm;break;
             default:return;
         }
-        localActionDialog=new android.app.AlertDialog.Builder(this).setTitle("MysticEgo · Действие на устройстве")
-            .setMessage(message).setNegativeButton("Отмена",null).setPositiveButton("Выполнить",(dialog,which)->{
+        localActionDialog=new PhoneUi(this).dialog().setTitle(R.string.workspace_local_title)
+            .setMessage(message).setNegativeButton(R.string.phone_cancel,null).setPositiveButton(R.string.workspace_run,(dialog,which)->{
                 if(web==null||isFinishing()||!page.equals(web.getUrl())||!MobileRoutes.trustedPage(web.getUrl()))return;
                 if("signal-device".equals(action)){
                     web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                    Toast.makeText(this,"Локальный сигнал MysticEgo",Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this,R.string.workspace_signal,Toast.LENGTH_SHORT).show();
                 }else if("open-app-settings".equals(action)){
                     try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",getPackageName(),null)));}
-                    catch(android.content.ActivityNotFoundException ex){Toast.makeText(this,"Настройки недоступны",Toast.LENGTH_SHORT).show();}
+                    catch(android.content.ActivityNotFoundException ex){Toast.makeText(this,R.string.workspace_settings_unavailable,Toast.LENGTH_SHORT).show();}
                 }else if("show-device-info".equals(action)){
-                    new android.app.AlertDialog.Builder(this).setTitle("Устройство").setMessage(deviceReport()).setPositiveButton("Закрыть",null).show();
+                    new PhoneUi(this).dialog().setTitle(R.string.workspace_device).setMessage(deviceReport()).setPositiveButton(R.string.phone_close,null).show();
                 }
             }).create();
         localActionDialog.setOnDismissListener(dialog->localActionDialog=null);
@@ -421,14 +353,14 @@ public final class MainActivity extends ComponentActivity {
             if(permission==null||!permissions.add(permission)){request.deny();return;}
         }
         mediaRequest=request;mediaResources=resources.clone();mediaPage=web.getUrl();
-        new android.app.AlertDialog.Builder(this).setTitle("MysticEgo · Разрешение")
-            .setMessage(permissions.size()==2?"Разрешить камеру и микрофон для текущего видеозвонка?":permissions.contains(Manifest.permission.CAMERA)?"Разрешить камеру для текущего запроса?":"Разрешить микрофон для текущего запроса?")
-            .setPositiveButton("Разрешить",(d,w)->{
+        new PhoneUi(this).dialog().setTitle(R.string.workspace_permission)
+            .setMessage(permissions.size()==2?R.string.workspace_video_confirm:permissions.contains(Manifest.permission.CAMERA)?R.string.workspace_camera_confirm:R.string.workspace_mic_confirm)
+            .setPositiveButton(R.string.workspace_grant,(d,w)->{
                 if(mediaRequest!=request)return;
                 if(web==null||!java.util.Objects.equals(mediaPage,web.getUrl())){denyMediaPermission();return;}
                 String[] missing=permissions.stream().filter(p->checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED).toArray(String[]::new);
                 if(missing.length==0)finishMediaPermission();else{mediaRuntimePending=true;requestPermissions(missing,MEDIA_REQUEST);}
-            }).setNegativeButton("Отмена",(d,w)->{if(mediaRequest==request)denyMediaPermission();})
+            }).setNegativeButton(R.string.phone_cancel,(d,w)->{if(mediaRequest==request)denyMediaPermission();})
             .setOnCancelListener(d->{if(mediaRequest==request)denyMediaPermission();}).show();
     }
     private void finishMediaPermission(){
@@ -455,8 +387,11 @@ public final class MainActivity extends ComponentActivity {
         int level=battery==null?-1:battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
         int thermal=android.os.Build.VERSION.SDK_INT>=29?((android.os.PowerManager)getSystemService(POWER_SERVICE)).getCurrentThermalStatus():-1;
         String warning=LocalInferencePolicy.block(1,memory.availMem,memory.lowMemory,level,thermal);
-        String[] choices={"Встроенная модель"+(warning==null?"":" · рекомендуется сервер"),"Локальный API (PocketPal / llama.cpp)","Сервер MysticEgo","Облачная модель и речь"};
-        MysticActions.show(this,"Вычисления ИИ",choices,new String[]{"✦","⌁","☁","◎"},index->{
+        String[] choices={
+            getString(warning == null ? R.string.workspace_embedded : R.string.workspace_server_hint),
+            getString(R.string.workspace_local_api), getString(R.string.workspace_server), getString(R.string.workspace_cloud)
+        };
+        MysticActions.show(this,getString(R.string.workspace_compute),choices,new int[]{R.drawable.action_cpu,R.drawable.action_link,R.drawable.action_cloud,R.drawable.action_world},index->{
             switch(index){
                 case 0:startActivity(new Intent(this,EmbeddedModelActivity.class));break;
                 case 1:startActivity(new Intent(this,LocalModelActivity.class));break;
@@ -467,17 +402,10 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private Button button(String text, String description, Runnable action) {
-        Button result = new Button(this);
-        result.setText(text); result.setContentDescription(description);
-        MysticUi.button(result,false);
-        result.setOnClickListener(view -> action.run());
-        return result;
-    }
 
     private void scanQr() {
         new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-            .setPrompt("Отсканируйте QR входа или друга MysticEgo").setBeepEnabled(false)
+            .setPrompt(getString(R.string.workspace_scan_prompt)).setBeepEnabled(false)
             .setBarcodeImageEnabled(false).setOrientationLocked(false).initiateScan();
     }
 
@@ -517,78 +445,80 @@ public final class MainActivity extends ComponentActivity {
         if (value == null) return;
         String target=MobileQr.resolve(value);
         if (target != null && web != null) web.loadUrl(target);
-        else Toast.makeText(this, "Некорректный QR MysticEgo", Toast.LENGTH_SHORT).show();
+        else Toast.makeText(this, R.string.workspace_bad_qr, Toast.LENGTH_SHORT).show();
     }
 
     private void openSpatialBrowser() {
-        new android.app.AlertDialog.Builder(this).setTitle("MysticEgo · Пространственный AR")
-            .setMessage("Открыть защищённую страницу в Chrome? Вход в браузере отдельный; токены приложения не передаются.")
-            .setPositiveButton("Открыть",(dialog,which)->{
+        new PhoneUi(this).dialog().setTitle(R.string.workspace_spatial)
+            .setMessage(R.string.workspace_spatial_confirm)
+            .setPositiveButton(R.string.workspace_open,(dialog,which)->{
                 Intent external=new Intent(Intent.ACTION_VIEW,Uri.parse(MobileRoutes.ORIGIN+"/audit-portal/assistant?tab=spatial"));
                 external.setPackage("com.android.chrome");
                 try{startActivity(external);}
-                catch(android.content.ActivityNotFoundException ex){Toast.makeText(this,"Для пространственного AR установите Google Chrome.",Toast.LENGTH_LONG).show();}
-            }).setNegativeButton("Отмена",null).show();
+                catch(android.content.ActivityNotFoundException ex){Toast.makeText(this,R.string.workspace_ar_browser,Toast.LENGTH_LONG).show();}
+            }).setNegativeButton(R.string.phone_cancel,null).show();
     }
 
     private void openReleasePage() {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES))); }
         catch (android.content.ActivityNotFoundException ex) {
-            Toast.makeText(this, "No browser installed", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.workspace_no_browser, Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void showTools(){
+    private void showTools() {
         followWorkspace(web.getUrl());
-        class Sheet {
-            final java.util.ArrayList<String> labels=new java.util.ArrayList<>(),marks=new java.util.ArrayList<>();
-            final java.util.ArrayList<Runnable> handlers=new java.util.ArrayList<>();
-            void add(String title,String mark,Runnable open){
-                labels.add(title);marks.add(mark);handlers.add(open);
-            }
+        MysticActions sheet = new MysticActions(this);
+        sheet.section(R.string.workspace_navigation);
+        sheet.add(getString(R.string.workspace_workspace_action, MobileNavigation.workspaceName(workspace)), R.drawable.action_switch, this::chooseWorkspace);
+        int[] fallbackMarks={R.drawable.nav_chat,R.drawable.nav_assistant,R.drawable.nav_phone,R.drawable.nav_saved};
+        for (int i=0; i<MobileNavigation.MORE; i++) {
+            if (navigation.item(i).getVisibility()==android.view.View.GONE)
+                sheet.add(navigation.item(i).getTooltipText().toString(), fallbackMarks[i], navigation.item(i)::performClick);
         }
-        Sheet sheet=new Sheet();
-        sheet.add(MobileNavigation.workspaceAction(workspace),"⇄",this::chooseWorkspace);
-        String[] fallbackMarks={"◌","✦","☎","★"};
-        for(int i=0;i<MobileNavigation.MORE;i++)if(navigation[i].getVisibility()==android.view.View.GONE){
-            sheet.add(navigation[i].getTooltipText().toString(),fallbackMarks[i],navigation[i]::performClick);
-        }
-        if(BuildConfig.HAS_MINI)sheet.add("Мини-аватар","✦",()->{
+        sheet.add(R.string.workspace_home, R.drawable.action_home, () -> web.loadUrl(MobileWorkspace.home(workspace)));
+        sheet.add(R.string.workspace_profile, R.drawable.action_profile, () -> web.loadUrl(MobileNavigation.profile(workspace)));
+        sheet.add(R.string.workspace_organizations, R.drawable.action_sites, () -> web.loadUrl(MobileNavigation.organizations(workspace)));
+        sheet.add(R.string.workspace_back, R.drawable.action_back, () -> { if(web.canGoBack()) web.goBack(); });
+        sheet.add(R.string.workspace_reload, R.drawable.action_refresh, web::reload);
+        sheet.section(R.string.workspace_features);
+        if (BuildConfig.HAS_MINI) sheet.add(R.string.workspace_mini, R.drawable.action_moon, () -> {
             chibi.close();
-            startActivity(new Intent(this,MiniVrmActivity.class));
+            startActivity(new Intent(this, MiniVrmActivity.class));
         });
-        sheet.add("Главная","⌂",()->web.loadUrl(MobileWorkspace.home(workspace)));
-        sheet.add("Профиль","◉",()->web.loadUrl(MobileNavigation.profile(workspace)));
-        sheet.add("Организации","◇",()->web.loadUrl(MobileNavigation.organizations(workspace)));
-        sheet.add("Назад","←",()->{if(web.canGoBack())web.goBack();});
-        sheet.add("Обновить страницу","↻",web::reload);
-        sheet.add("Сканировать QR","▦",this::scanQr);
-        sheet.add("Вычисления ИИ","✦",this::chooseInference);
-        sheet.add("Mobile Agent — сопряжение телефона","⌁",()->{chibi.close();startActivity(new Intent(this,MobileAgentActivity.class));});
-        sheet.add("DarkIdentity","◉",()->startActivity(new Intent(this,DarkIdentityActivity.class)));
-        sheet.add("Сведения о связи и SIM","▥",this::showNetwork);
-        sheet.add("Пространственный разлом","◇",this::chooseRift);
-        sheet.add("Creator Hub","✎",()->web.loadUrl(MobileRoutes.resolve("mysticego://open/audit-creator")));
-        sheet.add("Финансы Orchestra","◈",()->web.loadUrl(MobileRoutes.resolve("mysticego://open/orchestra-funding")));
-        boolean orchestra=MobileWorkspace.ORCHESTRA.equals(workspace);
-        Runnable security=()->web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(orchestra?"orchestra-security":"audit-security")));
-        sheet.add("Безопасность аккаунта","♢",security);
-        sheet.add("Уведомления","◌",()->web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(orchestra?"notifications":"audit-notifications"))));
-        sheet.add("Привязать номер по SMS","✉",security);
-        sheet.add("SMS","✉",()->startActivity(new Intent(this,SmsActivity.class)));
-        sheet.add("Браузер","◎",()->startActivityForResult(new Intent(this,BrowserActivity.class),315));
-        MysticActions.show(this,"Меню",sheet.labels.toArray(new String[0]),sheet.marks.toArray(new String[0]),i->sheet.handlers.get(i).run());
+        sheet.add(R.string.workspace_scan, R.drawable.action_qr, this::scanQr);
+        sheet.add(R.string.workspace_compute, R.drawable.action_cpu, this::chooseInference);
+        sheet.add(R.string.workspace_rift, R.drawable.action_rift, this::chooseRift);
+        sheet.add(R.string.workspace_creator, R.drawable.action_pen, () -> web.loadUrl(MobileRoutes.resolve("mysticego://open/audit-creator")));
+        sheet.add(R.string.workspace_funding, R.drawable.action_funding, () -> web.loadUrl(MobileRoutes.resolve("mysticego://open/orchestra-funding")));
+        sheet.add(R.string.workspace_browser, R.drawable.action_world, () -> startActivityForResult(new Intent(this, BrowserActivity.class),315));
+        sheet.section(R.string.workspace_phone_section);
+        sheet.add(R.string.workspace_pair, R.drawable.action_pair, () -> {
+            chibi.close();
+            startActivity(new Intent(this, MobileAgentActivity.class));
+        });
+        sheet.add(R.string.workspace_network, R.drawable.action_sim, this::showNetwork);
+        sheet.add("SMS", R.drawable.action_mail, () -> startActivity(new Intent(this, SmsActivity.class)));
+        sheet.section(R.string.workspace_account);
+        boolean orchestra = MobileWorkspace.ORCHESTRA.equals(workspace);
+        Runnable security = () -> web.loadUrl(MobileRoutes.resolve("mysticego://open/"+(orchestra?"orchestra-security":"audit-security")));
+        sheet.add(R.string.workspace_security, R.drawable.action_shield, security);
+        sheet.add(R.string.workspace_notifications, R.drawable.action_bell, () -> web.loadUrl(MobileRoutes.resolve(
+                "mysticego://open/"+(orchestra?"notifications":"audit-notifications"))));
+        sheet.add(R.string.workspace_link, R.drawable.action_link, security);
+        sheet.add("DarkIdentity", R.drawable.action_moon, () -> startActivity(new Intent(this, DarkIdentityActivity.class)));
+        sheet.show(getString(R.string.workspace_menu));
     }
 
     private void chooseWorkspace(){
         String[] modes={MobileWorkspace.AUDIT,MobileWorkspace.ORCHESTRA,"agent"};
         String[] labels={"Audit","Orchestra","Agent / Local"};
-        String[] details={"Общение, творчество и трансляции","Студия и инфраструктура",
-            "Рабочий аккаунт и регистрация телефона на площадке"};
+        String[] details={getString(R.string.workspace_personal),getString(R.string.workspace_studio),
+            getString(R.string.workspace_work)};
         for(int i=0;i<modes.length;i++){
-            if(workspace.equals(modes[i]))labels[i]+=" · текущее";
+            if(workspace.equals(modes[i]))labels[i]=getString(R.string.workspace_current,labels[i]);
         }
-        MysticActions.show(this,"Пространство MysticEgo",labels,new String[]{"✦","◈","⌁"},details,index->{
+        MysticActions.show(this,getString(R.string.workspace_space),labels,new int[]{R.drawable.nav_assistant,R.drawable.action_sites,R.drawable.action_pair},details,index->{
             chibi.close();
             if(index==2){
                 startActivity(new Intent(this, MobileWorkplaceActivity.class));
@@ -607,20 +537,24 @@ public final class MainActivity extends ComponentActivity {
         return caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)&&!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
     }
     private String operatorText(String value){
-        if(value==null||value.trim().isEmpty())return "Неизвестно";
+        if(value==null||value.trim().isEmpty())return getString(R.string.workspace_unknown);
         String clean=value.replaceAll("\\p{Cntrl}","");return clean.substring(0,Math.min(100,clean.length()));
     }
     private void showNetwork(){
         android.telephony.TelephonyManager tm=getSystemService(android.telephony.TelephonyManager.class);
-        String report="Активная сеть: "+(wifiConnected()?"Wi-Fi":"Другая или недоступна");
+        String report=info(R.string.workspace_active_network,
+                wifiConnected()?"Wi-Fi":getString(R.string.workspace_network_other));
         if(tm!=null)try{
-            report+="\nОператор SIM: "+operatorText(tm.getSimOperatorName())+
-                "\nТекущий оператор: "+operatorText(tm.getNetworkOperatorName())+
-                "\nСтрана SIM: "+operatorText(tm.getSimCountryIso())+
-                "\nСтрана сети: "+operatorText(tm.getNetworkCountryIso());
-        }catch(SecurityException|UnsupportedOperationException ignored){report+="\nСведения об операторе недоступны.";}
-        new android.app.AlertDialog.Builder(this).setTitle("Сведения о связи").setMessage(report+"\n\nДанные только на экране. Они не подтверждают владение номером. Привязка номера требует отдельной проверки.")
-            .setPositiveButton("Закрыть",null).show();
+            report+="\n"+info(R.string.workspace_sim_operator,operatorText(tm.getSimOperatorName()))
+                +"\n"+info(R.string.workspace_current_operator,operatorText(tm.getNetworkOperatorName()))
+                +"\n"+info(R.string.workspace_sim_country,operatorText(tm.getSimCountryIso()))
+                +"\n"+info(R.string.workspace_network_country,operatorText(tm.getNetworkCountryIso()));
+        }catch(SecurityException|UnsupportedOperationException ignored){
+            report+="\n"+getString(R.string.workspace_no_operator);
+        }
+        new PhoneUi(this).dialog().setTitle(R.string.workspace_network)
+            .setMessage(report+"\n\n"+getString(R.string.workspace_network_private))
+            .setPositiveButton(R.string.phone_close,null).show();
     }
 
     private void openIntent(Intent intent) {

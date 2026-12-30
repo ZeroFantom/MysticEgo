@@ -60,6 +60,9 @@ final class PhoneUi {
 
     void window(Activity host){
         Window window=host.getWindow();
+        // onCreate may run before setContentView. PhoneWindow needs its decor
+        // before it can return an insets controller, even on Android 14.
+        View decor=window.getDecorView();
         window.setStatusBarColor(back);
         window.setNavigationBarColor(back);
         if(Build.VERSION.SDK_INT>=30){
@@ -69,7 +72,6 @@ final class PhoneUi {
             if(controller!=null)controller.setSystemBarsAppearance(light?mask:0,mask);
         }else{
             int mask=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            View decor=window.getDecorView();
             int flags=decor.getSystemUiVisibility();
             decor.setSystemUiVisibility(light?flags|mask:flags&~mask);
         }

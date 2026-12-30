@@ -81,7 +81,7 @@ public final class PhoneActivity extends ComponentActivity {
             BuildConfig.DEBUG?
                 new String[]{getString(R.string.phone_add),getString(R.string.phone_incoming),getString(R.string.phone_sms)}:
                 new String[]{getString(R.string.phone_add),getString(R.string.phone_default_apps),getString(R.string.phone_sms)},
-            new String[]{"＋","⚙","✉"},index->{
+            new int[]{R.drawable.action_new,R.drawable.action_sliders,R.drawable.action_mail},index->{
                 Intent action=new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
                 if(index==1&&BuildConfig.DEBUG)
                     action=new Intent().setClassName(this,"ru.isdarkline.mysticego.DialerLabActivity");

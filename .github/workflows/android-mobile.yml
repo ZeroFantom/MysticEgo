@@ -36,6 +36,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: python3 mobile/android/test_native_strings.py
       - run: node --test frontend/scripts/android-launch.test.mjs frontend/scripts/spatial-motion.test.mjs frontend/scripts/device-actions.test.mjs
   android:
     permissions:

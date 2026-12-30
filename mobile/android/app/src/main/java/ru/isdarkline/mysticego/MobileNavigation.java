@@ -5,14 +5,8 @@ final class MobileNavigation {
     static final int CHATS=0, ASSISTANT=1, PHONE=2, SAVED=3, MORE=4;
     private MobileNavigation() {}
 
-    private static String workspaceName(String workspace) {
+    static String workspaceName(String workspace) {
         return MobileWorkspace.ORCHESTRA.equals(workspace) ? "Orchestra" : "Audit";
-    }
-    static String moreDescription(String workspace) {
-        return "Ещё, текущее пространство " + workspaceName(workspace);
-    }
-    static String workspaceAction(String workspace) {
-        return workspaceName(workspace) + " · Сменить пространство";
     }
     static String workspaceForPage(String url, String fallback) {
         return MobileRoutes.trustedPage(url) ? MobileWorkspace.fromPage(url) : MobileWorkspace.normalize(fallback);
@@ -52,6 +46,12 @@ final class MobileNavigation {
             default -> MORE;
         };
     }
+    static String label(int available, String full, float fullWidth, String compact, float shortWidth) {
+        // Full tooltip and accessibility description survive the icon-only fallback.
+        if (fullWidth <= available) return full;
+        return shortWidth <= available ? compact : "";
+    }
+
     // Reserve the last slot for overflow even in a very narrow split window.
     static int slots(int contentWidth, int minimum) {
         return Math.max(1, Math.min(5, contentWidth / minimum));

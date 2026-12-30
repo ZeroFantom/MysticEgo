@@ -54,7 +54,7 @@ public final class BrowserActivity extends ComponentActivity {
         Button menu=new Button(this);MysticUi.button(menu,false);
         menu.setText("⋮");menu.setContentDescription("Меню браузера");
         menu.setOnClickListener(v->MysticActions.show(this,"Браузер",new String[]{"История запросов","Очистить историю запросов"},
-            new String[]{"↺","×"},index->{
+            new int[]{R.drawable.action_refresh,R.drawable.chibi_close},index->{
                 if(index==0){showHistory();return;}
                 new android.app.AlertDialog.Builder(this).setTitle("Удалить историю запросов?")
                     .setPositiveButton("Удалить",(dialog,i)->{db.delete("searches",null,null);showHistory();})
@@ -111,7 +111,7 @@ public final class BrowserActivity extends ComponentActivity {
         history.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,terms));
         history.setOnItemClickListener((parent,view,index,id)->{
             String term=terms.get(index);
-            MysticActions.show(this,term,new String[]{"Повторить поиск","Обсудить с ассистентом"},new String[]{"↻","✦"},action->{
+            MysticActions.show(this,term,new String[]{"Повторить поиск","Обсудить с ассистентом"},new int[]{R.drawable.action_refresh,R.drawable.nav_assistant},action->{
                 if(action==0){address.setText(term);open();}
                 else{setResult(RESULT_OK,new Intent().putExtra("term",term));finish();}
             });
