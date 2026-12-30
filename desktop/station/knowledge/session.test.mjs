@@ -494,3 +494,38 @@ test('a change beyond the first three while loading the model cancels a selected
   await run('search','Проект');
   assert.deepEqual(await session.request({op:'ask',generation:5,query:'Проект',positions:[3]}),error('stale'));
 });
+
+test('insufficient evidence is distinct from a disconnected model and preserves reviewed notes', async t => {
+  let round=0;
+  const {run}=await fixture(t,{answer:async()=>{
+    if (++round===1) return null;
+    if (round===2) throw Object.assign(Error('private'), {code:'unverifiedNumber'});
+    return 'Подтверждение [1]';
+  }});
+  await run('select');
+  await run('search','Проект');
+  assert.deepEqual(await run('ask','Проект'),error('insufficient'));
+  assert.deepEqual(await run('ask','Проект'),error('unverifiedNumber'));
+  assert.deepEqual(await run('ask','Проект'),{ok:true,answer:'Подтверждение [1]'});
+});
+
+test('a withdrawn source still expires an unanswered request', async t=>{
+  const {run,root}=await fixture(t,{answer:async()=>{
+    await rm(join(root,'1.md'));
+    return null;
+  }});
+  await run('select');
+  await run('search','Проект');
+  assert.deepEqual(await run('ask','Проект'),error('stale'));
+  assert.deepEqual(await run('ask','Проект'),error('stale'));
+});
+
+test('malformed output and inconsistent schedules keep the selection, without leaking provider text', async t=>{
+  for (const [code,expected] of [['answer','invalidAnswer'],['disagreement','disagreement'],['unsupported','model']]) {
+    const {run}=await fixture(t,{answer:async()=>{throw Object.assign(Error('private'),{code})}});
+    await run('select');
+    await run('search','Проект');
+    assert.deepEqual(await run('ask','Проект'),error(expected));
+    assert.deepEqual(await run('ask','Проект'),error(expected));
+  }
+});

@@ -200,6 +200,30 @@
   border-radius:0 .6rem .6rem 0;
 }
 #knowledge .knowledge-reply p { margin-top:.25rem }
+#knowledge .knowledge-citations:not([hidden]) {
+  display:flex;
+  align-items:center;
+  gap:.5rem;
+  flex-wrap:wrap;
+  padding-block:.45rem;
+  font-size:.86rem;
+  color:var(--ink);
+}
+#knowledge .knowledge-citations button {
+  min-width:0;
+  max-width:min(100%,22rem);
+  min-height:44px;
+  overflow-wrap:anywhere;
+  white-space:normal;
+  text-align:start;
+  font-size:inherit;
+  font-variant-numeric:tabular-nums;
+  border-radius:1rem;
+}
+#knowledge li:has([data-source]):focus {
+  outline:2px solid color-mix(in srgb,var(--accent) 70%,var(--ink));
+  outline-offset:-2px;
+}
 @media (max-width:540px) {
   #knowledge .knowledge-row > :is(button,input) { flex:1 1 auto;min-height:44px }
 }
@@ -235,6 +259,7 @@
 #knowledge #knowledge-disclosure { color:color-mix(in srgb,var(--ink) 80%,var(--panel)) }
 #knowledge .knowledge-reply p { font-size:1rem;line-height:1.65 }
 @media (prefers-reduced-motion:no-preference) {
+  #knowledge li[tabindex="-1"]:focus { animation:knowledge-cited .45s ease-out }
   #knowledge .knowledge-star { animation:knowledge-float 3.8s ease-in-out infinite alternate }
   #knowledge .knowledge-sparks { animation:knowledge-glimmer 2.4s ease-in-out infinite alternate }
   #knowledge .knowledge-reply:not([hidden]),
@@ -251,6 +276,7 @@
   #knowledge button:active:not(:disabled) { transform:scale(.97) }
   #knowledge li:has([data-source]:checked) .knowledge-ref { animation:knowledge-select .18s ease-out }
 }
+@keyframes knowledge-cited { from { box-shadow:inset 0 0 0 6px var(--memory-line) } }
 @keyframes knowledge-in { from { opacity:0;transform:translateY(.42rem) } }
 @keyframes knowledge-float { to { transform:translateY(-4px) scale(1.08) } }
 @keyframes knowledge-glimmer { from { opacity:.42 } }

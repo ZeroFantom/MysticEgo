@@ -209,12 +209,14 @@ export function createKnowledgeSession({
       const text = await answer(query, sources, {...options, embeddingId:reviewed.model, beforeSend:verifySources});
       await verifySources();
       if (!current()) return fail('session');
+      if (text === null) return fail('insufficient');
       // answerFromNotes already validated the dense local citation numbers.
       // Keep UI numbers stable even when e.g. only rows [2] and [4] were sent.
       return {ok:true, answer:text.replace(/\[([1-3])\]/g, (_,id)=>'[' + (positions[Number(id)-1]+1) + ']')};
     } catch (cause) {
       if (!current()) return fail('session');
-      if (error === 'model' && ['ambiguous','auth','token'].includes(cause?.code)) return fail(cause.code);
+      if (error === 'model' && cause?.code === 'answer') return fail('invalidAnswer');
+      if (error === 'model' && ['ambiguous','auth','token','unverifiedNumber','disagreement'].includes(cause?.code)) return fail(cause.code);
       if (op === 'refresh' || error === 'stale') snapshot = preview = displayed = undefined;
       return fail(error);
     } finally {
