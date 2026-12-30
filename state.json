@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798663689
+      "last_seen": 1798663854
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3253,6 +3253,27 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1798663689
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "branch": "integration/deviceops-personal",
+      "budget": 10800,
+      "context": "#397 #339. Единая физическая проверка на следующем запуске LOCAL по решению владельца. Только 964f6d12 для всех шагов, одна изолированная установка, отдельный XDG_CONFIG_HOME, вымышленные аккаунты, пустой одноразовый стенд, без подмены рабочего профиля. Не выполнять старые инструкции об установке других версий. Пройденные тесты CI повторять только для диагностики.\nПроверить успешный run и точный SHA, SHA256 ZIP, SOURCE_SHA и SHA256SUMS в соответствующих пакетах.\nAuditDesktop https://github.com/ZeroFantom/MysticEgo/actions/runs/52834157083/artifacts/18274607965 48d1746089350eb97185f11ddd1bad4af91e53b9d20be3e258b3205380ac6902\nOrchestra/Auth https://github.com/ZeroFantom/MysticEgo/actions/runs/52834157207/artifacts/18274767976 4cef71be4b05c96bb93ad91ec3bb1c42dfee018326bc8270042cbe6bb13c83c8\nAndroid debug https://github.com/ZeroFantom/MysticEgo/actions/runs/52834157151/artifacts/18275986457 8af04a36ed782b4ecb9b4460f99c0fb218fb8fc2a385b092ea24dcdf3f9594f0. Если нужен иной доверенный тестовый домен, собрать из этого SHA по инструкции. Не изменять боевой VPS и настройки ОС, без платных операций.\nДля критериев использовать контекст заменённых задач (их SHA, пакеты и параметры включения памяти устарели, не выполнять):\n1. audit-window-e2bf423. Ярлыки, 100/125%, свернуть и повторно открыть один Audit без SIGTRAP, профиль, режим и состояние окна сохранены.\n2. audit-semantic-4487d0ef и audit-obsidian-5a6513eb. Память включена по умолчанию, без MYSTICEGO_AUDIT_KNOWLEDGE. На вымышленных заметках и двух учётных записях проверить подтверждение, изоляцию, отзыв, Obsidian, смысловой поиск и возврат к тексту. Только имеющиеся в LM Studio модели при наличии ресурсов. Проверить новую ссылку [2] и возврат Esc, конфликт чисел, отсутствие ответа. Не выключать авторизацию, не скачивать модели и не читать личное хранилище. См. docs/audit-knowledge.md на этом SHA.\n3. audit-notices-f7fe865. Один комплект 964f6d12. Физические уведомления на Kubuntu и доступном Android, отзыв и выход. Использовать только собственный тестовый HTTPS. Остановка процесса отдельно от фоновой работы.\n4. audit-vrm-645cf0d и audit-g502-0b3ced5. Проверка приоритета жеста и озвучки по прежним условиям. Периферия только доступная диагностика конфликтов с Solaar без записи, железо не менять.\nРезультаты по этапам в #326 с полным SHA, без персональных данных, содержимого, секретов, адресов и дампов. Недоступные этапы отделять от ошибок и продолжить независимые проверки. Не отмечать всю задачу VALIDATED при частичной приёмке.",
+      "kind": "verification",
+      "max_attempts": 3,
+      "op": "enqueue",
+      "priority": "P0",
+      "profile": "manual",
+      "require_local": true,
+      "resources": [
+        "kubuntu/audit-desktop",
+        "local/android"
+      ],
+      "sha": "964f6d125d418ce0bf998ed088da73384284db2a",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "task": "audit-integrated-964f6d12",
+      "time": 1798663854
     }
   ],
   "schema": 1,
@@ -3543,6 +3564,33 @@
       ],
       "resume_state": null,
       "sha": "0b3ced58e01be0bb7363d7ce5827d011b4160307",
+      "status": "READY",
+      "target": "MYSTICEGO-LOCAL",
+      "validation": null
+    },
+    "audit-integrated-964f6d12": {
+      "attempts": {
+        "local": 0,
+        "work": 0
+      },
+      "branch": "integration/deviceops-personal",
+      "budget": 10800,
+      "context": "#397 #339. Единая физическая проверка на следующем запуске LOCAL по решению владельца. Только 964f6d12 для всех шагов, одна изолированная установка, отдельный XDG_CONFIG_HOME, вымышленные аккаунты, пустой одноразовый стенд, без подмены рабочего профиля. Не выполнять старые инструкции об установке других версий. Пройденные тесты CI повторять только для диагностики.\nПроверить успешный run и точный SHA, SHA256 ZIP, SOURCE_SHA и SHA256SUMS в соответствующих пакетах.\nAuditDesktop https://github.com/ZeroFantom/MysticEgo/actions/runs/52834157083/artifacts/18274607965 48d1746089350eb97185f11ddd1bad4af91e53b9d20be3e258b3205380ac6902\nOrchestra/Auth https://github.com/ZeroFantom/MysticEgo/actions/runs/52834157207/artifacts/18274767976 4cef71be4b05c96bb93ad91ec3bb1c42dfee018326bc8270042cbe6bb13c83c8\nAndroid debug https://github.com/ZeroFantom/MysticEgo/actions/runs/52834157151/artifacts/18275986457 8af04a36ed782b4ecb9b4460f99c0fb218fb8fc2a385b092ea24dcdf3f9594f0. Если нужен иной доверенный тестовый домен, собрать из этого SHA по инструкции. Не изменять боевой VPS и настройки ОС, без платных операций.\nДля критериев использовать контекст заменённых задач (их SHA, пакеты и параметры включения памяти устарели, не выполнять):\n1. audit-window-e2bf423. Ярлыки, 100/125%, свернуть и повторно открыть один Audit без SIGTRAP, профиль, режим и состояние окна сохранены.\n2. audit-semantic-4487d0ef и audit-obsidian-5a6513eb. Память включена по умолчанию, без MYSTICEGO_AUDIT_KNOWLEDGE. На вымышленных заметках и двух учётных записях проверить подтверждение, изоляцию, отзыв, Obsidian, смысловой поиск и возврат к тексту. Только имеющиеся в LM Studio модели при наличии ресурсов. Проверить новую ссылку [2] и возврат Esc, конфликт чисел, отсутствие ответа. Не выключать авторизацию, не скачивать модели и не читать личное хранилище. См. docs/audit-knowledge.md на этом SHA.\n3. audit-notices-f7fe865. Один комплект 964f6d12. Физические уведомления на Kubuntu и доступном Android, отзыв и выход. Использовать только собственный тестовый HTTPS. Остановка процесса отдельно от фоновой работы.\n4. audit-vrm-645cf0d и audit-g502-0b3ced5. Проверка приоритета жеста и озвучки по прежним условиям. Периферия только доступная диагностика конфликтов с Solaar без записи, железо не менять.\nРезультаты по этапам в #326 с полным SHA, без персональных данных, содержимого, секретов, адресов и дампов. Недоступные этапы отделять от ошибок и продолжить независимые проверки. Не отмечать всю задачу VALIDATED при частичной приёмке.",
+      "depends": [],
+      "kind": "verification",
+      "lease": null,
+      "max_attempts": 3,
+      "merge_sha": null,
+      "priority": "P0",
+      "profile": "manual",
+      "require_local": true,
+      "reserved_seconds": 0,
+      "resources": [
+        "kubuntu/audit-desktop",
+        "local/android"
+      ],
+      "resume_state": null,
+      "sha": "964f6d125d418ce0bf998ed088da73384284db2a",
       "status": "READY",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
