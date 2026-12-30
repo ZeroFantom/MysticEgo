@@ -61,3 +61,5 @@ Console.WriteLine("PASS: JSON, TXT, XLSX, formula safety and bounded check histo
 AgentPlatformInventorySmoke.Run();
 await ClubSourceSmoke.RunAsync();
 await CapacityMcpReadSmoke.RunAsync();
+
+await ManagedAgentStatusSmoke.RunAsync();

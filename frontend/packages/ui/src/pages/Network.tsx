@@ -2,6 +2,7 @@ import {useLocale} from '../app/presentation';
 import {usePanelPreference} from '../app/panelPreferences';
 import {ControlGraph} from '../components/ControlGraph';
 import type {GraphNode,GraphEdge} from '../components/ControlGraph';
+import {ManagedAgentPresence} from './ManagedAgentPresence';
 import {GlobalTimeweb} from "./GlobalTimeweb";
 import {useMemo,useState,type FormEvent} from 'react';
 import {Link,useNavigate,useSearchParams} from 'react-router-dom';
@@ -185,11 +186,13 @@ export function NetworkPage(){
       </Panel>
       <Panel title={selected?.node.name??'Выберите узел'}>
         {selected&&<div className="stack node-details">
-          <Badge ok={online(selected)} text={nodeLabel(selected)}/>
+          {mode==="orchestra"&&selected.node.kind==="agent"&&selected.node.enabled
+            ?<ManagedAgentPresence key={selected.node.id} id={selected.node.id}/>
+            :<Badge ok={online(selected)} text={nodeLabel(selected)}/>}
           {mode==="orchestra"&&context.value?.developer&&selected.node.kind==="global"&&<GlobalTimeweb key={selected.node.id} nodeId={selected.node.id}/>}
           <dl><dt>Роль</dt><dd>{kindNames[selected.node.kind]}</dd><dt>ID</dt><dd className="mono">{selectedId}</dd>
             <dt>Адрес панели</dt><dd>{selected.node.publicUrl||'—'}</dd>
-            {selected.report?.seen&&<><dt>Последний отчёт</dt><dd>{new Date(selected.report.seen).toLocaleString('ru-RU')}</dd></>}
+            {(mode!=="orchestra"||selected.node.kind!=="agent")&&selected.report?.seen&&<><dt>Последний отчёт</dt><dd>{new Date(selected.report.seen).toLocaleString('ru-RU')}</dd></>}
             {selected.report?.error&&<><dt>Ошибка</dt><dd>{selected.report.error}</dd></>}
           </dl>
           <div className="row-actions">

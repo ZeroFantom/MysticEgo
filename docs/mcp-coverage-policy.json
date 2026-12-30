@@ -14,6 +14,39 @@
       "contractTest": "tests/DiagnosticReportSmoke/CapacityMcpReadSmoke.cs — ограниченный список MCP, структура и значения ответа для неподготовленного резерва",
       "negativeTest": "tests/DiagnosticReportSmoke/CapacityMcpReadSmoke.cs — другой аккаунт, роль, устройство, отзыв сеанса, недоступность Auth и запрет запуска",
       "acceptanceEvidence": "Команда dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release. Контроллер с синтетическим Auth и неподготовленным резервом."
+    },
+    "services/Api.Orchestra/Controllers/ManagedAgentStatusController.cs:http-attribute:1": {
+      "sourceSha256": "c12533a41aa026ce335adc65c3d37b075fea908820baeafe0d7d5f1e4a0f9259",
+      "classification": "mcp-read",
+      "operationId": "managed.agent.status",
+      "owner": "Orchestra / ManagedNetwork",
+      "scope": "Текущая сессия аккаунта с доступом к выбранному Agent.",
+      "rationale": "Отдаёт снимок Agent и повторяет чтение по курсору через Long Polling.",
+      "contractTest": "tests/DiagnosticReportSmoke/ManagedAgentStatusSmoke.cs — снимок, курсор и совпадение REST и MCP",
+      "negativeTest": "tests/DiagnosticReportSmoke/ManagedAgentStatusSmoke.cs — чужой аккаунт, устройство и отключение станции во время ожидания",
+      "acceptanceEvidence": "DiagnosticReportSmoke вызывает контроллер с тестовым реестром станций и проверяет результат."
+    },
+    "services/Api.Orchestra/Controllers/ManagedAgentStatusController.cs:http-attribute:2": {
+      "sourceSha256": "c12533a41aa026ce335adc65c3d37b075fea908820baeafe0d7d5f1e4a0f9259",
+      "classification": "internal",
+      "operationId": "managed.agent.status",
+      "owner": "Orchestra / ManagedNetwork",
+      "scope": "Текущая сессия аккаунта с доступом к выбранному Agent.",
+      "rationale": "Обслуживает JSON-RPC для выбранной станции. Доступ проверяется до выдачи списка и результата.",
+      "contractTest": "tests/DiagnosticReportSmoke/ManagedAgentStatusSmoke.cs — снимок, курсор и совпадение REST и MCP",
+      "negativeTest": "tests/DiagnosticReportSmoke/ManagedAgentStatusSmoke.cs — чужой аккаунт, устройство и отключение станции во время ожидания",
+      "acceptanceEvidence": "DiagnosticReportSmoke вызывает контроллер с тестовым реестром станций и проверяет результат."
+    },
+    "services/Api.Orchestra/Controllers/ManagedAgentStatusController.cs:mcp-declaration:1": {
+      "sourceSha256": "c12533a41aa026ce335adc65c3d37b075fea908820baeafe0d7d5f1e4a0f9259",
+      "classification": "mcp-read",
+      "operationId": "managed.agent.status",
+      "owner": "Orchestra / ManagedNetwork",
+      "scope": "Текущая сессия аккаунта с доступом к выбранному Agent.",
+      "rationale": "Объявляет единственный инструмент чтения того же снимка Agent.",
+      "contractTest": "tests/DiagnosticReportSmoke/ManagedAgentStatusSmoke.cs — снимок, курсор и совпадение REST и MCP",
+      "negativeTest": "tests/DiagnosticReportSmoke/ManagedAgentStatusSmoke.cs — чужой аккаунт, устройство и отключение станции во время ожидания",
+      "acceptanceEvidence": "DiagnosticReportSmoke вызывает контроллер с тестовым реестром станций и проверяет результат."
     }
   },
   "surfaceEvidence": {},

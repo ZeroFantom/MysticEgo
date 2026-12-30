@@ -37,6 +37,7 @@ internal static class McpRouteSmoke
                 expected.Add("api/v1/orchestra/capacity/mcp", "operator");
                 expected.Add("api/v1/managed/development-workspace/mcp", "operator");
                 expected.Add("api/v1/managed/panel-assistant/mcp", "operator");
+                expected.Add("api/v1/managed/agents/{id:guid}/mcp", "operator");
             }
 
             foreach (var route in routes)
