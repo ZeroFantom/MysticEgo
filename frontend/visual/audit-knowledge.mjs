@@ -105,6 +105,12 @@ try {
   await op('select').focus();
   await page.keyboard.press('Enter');
   assert.equal(await input.evaluate(el=>el === document.activeElement), true);
+  // Pointer placement depends on fonts and browser scroll anchoring. Check
+  // both buttons deliberately, including reduced motion with active hover.
+  for (const key of ['select','openVault']) {
+    await op(key).hover();
+    assert.equal(await op(key).evaluate(el=>getComputedStyle(el).translate),'none');
+  }
   await search('  план  ');
   assert.equal(await host.locator('li').count(), 4);
   assert.match(await host.locator('li').first().textContent(), /\.md:12/);
@@ -187,7 +193,8 @@ try {
         });
         assert.deepEqual(overflow, [], language + ' ' + theme + ' ' + width);
         if (width <= 390) {
-          const left = await op('select').boundingBox(), right = await op('openVault').boundingBox();
+          const [left,right]=await host.locator('[data-op=select],[data-op=openVault]').evaluateAll(
+            buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
           assert.equal(left.y, right.y);
           assert.equal(left.height, right.height);
           assert(left.height>=44);
