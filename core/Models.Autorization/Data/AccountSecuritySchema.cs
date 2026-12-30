@@ -378,6 +378,15 @@ public static class AccountSecuritySchema
                 ON messenger_world_commands ("ExpiresUtc");
             CREATE INDEX IF NOT EXISTS "IX_messenger_world_commands_UserId"
                 ON messenger_world_commands ("UserId");
+            CREATE TABLE IF NOT EXISTS messenger_poll_checkpoints (
+                "Provider" varchar(16) NOT NULL,
+                "BotId" varchar(20) NOT NULL,
+                "Cursor" varchar(20) NULL,
+                "CursorUpdatedUtc" {timestamp} NULL,
+                "Owner" {guid} NULL,
+                "LeaseUntilUtc" {timestamp} NULL,
+                PRIMARY KEY ("Provider","BotId")
+            );
             CREATE TABLE IF NOT EXISTS messenger_event_receipts (
                 "Provider" varchar(16) NOT NULL,
                 "BotId" varchar(20) NOT NULL,

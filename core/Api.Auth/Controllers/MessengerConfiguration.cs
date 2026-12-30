@@ -6,14 +6,18 @@ namespace Api.Auth.Controllers;
 internal static class MessengerConfiguration
 {
     internal static string Prefix(string provider) => provider == "telegram" ? "Messenger:Telegram:" : "Messenger:Vk:";
-    internal static (MessengerRealm Realm,string Secret)? Read(IConfiguration config,string provider)
+    internal static (MessengerRealm Realm,string? Secret)? Read(IConfiguration config,string provider)
     {
         if(provider is not ("telegram" or "vk"))return null;
         var prefix=Prefix(provider);
         if(!config.GetValue<bool>(prefix+"Enabled"))return null;
+        var mode=config[prefix+"Transport"]??"Callback";
+        if(mode is not ("Callback" or "LongPoll"))return null;
         var realm=new MessengerRealm(provider,config[prefix+"BotId"]??"");
         var secret=config[prefix+"WebhookSecret"];
-        return realm.Valid&&MessengerWebhookProof.ValidSecret(secret)?(realm,secret!):null;
+        if(!realm.Valid)return null;
+        return mode=="LongPoll" ? (MessengerPollingClient.ValidToken(realm,config[prefix+"AccessToken"])?(realm,null):null)
+            : MessengerWebhookProof.ValidSecret(secret)?(realm,secret):null;
     }
     internal static string? ReplyToken(IConfiguration config,MessengerRealm realm)
     {

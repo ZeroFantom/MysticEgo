@@ -1,15 +1,19 @@
 services:
   mediamtx:
-    image: bluenviron/mediamtx:1.21.4
+    image: bluenviron/mediamtx:1.21.4@sha256:c730bccdbc8739f8f0c13cefe9bea8b61926f599b88fa4d0d229baa91846c7bc
     restart: unless-stopped
     ports:
-      - "127.0.0.1:1935:1935/tcp"
+      - "127.0.0.1:${MYSTICEGO_INPUT_PORT:-1935}:${MYSTICEGO_INPUT_PORT:-1935}/tcp"
       - "127.0.0.1:8888:8888/tcp"
       - "127.0.0.1:8889:8889/tcp"
       - "127.0.0.1:8189:8189/udp"
+    command: ["/private/mediamtx.yml"]
+    read_only: true
     volumes:
-      - ./state/mediamtx.yml:/mediamtx.yml:ro
+      - media-config:/private:ro
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+volumes:
+  media-config:

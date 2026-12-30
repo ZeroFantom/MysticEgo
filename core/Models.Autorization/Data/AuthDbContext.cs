@@ -23,6 +23,7 @@ namespace Models.Autorization.Data
         public DbSet<ChatRpDelivery> ChatRpDeliveries => Set<ChatRpDelivery>();
         public DbSet<MessengerWorldCommand> MessengerWorldCommands => Set<MessengerWorldCommand>();
         public DbSet<MessengerEventReceipt> MessengerEventReceipts => Set<MessengerEventReceipt>();
+        public DbSet<MessengerPollCheckpoint> MessengerPollCheckpoints => Set<MessengerPollCheckpoint>();
         public DbSet<ExternalLoginFlow> ExternalLoginFlows => Set<ExternalLoginFlow>();
         public DbSet<ExternalIdentityAudit> ExternalIdentityAudits => Set<ExternalIdentityAudit>();
         public DbSet<ExternalOAuthFlow> ExternalOAuthFlows => Set<ExternalOAuthFlow>();
@@ -287,6 +288,15 @@ namespace Models.Autorization.Data
                 e.HasIndex(x => new { x.Status, x.ReceivedUtc });
                 e.HasIndex(x => x.ExpiresUtc);
                 e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            mb.Entity<MessengerPollCheckpoint>(e =>
+            {
+                e.ToTable("messenger_poll_checkpoints");
+                e.HasKey(x => new { x.Provider, x.BotId });
+                e.Property(x => x.Provider).HasMaxLength(16);
+                e.Property(x => x.BotId).HasMaxLength(20);
+                e.Property(x => x.Cursor).HasMaxLength(20);
             });
 
             mb.Entity<MessengerEventReceipt>(e =>
