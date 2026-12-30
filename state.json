@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798468469
+      "last_seen": 1798655185
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3193,6 +3193,11 @@
       "summary": "Приёмка #366 и #368 перенесена в audit-obsidian-5a6513eb с исправлением компактного чата по отчёту LOCAL.",
       "task": "audit-obsidian-1e555c5a",
       "time": 1798468469
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1798655185
     }
   ],
   "schema": 1,
