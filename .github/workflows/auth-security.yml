@@ -32,6 +32,8 @@ jobs:
       - run: dotnet build core/Api.Auth/Api.Auth.csproj -c Release
       - run: dotnet build services/MysticEgo.Distributed/MysticEgo.Distributed.csproj -c Release
       - run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release
+      - name: Auth runtime HTTP inventory and role-scoped MCP tools
+        run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj -c Release --no-build -- --endpoint-inventory
   local-writer-fence-windows:
     runs-on: windows-2022
     timeout-minutes: 12
