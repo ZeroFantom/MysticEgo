@@ -8,6 +8,27 @@ import {validToken} from './credentials.mjs';
 
 const fail = code => ({ok:false, code});
 
+// The renderer may choose positions in the last preview, never replacement text,
+// paths or a model ID. Snapshot the choice before the first asynchronous check.
+function selectedPositions(payload, {sources, batch, fallback}) {
+  const count = sources.length;
+  // Only a direct word search has preselected sources. A semantic search,
+  // even when it falls back to word matches, requires an explicit choice.
+  if (!Object.hasOwn(payload,'positions')) {
+    if (batch || fallback) return;
+    return Array.from({length:Math.min(count,3)}, (_,i)=>i);
+  }
+  const {positions} = payload;
+  if (!Array.isArray(positions) || !positions.length || positions.length > 3) return;
+  const selected = [];
+  for (const position of positions) {
+    if (!Number.isSafeInteger(position) || position < 0 || position >= count ||
+        position <= (selected.at(-1) ?? -1)) return;
+    selected.push(position);
+  }
+  return selected;
+}
+
 // Only the main process retains the chosen path, the index and the last preview.
 // No paths, model endpoints or proposed sources are accepted from the renderer.
 export function createKnowledgeSession({
@@ -33,7 +54,7 @@ export function createKnowledgeSession({
     const tokenChange = op === 'setToken' || op === 'removeToken';
     const opening = op === 'openVault' || op === 'openNote';
     const extra = opening ? (op === 'openNote' ? ['language','position'] : ['language']) :
-      needsQuery ? ['query'] : op === 'setToken' ? ['token','persist'] : [];
+      op === 'ask' ? ['query','positions'] : needsQuery ? ['query'] : op === 'setToken' ? ['token','persist'] : [];
     if ((!needsQuery && !tokenChange && !opening && !['forget','select','refresh'].includes(op)) ||
         Object.keys(payload).some(k => k !== 'generation' && k !== 'op' && !extra.includes(k)))
       return fail('failed');
@@ -98,7 +119,7 @@ export function createKnowledgeSession({
       };
       function show(results, extra = {}, fallback) {
         displayed = results.map(hit => snapshot.notes.find(note=>note.path===hit.path));
-        preview = {query, sources:results.slice(0,3), ...extra};
+        preview = {query, sources:results, fallback, ...extra};
         // Backlinks and aliases belong to the local UI, never the prompt.
         return {ok:true, ...(fallback ? {fallback} : {}), results:results.map(hit => {
           const edges = snapshot.graph?.get(hit.path);
@@ -115,7 +136,7 @@ export function createKnowledgeSession({
         snapshot = fresh;
         if (op === 'semantic' || op === 'ask') {
           const same = reviewed.batch ? isDeepStrictEqual(prepare(), reviewed.batch)
-            : isDeepStrictEqual(lexical().slice(0,3), reviewed.sources);
+            : isDeepStrictEqual(lexical(), reviewed.sources);
           if (!same) throw Error('stale');
         }
         error = 'model';
@@ -135,6 +156,8 @@ export function createKnowledgeSession({
         if (reviewed.sources || !reviewed.batch?.passages.length) return fail('stale');
         preview = undefined; // Consume confirmation once, even if the request fails.
       } else if (!reviewed.sources?.length) return fail('stale');
+      const positions = op === 'ask' ? selectedPositions(payload,reviewed) : [];
+      if (!positions) return fail('failed');
 
       await recheck();
       if (!current()) return fail('session');
@@ -182,10 +205,13 @@ export function createKnowledgeSession({
       }
       if (reviewed.model) await verifySources();
       if (!current()) return fail('session');
-      const text = await answer(query, reviewed.sources.map(({excerpt}) => ({excerpt})),
-        {...options, embeddingId:reviewed.model, beforeSend:verifySources});
+      const sources = positions.map(i=>({excerpt:reviewed.sources[i].excerpt}));
+      const text = await answer(query, sources, {...options, embeddingId:reviewed.model, beforeSend:verifySources});
       await verifySources();
-      return current() ? {ok:true, answer:text} : fail('session');
+      if (!current()) return fail('session');
+      // answerFromNotes already validated the dense local citation numbers.
+      // Keep UI numbers stable even when e.g. only rows [2] and [4] were sent.
+      return {ok:true, answer:text.replace(/\[([1-3])\]/g, (_,id)=>'[' + (positions[Number(id)-1]+1) + ']')};
     } catch (cause) {
       if (!current()) return fail('session');
       if (error === 'model' && ['ambiguous','auth','token'].includes(cause?.code)) return fail(cause.code);

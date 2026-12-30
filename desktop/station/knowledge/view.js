@@ -92,6 +92,19 @@ const labels = {
   missingAnchor: ['Заголовок или блок не найден', 'Heading or block not found', '未找到标题或块', '제목 또는 블록을 찾을 수 없음'],
   limitedLinks: ['Показаны не все связи.', 'Some links are omitted.', '仅显示部分链接。', '일부 링크만 표시됩니다.'],
   ask: ['Спросить LM Studio', 'Ask LM Studio', '询问 LM Studio', 'LM Studio에 질문'],
+  useSource: ['Для ответа', 'Use for answer', '用于回答', '답변에 사용'],
+  chooseSources: [
+    'Выберите от одного до трёх фрагментов для ответа.',
+    'Choose one to three excerpts for your answer.',
+    '请选择一至三个片段用于回答。',
+    '답변에 사용할 발췌문을 1~3개 선택하세요.'
+  ],
+  selectionLimit: [
+    'Чтобы выбрать другой фрагмент, снимите одну из трёх отметок.',
+    'Clear one of the three selections to choose a different excerpt.',
+    '要选择其他片段，请先取消勾选其中一个。',
+    '다른 발췌문을 선택하려면 세 항목 중 하나를 해제하세요.'
+  ],
   disclosure: [
     'По этой кнопке локальная модель LM Studio (127.0.0.1:1234) получит вопрос и фрагменты {refs}.',
     'This button sends your question and excerpts {refs} to local LM Studio (127.0.0.1:1234).',
@@ -151,6 +164,40 @@ function element(tag, parent, className = '') {
   return node;
 }
 
+// Path data is part of the application. Note text is always inserted as plain text.
+function drawing(parent, viewBox, name) {
+  function add(tag, attributes) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key,value] of Object.entries(attributes)) node.setAttribute(key, value);
+    return node;
+  }
+  const svg = add('svg', {viewBox, class:name, fill:'none', stroke:'currentColor',
+    'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true', focusable:'false'});
+  parent.append(svg);
+  return (d,attrs={})=>svg.append(add('path',{d,...attrs}));
+}
+
+function bookArt(parent) {
+  const path = drawing(parent,'0 0 252 118','knowledge-art');
+  path('M7 95 Q24 85 60 79 T135 64 M197 45 Q216 38 248 37 M19 45 Q75 53 89 73 T220 67', {opacity:'.36'});
+  path('M102 95 A58 58 0 1 1 209 71 M110 88 A49 49 0 1 1 199 67', {opacity:'.4'});
+  path('M83 64 Q116 61 147 85 L147 104 Q119 91 83 92 Z M147 85 Q175 61 214 61 L214 92 Q181 90 147 104 Z',
+    {class:'knowledge-leaves','stroke-width':'1.4'});
+  path('M77 72 L77 96 Q119 94 147 108 Q180 94 220 96 L220 72 M88 86 Q112 84 134 94 M204 82 Q177 85 159 94 M92 72 Q116 72 133 84 M199 70 Q178 72 161 84');
+  path('M147 13 C148 31 155 40 170 43 C154 45 148 55 147 70 C144 55 140 46 123 43 C140 39 144 32 147 13 Z M147 32 L152 43 L147 52 L142 43 Z',
+    {fill:'currentColor', 'fill-rule':'evenodd', class:'knowledge-star'});
+  path('M63 39 l1 5 5 1 -5 1 -1 5 -1 -5 -5 -1 5 -1 Z M201 14 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 Z M109 27l1 3 3 1 -3 1 -1 3 -1 -3 -3 -1 3 -1 Z M229 63l1 4 4 1 -4 1 -1 4 -1 -4 -4 -1 4 -1 Z',
+    {fill:'currentColor',class:'knowledge-sparks'});
+}
+
+function action(node, label, icon) {
+  if (!node.lastElementChild) {
+    drawing(node,'0 0 24 24','knowledge-icon')(icon,{'stroke-width':'1.8'});
+    element('span', node);
+  }
+  node.lastElementChild.textContent = label;
+}
+
 export function mountKnowledge(host, api) {
   let language, generation, active = false, requestId = 0, editId = 0;
   let index = null, results = [], pending = '', message = '', searched = '';
@@ -158,12 +205,15 @@ export function mountKnowledge(host, api) {
   const t = key => labels[key][language];
   host.classList.add('desktop-card');
   host.setAttribute('aria-labelledby', 'knowledge-title');
-  const title = element('h2', host);
+  const heading = element('div',host,'knowledge-heading');
+  bookArt(heading);
+  const title = element('h2', heading);
   title.id = 'knowledge-title';
   const intro = element('p', host, 'knowledge-muted');
-  const folder = element('bdi', host, 'knowledge-folder');
-  const stats = element('p', host, 'knowledge-muted');
-  const controls = element('div', host, 'knowledge-row');
+  const summary = element('div',heading,'knowledge-counts');
+  const folder = element('bdi', summary, 'knowledge-folder');
+  const stats = element('p', summary, 'knowledge-muted');
+  const controls = element('div', host, 'knowledge-row knowledge-actions');
   function button(op, parent, style = 'secondary') {
     const node = element('button', parent, style);
     node.type = op === 'search' ? 'submit' : 'button';
@@ -216,10 +266,13 @@ export function mountKnowledge(host, api) {
   feedback.id = 'knowledge-status';
   token.setAttribute('aria-describedby', feedback.id);
   const evidence = element('div', host, 'knowledge-evidence');
-  const sources = element('h3', evidence);
+  const evidenceBar = element('div',evidence,'knowledge-evidence-bar');
+  const sources = element('h3', evidenceBar);
   sources.id = 'knowledge-sources';
-  const scope = element('p', evidence, 'knowledge-muted');
+  const scope = element('p', evidenceBar, 'knowledge-muted');
   scope.id = 'knowledge-scope';
+  const selection = element('p', evidence, 'knowledge-selection');
+  selection.id = 'knowledge-selection';
   const question = element('bdi', evidence, 'knowledge-question');
   const consent = element('p', evidence, 'knowledge-muted');
   consent.id = 'knowledge-consent';
@@ -233,12 +286,16 @@ export function mountKnowledge(host, api) {
   const send = element('div', evidence, 'knowledge-row');
   const disclosure = element('p', send, 'knowledge-muted');
   disclosure.id = 'knowledge-disclosure';
+  disclosure.setAttribute('aria-live','polite');
   const ask = button('ask', send);
   ask.setAttribute('aria-describedby', disclosure.id);
   const reply = element('div', evidence, 'knowledge-reply');
   reply.setAttribute('aria-live', 'polite');
   const replyTitle = element('h3', reply);
   const answer = element('p', reply);
+
+  const choices = () => [...list.querySelectorAll('input[data-source]')];
+  const positions = () => choices().filter(box=>box.checked).map(box=>Number(box.dataset.source));
 
   function renderKeyActions() {
     applyKey.textContent = t(persist.checked ? 'saveToken' : 'useToken');
@@ -279,21 +336,23 @@ export function mountKnowledge(host, api) {
     intro.textContent = t('intro');
     intro.hidden = !!index;
     folder.textContent = index?.folder || '';
+    summary.hidden = !index;
+    host.dataset.busy = pending;
     stats.textContent = index ? [
       index.count ? t('notes') + ' ' + index.count : t('empty'),
       index.skipped && t('skipped') + ' ' + index.skipped,
       index.truncated && t('limited')
     ].filter(Boolean).join(' · ') : '';
-    select.textContent = t(index ? 'change' : 'select');
-    vault.textContent = t('openVault');
+    action(select,t(index ? 'change' : 'select'),'M2 7V5q0-1 1-1h6l2 3h10v12H2Z M3 10h17');
+    action(vault,t('openVault'),'M3 19V5q5-2 9 1q4-3 9-1v14q-4-2-9 1q-5-3-9-1Z M12 6v14');
     vault.hidden = !index;
     vault.disabled = !!pending;
     for (const note of list.querySelectorAll('[data-op=openNote]')) {
-      note.textContent = t('openNote');
+      action(note,t('openNote'),'M14 4h6v6 M20 4 10 14 M11 5H5v14h14v-6');
       note.title = t('openVault');
       note.disabled = !!pending;
     }
-    refresh.textContent = t('refresh');
+    action(refresh,t('refresh'),'M20 6v5h-5 M4 18v-5h5 M19 10a7.5 7.5 0 0 0-14-2 M5 14a7.5 7.5 0 0 0 14 2');
     forget.textContent = t('forget');
     forget.title = t('forgetHint');
     select.disabled = refresh.disabled = !!pending;
@@ -304,8 +363,8 @@ export function mountKnowledge(host, api) {
     input.disabled = ['select','refresh','forget'].includes(pending);
     label.textContent = t('question');
     input.placeholder = t('example');
-    search.textContent = t('search');
-    prepare.textContent = t('prepareSemantic');
+    action(search,t('search'),'M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6');
+    action(prepare,t('prepareSemantic'),'M11 3 Q12 11 20 12 Q12 13 11 21 Q10 13 2 12 Q10 11 11 3Z M19 2v5 M16.5 4.5h5');
     search.disabled = prepare.disabled = !!pending || !input.value.trim();
     keyMenu.textContent = t('credentials');
     keyLabel.textContent = t('tokenLabel');
@@ -328,7 +387,16 @@ export function mountKnowledge(host, api) {
     question.hidden = !preview;
     question.textContent = preview ? searched : '';
     consent.textContent = preview ? t('semanticConsent') : '';
-    list.setAttribute('aria-describedby', preview ? consent.id + ' ' + scope.id : scope.id);
+    const selected = positions();
+    const full = selected.length === 3 && results.length > 3;
+    selection.hidden = preview;
+    selection.textContent = preview ? '' : t(full ? 'selectionLimit' : 'chooseSources');
+    list.setAttribute('aria-describedby', (preview ? consent.id : selection.id) + ' ' + scope.id);
+    for (const box of choices()) {
+      box.disabled = !!pending || (!box.checked && full);
+      box.setAttribute('aria-label', t('useSource') + ' [' + (Number(box.dataset.source)+1) + ']');
+      box.title = t(!box.checked && full ? 'selectionLimit' : 'useSource');
+    }
     confirmSearch.hidden = !preview;
     semantic.textContent = t('semantic');
     cancel.textContent = t('cancel');
@@ -342,10 +410,10 @@ export function mountKnowledge(host, api) {
       const label = t(node.dataset.relationLabel);
       if (node.textContent !== label) node.textContent = label;
     }
-    ask.textContent = t('ask');
-    ask.disabled = !!pending;
-    const refs = results.slice(0, 3).map((_, i) => '[' + (i + 1) + ']').join(', ');
-    disclosure.textContent = preview ? '' : t('disclosure').replace('{refs}', refs);
+    action(ask,t('ask'),'M4 5h16v12h-9l-5 4v-4H4Z M8 10h8 M8 13h5');
+    ask.disabled = !!pending || !selected.length;
+    const refs = selected.map(i => '[' + (i + 1) + ']').join(', ');
+    disclosure.textContent = refs ? t('disclosure').replace('{refs}', refs) : '';
     replyTitle.textContent = t('answer');
     reply.hidden = !answer.textContent;
   }
@@ -402,18 +470,35 @@ export function mountKnowledge(host, api) {
     answer.textContent = '';
     items.forEach(({title, path, excerpt, line, relations, duplicates, review}, i) => {
       const item = element('li', list);
-      element('span', item, 'knowledge-ref').textContent = '[' + (i + 1) + ']';
+      const ref = element(mode === 'preview' ? 'span' : 'label', item, 'knowledge-ref');
+      ref.textContent = '[' + (i + 1) + ']';
       const name = element('bdi', item, 'knowledge-name');
       name.id = 'knowledge-source-' + i;
       name.textContent = title;
+      if (mode !== 'preview') {
+        const box = element('input', ref);
+        box.type = 'checkbox';
+        box.dataset.source = String(i);
+        // Similarity alone does not establish evidence. After a semantic search
+        // or a fallback the owner always picks the excerpts explicitly.
+        box.checked = mode === 'sources' && i < 3;
+        box.setAttribute('aria-describedby',name.id + ' ' + selection.id);
+        box.onchange = () => {
+          if (!box.isConnected || pending) return;
+          answer.textContent = '';
+          message = '';
+          render();
+        };
+      }
       const location = element('div', item, 'knowledge-path');
       element('bdi', location).textContent = path + ':' + line;
       if (duplicates > 0) element('span', location, 'knowledge-copies').dataset.copies = duplicates;
       element('p', item).textContent = excerpt;
       if (review && mode !== 'preview') element('p', item, 'knowledge-review');
-      if (relations) showRelations(item, name, relations);
       if (mode !== 'preview') {
-        const note = button('openNote', item, 'plain');
+        const tools = element('div',item,'knowledge-note-actions');
+        if (relations) showRelations(tools,name,relations);
+        const note = button('openNote', tools, 'plain');
         note.setAttribute('aria-describedby',name.id);
         note.onclick = () => { if (note.isConnected) run('openNote',i); };
       }
@@ -464,6 +549,10 @@ export function mountKnowledge(host, api) {
       if (!results.length || searched !== input.value.trim() || (op === 'semantic') !== (mode === 'preview')) return;
     }
     const payload = {op, generation};
+    if (op === 'ask') {
+      payload.positions = positions();
+      if (!payload.positions.length || payload.positions.length > 3) return;
+    }
     if (op === 'openVault' || op === 'openNote') payload.language = host.lang;
     if (op === 'openNote') payload.position = position;
     if (['search', 'ask', 'prepareSemantic', 'semantic'].includes(op)) {

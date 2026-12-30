@@ -335,7 +335,9 @@ test('semantic preview is offline, bounded and single-use; only visible excerpts
   assert.deepEqual(submitted,{model:'fixture-vector',input:[q,...prepared.passages.map(p => p.excerpt)]});
   assert.doesNotMatch(JSON.stringify(submitted),/PRIVATE|\.md|Name|fixture-user/);
   assert.equal(answer.mock.callCount(),0);
-  assert.equal((await run('ask',q)).ok,true);
+  assert.deepEqual(await run('ask',q),error('failed'));
+  assert.equal(answer.mock.callCount(),0);
+  assert.equal((await session.request({op:'ask',generation:5,query:q,positions:[0]})).ok,true);
   assert.deepEqual(answer.mock.calls[0].arguments[1],[{excerpt:'Проект 2'}]);
   assert.deepEqual(await run('semantic',q),error('stale'));
 });
@@ -349,6 +351,7 @@ test('embedding failure falls back to fresh lexical results without triggering g
     const expected=await run('search','Проект');
     await run('prepareSemantic','Проект');
     assert.deepEqual(await run('semantic','Проект'),{...expected,fallback:reason});
+    assert.deepEqual(await run('ask','Проект'),error('failed'));
     assert.deepEqual(remote.calls,['/api/v1/models']);
     assert.equal(answer.mock.callCount(),0);
   }
@@ -361,7 +364,7 @@ for (const stage of ['before','catalog','embedding','model-change','after']) {
         await writeFile(join(root,'2.md'),'Changed');
       if (stage==='model-change' && path==='/v1/embeddings') remote.switchModel();
     });
-    const {root,run,answer}=await fixture(t,{fetchImpl:remote.fetchImpl});
+    const {root,run,answer,session}=await fixture(t,{fetchImpl:remote.fetchImpl});
     await run('select');
     await run('prepareSemantic','Проект');
     if (stage==='before') await rm(join(root,'2.md'));
@@ -369,7 +372,7 @@ for (const stage of ['before','catalog','embedding','model-change','after']) {
     if (stage==='after') {
       assert.equal(result.ok,true);
       remote.switchModel();
-      assert.deepEqual(await run('ask','Проект'),error('stale'));
+      assert.deepEqual(await session.request({op:'ask',generation:5,query:'Проект',positions:[0]}),error('stale'));
     } else assert.deepEqual(result,error('stale'));
     if (stage==='before') assert.equal(remote.calls.length,0);
     if (stage==='catalog') assert.ok(!remote.calls.includes('/v1/embeddings'));
@@ -449,4 +452,45 @@ test('a locked wallet preserves text search, while a failed inference with a wit
   assert.deepEqual(await run('ask',q),error('stale'));
   assert.equal(answer.mock.callCount(),0);
   assert.equal(remote.fetchImpl.mock.calls[1].arguments[1].headers.Authorization,'Bearer bearer-fixture');
+});
+
+test('the owner can send just the second and fourth displayed excerpts, with stable references', async t => {
+  const {root,session,run,answer} = await fixture(t,{answer:async()=> 'Место [1]. Время [2] [1].'});
+  await run('select');
+  const {results}=await run('search','Проект');
+  const ask=positions=>session.request({op:'ask', generation:5, query:'Проект', positions});
+  assert.deepEqual(await ask([1,3]),{ok:true,answer:'Место [2]. Время [4] [2].'});
+  const selected=answer.mock.calls[0].arguments[1];
+  assert.deepEqual(selected,[{excerpt:results[1].excerpt},{excerpt:results[3].excerpt}]);
+  await writeFile(join(root,'4.md'),'# Note 4\nПроект 4 редакция');
+  assert.deepEqual(await ask([3]),error('stale'));
+  assert.equal(answer.mock.callCount(),1);
+});
+
+test('reject invalid, sparse, repeated, nonascending or unknown positions before looking up credentials', async t => {
+  const read=t.mock.fn(async()=>undefined);
+  const {session,run,answer}=await fixture(t,{credentials:{read},identity:()=> 'owner'});
+  await run('select');
+  await run('search','Проект');
+  const payload={op:'ask',generation:5,query:'Проект'};
+  for (const positions of [null,'1',[],[-1],[4],[0,1,2,3],['1'],[1,1],[2,1],[1.5],[NaN],[{}],new Array(2)]) {
+    assert.deepEqual(await session.request({...payload, positions}),error('failed'));
+  }
+  for(const op of ['search','prepareSemantic','semantic','openNote','refresh'])
+    assert.deepEqual(await session.request({...payload,op,positions:[1]}),error('failed'));
+  assert.equal(read.mock.callCount(),0);
+  assert.equal(answer.mock.callCount(),0);
+});
+
+test('a change beyond the first three while loading the model cancels a selected excerpt',async t=>{
+  let file;
+  const {root,session,run}=await fixture(t,{answer:async(_query,_sources,{beforeSend})=>{
+    await writeFile(file,'# Note 4\nПроект 4 changed');
+    await beforeSend();
+    assert.fail('withdrew the selected source');
+  }});
+  file=join(root,'4.md');
+  await run('select');
+  await run('search','Проект');
+  assert.deepEqual(await session.request({op:'ask',generation:5,query:'Проект',positions:[3]}),error('stale'));
 });
