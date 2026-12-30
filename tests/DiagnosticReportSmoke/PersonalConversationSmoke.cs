@@ -37,6 +37,24 @@ internal static class PersonalConversationSmoke
         protected override bool IsController(TypeInfo typeInfo) => typeInfo.AsType() == typeof(AssistantWorkbenchController);
     }
 
+    private sealed class LogProbe : ILoggerProvider, ILogger
+    {
+        private int _events, _private;
+        internal bool Safe => Volatile.Read(ref _events) > 0 && Volatile.Read(ref _private) == 0;
+        public ILogger CreateLogger(string categoryName) => this;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Dispose() { }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            Interlocked.Increment(ref _events);
+            var text = formatter(state, exception) + exception;
+            if (text.Contains(Prompt) || text.Contains(Answer)) Interlocked.Exchange(ref _private, 1);
+        }
+    }
+
     private sealed class Auth : HttpMessageHandler
     {
         internal string? Revoked;
@@ -127,7 +145,8 @@ internal static class PersonalConversationSmoke
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection();
-        builder.Logging.ClearProviders();
+        using var logs = new LogProbe();
+        builder.Logging.ClearProviders().AddProvider(logs);
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration["Authorization:Jwt:SecretKey"] = secret;
         NodeSecurity.AddSecurity(builder, node);
@@ -201,14 +220,18 @@ internal static class PersonalConversationSmoke
         Check(model.Calls == 1 && await state.Data.GetAsync<AssistantConversation>(owner) is null,
             "revocation inside model call must discard answer before persistence");
         await Request(HttpMethod.Get, stale, HttpStatusCode.Unauthorized);
-        model.DuringGeneration = _ =>
+        foreach (var replaceBearer in new[] { false, true })
         {
-            var request = app.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!;
-            ((ClaimsIdentity)request.User.Identity!).AddClaim(new(ClaimTypes.Role, "system.developer"));
-            return Task.CompletedTask;
-        };
-        await Request(HttpMethod.Post, desktop, HttpStatusCode.Unauthorized);
-        Check(await state.Data.GetAsync<AssistantConversation>(owner) is null, "changed privilege persisted a reply");
+            model.DuringGeneration = _ =>
+            {
+                var request = app.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!;
+                if (replaceBearer) request.Request.Headers.Authorization = "Bearer " + phone;
+                else ((ClaimsIdentity)request.User.Identity!).AddClaim(new(ClaimTypes.Role, "system.developer"));
+                return Task.CompletedTask;
+            };
+            await Request(HttpMethod.Post, desktop, HttpStatusCode.Unauthorized);
+            Check(await state.Data.GetAsync<AssistantConversation>(owner) is null, "changed privilege or bearer persisted a reply");
+        }
         model.DuringGeneration = null;
         await Request(HttpMethod.Post, phone, HttpStatusCode.OK);
         var saved = await Request(HttpMethod.Get, desktop, HttpStatusCode.OK);
@@ -230,6 +253,9 @@ internal static class PersonalConversationSmoke
         Check(model.Calls == accepted, "stale history reached the model");
         await Request(HttpMethod.Get, stale, HttpStatusCode.Unauthorized);
         Check(await Request(HttpMethod.Get, phone, HttpStatusCode.OK) == saved, "denied change affected owner history");
+        auth.FailOn = auth.Calls + 3;
+        await Request(HttpMethod.Post, desktop, HttpStatusCode.ServiceUnavailable);
+        Check(await Request(HttpMethod.Get, phone, HttpStatusCode.OK) == saved, "Auth outage before commit persisted a reply");
         auth.FailOn = auth.Calls + 4;
         await Request(HttpMethod.Post, desktop, HttpStatusCode.ServiceUnavailable);
         Check((await state.Data.GetAsync<AssistantConversation>(owner))?.Messages.Length == 4,
@@ -243,6 +269,7 @@ internal static class PersonalConversationSmoke
         await Request(HttpMethod.Get, desktop, HttpStatusCode.Unauthorized);
         Check(!auth.Untrusted, "account bearer sent to untrusted Auth origin");
         await app.StopAsync();
+        Check(logs.Safe, "no application logs checked or private content captured by an application logger");
     }
 
     private static void CheckRoutes(EndpointDataSource endpoints)
@@ -292,7 +319,7 @@ internal static class PersonalConversationSmoke
     {
         public Task<JsonRpcResponse> DispatchAsync(JsonRpcRequest request, CancellationToken ct = default) =>
             Task.FromResult(new JsonRpcResponse { Id = request.Id, Result = new McpListToolsResult
-                { Tools = [new McpToolDescriptor { Name = "assistant.history" }] } });
+                { Tools = [new McpToolDescriptor { Name = "assistant.history" }, new McpToolDescriptor { Name = "system.info" }] } });
     }
 
     private static async Task CheckMcp()
@@ -303,8 +330,11 @@ internal static class PersonalConversationSmoke
                 null!, null!, null!);
             var result = await service.Dispatch(new JsonRpcRequest { Id = JsonSerializer.SerializeToElement(1), Method = "tools/list" },
                 "fixture-owner", false, default);
-            Check(result.Result is McpListToolsResult list && list.Tools.All(t => t.Name is "node.status" or
-                "club.info" or "auth.credential_policy"), "delegated tool surfaced in diagnostics");
+            var allowed = new HashSet<string> { "node.status", "auth.credential_policy" };
+            if (kind is NodeKind.Agent or NodeKind.Local) allowed.Add("club.info");
+            if (kind is not (NodeKind.Agent or NodeKind.AuditOrchestra)) allowed.Add("system.info");
+            Check(result.Result is McpListToolsResult list && allowed.SetEquals(list.Tools.Select(tool => tool.Name)),
+                "unexpected diagnostic MCP inventory");
             foreach (var name in new[] { "assistant.history", "assistant.chat", "knowledge.read", "obsidian.export" })
             {
                 var response = await service.Dispatch(new JsonRpcRequest { Id = JsonSerializer.SerializeToElement(2),
