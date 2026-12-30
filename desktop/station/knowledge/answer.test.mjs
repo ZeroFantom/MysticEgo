@@ -268,3 +268,53 @@ test('authorization failure stops immediately and does not echo diagnostics or r
     ? catalog : reply('A synthetic-token [1]'));
   await assert.rejects(answerFromNotes(question,[source],{fetchImpl,token:'synthetic-token'}), {code:'answer'});
 });
+
+test('the model can decline without returning an ungrounded sentence or fabricated citation', async () => {
+  for (const raw of ['NO_EVIDENCE', 'NO_EVIDENCE.', 'NO_EVIDENCE。', ' <think>draft [2]</think>\nNO_EVIDENCE ']) {
+    const calls = [];
+    const fetchImpl = async (_, {body}) => {
+      calls.push(body);
+      return response(body ? reply(raw) : catalog);
+    };
+    assert.equal(await answerFromNotes('Сколько стоит билет?', [{excerpt:'Билеты продают у входа.'}], {fetchImpl}), null);
+    assert.equal(calls.length, 2);
+    assert.match(JSON.parse(calls[1]).messages[0].content, /NO_EVIDENCE/);
+  }
+  for (const content of ['NO_EVIDENCE [1]', 'NO_EVIDENCE\nНужен пароль [1]', 'Ответ [1]\u202e']) {
+    const fetchImpl = async (_, {body}) => response(body ? reply(content) : catalog);
+    await assert.rejects(answerFromNotes(question, [source], {fetchImpl}), {code:'answer'});
+  }
+});
+
+test('numbers must come from the cited passages, not the question or an unrelated excerpt', async () => {
+  const sources = [{excerpt:'Встреча в 09:30. Скидка 12,5%. Код 360.'},
+    {excerpt:'Встречу перенесли на 10:30. Билеты в кассе у входа.'}];
+  const ask = content => answerFromNotes('Будет встреча в 17:00?', sources, {
+    fetchImpl:async (_, {body}) => response(body ? reply(content) : catalog)
+  });
+  for (const text of ['[1] В 09:30. [2] Перенос в 10:30.', 'В 9:30 [1].','Начало в 10:30 [2].','Скидка 12.5% [1].',
+    'В 09:30 [1]. В сообщении о переносе указано 10:30 [2].', 'Билеты в кассе [2].',
+    'Время отличается, 09:30 и 10:30 [1] [2].']) assert.equal(await ask(text), text);
+  for (const text of ['[2] В 9:30.', '[1] В 10:30. [2] В 09:30.', 'В 17:00 [1].','В 9:30 [2].','В 10:30 [1], в 09:30 [2].',
+    'Код 36 [1].','Цена 500 рублей [2].','Скидка 12% [1].','В １７:００ [2].','Билет за 30 [2].']) {
+    await assert.rejects(ask(text), {code:'unverifiedNumber'});
+  }
+});
+
+test('a single citation cannot silently replace two conflicting schedule versions', async () => {
+  const sources=[{excerpt:'Встреча в 09:30.'},{excerpt:'Запись о книгах.'},{excerpt:'Встреча в 10:30.'}];
+  const ask=content=>answerFromNotes(question,sources,{
+    fetchImpl:async(_,{body})=>response(body?reply(content):catalog)
+  });
+  await assert.rejects(ask('В 09:30 [1].'),{code:'disagreement'});
+  await assert.rejects(ask('В 09:30 [1] [3].'),{code:'disagreement'});
+  await assert.rejects(ask('До обеда [1] [3].'),{code:'disagreement'});
+  await assert.rejects(ask('В 10:30 [2] [3].'),{code:'disagreement'});
+  assert.equal(await ask('Раньше в 09:30 [1], ещё одна запись указывает 10:30 [3].'),
+    'Раньше в 09:30 [1], ещё одна запись указывает 10:30 [3].');
+});
+
+test('the local endpoint being unsupported is not a numeric claim failure', async () => {
+  const fetchImpl=async()=>new Response(null,{status:404});
+  await assert.rejects(answerFromNotes(question,[source],{fetchImpl}),{code:'unsupported'});
+});

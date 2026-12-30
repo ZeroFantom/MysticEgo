@@ -43,7 +43,8 @@ resources.set('/fixture.js', `
     if (payload.op === 'semantic') return {ok:true, fallback,
       results:payload.query==='empty'?[]:fallback?results:[{...source,duplicates:2,review:true},source]};
     if (payload.op === 'search') return {ok:true, results:payload.query==='missing' ? [] : results};
-    if (payload.op === 'ask') return {ok:true, answer:'<button>Do not run</button> [1]'};
+    if (payload.op === 'ask') return {ok:true, answer:payload.positions?.includes(3)
+      ? 'Две версии [4] [2]. Повтор [4].' : '<button>Do not run</button> [1]'};
     if (['forget','setToken','removeToken'].includes(payload.op)) return {ok:true};
     return folder;
   }};
@@ -91,6 +92,7 @@ try {
     assert.equal(await input.inputValue(), '');
     assert.equal(await host.locator('.knowledge-folder').textContent(), '');
     assert.equal(await host.locator('.knowledge-question').textContent(), '');
+    assert.equal(await host.locator('.knowledge-citations button').count(),0);
     assert.equal(await host.locator('.knowledge-reply p').textContent(), '');
   };
   assert.equal(await host.isVisible(), false);
@@ -152,6 +154,21 @@ try {
   assert.equal(await host.locator('.knowledge-reply p').textContent(), '<button>Do not run</button> [1]');
   assert.equal(await host.locator('li img, li a, .knowledge-reply button, script').count(), 0);
 
+  const cited=host.locator('.knowledge-citations button');
+  const focusCitation=async (button,position)=>{
+    const count=await page.evaluate(()=>calls.length);
+    await button.focus();
+    await page.keyboard.press('Enter');
+    assert(await host.locator('ol > li').nth(position).evaluate(row=>{
+      const list=row.parentElement.getBoundingClientRect(),box=row.getBoundingClientRect();
+      return document.activeElement===row && box.top<list.bottom && box.bottom>list.top;
+    }));
+    await page.keyboard.press('Escape');
+    assert(await button.evaluate(el=>document.activeElement===el));
+    assert.equal(await page.evaluate(()=>calls.length),count);
+  };
+  assert.equal(await cited.count(),1);
+  await focusCitation(cited.first(),0);
   const headings = {ru:'Память ассистента', en:'Assistant memory', 'zh-CN':'助手记忆', ko:'도우미 메모리'};
   const relationTitles = {ru:'Связи заметки', en:'Note links', 'zh-CN':'笔记链接', ko:'노트 링크'};
   const translations = new Set();
@@ -164,7 +181,7 @@ try {
     await update(language);
     await update(language);
     assert.equal(await host.locator('h2').innerText(), heading);
-    for(const text of [await choices.first().getAttribute('aria-label'), await host.locator('#knowledge-selection').innerText()]){
+    for(const text of [await cited.first().getAttribute('aria-label'), await choices.first().getAttribute('aria-label'), await host.locator('#knowledge-selection').innerText()]){
       assert(text && !translations.has(text));
       translations.add(text);
     }
@@ -226,6 +243,26 @@ try {
   assert.equal(await page.evaluate(()=>calls.length),callsBefore);
   await op('ask').click();
   assert.deepEqual(await page.evaluate(()=>calls.at(-1)),{op:'ask', generation:7, query:'план', positions:[1,3]});
+  assert.deepEqual(await cited.evaluateAll(nodes=>nodes.map(el=>el.dataset.citation)),['4','2']);
+  await focusCitation(cited.first(),3);
+  await focusCitation(cited.last(),1);
+  for(const problem of ['insufficient','unverifiedNumber','disagreement','invalidAnswer']){
+    await page.evaluate(value=>window.problem=value,problem);
+    await op('ask').click();
+    assert.equal(await cited.count(),0);
+    assert(await host.locator('.knowledge-reply').isHidden());
+    assert.equal(await host.locator('[data-source]:checked').count(),2);
+    const messages=new Set();
+    for(const lang of Object.keys(headings)){
+      await update(lang);
+      const message=await host.getByRole('status').innerText();
+      assert(message && !messages.has(message));
+      messages.add(message);
+    }
+    await update();
+    assert.match(await host.getByRole('status').innerText(),({insufficient:/не нашла ответа/,disagreement:/расходятся/,invalidAnswer:/проверить ответ/,unverifiedNumber:/числ/})[problem]);
+  }
+  await page.evaluate(()=>window.problem='');
   await choices.nth(1).uncheck();
   await choices.last().uncheck();
   assert(await op('ask').isDisabled());

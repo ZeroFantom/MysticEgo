@@ -111,7 +111,33 @@ const labels = {
     '点击此按钮后，问题和片段 {refs} 将发送至本机 LM Studio（127.0.0.1:1234）。',
     '이 버튼을 누르면 질문과 발췌문 {refs}을 로컬 LM Studio(127.0.0.1:1234)로 전송합니다.'
   ],
-  answer: ['Ответ LM Studio', 'LM Studio answer', 'LM Studio 的回答', 'LM Studio 답변'],
+  citations: ['Источники ответа','Sources cited','回答引用的来源','답변의 출처'],
+  showCitation: ['Показать фрагмент','Show excerpt','查看片段','발췌문 보기'],
+  insufficient: [
+    'Модель не нашла ответа в выбранных фрагментах. Уточните вопрос или выберите другие записи.',
+    'The model couldn’t find the answer in these excerpts. Try selecting other notes.',
+    '模型未在选中的片段中找到答案。请选择其他笔记。',
+    '모델이 선택한 발췌문에서 답을 찾지 못했습니다. 다른 노트를 선택해 보세요.'
+  ],
+  invalidAnswer: [
+    'Не удалось проверить ответ и ссылки на фрагменты. Можно свериться с заметками или уточнить вопрос.',
+    'The answer and its references could not be verified. Check the notes or rephrase the question.',
+    '无法核实回答及其引用。请查看笔记或重新提问。',
+    '답변과 출처를 확인할 수 없습니다. 노트를 확인하거나 질문을 바꿔 보세요.'
+  ],
+  disagreement: [
+    'В записях расходятся даты или время. Модель не отразила все версии. Сравните отмеченные фрагменты.',
+    'These notes give different dates or times. The model left out a version. Compare the marked excerpts.',
+    '所选笔记的日期或时间不一致。模型遗漏了部分版本，请对照标出的片段。',
+    '노트의 날짜나 시간이 서로 다릅니다. 모델이 일부 기록을 인용하지 않았습니다. 표시된 발췌문을 비교하세요.'
+  ],
+  unverifiedNumber: [
+    'Ответ скрыт. Не удалось сверить числа со ссылками на заметки. Проверьте выбранные фрагменты.',
+    'Answer hidden. Check the numbers in the selected excerpts and try again.',
+    '回答已隐藏。请核对所选片段中的数字，然后重试。',
+    '답변을 숨겼습니다. 선택한 발췌문의 숫자를 확인하고 다시 시도하세요.'
+  ],
+  answer: ['Что нашла LM Studio', 'What LM Studio found', 'LM Studio 的查找结果', 'LM Studio 검색 결과'],
   credentials: ['Ключ LM Studio', 'LM Studio key', 'LM Studio 密钥', 'LM Studio 키'],
   tokenLabel: ['Ключ API для 127.0.0.1:1234', 'API key for 127.0.0.1:1234', '127.0.0.1:1234 的 API 密钥', '127.0.0.1:1234 API 키'],
   persist: ['Запомнить в системном хранилище', 'Remember in system key storage', '保存在系统密钥库中', '시스템 키 저장소에 저장'],
@@ -293,6 +319,11 @@ export function mountKnowledge(host, api) {
   reply.setAttribute('aria-live', 'polite');
   const replyTitle = element('h3', reply);
   const answer = element('p', reply);
+  const citations = element('div', evidence, 'knowledge-citations');
+  citations.setAttribute('role','group');
+  const citedTitle = element('span', citations);
+  citedTitle.id = 'knowledge-cited-title';
+  citations.setAttribute('aria-labelledby',citedTitle.id);
 
   const choices = () => [...list.querySelectorAll('input[data-source]')];
   const positions = () => choices().filter(box=>box.checked).map(box=>Number(box.dataset.source));
@@ -416,6 +447,12 @@ export function mountKnowledge(host, api) {
     disclosure.textContent = refs ? t('disclosure').replace('{refs}', refs) : '';
     replyTitle.textContent = t('answer');
     reply.hidden = !answer.textContent;
+    citations.hidden = reply.hidden || citations.childElementCount === 1;
+    citedTitle.textContent = t('citations');
+    for (const button of citations.querySelectorAll('button')) {
+      button.disabled = !!pending;
+      button.setAttribute('aria-label',t('showCitation')+' '+button.textContent);
+    }
   }
 
   // Keep the surrounding result, focus and disclosure state intact on locale changes.
@@ -458,6 +495,35 @@ export function mountKnowledge(host, api) {
     if (truncated) element('p', details, 'knowledge-muted').dataset.relationLabel = 'limitedLinks';
   }
 
+  function clearAnswer() {
+    answer.textContent = '';
+    citations.replaceChildren(citedTitle);
+  }
+
+  // Model output stays text. Only a selected row in the current preview can
+  // become a shortcut. Jumping inside the list never opens a file or sends IPC.
+  function showAnswer(text) {
+    clearAnswer();
+    answer.textContent = text;
+    const available = new Set(positions());
+    for (const match of text.matchAll(/\[([1-5])\]/g)) {
+      const index = Number(match[1])-1;
+      const row = list.children[index];
+      if (!row || !available.delete(index)) continue;
+      const jump = element('button',citations,'secondary');
+      jump.type = 'button';
+      jump.dataset.citation = match[1];
+      jump.textContent = match[0]+' ';
+      element('bdi',jump).textContent = results[index].title;
+      jump.onclick = () => {
+        if (pending || !jump.isConnected || !row.isConnected) return;
+        row.tabIndex = -1;
+        row.focus({preventScroll:true});
+        row.scrollIntoView({block:'nearest'});
+      };
+    }
+  }
+
   function showResults(items, query = '', kind = 'sources', truncated = false) {
     fallbackNotice = false;
     mode = kind;
@@ -467,7 +533,7 @@ export function mountKnowledge(host, api) {
     results = items;
     list.replaceChildren();
     list.scrollTop = 0;
-    answer.textContent = '';
+    clearAnswer();
     items.forEach(({title, path, excerpt, line, relations, duplicates, review}, i) => {
       const item = element('li', list);
       const ref = element(mode === 'preview' ? 'span' : 'label', item, 'knowledge-ref');
@@ -485,7 +551,7 @@ export function mountKnowledge(host, api) {
         box.setAttribute('aria-describedby',name.id + ' ' + selection.id);
         box.onchange = () => {
           if (!box.isConnected || pending) return;
-          answer.textContent = '';
+          clearAnswer();
           message = '';
           render();
         };
@@ -565,7 +631,7 @@ export function mountKnowledge(host, api) {
     pending = op;
     message = '';
     if (op === 'search' || op === 'prepareSemantic') showResults([]);
-    if (op === 'ask') answer.textContent = '';
+    if (op === 'ask') clearAnswer();
     render();
     let result;
     try { result = await invoke(payload, save); }
@@ -605,7 +671,7 @@ export function mountKnowledge(host, api) {
       message = fallback || (results.length ? '' : 'noSemantic');
     } else if (op === 'ask') {
       checkedAt = new Date();
-      answer.textContent = result.answer;
+      showAnswer(result.answer);
     }
     render();
     if (keyError && keys.open) token.focus();
@@ -622,6 +688,16 @@ export function mountKnowledge(host, api) {
     void run('search');
   };
   host.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && event.target.parentElement === list && !pending) {
+      const index = [...list.children].indexOf(event.target);
+      const jump = citations.querySelector('[data-citation="'+(index+1)+'"]');
+      if (jump) {
+        event.preventDefault();
+        event.stopPropagation();
+        jump.focus();
+        return;
+      }
+    }
     if (event.key === 'Escape' && mode === 'preview' && !pending) {
       event.preventDefault();
       event.stopPropagation();
