@@ -15,6 +15,7 @@ on:
       - 'tools/MysticEgo.CloudDesk/src/LabQuoteReview.jsx'
       - 'tools/MysticEgo.CloudDesk/src/LabSimulationReport.jsx'
       - 'tools/MysticEgo.CloudDesk/ops/lab-simulation/**'
+      - 'tools/MysticEgo.CloudDesk/ops/timeweb/**'
       - 'tools/MysticEgo.CloudDesk/src/LabPresets.jsx'
       - '.github/workflows/clouddesk-lab-planning.yml'
   workflow_dispatch:
@@ -30,6 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: python3 -B tools/MysticEgo.CloudDesk/ops/timeweb/test_check_ips.py
       - run: node --test tools/MysticEgo.CloudDesk/src/lab-presets.test.mjs tools/MysticEgo.CloudDesk/src/lab-lifecycle.test.mjs tools/MysticEgo.CloudDesk/src/lab-journal.test.mjs tools/MysticEgo.CloudDesk/src/lab-checkpoint.test.mjs tools/MysticEgo.CloudDesk/src/lab-executor.test.mjs tools/MysticEgo.CloudDesk/src/lab-matrix.test.mjs tools/MysticEgo.CloudDesk/src/lab-report.test.mjs tools/MysticEgo.CloudDesk/src/lab-quote.test.mjs
       - run: node tools/MysticEgo.CloudDesk/src/lab-matrix-cli.mjs --simulation > lab-simulation-report.json
       - uses: actions/upload-artifact@v4

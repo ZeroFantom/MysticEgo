@@ -11,3 +11,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/project-map.py --check
+      - run: python3 scripts/check-development-order.py
+      - run: python3 scripts/test-development-order.py

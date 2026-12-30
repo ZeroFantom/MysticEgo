@@ -40,17 +40,43 @@ try
     // A disposable database must be empty before staging. Use genuine records, non-ASCII text,
     // nullable details and a deliberately failed copy to exercise transactional rollback.
     var sourcePath=Path.Combine(tmp,"migration.db");
-    var sourceConnection=RelationalStorage.NodeConnection(sourcePath,null,null);
-    var sourceStore=new DynamicEntityStore(sourceConnection);
+    var source=new NodeState(new NodeOptions{DataPath=sourcePath});
+    var sourceStore=source.Data;
     var identity=Guid.NewGuid();
     var migrated=new RecordDocument{Id=identity,Collection="migration",Name="Мир MysticEgo",Data=JsonSerializer.SerializeToElement(new{value=42,note="Эфир"})};
     await sourceStore.PutAsync(migrated);
     var auditPath=sourcePath+".audit.db";
-    var sourceJournal=new AuditJournal(auditPath);
+    var sourceJournal=source.Journal;
     var eventId=Guid.NewGuid();
     var entry=new AuditEntry(eventId,DateTimeOffset.UtcNow,"пользователь","migration.smoke",identity.ToString(),true,null);
     sourceJournal.Append(entry);
-    sourceJournal.Append(entry with { Id=Guid.NewGuid(), Success=false, Detail="Проверка" });
+    var failure=entry with { Id=Guid.NewGuid(), Success=false, Detail="Проверка" };
+    sourceJournal.Append(failure);
+    SqliteConnection.ClearAllPools();
+
+    // Alter closed copies only. Unknown schemas must fail before staging any snapshots.
+    void RejectSchema(string name, bool audit, string sql, bool blank=false)
+    {
+        var fixture=Path.Combine(tmp,name+".db");
+        if(!blank) File.Copy(audit?auditPath:sourcePath,fixture);
+        using(var conn=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=fixture,Pooling=false}.ConnectionString))
+        {
+            conn.Open();
+            using var change=conn.CreateCommand();
+            change.CommandText=sql;
+            change.ExecuteNonQuery();
+        }
+        Reject(()=>NodeDatabaseMigration.StageOffline(audit?sourcePath:fixture,audit?fixture:auditPath,pg,tmp),name+" must fail preflight");
+        Check(!Directory.EnumerateDirectories(tmp,"node-migration-*").Any(),name+" left a backup");
+    }
+    RejectSchema("uninitialized-node",false,"PRAGMA user_version=1",blank:true);
+    RejectSchema("unexpected-table",false,"CREATE TABLE sqlitex_history (id INTEGER PRIMARY KEY)");
+    RejectSchema("extra-generated",true,"ALTER TABLE action_journal ADD COLUMN extra TEXT AS (actor) VIRTUAL");
+    RejectSchema("generated-detail",true,"""
+        ALTER TABLE action_journal DROP COLUMN detail;
+        ALTER TABLE action_journal ADD COLUMN detail TEXT AS (actor) VIRTUAL;
+        """);
+    Console.WriteLine("Rejected uninitialized node, unknown tables and generated columns before migration");
     var badEventId=Guid.NewGuid();
     sourceJournal.Append(entry with { Id=badEventId, Detail="bad"+(char)0+"text" });
     SqliteConnection.ClearAllPools();
@@ -73,15 +99,30 @@ try
     var report=NodeDatabaseMigration.StageOffline(sourcePath,auditPath,pg,tmp);
     Check(report.Tables.Count==3&&report.Tables.Sum(t=>t.Rows)==4,"verified migration counts");
     Check(report.Tables.All(t=>t.Sha256.Length==64),"missing data digest");
-    Check(File.Exists(Path.Combine(report.BackupDirectory,"node.db"))&&File.Exists(Path.Combine(report.BackupDirectory,"node.db.audit.db")),"missing protected backup");
+    var backupNode=Path.Combine(report.BackupDirectory,"node.db");
+    var backupAudit=backupNode+".audit.db";
+    if(!OperatingSystem.IsWindows())
+    {
+        const UnixFileMode owner=UnixFileMode.UserRead|UnixFileMode.UserWrite;
+        Check(File.GetUnixFileMode(report.BackupDirectory)==(owner|UnixFileMode.UserExecute),"backup directory must be 0700");
+        Check(File.GetUnixFileMode(backupNode)==owner&&File.GetUnixFileMode(backupAudit)==owner,"backup files must be 0600");
+    }
     var migratedStore=new DynamicEntityStore(pg);
     var transferred=await migratedStore.GetAsync<RecordDocument>(identity);
     Check(transferred?.Name==migrated.Name&&transferred.Data.GetProperty("value").GetInt32()==42,"migrated entity data/identity");
     var migratedJournal=new AuditJournal(auditPath,pg);
     var journalPage=await migratedJournal.Read(1,10,"migration.smoke",null,identity.ToString(),CancellationToken.None);
-    Check(journalPage.Total==2&&journalPage.Items.Any(x=>x.Id==eventId&&x.Detail==null&&x.Success),"migrated audit data/identity");
-    var backupStore=new DynamicEntityStore(new SqliteConnectionStringBuilder{DataSource=Path.Combine(report.BackupDirectory,"node.db")}.ConnectionString);
-    Check((await backupStore.GetAsync<RecordDocument>(identity))?.Name==migrated.Name,"backup restore/read verification");
+    Check(journalPage.Total==2&&journalPage.Items.Contains(entry)&&journalPage.Items.Contains(failure),"migrated audit data/identity");
+    // Reopen a restored pair through the normal node startup path without touching the backups.
+    var restoredPath=Path.Combine(Directory.CreateDirectory(Path.Combine(tmp,"restored")).FullName,"node.db");
+    File.Copy(backupNode,restoredPath);
+    File.Copy(backupAudit,restoredPath+".audit.db");
+    var restored=new NodeState(new NodeOptions{DataPath=restoredPath});
+    var restoredRecord=await restored.Data.GetAsync<RecordDocument>(identity);
+    Check(restoredRecord?.Id==identity&&restoredRecord.Name==migrated.Name&&
+        JsonElement.DeepEquals(restoredRecord.Data,migrated.Data),"restored node data/identity");
+    var restoredPage=await restored.Journal.Read(1,10,null,null,null,CancellationToken.None);
+    Check(restoredPage.Total==2&&restoredPage.Items.Contains(entry)&&restoredPage.Items.Contains(failure),"restored audit entries/identity");
     Check((await sourceStore.GetAsync<RecordDocument>(identity))?.Name==migrated.Name,"original source lost");
     Reject(()=>NodeDatabaseMigration.StageOffline(sourcePath,auditPath,pg,tmp),"nonempty destination must not be overwritten");
     Console.WriteLine("Verified offline migration: rollback, backups, hashes, IDs and audit passed");

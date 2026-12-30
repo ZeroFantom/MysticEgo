@@ -136,8 +136,58 @@ echo 'CLOUDDESK_STEP:start'
 systemctl enable --now mysticego-orchestra.service
 echo 'CLOUDDESK_STEP:local-health'
 health() {
-  curl -fs --max-time 5 "$1" | python3 -c 'import json,sys,uuid; h=json.load(sys.stdin); assert h["status"]=="alive" and h["kind"].lower()=="orchestra"; n=uuid.UUID(h["node"]); assert n.int; print(n)'
+  curl -fs --max-time 5 "$1" | python3 -c 'import json,sys,uuid; h=json.load(sys.stdin); n=uuid.UUID(h["node"]); sys.exit("Invalid Orchestra health") if h["status"]!="alive" or h["kind"].lower()!="orchestra" or not n.int else print(n)'
 }
+auth_health(){
+  # The existing Auth startup health route is loopback-only here. Its response
+  # proves the expected service is responding, not ongoing database integrity.
+  curl -fs --noproxy '*' --max-time 5 http://127.0.0.1:5400/health | python3 -c 'import json,sys; h=json.load(sys.stdin); sys.exit(0 if h.get("status")=="ok" and h.get("service")=="MysticEgo.Authorization.Service" else 1)'
+}
+# Shared verifier for the final postconditions; never modifies an installed node.
+verify_install_postconditions(){
+  local expected=$1 state_root=$2 selected=$3 target_domain=$4 path actual public persisted marker
+  if [[ ! $expected =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ || $expected == 00000000-0000-0000-0000-000000000000 ]] ||
+     ! actual=$(health http://127.0.0.1:5500/health/live 2>/dev/null) ||
+     ! public=$(health "https://$target_domain/health/live" 2>/dev/null) ||
+     [[ $actual != "$expected" || $public != "$expected" ]]; then
+    echo 'Orchestra identity changed or HTTPS not confirmed; preserve the installed node and diagnose.' >&2; return 1
+  fi
+  if [[ ! -f "$state_root/center-id.txt" || -L "$state_root/center-id.txt" ]] ||
+     ! persisted=$(cat "$state_root/center-id.txt" 2>/dev/null) || [[ $persisted != "$expected" ]]; then
+    echo 'Orchestra persisted center identity differs; preserve the installed node and diagnose.' >&2; return 1
+  fi
+  systemctl is-active --quiet mysticego-orchestra.service || { echo 'Orchestra service is not active.' >&2; return 1; }
+  systemctl is-active --quiet caddy.service || { echo 'Caddy service is not active.' >&2; return 1; }
+  auth_health 2>/dev/null || { echo 'Auth health is not confirmed; preserve the installed node and diagnose.' >&2; return 1; }
+  local -a connections=("$state_root/auth-postgres.connection" "$state_root/orchestra-postgres.connection")
+  local -a markers=("$state_root/auth-postgres-configured" "$state_root/orchestra/node.db.postgres-configured")
+  local -a sqlite_files=("$state_root/auth.db" "$state_root/orchestra/node.db")
+  case "$selected" in
+    sqlite)
+      for path in "${connections[@]}" "${markers[@]}"; do
+        if [[ -e $path || -L $path ]]; then echo 'SQLite storage not confirmed: unexpected PostgreSQL configuration.' >&2; return 1; fi
+      done
+      for path in "${sqlite_files[@]}"; do
+        if [[ ! -f $path || ! -s $path || -L $path ]]; then echo 'SQLite storage is not ready; preserve the installed node and diagnose.' >&2; return 1; fi
+      done;;
+    postgres-native|postgres-docker|postgres-prepared)
+      # New-node provisioning starts with empty databases; this is deliberately
+      # not an existing data migration acceptance check. Never read credentials.
+      for path in "${connections[@]}"; do
+        if [[ ! -f $path || ! -s $path || -L $path ]]; then echo 'PostgreSQL configuration is not confirmed.' >&2; return 1; fi
+      done
+      for path in "${markers[@]}"; do
+        if [[ ! -f $path || -L $path ]] || ! marker=$(cat "$path" 2>/dev/null) || [[ $marker != PostgreSQL ]]; then echo 'PostgreSQL configuration is not confirmed.' >&2; return 1; fi
+      done
+      for path in "${sqlite_files[@]}" "$state_root/orchestra/node.db.audit.db"; do
+        if [[ -e $path || -L $path || -e $path-wal || -L $path-wal || -e $path-shm || -L $path-shm ]]; then
+          echo 'Unexpected SQLite fallback data; preserve both stores and diagnose.' >&2; return 1
+        fi
+      done;;
+    *) echo 'Unknown selected database provider.' >&2; return 1;;
+  esac
+}
+
 node=
 for ((i=0;i<60;i++)); do
   if node=$(health http://127.0.0.1:5500/health/live 2>/dev/null); then break; fi
@@ -165,6 +215,7 @@ if [[ $database == sqlite ]]; then
   done
   [[ -s /var/lib/mysticego/auth.db && -s /var/lib/mysticego/orchestra/node.db ]] || { echo 'SQLite storage is not ready; preserve the installed node and diagnose.' >&2; exit 1; }
 fi
+verify_install_postconditions "$node" /var/lib/mysticego "$database" "$domain"
 echo 'CLOUDDESK_STEP:maintenance'
 recovery=/opt/mysticego/app/ops/orchestra-updater/recover-maintenance.sh
 maintenance_ready=false
@@ -193,7 +244,7 @@ else
     maintenance_ready=true
   fi
 fi
-[[ $(health http://127.0.0.1:5500/health/live) == "$node" && $(health "https://$domain/health/live") == "$node" ]] || { echo 'Orchestra identity changed during maintenance setup.' >&2; exit 1; }
+verify_install_postconditions "$node" /var/lib/mysticego "$database" "$domain"
 if [[ $maintenance_ready == true ]]; then
   echo CLOUDDESK_MAINTENANCE_SCHEDULED
 else

@@ -17,3 +17,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s ops/infrastructure -p 'test_*.py'
+  postgres-resume:
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [postgres-native, postgres]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: bash ops/infrastructure/test-postgres-resume-ci.sh "${{ matrix.method }}"

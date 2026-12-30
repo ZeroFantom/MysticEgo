@@ -11,6 +11,7 @@
     <ProjectReference Include="../../services/MysticEgo.Distributed/MysticEgo.Distributed.csproj"/>
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="auth-endpoints.v1.tsv" LogicalName="AuthSmoke.Endpoints.v1" />
     <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-provisioning.sql" LogicalName="MysticEgo.RecoveryAuthority.Sql" />
     <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-runtime-window.sql" LogicalName="MysticEgo.RecoveryAuthority.Runtime.Sql" />
     <EmbeddedResource Include="../../core/Models.Autorization/Data/recovery-authority-activation-review.sql" LogicalName="MysticEgo.RecoveryAuthority.Activation.Sql" />

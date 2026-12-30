@@ -50,7 +50,8 @@ public static class NodeDatabaseMigration
     private static Table[] Inventory(SqliteConnection source, bool audit)
     {
         using var cmd = source.CreateCommand();
-        cmd.CommandText = "SELECT name,type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type <> 'index'";
+        // Only SQLite's literal sqlite_ prefix is reserved. LIKE treats '_' as a wildcard.
+        cmd.CommandText = "SELECT name,type FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND type <> 'index'";
         var tables = new List<Table>();
         using (var reader = cmd.ExecuteReader())
         {
@@ -64,15 +65,17 @@ public static class NodeDatabaseMigration
         }
         foreach (var table in tables)
         {
-            cmd.CommandText = "PRAGMA table_info(" + Quote(table.Name) + ")";
+            // table_info silently omits hidden and generated columns.
+            cmd.CommandText = "PRAGMA table_xinfo(" + Quote(table.Name) + ")";
             using var columns = cmd.ExecuteReader();
             foreach (var expected in table.Columns)
-                if (!columns.Read() || columns.GetString(1) != expected.Name || !columns.GetString(2).Equals(expected.Type, StringComparison.OrdinalIgnoreCase))
+                if (!columns.Read() || columns.GetInt32(6) != 0 || columns.GetString(1) != expected.Name ||
+                    !columns.GetString(2).Equals(expected.Type, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Unexpected source columns.");
             if (columns.Read()) throw new InvalidOperationException("Unexpected extra source column.");
         }
         if (audit && tables.Count != 1) throw new InvalidOperationException("Audit journal table missing.");
-        if (!audit && tables.Any(t=>t.Name.StartsWith("entity_")) && tables.All(t=>t.Name!="__entity_schemas"))
+        if (!audit && tables.All(t=>t.Name!="__entity_schemas"))
             throw new InvalidOperationException("Entity schema metadata missing.");
         return tables.OrderBy(t=>t.Name,StringComparer.Ordinal).ToArray();
     }

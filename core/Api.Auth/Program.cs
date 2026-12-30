@@ -26,6 +26,16 @@ public static class Program
         Func<WebApplication,Task> inspect,CancellationToken ct=default)
         =>RunCoreAsync(args,startup,inspect,ct);
 
+    internal static void ConfigureAccountLimits(RateLimiterOptions options)
+    {
+        // A single Orchestra endpoint forwards live checks for many accounts.
+        // Never let those reads consume the login, refresh or logout allowance.
+        foreach(var name in new[]{"auth-sensitive","auth-session-validation"})
+            options.AddPolicy(name,ctx=>RateLimitPartition.GetFixedWindowLimiter(
+                ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions
+                {PermitLimit=120,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    }
+
     private static async Task RunCoreAsync(string[] args,RestoredStartup? restored,
         Func<WebApplication,Task>? inspect,CancellationToken ct)
     {
@@ -152,9 +162,7 @@ public static class Program
         builder.Services.AddRateLimiter(options=>
         {
             options.RejectionStatusCode=429;
-            options.AddPolicy("auth-sensitive",ctx=>RateLimitPartition.GetFixedWindowLimiter(
-                ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions
-                {PermitLimit=120,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+            ConfigureAccountLimits(options);
             options.AddPolicy("messenger-webhook",ctx=>RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions
                 {PermitLimit=120,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
