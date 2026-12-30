@@ -98,3 +98,36 @@ test('rejects malformed, oversized or nonfinite vectors before showing any match
     assert.throws(() => rankPassages(items, vectors), {message:'embedding'});
   }
 });
+
+function sameDirection(scores) {
+  return [[1,0], ...scores.map(score => [score,Math.sqrt(1-score*score)])];
+}
+
+test('a high background cosine alone does not establish a match', () => {
+  const sources = snippets('A','B','C','D','E','F','G','H');
+  for (const scores of [[.735,.728,.711,.70,.69,.683,.682,.679], Array(8).fill(.89),
+                         [.809,.806,.802,.80,.80,.798,.797,.795]]) {
+    assert.deepEqual(rankPassages(sources, sameDirection(scores)), []);
+  }
+  // With no statistical separation, exact matches still work.
+  assert.equal(rankPassages(sources, sameDirection(Array(8).fill(1))).length, 5);
+});
+
+test('compare against the complete preview before limiting alternatives or flagging a schedule', () => {
+  const sources = snippets('Сбор в 15:00.', 'Сбор в 16:00.', 'C','D','E','F','G','H');
+  const batch = sameDirection([.92,.88,.79,.78,.77,.768,.76,.75]);
+  const hits = rankPassages(sources, batch);
+  assert.deepEqual(hits.map(item=>item.path),['0.md','1.md']);
+  assert.ok(hits.every(item=>item.review));
+  assert.equal(rankPassages(sources,batch,1).length,1);
+  // A low-similarity majority is part of the background, too.
+  assert.equal(rankPassages(sources,sameDirection([.78,.74,.1,0,-.2,-.4,-.5,-1])).length,2);
+  assert.deepEqual(rankPassages(sources,sameDirection(Array(8).fill(.4))),[]);
+});
+
+test('small previews still allow a paraphrase without a large reference sample', () => {
+  for (let n=1;n<6;n++) {
+    const sources = snippets(...Array.from({length:n},(_,i)=>'Отрывок '+i));
+    assert.equal(rankPassages(sources,sameDirection(Array(n).fill(.7))).length,n);
+  }
+});

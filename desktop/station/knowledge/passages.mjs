@@ -120,6 +120,21 @@ function unit(vector, dimensions) {
   return scaled.map(x => x / length);
 }
 
+// Dense models can put unrelated paragraphs in the same narrow, high-scoring band.
+// Estimate the background from the whole preview, before taking the first five.
+// This is a retrieval heuristic, not a probability that the passages answer the question.
+function minimumScore(ranked) {
+  if (ranked.length < 6) return MIN_COSINE;
+  const mid = Math.floor(ranked.length/2);
+  const median = (ranked[mid].score + ranked[ranked.length-1-mid].score)/2;
+  const peak = ranked[0].score;
+  // Ask the best candidate to close at least one sixth of the remaining gap to 1.
+  // When the whole set is nearly identical, keep only near-exact vector matches.
+  if (peak < 1-1e-8 && peak-median < (1-median)/6) return Infinity;
+  // Preserve close alternatives (including conflicting versions) for the owner.
+  return Math.max(MIN_COSINE, median + (peak-median)/3);
+}
+
 /** Cosine similarity against the query in slot zero. Reject a misaligned batch as a whole. */
 export function rankPassages(passages, vectors, limit = 5) {
   if (!passages.length || !Number.isInteger(limit) || limit < 1) return [];
@@ -129,9 +144,10 @@ export function rankPassages(passages, vectors, limit = 5) {
   for (let i = 0; i < passages.length; i++) {
     const vector = unit(vectors[i+1], query.length);
     const score = vector.reduce((sum, x, j) => sum + x * query[j], 0);
-    if (score >= MIN_COSINE) ranked.push({item:passages[i], score});
+    ranked.push({item:passages[i], score:Math.min(1,score)});
   }
   // Stable sort preserves the preview's source order for ties.
   ranked.sort((a, b) => b.score - a.score);
-  return summarizePassages(ranked.map(r => r.item), Math.min(limit, 5));
+  const cutoff = minimumScore(ranked);
+  return summarizePassages(ranked.filter(r => r.score >= cutoff).map(r => r.item), Math.min(limit, 5));
 }

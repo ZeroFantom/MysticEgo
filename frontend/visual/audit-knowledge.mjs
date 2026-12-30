@@ -96,6 +96,12 @@ try {
   assert.equal(await host.isVisible(), false);
   await update();
   assert(await op('openVault').isHidden());
+  const starMotion = () => host.locator('.knowledge-star').evaluate(el=>getComputedStyle(el).animationName);
+  assert.equal(await starMotion(),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  assert.equal(await starMotion(),'knowledge-float');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await starMotion(),'none');
   await op('select').focus();
   await page.keyboard.press('Enter');
   assert.equal(await input.evaluate(el=>el === document.activeElement), true);
@@ -114,6 +120,11 @@ try {
   assert.equal(await links.evaluate(el=>el.open), false);
   await host.locator('ol').focus();
   await page.keyboard.press('Tab');
+  const choices = host.locator('[data-source]');
+  assert.equal(await choices.count(),4);
+  assert(await choices.first().evaluate(box=>box===document.activeElement && box.matches(':focus-visible')));
+  assert(await choices.last().isDisabled());
+  await page.keyboard.press('Tab');
   assert(await toggle.evaluate(el=>el.matches(':focus-visible') && getComputedStyle(el).outlineStyle==='solid'));
   await toggle.hover();
   await page.keyboard.press('Enter');
@@ -131,7 +142,7 @@ try {
   assert.equal(await page.evaluate(()=>calls.length), 2);
   await op('ask').focus();
   await page.keyboard.press('Space');
-  assert.deepEqual(await page.evaluate(()=>calls.at(-1)), {op:'ask', generation:7, query:'план'});
+  assert.deepEqual(await page.evaluate(()=>calls.at(-1)), {op:'ask', generation:7, query:'план', positions:[0,1,2]});
   assert.equal(await host.locator('.knowledge-reply p').textContent(), '<button>Do not run</button> [1]');
   assert.equal(await host.locator('li img, li a, .knowledge-reply button, script').count(), 0);
 
@@ -147,6 +158,10 @@ try {
     await update(language);
     await update(language);
     assert.equal(await host.locator('h2').innerText(), heading);
+    for(const text of [await choices.first().getAttribute('aria-label'), await host.locator('#knowledge-selection').innerText()]){
+      assert(text && !translations.has(text));
+      translations.add(text);
+    }
     assert.equal(await links.evaluate(el=>el.open), true);
     assert((await toggle.innerText()).includes(relationTitles[language]));
     const captions = await links.locator('[data-relation-label]').allTextContents();
@@ -171,6 +186,12 @@ try {
           return elements.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.tagName);
         });
         assert.deepEqual(overflow, [], language + ' ' + theme + ' ' + width);
+        if (width <= 390) {
+          const left = await op('select').boundingBox(), right = await op('openVault').boundingBox();
+          assert.equal(left.y, right.y);
+          assert.equal(left.height, right.height);
+          assert(left.height>=44);
+        }
       }
     }
   }
@@ -186,6 +207,24 @@ try {
     {op:'openNote',generation:7,language:'ru',position:1}
   ]);
   assert.equal(await host.locator('.knowledge-reply p').textContent(), '<button>Do not run</button> [1]');
+  // Only the chosen rows may be sent. Changing the selection invalidates the displayed answer.
+  const callsBefore = await page.evaluate(()=>calls.length);
+  await choices.first().focus();
+  await page.keyboard.press('Space');
+  assert(await host.locator('.knowledge-reply').isHidden());
+  assert(await choices.last().isEnabled());
+  await choices.nth(2).uncheck();
+  await choices.last().check();
+  assert.match(await host.locator('#knowledge-disclosure').innerText(),/\[2\], \[4\]/);
+  assert.equal(await page.evaluate(()=>calls.length),callsBefore);
+  await op('ask').click();
+  assert.deepEqual(await page.evaluate(()=>calls.at(-1)),{op:'ask', generation:7, query:'план', positions:[1,3]});
+  await choices.nth(1).uncheck();
+  await choices.last().uncheck();
+  assert(await op('ask').isDisabled());
+  assert.equal(await host.locator('#knowledge-disclosure').textContent(),'');
+  for (const i of [0,1,2]) await choices.nth(i).check();
+  assert(await choices.last().isDisabled());
   const draft = async () => {
     await token.fill('synthetic-only');
     await persist.check();
@@ -239,7 +278,7 @@ try {
     await op('removeToken').click();
     await expectMessage();
     assert.deepEqual(await page.evaluate(n=>calls.slice(n),before), [
-      {op:'ask', generation:7, query:'план'},
+      {op:'ask', generation:7, query:'план', positions:[0,1,2]},
       {op:'setToken', generation:7, exact:true, persist:true},
       {op:'setToken', generation:7, exact:true, persist:false},
       {op:'setToken', generation:7, exact:true, persist:true},
@@ -417,6 +456,11 @@ try {
   }
   await update('ru',10);
   assert(await op('ask').isVisible());
+  assert(await op('ask').isDisabled());
+  assert.equal(await host.locator('[data-source]:checked').count(),0);
+  await choices.first().check();
+  assert(await op('ask').isEnabled());
+  assert.match(await host.locator('#knowledge-disclosure').innerText(),/\[1\]/);
   assert(!(await confirmSearch.isVisible()));
   await input.fill('empty');
   await prepare.click();
@@ -432,6 +476,8 @@ try {
     assert.equal(await host.locator('li').count(), 4);
     assert.match(await feedback.innerText(), /Выполнен поиск по тексту/);
     assert.equal(await host.locator('#knowledge-sources').innerText(), 'Совпадения по тексту');
+    assert(await op('ask').isDisabled());
+    assert.equal(await host.locator('[data-source]:checked').count(),0);
     assert.equal(await settings.evaluate(el=>el.open), reason!=='embedding');
     if (reason!=='embedding') await menu.click();
   }
