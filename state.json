@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798657712
+      "last_seen": 1798658574
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3218,6 +3218,11 @@
       "actor": "MYSTICEGO-CLOUD",
       "op": "heartbeat",
       "time": 1798657712
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "heartbeat",
+      "time": 1798658574
     }
   ],
   "schema": 1,
