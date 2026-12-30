@@ -13,3 +13,65 @@
 @keyframes audit-call-enter{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:500px){.audit-call-notice-actions{width:100%}.audit-call-notice-actions .btn{flex:1;justify-content:center}}
 @media(prefers-reduced-motion:reduce){.audit-call-notice{animation:none}}
+
+/* The same incoming card appears above the workspace and on the calls page. */
+.audit-ringing{
+ display:flex;flex-wrap:wrap;align-items:center;gap:18px 24px;
+ margin:0 0 18px;padding:clamp(16px,2.4vw,28px);
+ border:1px solid #a692d687;border-radius:22px;color:#fffbff;
+ background:linear-gradient(98deg,#17132aee 5%,#1d1739c9 37%,#18163054 67%,#190e29af),
+  url('./appearance-art/immersive-dark-header.webp') 69% center/cover no-repeat,#211d3a;
+ box-shadow:inset 0 1px #ffffff12,0 8px 26px #0f09261a;
+ animation:audit-call-enter 180ms ease-out both;
+}
+.audit-ringing-peer{display:flex;flex:1 1 280px;min-width:0;gap:clamp(15px,2vw,24px);align-items:center}
+.audit-ringing-portrait{
+ flex:none;position:relative;display:grid;place-items:center;
+ width:clamp(72px,8vw,92px);aspect-ratio:1;border-radius:50%;
+ color:#ffe8bc;background:linear-gradient(145deg,#584380,#241939);
+ border:2px solid #ffdfa8;box-shadow:0 0 0 4px #23193a,0 0 0 5px #ecd0ff85,0 0 26px #ad94ff63;
+ font-size:clamp(21px,2.5vw,29px);font-weight:650;
+}
+.audit-ringing-portrait::before{
+ content:"";position:absolute;inset:-6px;border:1px solid #e8cffa;border-radius:50%;
+ animation:audit-ring-glow 2.4s ease-out 2 forwards;
+}
+@keyframes audit-ring-glow{from{transform:scale(1);opacity:.7}to{transform:scale(1.23);opacity:0}}
+.audit-ringing-portrait>img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.audit-ringing-portrait>.lucide-sparkle{position:absolute;right:-4px;top:-3px;filter:drop-shadow(0 1px 5px #3e2558)}
+.audit-ringing-label{min-width:0;overflow-wrap:anywhere;text-shadow:0 1px 6px #140b28}
+.audit-ringing-label [role=status]>span,.audit-ringing-meta>*{
+ display:flex;align-items:center;gap:6px;color:#ebe2ff;font-size:.81rem;font-weight:550;line-height:1.35;
+}
+.audit-ringing-label svg,.audit-ringing-actions svg{flex:none}
+.audit-ringing-label [role=status]>span svg{color:#8cebc9}
+.audit-ringing-label strong{display:block;color:#fffcff;margin-block:5px 8px;font-size:clamp(1.2rem,2.3vw,1.65rem);letter-spacing:-.02em;line-height:1.17}
+.audit-ringing-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.audit-ringing-meta small{border:1px solid #e4c28e80;background:#43314b;color:#ffe1a8;padding:2px 8px;border-radius:12px;font-size:.77rem}
+.audit-ringing-clock{font-variant-numeric:tabular-nums}
+.audit-ringing-actions{display:flex;flex:1 1 285px;justify-content:flex-end;align-items:stretch;gap:10px;min-width:0}
+.audit-ringing .audit-ringing-actions .btn{
+ display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:0;
+ gap:8px;padding:10px 18px;border-radius:15px;line-height:1.3;font-size:.88rem;
+ white-space:normal;overflow-wrap:anywhere;text-align:center;box-shadow:0 4px 10px #0e092130;
+}
+.audit-ringing .audit-ringing-actions .audit-ring-primary{color:#102f29;background:#93efcf;border-color:#bcf9df}
+.audit-ringing .audit-ringing-actions .audit-ring-decline{color:#ffd7df;background:#47263b;border-color:#b17189}
+.audit-ringing .audit-ringing-actions .audit-ring-primary:hover:not(:disabled){background:#b3f7de;color:#102f29}
+.audit-ringing .audit-ringing-actions .audit-ring-decline:hover:not(:disabled){background:#66304e;color:#ffe8ec}
+:root .audit-ringing .audit-ringing-actions .btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.audit-ringing>[role=alert]{flex-basis:100%;color:#ffe7eb;background:#3d2336;border-radius:10px;padding:8px}
+@media(max-width:720px),(min-width:851px) and (max-width:1020px){
+ .audit-ringing{gap:16px;background-image:linear-gradient(115deg,#16132cec 9%,#19142fca 62%,#21153075),url('./appearance-art/immersive-dark-header.webp')}
+ .audit-ringing-actions{flex-basis:100%;gap:8px}
+ .audit-ringing .audit-ringing-actions .btn{flex:1;padding-inline:6px;gap:6px;font-size:.82rem}
+}
+@media(max-width:360px){
+ .audit-ringing{padding-inline:12px}
+ .audit-ringing-label [role=status]>span,.audit-ringing .audit-ringing-actions .btn{font-size:.77rem}
+ .audit-ringing-portrait{width:64px}
+}
+@media(prefers-reduced-motion:reduce){
+ .audit-ringing,.audit-ringing-portrait::before{animation:none}
+}
+:root[data-ui-motion=off] .audit-ringing,:root[data-ui-motion=off] .audit-ringing-portrait::before{animation:none}

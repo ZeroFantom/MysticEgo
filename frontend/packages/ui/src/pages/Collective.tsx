@@ -8,7 +8,7 @@ import {ArrowLeft,Check,Copy,Link2,MessageCircle,MoreHorizontal,Search,Send,Smil
 import {useApp,useRemote} from '../app/context';
 import {preferenceKey} from '../app/panelPreferences';
 import {useNoticeFeed} from '../app/notifications';
-import {ErrorBanner,Header} from '../components/primitives';
+import {ErrorBanner} from '../components/primitives';
 import {ProfileAvatar} from './Profile';
 import {StickerImage,StickerPicker} from '../components/Stickers';
 import {VoiceMessage,VoiceRecorder} from './ChatVoice';
@@ -44,6 +44,10 @@ function readDrafts(key:string):Drafts|null{
 export function Collective(){
   const {api,personal,session,preferenceScope}=useApp();
   const t=useLocale();const [friendQr,setFriendQr]=useState(false);const qrDialog=useRef<HTMLDialogElement>(null);const [qrCopied,setQrCopied]=useState(false);
+  const chatsTitle=t('Чаты');
+  const searchLabel=t('Никнейм, ID или ссылка');
+  const copyId=t('Мой ID');
+  const share=t('Поделиться');
   const [params]=useSearchParams();
   const [input,setInput]=useState(params.get('add')??'');
   const [query,setQuery]=useState(params.get('add')??'');
@@ -96,6 +100,25 @@ export function Collective(){
   const notify=useNoticeFeed()?.notify;
   const listRef=useRef<HTMLDivElement>(null);
   const composer=useRef<HTMLTextAreaElement>(null);
+  const roomLayout=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const room=roomLayout.current;
+    if(!selected||!room||!window.matchMedia('(max-width:760px)').matches)return;
+    const viewport=window.visualViewport;
+    const fit=()=>{
+      const top=room.getBoundingClientRect().top-(viewport?.offsetTop??0);
+      room.style.setProperty('--chat-room-height',Math.max(260,(viewport?.height??window.innerHeight)-Math.max(0,top)-8)+'px');
+      if(nearBottom.current&&listRef.current)listRef.current.scrollTop=listRef.current.scrollHeight;
+    };
+    fit();
+    window.addEventListener('resize',fit);
+    viewport?.addEventListener('resize',fit);
+    return()=>{
+      window.removeEventListener('resize',fit);
+      viewport?.removeEventListener('resize',fit);
+      room.style.removeProperty('--chat-room-height');
+    };
+  },[selected]);
   const messageActions=useRef<HTMLDivElement>(null);
   const composerTools=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -277,24 +300,26 @@ export function Collective(){
   const otherChats=chats.filter(row=>row.person.id!==selected?.id);
   const requests=rows.filter(row=>row.status==='pending');
   return <>
-    <Header title="Коллектив" description="Чаты и контакты MysticEgo" action={mine&&<div className="row-actions">
-      <button className="btn secondary" onClick={()=>void copy(false)}><Copy size={15}/> Мой ID</button>
-      <button className="btn secondary" onClick={()=>void copy(true)}><Link2 size={16}/> Поделиться</button>
-      {location.origin===ANDROID_ORIGIN&&<button className="btn secondary" type="button" aria-expanded={friendQr} onClick={()=>setFriendQr(v=>!v)}><QrCode size={18}/>{t("Мой QR друга")}</button>}
-    </div>}/>
     {friendQr&&friendLink&&<dialog ref={qrDialog} className="panel friend-qr-dialog" aria-labelledby="friend-qr-title" onCancel={()=>setFriendQr(false)} onClose={()=>setFriendQr(false)}><h2 id="friend-qr-title">{t('Добавление друга по QR')}</h2><div className="qr-paper"><QRCodeSVG value={friendLink} size={192} level="M" marginSize={4}/></div><p>{t('QR содержит ссылку на публичный ID. Друг должен открыть профиль и отправить запрос; контакт появится после принятия.')}</p><label>{t('Скопируйте ссылку запроса')}<input readOnly value={friendLink} onFocus={e=>e.target.select()}/></label><div className="row-actions"><button className="btn" type="button" onClick={()=>void navigator.clipboard.writeText(friendLink).then(()=>setQrCopied(true)).catch(()=>setQrCopied(false))}>{t(qrCopied?'Скопировано':'Копировать')}</button><button className="btn secondary" type="button" onClick={()=>qrDialog.current?.close()}>{t('Закрыть')}</button></div></dialog>}
     <ErrorBanner text={error||contacts.error||people.error}/>
-    <div className="collective-layout mystic-chats" data-chat-open={!!selected}>
-      <aside className="chat-sidebar" aria-label="Чаты и контакты">
+    <div ref={roomLayout} className="collective-layout mystic-chats" data-chat-open={!!selected}>
+      <aside className="chat-sidebar" aria-label={chatsTitle}>
         <div className="chat-sidebar-top">
-          <h2>Чаты</h2>
+          <div className="chat-list-title">
+            <h1>{chatsTitle}</h1>
+            {mine&&<>
+              <button type="button" className="icon-btn" title={copyId} aria-label={copyId} onClick={()=>void copy(false)}><Copy size={18}/></button>
+              <button type="button" className="icon-btn" title={share} aria-label={share} onClick={()=>void copy(true)}><Link2 size={19}/></button>
+              {location.origin===ANDROID_ORIGIN&&<button className="icon-btn" type="button" title={t("Мой QR друга")} aria-label={t("Мой QR друга")} aria-expanded={friendQr} onClick={()=>setFriendQr(true)}><QrCode size={19}/></button>}
+            </>}
+          </div>
           <form className="chat-search-row" onSubmit={event=>{event.preventDefault();const next=decodeSearch(input);setQuery(next);setSearching(!!next);people.reload()}}>
-            <div className="mystic-search"><Search size={18} aria-hidden="true"/>
-              <input type="search" aria-label="Никнейм, ID или ссылка" value={input} onChange={event=>{setInput(event.target.value);if(!event.target.value)setSearching(false)}}
-                placeholder="Никнейм, ID или ссылка"/>
-              {input&&<button type="button" aria-label="Очистить поиск" onClick={()=>{setInput('');setQuery('');setSearching(false)}}><X size={17}/></button>}
+            <div className="mystic-search">
+              <input type="search" enterKeyHint="search" aria-label={searchLabel} value={input} onChange={event=>{setInput(event.target.value);if(!event.target.value)setSearching(false)}}
+                placeholder={searchLabel}/>
+              {input&&<button type="button" aria-label={t('Очистить поиск')} onClick={()=>{setInput('');setQuery('');setSearching(false)}}><X size={17}/></button>}
             </div>
-            <button className="btn secondary" aria-label="Найти игрока" title="Найти игрока" disabled={!input.trim()}><Search size={17}/></button>
+            <button className="btn secondary" aria-label={t('Поиск')} title={t('Поиск')} disabled={!input.trim()}><Search size={17}/></button>
           </form>
         </div>
         <div className="chat-threads">
@@ -311,7 +336,12 @@ export function Collective(){
             })}
             {people.value?.length===0&&<p className="footnote">Игроки не найдены.</p>}
           </section>:<>
-            {!chats.length&&!contacts.loading&&<p className="chat-sidebar-empty">Найди игрока по никнейму, ID или ссылке и отправь запрос.</p>}
+            {!rows.length&&!contacts.loading&&!contacts.error&&<div className="chat-sidebar-empty">
+              <MessageCircle size={23} aria-hidden="true"/>
+              <div><strong>{t('Начните переписку')}</strong>
+                <p>{t('Найдите собеседника и отправьте запрос в контакты.')}</p>
+              </div>
+            </div>}
             {chats.map(row=><button type="button" className="chat-thread" aria-current={selected?.id===row.person.id?'true':undefined} key={row.id} onClick={()=>select(row.person)}>
               <ProfileAvatar name={row.person.nickname} url={row.person.avatarUrl}/>
               <span className="chat-thread-info">
@@ -332,13 +362,13 @@ export function Collective(){
         </div>
       </aside>
       <section className="panel messenger chat-room" aria-label={selected?'Чат '+selected.nickname:'Сообщения'}>
-        <header className="messenger-header">{selected?<><button type="button" className="icon-btn chat-back" onClick={()=>select(null)} aria-label="К списку чатов"><ArrowLeft size={20}/></button>
+        <header className="messenger-header">{selected?<><button type="button" className="icon-btn chat-back" onClick={()=>select(null)} aria-label={t('К списку чатов')}><ArrowLeft size={20}/></button>
           <ProfileAvatar name={currentPerson?.nickname??selected.nickname} url={currentPerson?.avatarUrl??selected.avatarUrl}/><div className="chat-heading"><h2><Link to={'/players/'+selected.id}>{currentPerson?.nickname??selected.nickname}</Link></h2>{currentPerson?.statusText&&<p className="social-status">{currentPerson.statusText}</p>}</div></>:<><MessageCircle size={19}/><h2>Сообщения</h2></>}</header>
         <div className="message-list" ref={listRef} onScroll={event=>{const area=event.currentTarget;nearBottom.current=area.scrollHeight-area.scrollTop-area.clientHeight<64;if(nearBottom.current)setJump(false)}}>
           {selected&&messages.error&&<ErrorBanner text={messages.error}/>}
           {!selected&&<div className="empty chat-idle"><MessageCircle size={34}/><p>Выбери чат, чтобы открыть переписку.</p></div>}
           {selected&&more&&(older.length>0||messages.value?.length===60)&&<button className="btn secondary tiny" disabled={loadingHistory} onClick={()=>void previous()}>{loadingHistory?'Загрузка…':'Предыдущие сообщения'}</button>}
-          {selected&&!thread.length&&!messages.loading&&!messages.error&&<div className="empty chat-idle"><p>Отправь первое сообщение.</p></div>}
+          {selected&&!thread.length&&!messages.loading&&!messages.error&&<div className="empty chat-idle"><p>{t('Напишите первое сообщение')}</p></div>}
           {selected&&thread.map((item,index,items)=>{
             const own=item.sender===mine;
             const original=item.replyToId?byId.get(item.replyToId):undefined;
@@ -400,9 +430,9 @@ export function Collective(){
           <button type="button" className="icon-btn" aria-label="Улучшить черновик" disabled={polishing||!composed.trim()} onClick={()=>void polish()}><Sparkles size={17}/></button>
           {!editing&&<VoiceRecorder key={selected.id} disabled={busy} send={sendVoice} onError={setError}/>}
           </div>
-          <textarea ref={composer} rows={2} maxLength={2000} aria-label="Сообщение" placeholder="Написать сообщение" value={composed}
+          <textarea ref={composer} rows={1} maxLength={2000} enterKeyHint="send" aria-label={t('Сообщение')} placeholder={t('Написать сообщение')} value={composed}
             onChange={event=>setComposed(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.form?.requestSubmit()}}}/>
-          <button className="btn" disabled={busy||!composed.trim()} aria-label={editing?"Сохранить изменения":"Отправить"}>{editing?<Check size={18}/>:<Send size={18}/>}</button>
+          <button className="btn" disabled={busy||!composed.trim()} aria-label={editing?t('Сохранить изменения'):t('Отправить')}>{editing?<Check size={18}/>:<Send size={18}/>}</button>
         </form>}
       </section>
     </div>

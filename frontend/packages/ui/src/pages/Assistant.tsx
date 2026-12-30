@@ -58,27 +58,33 @@ function PersonalAssistant(){
     catch(error){setError(String(error))}
     finally{setBusy(false)}
   }
-  return <div className="assistant-workspace">
-    <header className="assistant-workspace-header">
+  const conversation=active==='chat'&&mode==='audit'&&portal;
+  return <div className="assistant-workspace" data-conversation={conversation||undefined}>
+    {!conversation&&<header className="assistant-workspace-header">
       <div className="assistant-workspace-icon"><Bot size={25} aria-hidden="true"/></div>
       <div className="assistant-workspace-intro"><span className="assistant-kicker">MysticEgo / {t('Ассистент')}</span><h1>{character?.name||t('Ассистент')}</h1><p>{t('Личное пространство для диалогов, действий и помощи с компьютером.')}</p></div>
       <span className="assistant-workspace-status" data-ready={!!status.value?.service.ready}>
         {status.value?.service.ready?status.value.service.message:t(status.loading?'Проверяем подключение…':'Модель недоступна')}
       </span>
-    </header>
+    </header>}
     <nav className="assistant-workspace-nav" aria-label={t('Разделы ассистента')}>
       {tabs.map(({id,label,icon:Icon})=><button key={id} className="assistant-workspace-tab" type="button"
         aria-label={t(label)} data-interface-path={id==='chat'?'/assistant':'/assistant?tab='+id} aria-pressed={active===id} onClick={()=>setParams(id==='chat'?{}:{tab:id})}><Icon size={17} aria-hidden="true"/>{t(label)}</button>)}
     </nav>
     <ErrorBanner text={error||status.error}/>
     {active==='chat'&&<div className="assistant-home-grid">
-      <div className="assistant-main-chat"><Panel title="Личный чат"><AssistantChat status={status.value}/></Panel></div>
-      <aside className="assistant-daily" aria-label={t('Рабочее пространство')}>
+      <div className="assistant-main-chat">
+        {conversation
+          ? <section className="assistant-conversation" aria-label={t('Личный чат')}><AssistantChat status={status.value} conversation loading={status.loading}/></section>
+          : <Panel title="Личный чат"><AssistantChat status={status.value}/></Panel>}
+      </div>
+      {!conversation&&<aside className="assistant-daily" aria-label={t('Рабочее пространство')}>
        <div className="assistant-daily-card"><div className="assistant-daily-title"><UserRound size={18}/><h2>{t('Характер ассистента')}</h2></div><strong>{character?.name??'—'}</strong><p>{t('Настройте имя, стиль общения и голос.')}</p><button className="btn secondary" onClick={()=>setParams({tab:'persona'})}>{t('Настроить')}<ArrowUpRight size={15}/></button></div>
        <div className="assistant-daily-card"><div className="assistant-daily-title"><AudioLines size={18}/><h2>{t('Голос')}</h2></div><strong>{character?t(character.voice?'Включено':'Выключено'):'—'}</strong><p>{t('Озвучивание ответов на вашем устройстве.')}</p><button className="btn secondary" onClick={()=>setParams({tab:'persona'})}>{t('Настроить')}<ArrowUpRight size={15}/></button></div>
        {(!portal&&(mode==='agent'||mode==='audit'))&&<div className="assistant-daily-card"><div className="assistant-daily-title"><Monitor size={18}/><h2>{t('Аватар VRM')}</h2></div><p>{t('Модель, движения и рабочий стол.')}</p><Link className="btn secondary" to="/avatars">{t('Студия VRM')}<ArrowUpRight size={15}/></Link></div>}
        {!portal&&<div className="assistant-daily-card"><div className="assistant-daily-title"><Workflow size={18}/><h2>{t('Автоматизация')}</h2></div><p>{t('Создавайте и запускайте разрешённые сценарии.')}</p><Link className="btn secondary" to="/automation">{t('Открыть')}<ArrowUpRight size={15}/></Link></div>}
       </aside>
+      }
     </div>}
     {active==='ar'&&<MobileScene status={status.value}/>}
     {active==='spatial'&&<SpatialAvatar/>}
