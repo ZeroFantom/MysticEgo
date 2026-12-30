@@ -14,31 +14,59 @@ public sealed class AssistantConversation
     public AssistantMessage[] Messages { get; set; } = [];
 }
 
-public sealed class AssistantConversations(NodeState state)
+public sealed class AssistantConversations(NodeState state, IHttpContextAccessor requests)
 {
     private readonly ConcurrentDictionary<Guid, byte> _pending = new();
 
-    public async Task<AssistantMessage[]> Read(Guid account, CancellationToken ct) =>
-        (await state.Data.GetAsync<AssistantConversation>(account, ct))?.Messages ?? [];
+    // Keep service chats on their own nodes. Orchestra's shared history always requires
+    // an authenticated per-request session, even if a host missed the middleware registration.
+    private PersonalConversationSession? Session(Guid account)
+    {
+        if (state.Options.Kind != NodeKind.Orchestra) return null;
+        var session = requests.HttpContext?.Features.Get<PersonalConversationSession>()
+            ?? throw PersonalConversationSession.Denied();
+        session.RequireOwner(account);
+        return session;
+    }
+
+    public Task<AssistantMessage[]> Read(Guid account, CancellationToken ct) => Read(account, Session(account), ct);
+
+    private async Task<AssistantMessage[]> Read(Guid account, PersonalConversationSession? session, CancellationToken ct)
+    {
+        var stored = await state.Data.GetAsync<AssistantConversation>(account, ct);
+        if (stored is not null && stored.Id != account) throw PersonalConversationSession.Denied();
+        if (session is not null) await session.Revalidate(account, ct);
+        return stored?.Messages ?? [];
+    }
 
     public async Task Clear(Guid account, CancellationToken ct)
     {
+        var session = Session(account);
         Acquire(account);
-        try { await state.Data.DeleteAsync<AssistantConversation>(account, ct); }
+        try
+        {
+            if (session is not null) await session.Revalidate(account, ct);
+            await state.Data.DeleteAsync<AssistantConversation>(account, ct);
+        }
         finally { _pending.TryRemove(account, out _); }
     }
 
     public async Task<object> Reply(Guid account, string actor, ILocalAssistantService assistant, LmChatRequest input, bool deviceTools, CancellationToken ct)
     {
+        var session = Session(account);
         Acquire(account);
         try
         {
-            var history = await Read(account, ct);
+            var history = await Read(account, session, ct);
             var recent = Context(history);
             var sent = new AssistantMessage(Guid.NewGuid(), "user", input.Text?.Trim() ?? "", DateTimeOffset.UtcNow);
             var reply = await assistant.ChatAsync(actor, input, ct, recent, deviceTools);
             var received = new AssistantMessage(Guid.NewGuid(), "assistant", reply.Answer.Length > 0 ? reply.Answer : "Подготовлено предложение для подтверждения.", DateTimeOffset.UtcNow);
+            // Generation can outlive a session. Check before committing, then withhold
+            // the response if authorization is lost during the independent database write.
+            if (session is not null) await session.Revalidate(account, ct);
             await state.Data.PutAsync(new AssistantConversation { Id = account, Messages = [..history.TakeLast(38), sent, received] }, ct);
+            if (session is not null) await session.Revalidate(account, ct);
             return new { answer = received.Text, reply.Proposals, sent, received };
         }
         finally { _pending.TryRemove(account, out _); }

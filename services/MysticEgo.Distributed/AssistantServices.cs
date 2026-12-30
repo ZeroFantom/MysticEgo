@@ -260,6 +260,7 @@ public static class AssistantDependencyInjection
 {
     public static IServiceCollection AddLocalAssistant(this IServiceCollection services)
     {
+        services.AddHttpContextAccessor();
         services.AddSingleton<IAssistantAccessPolicy, AssistantAccessPolicy>();
         services.AddSingleton<AssistantPersonas>();
         services.AddSingleton<AssistantConversations>();

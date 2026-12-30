@@ -9,6 +9,7 @@ public enum LiveSessionResult { Active, Rejected, Unavailable }
 /// Only a provisioned HTTPS Auth origin is trusted; the caller never controls the URL.</summary>
 public static class LiveAccountSession
 {
+    /// <summary>Строит адрес проверки только из корневого HTTPS-адреса настроенного Auth без учётных данных и параметров.</summary>
     public static Uri? TrustedEndpoint(string authUrl)
     {
         if(!Uri.TryCreate(authUrl,UriKind.Absolute,out var origin)||
