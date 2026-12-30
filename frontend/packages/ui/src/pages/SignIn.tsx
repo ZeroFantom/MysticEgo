@@ -73,6 +73,8 @@ export function SignIn({session,onLogin,mode='audit',onGuest}:{session:Session;o
     if(!response.ok){const result=await response.json().catch(()=>({}));throw Error(result.error||'Регистрация недоступна, код '+response.status)}
    }
    const result=await signIn(authUrl,login,password);
+   // A narrow or zoomed sign-in form may have scrolled the document past the workspace header.
+   window.scrollTo({top:0,left:0,behavior:'instant'});
    onLogin({...session,authUrl:result.browserSession?location.origin:authUrl,token:result.accessToken,refreshToken:result.browserSession?undefined:result.refreshToken,browserSession:result.browserSession,username:result.user?.login||login});
    setPassword('');
   }catch(error){setError(error instanceof Error?error.message:String(error))}

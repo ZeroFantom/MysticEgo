@@ -17,7 +17,12 @@ export function PhoneLinkPanel(){
   const response=await fetch('/api/auth/external/phone'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),
    headers:{Authorization:'Bearer '+session.token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
   if(!response.ok)throw Error('Не удалось выполнить операцию · HTTP '+response.status);
-  return response.status===204?undefined as T:await response.json() as T;
+  if(response.status===204&&body!==undefined)return undefined as T;
+  // A preview without this optional Auth route can return the SPA document with HTTP 200.
+  if(response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')
+   throw Error('Сервис подтверждения номера недоступен.');
+  try{return await response.json() as T}
+  catch{throw Error('Сервис подтверждения номера вернул некорректный ответ.')}
  }
  const status=useRemote(()=>eligible?request<Status>(''):Promise.resolve(null),[eligible,preferenceScope,session.token]);
  async function run(action:'start'|'confirm'|'unlink'){
@@ -33,12 +38,14 @@ export function PhoneLinkPanel(){
  return <Panel title="Номер телефона">
   <div className="stack"><p><Smartphone size={18} aria-hidden="true"/> Подтверждение владения номером через SMS. Не используется для входа или восстановления аккаунта.</p>
   {!eligible?<p>Откройте официальный HTTPS-портал для управления номером.</p>:<>
-   <ErrorBanner text={error||status.error}/>
-   {status.loading&&!status.value?<p>Проверка…</p>:status.value?.linked?<><p>Номер подтверждён {status.value.linkedUtc?new Date(status.value.linkedUtc).toLocaleDateString():''}. Полный номер не хранится в профиле.</p>
+   <ErrorBanner text={error}/>
+   {status.error?<><p role="status">Не удалось проверить привязку номера.</p>
+    <button type="button" className="btn secondary" disabled={status.loading||busy} onClick={status.reload}>Обновить</button></>:
+    status.loading&&!status.value?<p>Проверка…</p>:status.value?.linked?<><p>Номер подтверждён {status.value.linkedUtc?new Date(status.value.linkedUtc).toLocaleDateString():''}. Полный номер не хранится в профиле.</p>
     {!unlink?<button className="btn secondary" onClick={()=>setUnlink(true)}>Отвязать номер</button>:<><p>Все сессии будут отозваны; потребуется снова войти.</p><label>Текущий пароль<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="btn" disabled={busy||!password} onClick={()=>void run('unlink')}>Подтвердить отвязку</button><button className="btn secondary" disabled={busy} onClick={()=>{setUnlink(false);setPassword('')}}>Отмена</button></>}
    </>:status.value?.enabled&&!status.error?<><form className="stack" onSubmit={e=>{e.preventDefault();void run(challenge?'confirm':'start')}}>
     <label>Номер в международном формате<input type="tel" autoComplete="tel" placeholder="+46700000000" value={number} disabled={busy||!!challenge} maxLength={16} onChange={e=>{setNumber(e.target.value);setConsent(false)}} required/></label>
-    {challenge?<><p>Введите код из SMS. Действует до {new Date(challenge.expires).toLocaleTimeString()}.</p><label>Код<input inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={10} onChange={e=>setCode(e.target.value)} required/></label></>:<label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Согласен на передачу номера SMS-провайдеру для подтверждения и получение сообщения.</label>}
+    {challenge?<><p>Введите код из SMS. Действует до {new Date(challenge.expires).toLocaleTimeString()}.</p><label>Код<input inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={10} onChange={e=>setCode(e.target.value)} required/></label></>:<label className="check-row"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Согласен на передачу номера SMS-провайдеру для подтверждения и получение сообщения.</label>}
     <label>Текущий пароль<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>
     <button className="btn" disabled={busy||!password||(challenge?!/^[0-9]{4,10}$/.test(code):!consent||!/^\+[1-9][0-9]{6,14}$/.test(number.trim()))}>{challenge?'Подтвердить номер':'Получить SMS'}</button>
     {challenge&&<button type="button" className="btn secondary" disabled={busy} onClick={()=>{setChallenge(null);setPassword('');setCode('');setConsent(false)}}>Отмена</button>}

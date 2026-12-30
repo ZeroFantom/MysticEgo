@@ -6,18 +6,20 @@ const defaults = [
   {id:'health',name:'Проверка ресурсов',commandId:'system.details',rawArgs:''},
   {id:'integrations',name:'Проверка интеграций',commandId:'integrations.status',rawArgs:''},
   {id:'network',name:'Сетевые адаптеры',commandId:'network.interfaces',rawArgs:''},
-  {id:'color',name:'Фиолетовая подсветка',commandId:'rgb.set',rawArgs:'#8B5CF6'}
+  {id:'lighting',name:'Состояние подсветки',commandId:'rgb.status',rawArgs:''}
 ];
 
 // Playback uses the separate scenario editor with its own limits and approval.
-const quickCommand = (id:string) => typeof id==='string' && id.length>0 && id===id.trim() && !/^automation\./i.test(id);
+// Only the canonical RGB write ID opens the device picker and its per-scan approval.
+const quickCommand = (id:string) => typeof id==='string' && id.length>0 && id===id.trim()
+  && !/^automation\./i.test(id) && (id.toLowerCase()!=='rgb.set' || id==='rgb.set');
 
 export function commandPresets(rows:readonly RecordDocument[]){
   const saved = rows.flatMap(({id,name,data})=>{
     if(!data || typeof data!=='object' || !('commandId' in data))return [];
     const {commandId}=data;
     const rawArgs='rawArgs' in data ? data.rawArgs ?? '' : '';
-    if(typeof commandId!=='string' || !quickCommand(commandId) || typeof rawArgs!=='string')return [];
+    if(typeof commandId!=='string' || !quickCommand(commandId) || commandId==='rgb.set' || typeof rawArgs!=='string')return [];
     return [{id,name,commandId,rawArgs}];
   });
   return [...defaults,...saved];

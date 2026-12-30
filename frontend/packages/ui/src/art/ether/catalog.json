@@ -1,7 +1,8 @@
 {
   "stickerPacks": [
     {"id": "cats", "title": "Коты эфира"},
-    {"id": "chibi", "title": "Чиби эфира"}
+    {"id": "chibi", "title": "Чиби эфира"},
+    {"id": "motion", "title": "Ритм эфира"}
   ],
   "stickers": [
     {"id": "9d60b14e-7eea-40ec-ab15-c304db815b59", "file": "ether-cat-hello.webp", "title": "Привет!", "pack": "cats"},
@@ -39,7 +40,11 @@
     {"id": "51a0c76e-9ece-4bc6-a487-b63949bffdb9", "file": "ether-chibi-traveller-gasp.webp", "title": "Ах!", "pack": "chibi"},
     {"id": "a16ff00a-21f4-41b6-861e-0438a4d1439b", "file": "ether-chibi-traveller-tea.webp", "title": "Чайная пауза", "pack": "chibi"},
     {"id": "3754c9f2-c6df-4ba1-9797-97094771c68e", "file": "ether-chibi-traveller-laugh.webp", "title": "Ха-ха!", "pack": "chibi"},
-    {"id": "e6736415-03d7-46ba-9fda-0cde1555df67", "file": "ether-chibi-traveller-approve.webp", "title": "Отлично!", "pack": "chibi"}
+    {"id": "e6736415-03d7-46ba-9fda-0cde1555df67", "file": "ether-chibi-traveller-approve.webp", "title": "Отлично!", "pack": "chibi"},
+    {"id": "71e428af-1858-4644-8c0c-228ef977ac36", "file": "ether-motion-dance.webp", "title": "Танцуем!", "pack": "motion", "gesture": "dance"},
+    {"id": "db01f081-83a4-4164-9d5b-4980f71d0c90", "file": "ether-motion-listen.webp", "title": "Я слушаю", "pack": "motion", "gesture": "listen"},
+    {"id": "3a0a2b03-aaee-4d6d-9414-7af8546f6a55", "file": "ether-motion-perch.webp", "title": "Посижу рядом", "pack": "motion", "gesture": "perch"},
+    {"id": "3ff1ea9b-fb9a-4da1-a684-51933e11bc0f", "file": "ether-motion-cheer.webp", "title": "Прыгаю от радости!", "pack": "motion", "gesture": "cheer"}
   ],
   "portraits": [
     {"file": "ether-portrait-v1-cartographer.webp", "title": "Картограф"},

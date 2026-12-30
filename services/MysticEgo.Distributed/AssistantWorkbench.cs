@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Models.Commands;
@@ -48,6 +49,63 @@ public sealed class AssistantPersonas(NodeState state)
     }
 }
 
+// A display hint for the current response only. No parameters, URLs or commands.
+internal sealed record AssistantAvatar(string Motion, string Mood)
+{
+    internal const string Instruction = """
+
+        Ответь собеседнику обычным текстом. Отдельной последней строкой добавь одну метку [[avatar:жест:эмоция]].
+        Жест выбирай из wave, nod, sit, dance, listen, idle, think, celebrate, shrug, stretch, crawl, point, press. Эмоцию выбирай из happy, neutral, surprised, sad.
+        При хорошей новости можно порадоваться (celebrate), при сомнении пожать плечами (shrug), при размышлении выбрать think.
+        Жесты point и press ничего не нажимают. Не говори, что действие выполнено, если нет результата приложения.
+        Например, при приветствии подойдёт [[avatar:wave:happy]]. Если жест не нужен, выбери idle.
+        Не описывай метку в ответе. Метка меняет только позу и выражение лица. Не выдавай команды ОС.
+        """;
+    private static readonly Regex Hint = new(@"\A\[\[avatar:(wave|nod|sit|dance|listen|idle|think|celebrate|shrug|stretch|crawl|point|press):(happy|neutral|surprised|sad)\]\]\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex Request = new(
+        @"\A(?:пожалуйста[,\s]+)?(помаши(?: мне)?(?: рукой)?|кивни(?: головой)?|присядь|потанцуй|улыбнись|задумайся|порадуйся|пожми плечами|потянись|проползи|укажи пальцем)(?:[,\s]+пожалуйста)?[.!?…]*\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    internal static AssistantAvatar? Direct(string text) => Request.Match(text.Trim().ToLowerInvariant()).Groups[1].Value switch
+    {
+        "помаши" or "помаши рукой" or "помаши мне" or "помаши мне рукой" => new("wave", "happy"),
+        "кивни" or "кивни головой" => new("nod", "neutral"),
+        "присядь" => new("sit", "neutral"),
+        "потанцуй" => new("dance", "happy"),
+        "улыбнись" => new("idle", "happy"),
+        "задумайся" => new("think", "neutral"),
+        "порадуйся" => new("celebrate", "happy"),
+        "пожми плечами" => new("shrug", "neutral"),
+        "потянись" => new("stretch", "neutral"),
+        "проползи" => new("crawl", "neutral"),
+        "укажи пальцем" => new("point", "neutral"),
+        _ => null
+    };
+
+    internal static (string Text, AssistantAvatar Avatar) Read(string raw, AssistantAvatar? direct)
+    {
+        // Strip even malformed or repeated suffixes before truncation, history, TTS and future model context.
+        var marker = raw.IndexOf("[[avatar", StringComparison.OrdinalIgnoreCase);
+        var text = (marker < 0 ? raw : raw[..marker]).Trim();
+        if (direct is not null) return (text, direct);
+        if (marker > 0 && raw[marker-1] == '\n' && raw.Length - marker <= 48)
+        {
+            var match = Hint.Match(raw[marker..].TrimEnd());
+            if (match.Success) return (text, new(match.Groups[1].Value, match.Groups[2].Value));
+        }
+        return (text, new("idle", "neutral"));
+    }
+
+    internal string Acknowledgement() => Motion switch
+    {
+        "wave" => "Машу рукой.", "nod" => "Киваю.", "sit" => "Присаживаюсь.",
+        "dance" => "Танцую!", "think" => "Задумываюсь.", "celebrate" => "Ура!",
+        "shrug" => "Пожимаю плечами.", "stretch" => "Потягиваюсь.", "crawl" => "Ползу.",
+        "point" => "Показываю пальцем.", _ => "Улыбаюсь."
+    };
+}
+
 [ApiController, Authorize(Policy = "operator"), Route("api/v1/assistant")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AssistantWorkbenchController(ILocalAssistantService assistant, ILmStudioClient model, AssistantPersonas personas,
@@ -65,6 +123,9 @@ public sealed class AssistantWorkbenchController(ILocalAssistantService assistan
         voice (boolean), moveDesktop (boolean). Не выводи личные диагнозы, содержимое файлов или права доступа.
         Пользователь сначала увидит черновик и сможет изменить его перед сохранением. /no_think
         """;
+
+    private string? ConversationActor => Account != Guid.Empty &&
+        LiveAccountBoundary.Decide(User, true, false) == LiveAccountBoundary.Decision.Validate ? Actor : null;
 
     private bool MobileAccount => node.Kind==NodeKind.Orchestra && Actor is not null && Account!=Guid.Empty && !User.HasClaim("token_use","device") && Guid.TryParse(User.FindFirst("mystic_session")?.Value,out _);
 
@@ -85,18 +146,20 @@ public sealed class AssistantWorkbenchController(ILocalAssistantService assistan
         Ok(new { service = await assistant.StatusAsync(ct), character = await personas.Read(actor, ct),
             model = node.Kind is NodeKind.Orchestra or NodeKind.Global ? "Qwen3 8B Q4_K_M" : node.Kind == NodeKind.Local ? "Qwen3 4B Q4_K_M" : "Qwen3 1.7B Q4_K_M" }) : Forbid();
 
-    [HttpPost("workbench/chat")]
+    [HttpPost("workbench/chat"), PersonalConversation]
     public Task<IActionResult> Chat(LmChatRequest request, CancellationToken ct) =>
-        Actor is { } actor && Account != Guid.Empty ? Run(() => conversations.Reply(Account, actor, assistant, request, DeviceActor is not null, ct)) : Task.FromResult<IActionResult>(Forbid());
+        ConversationActor is { } actor ? Run(() => conversations.Reply(Account, actor, assistant,
+            request with { PersonalAvatar = node.Kind is NodeKind.Orchestra or NodeKind.AuditOrchestra },
+            DeviceActor is not null, ct)) : Task.FromResult<IActionResult>(Forbid());
 
-    [HttpGet("workbench/history")]
-    public Task<IActionResult> History(CancellationToken ct) => Actor is not null && Account != Guid.Empty ?
+    [HttpGet("workbench/history"), PersonalConversation]
+    public Task<IActionResult> History(CancellationToken ct) => ConversationActor is not null ?
         Run(() => conversations.Read(Account, ct)) : Task.FromResult<IActionResult>(Forbid());
 
-    [HttpDelete("workbench/history")]
+    [HttpDelete("workbench/history"), PersonalConversation]
     public async Task<IActionResult> Clear(CancellationToken ct)
     {
-        if (Actor is null || Account == Guid.Empty) return Forbid();
+        if (ConversationActor is null) return Forbid();
         try { await conversations.Clear(Account, ct); return NoContent(); }
         catch (AssistantApiException error) { return StatusCode(error.StatusCode, new { error = error.Message }); }
     }

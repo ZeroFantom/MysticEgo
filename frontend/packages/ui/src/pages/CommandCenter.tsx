@@ -5,7 +5,9 @@ import type {Capability,DispatchResult,Parameter} from '@mysticego/sdk';
 import {useApp,useRemote} from '../app/context';
 import {Panel,Header,ErrorBanner,Badge} from '../components/primitives';
 import {useLocale} from '../app/presentation';
-import {categoryLabels,commandLabel,commandGroups,requiresApproval} from '../app/commandWorkspace';
+import {browserKind} from '../app/browserPolicy';
+import {RgbControls,RgbOverview} from '../components/RgbControls';
+import {readRgbStatus,rgbSetArguments,categoryLabels,commandLabel,commandGroups,requiresApproval} from '../app/commandWorkspace';
 import {commandCatalog,commandPresets,targetSession} from '../commands/catalog';
 import {commandForm,isNumeric} from '../commands/arguments';
 import {prepareDispatch} from '../commands/dispatch';
@@ -31,6 +33,7 @@ function JsonCards({value,depth=0}:{value:unknown;depth?:number}){
 export function ResultCard({result}:{result:DispatchResult}){
   const [copy,setCopy]=useState(false);
   const formatted=JSON.stringify(result,null,2);
+  const rgb=result.commandId==='rgb.status'?readRgbStatus(result.structuredOutput):null;
   const Icon=result.success?CheckCircle2:CircleAlert;
   return <section className={'result-card '+(result.success?'':'result-error')} aria-label="Результат команды">
     <div className="result-heading"><Icon size={21}/><div><strong>{result.success?'Выполнено':'Ошибка выполнения'}</strong>
@@ -39,7 +42,7 @@ export function ResultCard({result}:{result:DispatchResult}){
     {result.output&&<p className="result-text">{result.output}</p>}
     {result.errorMessage&&<p className="result-text">{result.errorMessage}</p>}
     {result.errorCode&&<code>{result.errorCode}</code>}
-    {result.structuredOutput!==null&&result.structuredOutput!==undefined&&<JsonCards value={result.structuredOutput}/>}
+    {rgb?<RgbOverview status={rgb}/>:result.structuredOutput!==null&&result.structuredOutput!==undefined&&<JsonCards value={result.structuredOutput}/>}
     <details className="result-json"><summary>Исходный JSON</summary><pre className="output">{formatted}</pre></details>
   </section>;
 }
@@ -60,6 +63,7 @@ function Argument({param,value,onChange}:{param:Parameter;value:string;onChange:
 
 export function CommandCenter(){
   const {api,mode,preferenceScope}=useApp();
+  const android=browserKind()==='android';
   const t=useLocale();
   const [params]=useSearchParams();
   const agents=useRemote(()=>api.agents(),[api],5000,true);
@@ -85,16 +89,35 @@ export function CommandCenter(){
   const capabilities=useRemote(async()=>({
     session,items:effective?await api.capabilities(effective):[]
   }),[api,session]);
-  const {commands,availableIds}=useMemo(
+  const {commands:catalogCommands,availableIds}=useMemo(
     ()=>commandCatalog(catalog.value??[],capabilities.value,session),
     [catalog.value,capabilities.value,session]
   );
+  const commands=android?catalogCommands.filter(command=>command.id!=='rgb.set'):catalogCommands;
   const current=commands.find(command=>command.id===id);
   const supported=availableIds.has(id);
-  const {inputs,args}=commandForm(current?.parameters??[],values,presetArgs);
+  const online=!!agent?.online&&!agents.error;
+  const editingRgb=id==='rgb.set';
+  const ready=!!effective&&online&&supported&&!capabilities.loading&&!capabilities.error;
+  // A device key belongs to one agent session. Drop delayed responses on reconnect or account change.
+  const scanKey=editingRgb&&!android&&ready&&availableIds.has('rgb.status')
+    ?session:null;
+  const inventory=useRemote(async()=>{
+    if(!scanKey)return null;
+    const reply=await api.dispatch({targetId:effective,commandId:'rgb.status',confirmedByHuman:false,timeoutSeconds:15});
+    if(!reply.success)throw Error(reply.errorMessage||'Не удалось проверить OpenRGB.');
+    const status=readRgbStatus(reply.structuredOutput);
+    if(!status)throw Error('Обновите Agent для выбора устройства и зоны OpenRGB.');
+    return {scanKey,status,executionId:reply.executionId};
+  },[api,scanKey]);
+  const scan=scanKey&&inventory.value?.scanKey===scanKey&&!inventory.loading&&!inventory.error?inventory.value:null;
+  const selection=editingRgb?rgbSetArguments(scan?.status??null,values):null;
+  const {inputs,args:formArgs}=commandForm(current?.parameters??[],values,presetArgs);
+  const args=editingRgb?(selection?{rawArgs:'',...selection}:null):formArgs;
+  const approvalSession=editingRgb?JSON.stringify([session,scan?.executionId]):session;
   const {needsConfirm,approvalKey,confirmed,request}=prepareDispatch({
-    targetId:effective,session,command:current,args,approval,busy,supported,
-    online:!!agent?.online&&!agents.error,loading:capabilities.loading,error:capabilities.error
+    targetId:effective,session:approvalSession,command:current,args,approval,busy,supported,
+    online,loading:capabilities.loading,error:capabilities.error
   });
   const showAvailability=!!effective&&!capabilities.loading&&!capabilities.error;
   const groups=commandGroups(onlyAvailable?commands.filter(c=>availableIds.has(c.id)):commands,query,t);
@@ -102,6 +125,7 @@ export function CommandCenter(){
 
   function selectTarget(targetId:string){
     setTarget(targetId);
+    if(editingRgb)setValues({});
     setApproval('');
     setResult(null);
   }
@@ -124,9 +148,16 @@ export function CommandCenter(){
     setError('');setResult(null);setBusy(true);setApproval('');
     try{setResult({session,value:await api.dispatch(request)})}
     catch(error){setError(String(error))}
-    finally{setBusy(false)}
+    finally{
+      setBusy(false);
+      if(editingRgb){
+        if(values.color==='restore')setValues({...values,color:'#8B5CF6'});
+        inventory.reload();
+      }
+    }
   }
   async function save(){
+    if(editingRgb)return;
     const name=presetName.trim();
     if(!canSave||!current||!args||!name)return;
     setError('');
@@ -137,7 +168,7 @@ export function CommandCenter(){
     }catch(error){setError(String(error))}
   }
   return <><Header title="Быстрые команды" description="Выберите компьютер и действие из каталога возможностей."/>
-    <ErrorBanner text={error||(!args?t('Не удалось прочитать параметры пресета.'):agents.error||catalog.error)}/>
+    <ErrorBanner text={error||(!editingRgb&&!args?t('Не удалось прочитать параметры пресета.'):agents.error||catalog.error)}/>
     <div className="command-layout orchestra-commands">
       <div>
         <Panel title="Каталог команд" aside={<Sparkles size={18}/>}>
@@ -189,9 +220,15 @@ export function CommandCenter(){
               {(nodes.value?.find(row=>row.node.id===agent.clientId)?.node.name||agent.host||agent.clientId.slice(0,12))+' · '+(agent.online?'в сети':'офлайн')}</option>)}
           </select></label>
           {current?.description&&<p className="footnote">{t(current.description)}</p>}
-          {inputs.map(({field,value})=><Argument key={field.name} param={field} value={value}
+          {editingRgb&&ready&&(scanKey?<div className="stack">
+            <button type="button" className="btn secondary" disabled={busy||inventory.loading} onClick={()=>{setApproval('');setValues({});setResult(null);inventory.reload()}}>
+              {inventory.loading?'Ищем устройства…':'Обновить список зон'}</button>
+            {inventory.error&&<ErrorBanner text={inventory.error}/>}
+            {scan&&<RgbControls status={scan.status} values={values} disabled={busy} onChange={next=>{setApproval('');setValues(next);setResult(null)}}/>}
+          </div>:<p className="footnote">Для выбора зоны нужна команда rgb.status.</p>)}
+          {!editingRgb&&inputs.map(({field,value})=><Argument key={field.name} param={field} value={value}
             onChange={next=>edit(field.name,next)}/>)}
-          {current&&inputs.length===0&&<p className="footnote">Команда запускается без аргументов.</p>}
+          {!editingRgb&&current&&inputs.length===0&&<p className="footnote">Команда запускается без аргументов.</p>}
           {effective&&!capabilities.loading&&!supported&&<p className="footnote">У выбранного исполнителя эта команда недоступна.</p>}
           {capabilities.error&&<ErrorBanner text={capabilities.error}/>}
           {needsConfirm&&<label className="check-row">
@@ -201,7 +238,7 @@ export function CommandCenter(){
           </label>}
           <button className="btn" disabled={!request}><Play size={16}/>{busy?'Выполняется…':'Выполнить'}</button>
         </form>
-        {canSave&&current&&<details className="command-preset-save"><summary>Сохранить как пресет</summary>
+        {!editingRgb&&canSave&&current&&<details className="command-preset-save"><summary>Сохранить как пресет</summary>
           <div className="row-actions"><input value={presetName} maxLength={160} onChange={event=>setPresetName(event.target.value)} placeholder="Название пресета"/>
             <button className="btn secondary" disabled={!args||!presetName.trim()} onClick={()=>void save()}>Сохранить</button></div>
         </details>}

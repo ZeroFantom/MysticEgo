@@ -1,0 +1,35 @@
+<resources>
+    <string name="phone_preview">Preview</string>
+    <string name="phone_generic">Phone call</string>
+    <string name="phone_hidden">Private number</string>
+    <string name="phone_unknown">Unknown number</string>
+    <string name="phone_ringing">Incoming call</string>
+    <string name="phone_active">In call</string>
+    <string name="phone_held">On hold</string>
+    <string name="phone_ending">Ending call</string>
+    <string name="phone_ended">Call ended</string>
+    <string name="phone_sim">Choose a SIM</string>
+    <string name="phone_connecting">Connecting</string>
+    <string name="phone_resume">Resume</string>
+    <string name="phone_hold">Hold</string>
+    <string name="phone_hide_keypad">Hide keypad</string>
+    <string name="phone_dtmf">Keypad · DTMF</string>
+    <string name="phone_star">Star</string>
+    <string name="phone_hash">Hash</string>
+    <string name="phone_sound">Audio</string>
+    <string name="phone_unmute">Unmute</string>
+    <string name="phone_mute">Mute</string>
+    <string name="phone_decline">Decline</string>
+    <string name="phone_end">End call</string>
+    <string name="phone_answer">Answer</string>
+    <string name="phone_demo_name">Anna Mirova</string>
+    <string name="phone_demo_alias">Lyra</string>
+    <string name="phone_replay">Preview again</string>
+    <string name="phone_without_photo">Show without a photo</string>
+    <string name="phone_private_number">Preview a private number</string>
+    <string name="phone_show_profile">Show Audit profile</string>
+    <string name="phone_earpiece">Earpiece</string>
+    <string name="phone_speaker">Speaker</string>
+    <string name="phone_wired">Wired headset</string>
+    <string name="phone_audio_error">Unable to switch audio devices.</string>
+</resources>

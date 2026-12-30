@@ -5,6 +5,19 @@ using System.Xml.Linq;
 using MysticEgo.Api.Orchestra;
 using MysticEgo.Distributed;
 
+if (args is ["--auth-gateway-contract"])
+{
+    await AuthGatewayRouteSmoke.RunAsync();
+    return;
+}
+
+if (args is ["--direct-auth-mcp-contract"])
+{
+    await DirectAuthMcpRouteSmoke.RunAsync();
+    return;
+}
+
+await OpenRgbSmoke.Run();
 void Check(bool result,string message){if(!result)throw new Exception(message);}
 var time=DateTimeOffset.Parse("2026-01-01T00:00:00+00:00");
 DiagnosticReport.Table[] data = [
@@ -27,6 +40,7 @@ Check(!summary.Descendants(ns+"f").Any()&&summary.Descendants(ns+"t").Any(x=>x.V
 var checks=Read("xl/worksheets/sheet2.xml");
 Check(checks.Descendants(ns+"c").Any(x=>(string?)x.Attribute("t")=="n"&&x.Value=="19"),"numeric cell");
 Check(checks.Descendants(ns+"row").Count()==3,"row count");
+await PersonalConversationSmoke.RunAsync();
 var history=new OptionalDependencyState();
 for(var i=0;i<800;i++)history.Set("auth",i%2==0?"available":"degraded");
 Check(history.History().Length==720&&history.Snapshot().Length==1,"bounded history");
@@ -40,5 +54,14 @@ Check(RuntimeSelfTests.Evaluate("degraded",time,time,TimeSpan.FromSeconds(30))==
 Check(ServiceLoadMonitor.KnownUnit("mysticego-lmstudio.service")&&!ServiceLoadMonitor.KnownUnit("../../etc/passwd"),"Fixed unit allowlist");
 Check(ServiceLoadMonitor.ParseSystemdTime("Thu 2026-01-01 00:00:00 UTC")==time,"Systemd timestamp parsing");
 Check(ServiceLoadMonitor.ParseSystemdTime("n/a")==null,"Missing accounting time remains unknown");
+await McpRouteSmoke.RunAsync();
+await AuthGatewayRouteSmoke.RunAsync();
+await DirectAuthMcpRouteSmoke.RunAsync();
+await MobilePcMcpSmoke.RunAsync();
 Console.WriteLine("PASS: JSON, TXT, XLSX, formula safety and bounded check history");
+AgentPlatformInventorySmoke.Run();
+await ClubSourceSmoke.RunAsync();
 await CapacityMcpReadSmoke.RunAsync();
+
+await ManagedAgentStatusSmoke.RunAsync();
+await AssistantAvatarSmoke.RunAsync();

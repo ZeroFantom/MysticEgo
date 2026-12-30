@@ -42,6 +42,7 @@ public static class TrafficProtection
            path.StartsWithSegments("/api/users") && path.Value!.EndsWith("/password",StringComparison.OrdinalIgnoreCase))
             return "sensitive";
         if(path.StartsWithSegments("/mcp") || path.StartsWithSegments("/api/v1/orchestra/capacity/mcp") || path.StartsWithSegments("/api/v1/assistant") ||
+           path.StartsWithSegments("/api/v1/audit/cloud") ||
            path.StartsWithSegments("/api/v1/managed/panel-assistant") ||
            path.StartsWithSegments("/api/v1/managed/ui-automation") ||
            path.StartsWithSegments("/api/v1/world-ai") || path.StartsWithSegments("/api/v1/avatars") ||

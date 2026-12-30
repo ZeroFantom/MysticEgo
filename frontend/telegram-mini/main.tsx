@@ -1,3 +1,4 @@
+import '../abortSupport';
 import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Sparkles,ShieldCheck,Compass,MessagesSquare,Backpack,Landmark,LogOut,Lock} from 'lucide-react';

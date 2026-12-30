@@ -15,7 +15,23 @@ public sealed record StationProfile(string Name, StationCredential[] Credentials
     };
 }
 public sealed record StationRequest(string Name, string Preset, string? LocalSsh=null, string? GlobalSsh=null);
-public sealed record StationReport(string[] Healthy, string? Error, StationLink? Link = null, string? Machine = null);
+public sealed record StationReport(string[] Healthy, string? Error, StationLink? Link = null, string? Machine = null, AgentPlatformInventory? Inventory = null);
+/// <summary>Coarse platform data from an enrolled Agent. No device or account identifiers.</summary>
+public sealed record AgentPlatformInventory(string Platform, string Architecture, int LogicalProcessors, string? ServiceVersion = null)
+{
+    /// <summary>Returns a bounded inventory only for an enabled station with a single Agent role.</summary>
+    public static AgentPlatformInventory? ForStation(string[] roles, bool enabled, AgentPlatformInventory? value) =>
+        enabled && roles is ["agent"] && value is
+        {
+            Platform: "windows" or "linux" or "macos" or "other",
+            Architecture: "x86" or "x64" or "arm" or "arm64" or "other",
+            LogicalProcessors: >= 1 and <= 65536
+        } ? value with { ServiceVersion = NormalizeVersion(value.ServiceVersion) } : null;
+
+    private static string? NormalizeVersion(string? raw) =>
+        raw is { Length: >= 3 and <= 43 } && raw.All(c => char.IsAsciiDigit(c) || c == '.') &&
+        Version.TryParse(raw, out var parsed) ? parsed.ToString() : null;
+}
 public sealed record StationLink(double? LatencyMs, double? Mbps, DateTimeOffset MeasuredAt);
 public sealed record StationDecision(bool Enabled, string? Reason = null);
 

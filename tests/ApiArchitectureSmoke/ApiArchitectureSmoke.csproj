@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../services/MysticEgo.Distributed/MysticEgo.Distributed.csproj" />
+    <Compile Include="../../services/Api.Local/LocalDiscovery.cs" Link="LocalDiscovery.cs" />
   </ItemGroup>
 </Project>

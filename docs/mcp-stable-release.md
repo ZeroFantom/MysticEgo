@@ -26,7 +26,24 @@
 
 Цель: 100% фактических операций классифицировано; для каждой разрешённой операции — контракт, отрицательная проверка полномочий, сквозной сценарий с наблюдаемым результатом. Для специальных/внутренних/запрещённых путей — обоснование и тест запрета прямого доступа. Матрица доменов и платформ, CI evidence, ручная приёмка устройств и явное решение владельца. Отсутствие результата не является успехом.
 
+## Проверка каталога Desktop
+
+Для #316 команда `node --test desktop/interface-mcp-catalog.test.cjs` проверяет ответы штатного HTTP-моста на `initialize` и `tools/list` для LocalDesktop, AgentDesktop, AuditDesktop и отдельной поставки CloudDesk. В каждом профиле проверяются версия протокола, точный набор имён и признак `readOnlyHint` с доступным и отсутствующим контроллером обновлений. Удалённое, добавленное или повторяющееся имя приводит к ошибке CI. Диалог согласия и окно Electron в тесте заменены адаптером. Приёмка на устройствах, сбор ASP.NET EndpointDataSource и сверка серверных ролей остаются открытыми.
+
+## Контракт минимального Auth gateway (#316)
+
+`dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release -- --auth-gateway-contract` строит `WebApplication` с фактическим `MapAuthGateway` для каждого из пяти `NodeKind` (Orchestra, Global, Local, Agent, AuditOrchestra), читает `EndpointDataSource`, но не запускает HTTP listener или переадресацию. Проверяет точные развёрнутые пути и методы всех action-циклов, анонимность/`RequireAuthorization`, два защищённых MCP-запроса Auth и регистрацию Audit только на соответствующих хостах. Удалённый/повторный путь и ошибочная анонимность вызывают отказ, включая отрицательные синтетические проверки. Тест также входит в обычный `DiagnosticReportSmoke` CI.
+
+Эта проверка не объявляет gateway-инструменты разрешёнными для каждого пользователя и не проверяет upstream Auth, текущую сессию, провайдеры, реальные команды или полный REST/MCP каталог. Права и отзыв на Auth проверяются отдельными тестами; BrowserSessionGateway, прочие хостовые маршруты и фактический runtime inventory/CI evidence остаются отдельными этапами.
+
+### Прямые MCP маршруты Auth
+
+`dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release -- --direct-auth-mcp-contract` строит MVC-регистрацию фактической сборки Api.Auth отдельно от проксирующих хостов. Два пути — POST `/api/auth/device-actions/mcp` (8192 байта) и POST `/api/auth/mobile-agent/mcp` (4096 байт). Сверяются контроллер/метод, `Authorize` без `AllowAnonymous`, граница пользовательского `SkipPermission`, метаданные `auth-sensitive` и NoStore, лимиты тела. Восемь синтетических мутаций проверяют пропуск/дубликат маршрута, HTTP-метод, анонимность, размер запроса, отключение/смену rate limit и кэширование. Обычный DiagnosticReportSmoke также включает проверку.
+
+Это доказательство регистрации/метаданных, не фактического HTTP-ответа, работы middleware/фильтров, полномочий сессий или обработки запросов. Полные прямые REST/SignalR/MCP каталоги и проверка прав/отзыва на живом стенде остаются открытыми. Сборка не запускает Auth, БД или внешние службы.
+
 ## Следующие этапы
+
 1. Runtime inventory per host + command/IPC/MCP catalog; связать с source candidates.
 2. Gateway с scoped инструментами и тестами политики; расширять домен за доменом.
 3. Browser recording, fixture library, deterministic replay, migration.
@@ -37,3 +54,17 @@
 Состояние: Epic открыт. Первый срез — source inventory/gate + proposal schema и регрессионные тесты. Полный API, FlaUI, recorder/replay, AI codegen и runtime evidence ещё не реализованы.
 
 01.12 — regression correction: use neutral synthetic profile-summary semantic target in positive tests, retain sensitive card rejection (including payment/DarkIdentity card). No change to proposal validator or permissions. Core security completion precedes expansion of #213.
+
+### Чтение состояния рабочего ПК в Orchestra
+
+В графе сети откройте площадку и выберите включённый Agent. Карточка и инструмент `managed.agent.status` читают один отчёт станции. Обращение допускается для аккаунта с доступом к организации или команды разработки. Устройство, неизвестный Agent и чужая организация получают одинаковый ответ 404.
+
+| Транспорт | Запрос | Результат |
+| --- | --- | --- |
+| REST | `GET /api/v1/managed/agents/{id}/status` | `id`, `state` (`online`, `offline`, `unknown`), `seen`, `cursor` |
+| Long Polling | Тот же GET с `after=<cursor>&waitSeconds=15` | Новый снимок при изменении, 204 при истечении ожидания. После разрыва клиент заново запрашивает снимок |
+| MCP | `POST /api/v1/managed/agents/{id}/mcp`, затем `tools/list` и `tools/call` с именем `managed.agent.status` и пустыми аргументами | Тот же снимок в `content[0].text` |
+
+Отчёт старше 30 секунд получает состояние `unknown`. Курсор относится к текущему снимку. Промежуточные события не сохраняются. Проверка сценария входит в `tests/DiagnosticReportSmoke`.
+
+Для контроллера состояния Agent тест получает маршруты из MVC EndpointDataSource и сверяет путь, HTTP-метод и метаданные доступа. Идентификатор GET должен совпасть с инструментом в ответе MCP tools/list. Добавление или удаление маршрута в этом контроллере требует обновления контракта.

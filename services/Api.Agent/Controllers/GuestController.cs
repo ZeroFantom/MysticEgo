@@ -9,9 +9,13 @@ namespace MysticEgo.Api.Agent.Controllers;
 public sealed class GuestController(GuestSessions guests, NodeOptions node, IHttpClientFactory factory, ILmStudioClient model) : ControllerBase
 {
     [HttpGet("availability")]
-    public async Task<IActionResult> Availability(CancellationToken ct) =>
-        Ok(new { available = ClubLan.PrivateAddress(HttpContext.Connection.RemoteIpAddress) && await ClubLan.ClubPresent(node, factory, ct),
+    public async Task<IActionResult> Availability(CancellationToken ct)
+    {
+        var source = ClubLan.PrivateAddress(HttpContext.Connection.RemoteIpAddress)
+            ? await ClubLan.ClubSource(node, factory, ct) : null;
+        return Ok(new { available = source is not null, source,
             club = node.ClubDescription, localId = node.LocalId, globalId = node.GlobalId });
+    }
 
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] CreateGuest request, CancellationToken ct)

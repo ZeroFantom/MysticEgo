@@ -3,6 +3,10 @@ export const ANDROID_ORIGIN='https://orchestra.isdarkline.ru';
 export const ANDROID_PACKAGE='ru.isdarkline.mysticego';
 export const ANDROID_FALLBACK=ANDROID_ORIGIN+'/desktop-downloads#android';
 export const ANDROID_ROUTES:Readonly<Record<string,string>>=Object.freeze({"home":"/audit-portal/","orchestra":"/","profile":"/profile","collective":"/collective","assistant":"/assistant","notifications":"/notifications","organizations":"/organizations","settings":"/settings","audit-profile":"/audit-portal/profile","audit-collective":"/audit-portal/collective","audit-assistant":"/audit-portal/assistant","audit-notifications":"/audit-portal/notifications","audit-organizations":"/audit-portal/organizations","audit-settings":"/audit-portal/settings"});
+/** External inference is offered only through the configured first-party Orchestra session. */
+export function sameAssistantOrigin(origin:string, sessionUrl:string){
+ return origin===ANDROID_ORIGIN && sessionUrl.replace(/\/$/,'')===origin;
+}
 export function isAndroidBrowser(userAgent:string,platform=''){
  return (platform.toLowerCase()==='android'||/Android/i.test(userAgent))&&!/MysticEgoAndroid\/|Electron\//i.test(userAgent);
 }

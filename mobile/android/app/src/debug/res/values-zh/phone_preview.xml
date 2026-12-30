@@ -1,0 +1,35 @@
+<resources>
+    <string name="phone_preview">预览</string>
+    <string name="phone_generic">电话</string>
+    <string name="phone_hidden">号码已隐藏</string>
+    <string name="phone_unknown">未知号码</string>
+    <string name="phone_ringing">来电</string>
+    <string name="phone_active">通话中</string>
+    <string name="phone_held">已保留通话</string>
+    <string name="phone_ending">正在挂断</string>
+    <string name="phone_ended">通话已结束</string>
+    <string name="phone_sim">选择 SIM 卡</string>
+    <string name="phone_connecting">正在连接</string>
+    <string name="phone_resume">恢复通话</string>
+    <string name="phone_hold">保留通话</string>
+    <string name="phone_hide_keypad">隐藏键盘</string>
+    <string name="phone_dtmf">键盘 · DTMF</string>
+    <string name="phone_star">星号</string>
+    <string name="phone_hash">井号</string>
+    <string name="phone_sound">音频</string>
+    <string name="phone_unmute">打开麦克风</string>
+    <string name="phone_mute">关闭麦克风</string>
+    <string name="phone_decline">拒接</string>
+    <string name="phone_end">挂断</string>
+    <string name="phone_answer">接听</string>
+    <string name="phone_demo_name">安娜·米罗娃</string>
+    <string name="phone_demo_alias">莱拉</string>
+    <string name="phone_replay">再次预览</string>
+    <string name="phone_without_photo">不显示头像</string>
+    <string name="phone_private_number">预览隐藏号码</string>
+    <string name="phone_show_profile">显示 Audit 个人资料</string>
+    <string name="phone_earpiece">听筒</string>
+    <string name="phone_speaker">免提</string>
+    <string name="phone_wired">有线耳机</string>
+    <string name="phone_audio_error">无法切换音频设备。</string>
+</resources>

@@ -1,4 +1,5 @@
 import {Euler, Quaternion} from 'three';
+import {danceLoopSeconds,samplePose,type PoseBone} from './avatarPose.ts';
 
 type Frame=[number,number,number];
 export type GeneratedMotion='wave'|'nod'|'walk'|'sit'|'perch'|'idle'|'dance'|'talk'|'lean'|'bump'|'listen';
@@ -13,7 +14,7 @@ const x=(v:number):Frame=>[v,0,0];
 const z=(v:number):Frame=>[0,0,v];
 const y=(v:number):Frame=>[0,v,0];
 type Plan={times:number[];tracks:Partial<Record<Joint,Frame[]>>};
-const plans:Record<GeneratedMotion,Plan>={
+const plans:Record<Exclude<GeneratedMotion,'dance'>,Plan>={
  wave:{times:[0,.42,.66,.88,1.1,1.32,1.58,2.05],tracks:{
   rightUpperArm:[[0,0,62],[0,-15,-40],[0,-15,-40],[0,-15,-40],[0,-15,-40],[0,-15,-40],[0,-15,10],[0,0,62]],
   rightLowerArm:[0,-57,-25,-60,-25,-58,-20,0].map(z)}},
@@ -30,16 +31,28 @@ const plans:Record<GeneratedMotion,Plan>={
  lean:{times:[0,.5,1,1.5,2],tracks:{spine:[-7,-9,-7,-5,-7].map(z),head:[4,6,4,2,4].map(z),leftUpperArm:[-65,-65,-65,-65,-65].map(z),rightUpperArm:[40,40,40,40,40].map(z),rightLowerArm:[-12,-12,-12,-12,-12].map(z)}},
  bump:{times:[0,.12,.28,.48,.75,1.05],tracks:{spine:[0,-13,8,-4,2,0].map(x),head:[0,20,-12,5,-2,0].map(x),leftUpperArm:[-65,-32,-45,-55,-62,-65].map(z),rightUpperArm:[65,32,45,55,62,65].map(z)}},
  listen:{times:[0,.6,1.2,1.8,2.4],tracks:{head:[[0,0,7],[2,-4,9],[0,0,7],[-2,4,5],[0,0,7]],neck:[0,-2,0,2,0].map(y),spine:[0,2,0,-2,0].map(z),leftUpperArm:[-65,-65,-65,-65,-65].map(z),rightUpperArm:[65,65,65,65,65].map(z),leftUpperLeg:[-80,-80,-80,-80,-80].map(x),rightUpperLeg:[-80,-80,-80,-80,-80].map(x),leftLowerLeg:[90,90,90,90,90].map(x),rightLowerLeg:[90,90,90,90,90].map(x)}},
- dance:{times:[0,.35,.7,1.05,1.4],tracks:{spine:[0,10,0,-10,0].map(z),leftUpperArm:[-65,-40,-65,-85,-65].map(z),rightUpperArm:[65,85,65,40,65].map(z),leftUpperLeg:[0,15,0,-15,0].map(x),rightUpperLeg:[0,-15,0,15,0].map(x)}}
 };
+function bakeDance():Plan {
+ // Include the end sample so VRMA players can loop without an arm or knee jump.
+ const times=Array.from({length:danceLoopSeconds*24+1},(_,frame)=>frame/24);
+ const tracks:Plan['tracks']={};
+ for(const seconds of times){
+  const {joints}=samplePose({motion:'dance',seconds,strength:1,beat:0,loopDance:true});
+  for(const name of Object.keys(joints) as PoseBone[]){
+   const [x,y,z]=joints[name], degrees=180/Math.PI;
+   (tracks[name]??=[]).push([x*degrees,y*degrees,z*degrees]);
+  }
+ }
+ return {times,tracks};
+}
 function rotations(frames:Frame[],strength:number){
  const q=new Quaternion();const rad=Math.PI/180;
  return frames.flatMap(([a,b,c])=>q.setFromEuler(new Euler(a*rad*strength,b*rad*strength,c*rad*strength)).toArray());
 }
 /** Original procedural motion exported as real self-contained VRMA (not AI motion capture). */
 export function createMotionVrma(motion:GeneratedMotion,tempo=1):File{
- const plan=Object.hasOwn(plans,motion)?plans[motion]:undefined;
- if(!plan||!Number.isFinite(tempo)||tempo<.5||tempo>2)throw Error('Некорректные параметры движения');
+ if((motion!=='dance'&&!Object.hasOwn(plans,motion))||!Number.isFinite(tempo)||tempo<.5||tempo>2)throw Error('Некорректные параметры движения');
+ const plan=motion==='dance'?bakeDance():plans[motion];
  const times=plan.times.map(t=>t/tempo);
  const tracks=Object.entries(plan.tracks) as [Joint,Frame[]][];
  const values=[times,...tracks.map(([,frames])=>rotations(frames,1))];

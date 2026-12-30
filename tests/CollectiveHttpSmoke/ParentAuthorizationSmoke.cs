@@ -70,6 +70,7 @@ internal static class ParentAuthorizationSmoke
         Require(await Check() is {Status:LiveSessionResult.Rejected,Identity:null},"revoked parent treated as active");
         auth.Status=HttpStatusCode.ServiceUnavailable;
         Require(await Check() is {Status:LiveSessionResult.Unavailable,Identity:null}&&auth.Calls==3,"outage or cached allow");
+        await OrganizationSitesSmoke.Run(id, boundary, valid);
         Console.WriteLine("Parent credential boundary smoke passed: exact RSA device, no account substitution, duplicate denial, live revocation and outage.");
     }
 }

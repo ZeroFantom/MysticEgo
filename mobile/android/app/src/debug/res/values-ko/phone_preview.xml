@@ -1,0 +1,35 @@
+<resources>
+    <string name="phone_preview">미리 보기</string>
+    <string name="phone_generic">전화</string>
+    <string name="phone_hidden">발신번호 표시 제한</string>
+    <string name="phone_unknown">알 수 없는 번호</string>
+    <string name="phone_ringing">수신 전화</string>
+    <string name="phone_active">통화 중</string>
+    <string name="phone_held">통화 보류 중</string>
+    <string name="phone_ending">통화 종료 중</string>
+    <string name="phone_ended">통화 종료됨</string>
+    <string name="phone_sim">SIM 선택</string>
+    <string name="phone_connecting">연결 중</string>
+    <string name="phone_resume">통화 재개</string>
+    <string name="phone_hold">통화 보류</string>
+    <string name="phone_hide_keypad">키패드 닫기</string>
+    <string name="phone_dtmf">키패드 · DTMF</string>
+    <string name="phone_star">별표</string>
+    <string name="phone_hash">우물정자</string>
+    <string name="phone_sound">오디오</string>
+    <string name="phone_unmute">마이크 켜기</string>
+    <string name="phone_mute">마이크 끄기</string>
+    <string name="phone_decline">거절</string>
+    <string name="phone_end">통화 종료</string>
+    <string name="phone_answer">받기</string>
+    <string name="phone_demo_name">안나 미로바</string>
+    <string name="phone_demo_alias">리라</string>
+    <string name="phone_replay">다시 미리 보기</string>
+    <string name="phone_without_photo">사진 없이 보기</string>
+    <string name="phone_private_number">발신번호 표시 제한 미리 보기</string>
+    <string name="phone_show_profile">Audit 프로필 표시</string>
+    <string name="phone_earpiece">수화부</string>
+    <string name="phone_speaker">스피커</string>
+    <string name="phone_wired">유선 헤드셋</string>
+    <string name="phone_audio_error">오디오 기기를 전환할 수 없습니다.</string>
+</resources>

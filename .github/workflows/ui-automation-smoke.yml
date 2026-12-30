@@ -9,6 +9,12 @@ on:
       - 'frontend/packages/ui/src/avatar/**'
       - 'frontend/packages/ui/src/pages/AvatarStudio.tsx'
       - 'frontend/scripts/avatar-motion.test.mjs'
+      - 'frontend/scripts/avatar-reaction.test.mjs'
+      - 'frontend/scripts/avatar-pose.test.mjs'
+      - 'frontend/scripts/dance-clock.test.mjs'
+      - 'frontend/scripts/dance-rhythm.test.mjs'
+      - 'frontend/scripts/companion-rig.test.mjs'
+      - 'frontend/scripts/web-walk.test.mjs'
       - 'desktop/**'
       - 'core/Api.Auth/**'
       - 'frontend/packages/ui/src/app/**'
@@ -19,7 +25,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: tools/MysticEgo.UiAutomation
@@ -30,7 +36,17 @@ jobs:
           node-version: '24'
       - run: npm install --no-audit --no-fund
       - run: npm test
-      - run: npx playwright install --with-deps chromium
+      - name: Prepare headed Chromium and check the runner libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright install --no-shell chromium
+          browser="$(node -p "require('playwright').chromium.executablePath()")"
+          # Hosted Ubuntu normally has all the desktop libraries. Avoid
+          # downloading extra font packages for the text-only interaction test.
+          if ! command -v xvfb-run || ! command -v xauth || ! ldd "$browser" > "$RUNNER_TEMP/chromium-libs" || grep -q 'not found' "$RUNNER_TEMP/chromium-libs"; then
+            npx playwright install-deps chromium
+          fi
       - run: xvfb-run -a node --test browser.integration.mjs
 
   windows-build:
@@ -57,7 +73,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: npm ci --prefix frontend
-      - run: node --test frontend/scripts/avatar-motion.test.mjs frontend/scripts/localization.test.mjs
+      - run: npm --prefix frontend run test:avatar-motion
+      - run: node --test frontend/scripts/localization.test.mjs
       - run: dotnet build core/Api.Auth/Api.Auth.csproj
       - run: dotnet run --project tests/AuthSmoke/AuthSmoke.csproj
       - run: node --check desktop/station/main.mjs && node --check desktop/local/main.mjs

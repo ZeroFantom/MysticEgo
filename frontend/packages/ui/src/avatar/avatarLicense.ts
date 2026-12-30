@@ -39,7 +39,7 @@ export function projectAvatarLicense(json:unknown):AvatarLicenseInfo{
  }
  return unknown;
 }
-export async function inspectAvatarLicense(file:Blob):Promise<AvatarLicenseInfo>{
+export async function readAvatarGlbJson(file:Blob):Promise<unknown>{
  if(file.size<20||file.size>0xffffffff)throw Error('Invalid GLB header size.');
  const header=new DataView(await file.slice(0,20).arrayBuffer());
  const length=header.getUint32(12,true);
@@ -47,5 +47,9 @@ export async function inspectAvatarLicense(file:Blob):Promise<AvatarLicenseInfo>
    header.getUint32(16,true)!==0x4e4f534a||length===0||length%4!==0||length>8*1024*1024||20+length>file.size)
   throw Error('Invalid or unsupported GLB JSON chunk.');
  const data=await file.slice(20,20+length).arrayBuffer();
- return projectAvatarLicense(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data)));
+ return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
+}
+
+export async function inspectAvatarLicense(file:Blob):Promise<AvatarLicenseInfo>{
+ return projectAvatarLicense(await readAvatarGlbJson(file));
 }

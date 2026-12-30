@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <uses-permission android:name="android.permission.CALL_PHONE"/>
     <uses-permission android:name="android.permission.READ_SMS"/>
@@ -26,7 +27,11 @@
         <activity android:name=".SavedActivity" android:exported="false"/>
         <activity android:name=".BrowserActivity" android:exported="false" android:process=":browser"/>
         <activity android:name=".SmsActivity" android:exported="false"/>
+        <activity android:name=".MiniVrmActivity" android:exported="false"
+            android:launchMode="singleTop" android:hardwareAccelerated="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
         <activity android:name=".PhoneActivity" android:exported="false"/>
+        <activity android:name=".MobileWorkplaceActivity" android:exported="false" android:process=":workplace"/>
         <activity android:name=".MobileAgentActivity" android:exported="false"/>
         <activity android:name=".EmbeddedModelActivity" android:exported="false" android:process=":localai"/>
         <activity android:name=".LocalModelActivity" android:exported="false"/>

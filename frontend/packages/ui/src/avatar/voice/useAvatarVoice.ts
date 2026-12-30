@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {followRecording,idle,speakText} from './playback';
+import {followRecording,idle,speakText} from './playback.ts';
 import type {MouthCue} from './lipSync';
 
 export function useAvatarVoice() {

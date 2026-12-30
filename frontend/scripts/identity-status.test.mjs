@@ -48,7 +48,10 @@ test('native handoffs keep fixed account-security paths without opening KYC itse
  assert.ok(android.includes('routes.put("orchestra-security", "/account-security")'));
  const station=await read('desktop/station/main.mjs');
  assert.ok(station.includes("base+(isAgent?'/account-security':'/audit-portal/account-security')"));
- const local=await read('desktop/local/main.mjs');assert.ok(local.includes("origin(value,true)+'/account-security'"));
+ const local=await read('desktop/local/main.mjs');
+ assert.ok(local.includes("shell.openExternal(origin(value,true)+'/account-security')"));
+ assert.doesNotMatch(local,/refreshToken|installBrowserPairing/);
+ assert.doesNotMatch(await read('desktop/local/view.js'),/accessToken|refreshToken|window\.local\b/);
  for(const [id,path] of [['audit','/audit-portal/account-security'],['orchestra','/account-security']]){
   const qml=await read('desktop/plasma/ru.isdarkline.mysticego.'+id+'/contents/ui/main.qml');
   assert.ok(qml.includes('https://orchestra.isdarkline.ru'+path+'"'));

@@ -1,7 +1,6 @@
 package ru.isdarkline.mysticego;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
@@ -32,38 +31,37 @@ public final class SmsActivity extends ComponentActivity {
     private Button read;
     private boolean observing;
     private int generation;
+    private PhoneUi ui;
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        LinearLayout root=new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(MysticUi.BACK);
-        int pad=MysticUi.dp(this,14);
-        root.setPadding(pad,pad,pad,pad);
-        MysticUi.safeInsets(root,pad);
-        TextView title=new TextView(this);
-        MysticUi.title(title,"SMS",26);
-        root.addView(title);
+        ConversationPage root = new ConversationPage(this, "SMS");
+        ui = root.ui;
         address=new EditText(this);
         address.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
         address.setSingleLine(true);
-        address.setHint("Номер получателя");
+        address.setHint(R.string.workspace_recipient);
+        ui.field(address);
         address.setText(state==null?getIntent().getStringExtra("number"):state.getString("number"));
-        root.addView(address);
+        root.control(address);
         read=new Button(this);
-        MysticUi.button(read,false);
-        read.setText("Открыть последние SMS");
+        ui.button(read,false);
+        read.setText(R.string.workspace_sms_read);
         read.setOnClickListener(v->requestPermissions(new String[]{Manifest.permission.READ_SMS},11));
-        root.addView(read);
+        LinearLayout.LayoutParams boundary = new LinearLayout.LayoutParams(-1,-2);
+        boundary.topMargin = MysticUi.dp(this,8);
+        read.setLayoutParams(boundary);
+        root.control(read);
         status=new TextView(this);
-        MysticUi.body(status,"");
-        root.addView(status);
+        ui.label(status,"",14,false);
+        status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        root.control(status);
         list=new ListView(this);
-        root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        composer=new MessageComposer(this,"Текст SMS","Отправить SMS");
+
+        composer=new MessageComposer(this,getString(R.string.workspace_sms_text),getString(R.string.workspace_sms_send));
         if(state!=null)composer.input.setText(state.getString("draft"));
         composer.send.setOnClickListener(v->prepareSend());
-        root.addView(composer);
+        root.conversation(list,composer);
         setContentView(root);
     }
 
@@ -71,15 +69,15 @@ public final class SmsActivity extends ComponentActivity {
     private void prepareSend(){
         String target=PhoneNumberUtils.stripSeparators(address.getText().toString());
         String body=composer.input.getText().toString();
-        if(!PhoneContactCard.validNumber(target)){address.setError("Введите номер получателя");return;}
+        if(!PhoneContactCard.validNumber(target)){address.setError(getString(R.string.workspace_sms_number));return;}
         if(body.trim().isEmpty())return;
         if(!granted(Manifest.permission.SEND_SMS)){
             requestPermissions(new String[]{Manifest.permission.SEND_SMS},12);
             return;
         }
-        new AlertDialog.Builder(this).setTitle("Отправить SMS на "+target+"?")
-            .setMessage("Сообщение отправится через SIM. Действует тариф оператора.")
-            .setPositiveButton("Отправить",(d,i)->send(target,body)).setNegativeButton("Отмена",null).show();
+        ui.dialog().setTitle(getString(R.string.workspace_sms_confirm,target))
+            .setMessage(R.string.workspace_sms_price)
+            .setPositiveButton(R.string.workspace_send,(d,i)->send(target,body)).setNegativeButton(R.string.phone_cancel,null).show();
     }
     private void send(String target,String body){
         if(!granted(Manifest.permission.SEND_SMS))return;
@@ -89,9 +87,9 @@ public final class SmsActivity extends ComponentActivity {
             if(parts.size()==1)manager.sendTextMessage(target,null,body,null,null);
             else manager.sendMultipartTextMessage(target,null,parts,null,null);
             composer.input.setText("");
-            status.setText("Передано Android для отправки");
+            status.setText(R.string.workspace_sms_queued);
         }catch(IllegalArgumentException|IllegalStateException|SecurityException|UnsupportedOperationException ex){
-            status.setText("Проверьте SIM-карту и разрешение SMS");
+            status.setText(R.string.workspace_sms_error);
         }
     }
 
@@ -108,14 +106,24 @@ public final class SmsActivity extends ComponentActivity {
                     String who=c.getString(0);
                     numbers.add(who);
                     String time=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new java.util.Date(c.getLong(3)));
-                    rows.add((c.getInt(2)==2?"Кому: ":"От: ")+(who==null?"—":who)+" · "+time+"\n"+c.getString(1));
+                    rows.add(getString(c.getInt(2)==2?R.string.workspace_sms_to:R.string.workspace_sms_from,who==null?"—":who)+" · "+time+"\n"+c.getString(1));
                 }
             }catch(RuntimeException ex){failed=true;}
             boolean unavailable=failed;
             runOnUiThread(()->{
                 if(isDestroyed()||version!=generation||!granted(Manifest.permission.READ_SMS))return;
-                status.setText(unavailable?"Чтение SMS недоступно":rows.isEmpty()?"Пока нет SMS":"Последние SMS");
-                list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,rows));
+                status.setText(unavailable?R.string.workspace_sms_unavailable:rows.isEmpty()?R.string.workspace_sms_none:R.string.workspace_sms_recent);
+                list.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows) {
+                    @Override public android.view.View getView(int position,android.view.View previous,android.view.ViewGroup parent) {
+                        TextView text=(TextView)super.getView(position,previous,parent);
+                        text.setSingleLine(false);
+                        text.setTextColor(ui.ink);
+                        text.setTextSize(16);
+                        int pad=MysticUi.dp(getContext(),12);
+                        text.setPadding(pad,pad,pad,pad);
+                        return text;
+                    }
+                });
                 list.setOnItemClickListener((parent,view,index,id)->{
                     String recipient=numbers.get(index);
                     if(recipient!=null)address.setText(recipient);
@@ -126,7 +134,7 @@ public final class SmsActivity extends ComponentActivity {
     private void refreshAccess(){
         if(granted(Manifest.permission.READ_SMS)&&!observing){
             try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}
-            catch(SecurityException ignored){status.setText("Чтение SMS недоступно");}
+            catch(SecurityException ignored){status.setText(R.string.workspace_sms_unavailable);}
         }
         load();
     }
@@ -144,18 +152,18 @@ public final class SmsActivity extends ComponentActivity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
-        if(code==11){refreshAccess();if(!granted(Manifest.permission.READ_SMS))status.setText("Android не предоставил доступ к SMS");}
+        if(code==11){refreshAccess();if(!granted(Manifest.permission.READ_SMS))status.setText(R.string.workspace_sms_permission);}
         if(code==12){
             if(granted(Manifest.permission.SEND_SMS)){prepareSend();return;}
             String target=PhoneNumberUtils.stripSeparators(address.getText().toString());
             if(!PhoneContactCard.validNumber(target))return;
-            new AlertDialog.Builder(this).setTitle("Отправить через приложение SMS?")
-                .setMessage("Android не предоставил MysticEgo право отправки.")
-                .setPositiveButton("Открыть",(d,i)->{
+            ui.dialog().setTitle(R.string.workspace_sms_other)
+                .setMessage(R.string.workspace_sms_denied)
+                .setPositiveButton(R.string.workspace_open,(d,i)->{
                     try{startActivity(new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",target,null))
                         .putExtra("sms_body",composer.input.getText().toString()));}
-                    catch(android.content.ActivityNotFoundException ex){status.setText("Приложение SMS недоступно");}
-                }).setNegativeButton("Отмена",null).show();
+                    catch(android.content.ActivityNotFoundException ex){status.setText(R.string.workspace_sms_missing);}
+                }).setNegativeButton(R.string.phone_cancel,null).show();
         }
     }
 }

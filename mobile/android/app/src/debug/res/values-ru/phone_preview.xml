@@ -1,0 +1,35 @@
+<resources>
+    <string name="phone_preview">Предпросмотр</string>
+    <string name="phone_generic">Телефонный вызов</string>
+    <string name="phone_hidden">Номер скрыт</string>
+    <string name="phone_unknown">Неизвестный номер</string>
+    <string name="phone_ringing">Входящий звонок</string>
+    <string name="phone_active">Идёт разговор</string>
+    <string name="phone_held">На удержании</string>
+    <string name="phone_ending">Завершение</string>
+    <string name="phone_ended">Звонок завершён</string>
+    <string name="phone_sim">Выберите SIM</string>
+    <string name="phone_connecting">Соединение</string>
+    <string name="phone_resume">Продолжить</string>
+    <string name="phone_hold">Удержать</string>
+    <string name="phone_hide_keypad">Скрыть клавиатуру</string>
+    <string name="phone_dtmf">Клавиатура · DTMF</string>
+    <string name="phone_star">Звёздочка</string>
+    <string name="phone_hash">Решётка</string>
+    <string name="phone_sound">Звук</string>
+    <string name="phone_unmute">Включить микрофон</string>
+    <string name="phone_mute">Выключить микрофон</string>
+    <string name="phone_decline">Отклонить</string>
+    <string name="phone_end">Завершить</string>
+    <string name="phone_answer">Ответить</string>
+    <string name="phone_demo_name">Анна Мирова</string>
+    <string name="phone_demo_alias">Лира</string>
+    <string name="phone_replay">Повторить просмотр</string>
+    <string name="phone_without_photo">Показать без фото</string>
+    <string name="phone_private_number">Показать скрытый номер</string>
+    <string name="phone_show_profile">Показать профиль Audit</string>
+    <string name="phone_earpiece">Динамик у уха</string>
+    <string name="phone_speaker">Громкая связь</string>
+    <string name="phone_wired">Проводная гарнитура</string>
+    <string name="phone_audio_error">Не удалось переключить аудиоустройство.</string>
+</resources>
