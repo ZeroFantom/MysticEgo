@@ -75,7 +75,8 @@ try{
     '/api/auth/sessions/current':{active:true},'/api/v1/public/runtime':{nodeId:'test',authUrl:origin},
     '/api/v1/collective/me':{profile:{id:'tester',displayName:'Тест'},game:{nickname:'Тест'}},
     '/api/v1/collective/notifications':[],'/api/v1/avatars/account/profile':{assets:[]},
-    '/api/v1/assistant/workbench':{service:{ready:true,message:'Готов'},character:{name:'Мика'}},
+    '/api/v1/assistant/workbench':{service:{ready:true,message:'Готов'},model:'fixture',
+     character:{name:'Мика',initiative:1,voice:false,moveDesktop:false,tone:'',detail:'',interests:'',music:'',mood:'neutral',version:'1'}},
     '/api/v1/assistant/workbench/history':[],
     '/api/v1/assistant/workbench/chat':{received:{id:'1',role:'assistant',text:'Отлично получилось, спасибо, подруга.',avatar:{motion:'dance',mood:'happy'}}},
    };
@@ -90,6 +91,11 @@ try{
  await page.locator('#auth-password').fill('fixture-password');
  await page.locator('.auth-submit').click();
  const button=name=>page.getByRole('button',{name,exact:true});
+ const openAvatar=page.locator('.assistant-main-chat .scene-switch');
+ await openAvatar.waitFor();
+ assert.equal(await openAvatar.getAttribute('aria-pressed'),'false');
+ assert.equal(await page.locator('.assistant-main-chat .mystic-avatar-stage canvas').count(),0);
+ await openAvatar.click();
  await page.locator('.assistant-main-chat [data-phase=ready]').waitFor();
  assert.equal(await page.locator('.mystic-avatar-stage canvas').count(),1);
  await page.locator('.assistant-main-chat textarea').fill('Привет!');

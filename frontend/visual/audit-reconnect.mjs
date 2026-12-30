@@ -138,6 +138,8 @@ try {
 
   // Mobile chat uses its own generated model. The studio exercises the actual
   // public VRM from the same package as the desktop browser does.
+  await page.locator('.assistant-main-chat .scene-switch[aria-pressed="false"]').click();
+  await page.locator('.assistant-main-chat [data-phase=ready]').waitFor();
   const [model]=await Promise.all([
     result('/bundled/mysticego.vrm'),
     page.locator('.assistant-scene-tools a[href="/audit-portal/avatars"]').click()
