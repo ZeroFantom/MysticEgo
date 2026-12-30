@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798663868
+      "last_seen": 1798663873
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3298,6 +3298,14 @@
       "summary": "Устаревший установщик заменён одним подтверждённым комплектом audit-integrated-964f6d12 из #339. Критерии сохранены в объединённой проверке. Отдельно старый SHA не устанавливать. Физическая приёмка не заявлена.",
       "task": "audit-semantic-4487d0ef",
       "time": 1798663868
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Устаревший установщик заменён одним подтверждённым комплектом audit-integrated-964f6d12 из #339. Критерии сохранены в объединённой проверке. Отдельно старый SHA не устанавливать. Физическая приёмка не заявлена.",
+      "task": "audit-notices-f7fe865",
+      "time": 1798663873
     }
   ],
   "schema": 1,
@@ -3910,9 +3918,9 @@
         "lab/preview",
         "audit/notices"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "f7fe8651cf278cb4eb11a8240b3569c27b3439d8",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
