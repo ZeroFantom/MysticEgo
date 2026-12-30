@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -60,17 +61,17 @@ public static class LiveAccountBoundary
             var decision=Decide(context.User,metadata?.GetMetadata<RequireCurrentAccountAttribute>()!=null,
                 metadata?.GetMetadata<IAllowAnonymous>()!=null);
             if(decision==Decision.Skip){await next(context);return;}
+            PersonalConversationSession? session = null;
+            if (decision == Decision.Validate && endpoint is not null &&
+                metadata?.GetMetadata<PersonalConversationAttribute>() is not null &&
+                context.Request.Headers.Authorization is [string bearer])
+                session = new PersonalConversationSession(context,endpoint,bearer);
             var result=LiveSessionResult.Rejected;
             if(decision==Decision.Validate && endpoint is null) result=LiveSessionResult.Unavailable;
             if(decision==Decision.Validate && endpoint is not null)
             {
                 using var client=context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("mysticego-live-session");
-                var authorization=context.Request.Headers.Authorization;
-                var bearer=authorization.Count==1?authorization[0]:null;
-                var session=bearer is not null && metadata?.GetMetadata<PersonalConversationAttribute>() is not null
-                    ? new PersonalConversationSession(context,endpoint,bearer) : null;
-                result=await LiveAccountSession.CheckAsync(client,endpoint,bearer,context.RequestAborted);
-                if(result==LiveSessionResult.Active && session is not null)context.Features.Set(session);
+                result=await ValidateAndForwardRetryAfterAsync(context,client,endpoint);
             }
             if(result!=LiveSessionResult.Active)
             {
@@ -79,7 +80,19 @@ public static class LiveAccountBoundary
                 context.Response.StatusCode=result==LiveSessionResult.Rejected?StatusCodes.Status401Unauthorized:StatusCodes.Status503ServiceUnavailable;
                 return;
             }
+            if (session is not null) context.Features.Set(session);
             await next(context);
         });
+    }
+
+    private static async Task<LiveSessionResult> ValidateAndForwardRetryAfterAsync(
+        HttpContext context,HttpClient client,Uri endpoint)
+    {
+        var authorization=context.Request.Headers.Authorization;
+        var (result,retryAfter)=await LiveAccountSession.CheckWithRetryAfterAsync(client,endpoint,
+            authorization.Count==1?authorization[0]:null,context.RequestAborted);
+        if(result==LiveSessionResult.Unavailable&&retryAfter.HasValue)
+            context.Response.Headers.RetryAfter=retryAfter.Value.ToString(CultureInfo.InvariantCulture);
+        return result;
     }
 }

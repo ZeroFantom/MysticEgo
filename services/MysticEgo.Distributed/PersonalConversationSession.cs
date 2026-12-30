@@ -35,11 +35,15 @@ internal sealed class PersonalConversationSession(HttpContext context, Uri endpo
         ct.ThrowIfCancellationRequested();
         RequireOwner(account);
         using var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("mysticego-live-session");
-        var result = await LiveAccountSession.CheckAsync(client, endpoint, bearer, ct);
+        var (result, retryAfter) = await LiveAccountSession.CheckWithRetryAfterAsync(client, endpoint, bearer, ct);
         ct.ThrowIfCancellationRequested();
         if (result == LiveSessionResult.Rejected) throw Denied();
         if (result != LiveSessionResult.Active)
+        {
+            if (retryAfter is { } seconds)
+                context.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             throw new AssistantApiException(StatusCodes.Status503ServiceUnavailable, "personal_session_unavailable");
+        }
         RequireOwner(account);
     }
 }
