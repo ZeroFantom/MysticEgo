@@ -7,7 +7,7 @@
         "ci",
         "review"
       ],
-      "last_seen": 1798663859
+      "last_seen": 1798663864
     },
     "MYSTICEGO-LOCAL": {
       "capabilities": [
@@ -3282,6 +3282,14 @@
       "summary": "Устаревший установщик заменён одним подтверждённым комплектом audit-integrated-964f6d12 из #339. Критерии сохранены в объединённой проверке. Отдельно старый SHA не устанавливать. Физическая приёмка не заявлена.",
       "task": "audit-window-e2bf423",
       "time": 1798663859
+    },
+    {
+      "actor": "MYSTICEGO-CLOUD",
+      "op": "transition",
+      "status": "BLOCKED",
+      "summary": "Устаревший установщик заменён одним подтверждённым комплектом audit-integrated-964f6d12 из #339. Критерии сохранены в объединённой проверке. Отдельно старый SHA не устанавливать. Физическая приёмка не заявлена.",
+      "task": "audit-obsidian-5a6513eb",
+      "time": 1798663864
     }
   ],
   "schema": 1,
@@ -3946,9 +3954,9 @@
       "resources": [
         "kubuntu/audit-desktop"
       ],
-      "resume_state": null,
+      "resume_state": "READY",
       "sha": "5a6513eb48b9b9e2dbd24ccff28f26440a306cbc",
-      "status": "READY",
+      "status": "BLOCKED",
       "target": "MYSTICEGO-LOCAL",
       "validation": null
     },
