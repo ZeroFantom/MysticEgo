@@ -12,7 +12,7 @@ namespace MysticEgo.Distributed;
 [AttributeUsage(AttributeTargets.Class|AttributeTargets.Method)]
 public class RequireCurrentAccountAttribute:Attribute { }
 
-// Shared personal history always checks Auth at Orchestra, even outside the broader live-session pilot.
+/// <summary>Требует проверки личной сессии в Orchestra при любом состоянии общего пилота.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class PersonalConversationAttribute:RequireCurrentAccountAttribute { }
 
@@ -31,6 +31,14 @@ public static class LiveAccountBoundary
             var sessions=user.FindAll("mystic_session").ToArray();
             if(sessions.Length!=1||!Guid.TryParse(sessions[0].Value,out var sid)||sid==Guid.Empty)
                 return Decision.Reject;
+            // JwtTokenService emits sub and NameIdentifier. Their mapped values must agree.
+            Guid? subject = null;
+            foreach (var claim in user.FindAll(ClaimTypes.NameIdentifier).Concat(user.FindAll("sub")))
+            {
+                if (!Guid.TryParse(claim.Value, out var owner) || owner == Guid.Empty ||
+                    subject is not null && subject != owner) return Decision.Reject;
+                subject = owner;
+            }
             return Decision.Validate;
         }
         // Compatibility outside marked endpoints: existing pilot behavior.
@@ -38,6 +46,7 @@ public static class LiveAccountBoundary
             !user.HasClaim("token_use","device")?Decision.Validate:Decision.Skip;
     }
 
+    /// <summary>Проверяет доступ к операциям аккаунта до вызова контроллера. Личный диалог сохраняет границу сессии до конца запроса.</summary>
     public static void UseLiveAccountBoundary(this WebApplication app,Uri? endpoint,bool personalConversationOnly=false)
     {
         app.Use(async (context,next)=>
@@ -57,7 +66,11 @@ public static class LiveAccountBoundary
             {
                 using var client=context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("mysticego-live-session");
                 var authorization=context.Request.Headers.Authorization;
-                result=await LiveAccountSession.CheckAsync(client,endpoint,authorization.Count==1?authorization[0]:null,context.RequestAborted);
+                var bearer=authorization.Count==1?authorization[0]:null;
+                var session=bearer is not null && metadata?.GetMetadata<PersonalConversationAttribute>() is not null
+                    ? new PersonalConversationSession(context,endpoint,bearer) : null;
+                result=await LiveAccountSession.CheckAsync(client,endpoint,bearer,context.RequestAborted);
+                if(result==LiveSessionResult.Active && session is not null)context.Features.Set(session);
             }
             if(result!=LiveSessionResult.Active)
             {
