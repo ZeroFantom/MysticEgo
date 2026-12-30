@@ -73,10 +73,17 @@ public sealed class PanelAssistant(DevelopmentTeam team,ManagedNetwork network,G
         {return StatusCode(502,new {error="Локальная модель Orchestra недоступна."});}
     }
 
-    [HttpPost("api/v1/managed/panel-assistant/mcp")]
+    [HttpPost("api/v1/managed/panel-assistant/mcp"), RequireCurrentAccount]
+    [ResponseCache(NoStore=true, Location=ResponseCacheLocation.None)]
     public async Task<IActionResult> Mcp(JsonObject request,CancellationToken ct)
     {
         if(!await CanUse(ct))return Forbid();
+        return await McpAccountRequest.RunAsync(HttpContext,settings,CanUse,
+            token=>ExecuteMcp(request,token),ct);
+    }
+
+    private async Task<IActionResult> ExecuteMcp(JsonObject request,CancellationToken ct)
+    {
         var id=request["id"]?.DeepClone();
         IActionResult Reply(object result)=>Ok(new {jsonrpc="2.0",id,result});
         IActionResult Error(int code,string message)=>Ok(new {jsonrpc="2.0",id,error=new {code,message}});

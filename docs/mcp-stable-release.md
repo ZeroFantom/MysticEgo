@@ -26,7 +26,24 @@
 
 Цель: 100% фактических операций классифицировано; для каждой разрешённой операции — контракт, отрицательная проверка полномочий, сквозной сценарий с наблюдаемым результатом. Для специальных/внутренних/запрещённых путей — обоснование и тест запрета прямого доступа. Матрица доменов и платформ, CI evidence, ручная приёмка устройств и явное решение владельца. Отсутствие результата не является успехом.
 
+## Проверка каталога Desktop
+
+Для #316 команда `node --test desktop/interface-mcp-catalog.test.cjs` проверяет ответы штатного HTTP-моста на `initialize` и `tools/list` для LocalDesktop, AgentDesktop, AuditDesktop и отдельной поставки CloudDesk. В каждом профиле проверяются версия протокола, точный набор имён и признак `readOnlyHint` с доступным и отсутствующим контроллером обновлений. Удалённое, добавленное или повторяющееся имя приводит к ошибке CI. Диалог согласия и окно Electron в тесте заменены адаптером. Приёмка на устройствах, сбор ASP.NET EndpointDataSource и сверка серверных ролей остаются открытыми.
+
+## Контракт минимального Auth gateway (#316)
+
+`dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release -- --auth-gateway-contract` строит `WebApplication` с фактическим `MapAuthGateway` для каждого из пяти `NodeKind` (Orchestra, Global, Local, Agent, AuditOrchestra), читает `EndpointDataSource`, но не запускает HTTP listener или переадресацию. Проверяет точные развёрнутые пути и методы всех action-циклов, анонимность/`RequireAuthorization`, два защищённых MCP-запроса Auth и регистрацию Audit только на соответствующих хостах. Удалённый/повторный путь и ошибочная анонимность вызывают отказ, включая отрицательные синтетические проверки. Тест также входит в обычный `DiagnosticReportSmoke` CI.
+
+Эта проверка не объявляет gateway-инструменты разрешёнными для каждого пользователя и не проверяет upstream Auth, текущую сессию, провайдеры, реальные команды или полный REST/MCP каталог. Права и отзыв на Auth проверяются отдельными тестами; BrowserSessionGateway, прочие хостовые маршруты и фактический runtime inventory/CI evidence остаются отдельными этапами.
+
+### Прямые MCP маршруты Auth
+
+`dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release -- --direct-auth-mcp-contract` строит MVC-регистрацию фактической сборки Api.Auth отдельно от проксирующих хостов. Два пути — POST `/api/auth/device-actions/mcp` (8192 байта) и POST `/api/auth/mobile-agent/mcp` (4096 байт). Сверяются контроллер/метод, `Authorize` без `AllowAnonymous`, граница пользовательского `SkipPermission`, метаданные `auth-sensitive` и NoStore, лимиты тела. Восемь синтетических мутаций проверяют пропуск/дубликат маршрута, HTTP-метод, анонимность, размер запроса, отключение/смену rate limit и кэширование. Обычный DiagnosticReportSmoke также включает проверку.
+
+Это доказательство регистрации/метаданных, не фактического HTTP-ответа, работы middleware/фильтров, полномочий сессий или обработки запросов. Полные прямые REST/SignalR/MCP каталоги и проверка прав/отзыва на живом стенде остаются открытыми. Сборка не запускает Auth, БД или внешние службы.
+
 ## Следующие этапы
+
 1. Runtime inventory per host + command/IPC/MCP catalog; связать с source candidates.
 2. Gateway с scoped инструментами и тестами политики; расширять домен за доменом.
 3. Browser recording, fixture library, deterministic replay, migration.

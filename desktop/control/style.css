@@ -109,8 +109,8 @@ button.plain{color:var(--ink)}
 :root[data-theme=light] .desktop-style-option[data-preview=immersive] .desktop-art-preview{background-image:url("./appearance-art/immersive-light-hero.webp")}
 @media(max-width:740px){:root[data-interface] .desktop-columns{grid-template-columns:minmax(0,1fr)}:root[data-interface] .desktop-header{flex-wrap:wrap}:root[data-interface] .desktop-header .status{max-width:100%;margin-left:0}:root[data-interface] .services{flex-wrap:wrap}:root[data-interface] .services>div{flex-basis:140px}}
 @media(max-width:420px){#design{grid-template-columns:minmax(0,1fr)}.desktop-style-options{grid-template-columns:minmax(0,1fr)}}
-:root[data-ui-motion=off] button:is(:hover,:active){translate:none}
-@media(prefers-reduced-motion:reduce){:root[data-interface] button:is(:hover,:active){translate:none}}
+:root[data-ui-motion=off] button:is(:hover,:active):not(:disabled){translate:none}
+@media(prefers-reduced-motion:reduce){:root[data-interface] button:is(:hover,:active):not(:disabled){translate:none}}
 
 :root[data-interface="simplified"][data-theme="dark"]{--mystic-header-art:url("./appearance-art/simplified-dark-header.webp");--mystic-sidebar-art:url("./appearance-art/simplified-dark-sidebar.webp")}
 :root[data-interface="simplified"][data-theme="light"]{--mystic-header-art:url("./appearance-art/simplified-light-header.webp");--mystic-sidebar-art:url("./appearance-art/simplified-light-sidebar.webp")}

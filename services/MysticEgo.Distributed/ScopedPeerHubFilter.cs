@@ -83,7 +83,11 @@ public sealed class ScopedPeerHubFilter(IExecutionAdmission admission,IExecution
         Func<HubInvocationContext,ValueTask<object?>> next)
     {
         await Require(context.Context);
-        return await next(context);
+        var result=await next(context);
+        // Admission can change while a method awaits I/O. The idle monitor
+        // alone cannot guard replies that complete between two checks.
+        if(result is not null)await Require(context.Context);
+        return result;
     }
 
     private async Task Monitor(HubCallerContext context,CancellationToken stop)
