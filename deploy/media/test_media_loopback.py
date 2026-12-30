@@ -46,7 +46,9 @@ class LoopbackTests(unittest.TestCase):
 
     def test_release_tracks_manual_server(self):
         compose = Path(__file__).with_name("compose.yaml").read_text()
-        self.assertIn(f"image: bluenviron/mediamtx:{VERSION}\n", compose)
+        self.assertIn(f"image: bluenviron/mediamtx:{VERSION}@sha256:", compose)
+        self.assertRegex(compose, r"@sha256:[a-f0-9]{64}\n")
+        self.assertIn("media-config:/private:ro", compose)
 
     def test_bad_release_never_extracted(self):
         with tempfile.TemporaryDirectory() as directory:

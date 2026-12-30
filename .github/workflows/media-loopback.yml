@@ -24,8 +24,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            curl ffmpeg python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-rtsp \
+            curl ffmpeg util-linux python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-rtsp \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
       - name: Verify the release digest and test two concurrent HLS viewers
         run: /usr/bin/python3 -B deploy/media/media_loopback.py
+      - name: Record a synthetic AV broadcast, cut off-keyframe and verify expiry controls
+        run: /usr/bin/python3 -B deploy/media/archive_loopback.py
