@@ -16,7 +16,7 @@
       "acceptanceEvidence": "Команда dotnet run --project tests/DiagnosticReportSmoke/DiagnosticReportSmoke.csproj -c Release. Контроллер с синтетическим Auth и неподготовленным резервом."
     },
     "services/Api.Orchestra/Controllers/ManagedAgentStatusController.cs:http-attribute:1": {
-      "sourceSha256": "c12533a41aa026ce335adc65c3d37b075fea908820baeafe0d7d5f1e4a0f9259",
+      "sourceSha256": "66b1d6c0cc28d1a5d93b77d85436facd8c6b112ea403f5cf944d5a199611349a",
       "classification": "mcp-read",
       "operationId": "managed.agent.status",
       "owner": "Orchestra / ManagedNetwork",
@@ -27,7 +27,7 @@
       "acceptanceEvidence": "DiagnosticReportSmoke вызывает контроллер с тестовым реестром станций и проверяет результат."
     },
     "services/Api.Orchestra/Controllers/ManagedAgentStatusController.cs:http-attribute:2": {
-      "sourceSha256": "c12533a41aa026ce335adc65c3d37b075fea908820baeafe0d7d5f1e4a0f9259",
+      "sourceSha256": "66b1d6c0cc28d1a5d93b77d85436facd8c6b112ea403f5cf944d5a199611349a",
       "classification": "internal",
       "operationId": "managed.agent.status",
       "owner": "Orchestra / ManagedNetwork",
@@ -38,7 +38,7 @@
       "acceptanceEvidence": "DiagnosticReportSmoke вызывает контроллер с тестовым реестром станций и проверяет результат."
     },
     "services/Api.Orchestra/Controllers/ManagedAgentStatusController.cs:mcp-declaration:1": {
-      "sourceSha256": "c12533a41aa026ce335adc65c3d37b075fea908820baeafe0d7d5f1e4a0f9259",
+      "sourceSha256": "66b1d6c0cc28d1a5d93b77d85436facd8c6b112ea403f5cf944d5a199611349a",
       "classification": "mcp-read",
       "operationId": "managed.agent.status",
       "owner": "Orchestra / ManagedNetwork",

@@ -40,8 +40,15 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
     public Guid RootId => Guid.TryParse(state.Options.NodeId, out var id) ? id : Guid.Empty;
     public string AuthUrl => state.Options.BrowserAuthUrl ?? state.Options.AuthUrl;
     public string OrchestraUrl => state.Options.PublicUrl ?? "http://127.0.0.1:5500";
-    public ManagedNode[] Nodes() => File.Exists(Index)
-        ? JsonSerializer.Deserialize<ManagedNode[]>(File.ReadAllText(Index), Json) ?? [] : [];
+    public ManagedNode[] Nodes() => ReadNodes(state.Options.DataPath);
+
+    internal static ManagedNode[] ReadNodes(string database)
+    {
+        var index = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(database))!, "managed", "nodes.json");
+        return File.Exists(index) ? JsonSerializer.Deserialize<ManagedNode[]>(File.ReadAllText(index), Json) ?? [] : [];
+    }
+
+    private FleetTopology Fleet() => stations.Topology();
     internal ManagedNode[] OperationalNodes() => stations.RespectRevocations(Nodes());
 
     // A profile contains device credentials. The station registry and every link
@@ -69,8 +76,15 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
     };
     public bool CanManage(ManagedNode node, Guid actor, bool developer) =>
         node.Kind == "audit" ? node.OwnerId == actor : developer || Organization(node)?.OwnerId == actor;
-    public bool CanRead(ManagedNode node, Guid actor, bool developer) =>
-        developer || CanManage(node, actor, false) || Organization(node)?.Members?.Contains(actor) == true;
+    public bool CanRead(ManagedNode node, Guid actor, bool developer)
+    {
+        var fleet = Fleet();
+        if (fleet.Find(node.Id) is not { Enabled: true } current ||
+            current.ParentId != node.ParentId || current.Kind != node.Kind) return false;
+        if (current.Kind == "audit") return current.ParentId == RootId && current.OwnerId == actor;
+        return fleet.Organization(current) is { } org &&
+            (developer || org.OwnerId == actor || org.Members?.Contains(actor) == true);
+    }
 
     public async Task<OrganizationApplication[]> Applications(Guid actor, bool developer, CancellationToken ct) =>
         (await state.Data.ListAsync<OrganizationApplication>(5000, ct))
@@ -410,37 +424,55 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
         finally { mutations.Release(); }
     }
 
+    internal (FleetRoute Route, FleetObservation Report)? AgentObservation(Guid id, Guid actor, bool developer)
+    {
+        var fleet = Fleet();
+        if (fleet.Find(id) is not { } agent || fleet.Route(agent) is not { } route ||
+            fleet.Find(route.Global) is not { } org ||
+            !developer && org.OwnerId != actor && org.Members?.Contains(actor) != true) return null;
+        return (route, stations.FleetSnapshot(fleet, [agent])[id]);
+    }
+
     public ManagedNodeStatus[] Topology(Guid actor, bool developer)
     {
-        var nodes = Nodes();
-        return nodes.Where(x => CanRead(x, actor, developer)).Select(x => new ManagedNodeStatus(x with { Machine = null, OwnerLogin = x.Kind == "audit" && x.OwnerId != actor ? null : x.OwnerLogin }, VisibleReport(x),
-            x.Kind == "global" ? (x.Members?.Length ?? 0) + (x.OwnerId.HasValue ? 1 : 0) : 0,
-            x.Kind == "global" ? nodes.Count(local => local.Kind == "local" && local.ParentId == x.Id) : 0))
-            .ToArray();
-
-        StationObservation? VisibleReport(ManagedNode node)
+        var fleet = Fleet();
+        var rows = fleet.Nodes.Where(n => fleet.Organization(n) is { } org &&
+            (developer || org.OwnerId == actor || org.Members?.Contains(actor) == true)).ToArray();
+        var reports = stations.FleetSnapshot(fleet, rows);
+        var sites = rows.Where(n => n.Kind == "local").ToLookup(n => n.ParentId);
+        return rows.Select(node =>
         {
-            var report = Report(node.Id);
-            if (report?.Inventory is null) return report;
-            return node.Kind == "agent" && node.Enabled && CanManage(node, actor, developer)
-                ? report : report with { Inventory = null };
-        }
+            var owner = developer || fleet.Organization(node)?.OwnerId == actor;
+            var report = reports[node.Id].Visible;
+            if (!owner && report is not null) report = report with { Inventory = null };
+            var identity = node with
+            {
+                Machine = null, OwnerLogin = null, Members = owner ? node.Members : null,
+                OwnerId = owner ? node.OwnerId : null, ApplicationId = owner ? node.ApplicationId : null,
+                PublicUrl = owner && node.Kind != "agent" ? node.PublicUrl : "",
+                Address = null, Description = null
+            };
+            return new ManagedNodeStatus(identity, report,
+                node.Kind == "global" ? (node.Members?.Length ?? 0) + (node.OwnerId.HasValue ? 1 : 0) : 0,
+                node.Kind == "global" ? sites[node.Id].Count() : 0);
+        }).ToArray();
     }
 
     /// <summary>Связывает родительский Global с владельцем или участником в одном снимке реестра.</summary>
     public OrganizationSiteOverview? OrganizationSites(Guid globalId, Guid actor)
     {
-        var nodes = OperationalNodes();
-        var organization = nodes.FirstOrDefault(x => x.Id == globalId && x.Kind == "global" && x.Enabled);
+        var fleet = Fleet();
+        var nodes = fleet.Nodes;
+        var organization = nodes.FirstOrDefault(x => x.Id == globalId && x.Kind == "global" && x.Enabled && x.ParentId == RootId);
         if (organization is null || (organization.OwnerId != actor && organization.Members?.Contains(actor) != true))
             return null;
         var owner = organization.OwnerId == actor;
         var locals = nodes.Where(x => x.Kind == "local" && x.ParentId == globalId)
             .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id).ToArray();
         var ids = locals.Select(x => x.Id).ToHashSet();
-        var agents = nodes.Where(x => x.Kind == "agent" && ids.Contains(x.ParentId)).ToArray();
+        var agents = nodes.Where(x => x.Kind == "agent" && ids.Contains(x.ParentId) && fleet.Organization(x) is not null).ToArray();
         var bySite = agents.ToLookup(x => x.ParentId);
-        var reports = stations.FleetSnapshot(locals.Concat(agents));
+        var reports = stations.FleetSnapshot(fleet, locals.Concat(agents));
         var sites = locals.Select(site =>
         {
             var report = reports[site.Id];
@@ -455,13 +487,14 @@ public sealed class ManagedNetwork(NodeState state, IConfiguration config, IHttp
     /// <summary>Читает инвентарь только действующей площадки, принадлежащей подтверждённому Global владельца.</summary>
     public SiteInventory? OrganizationStations(Guid globalId, Guid actor, Guid siteId)
     {
-        var nodes = OperationalNodes();
-        if (!nodes.Any(n => n.Id == globalId && n.Kind == "global" && n.Enabled && n.OwnerId == actor) ||
+        var fleet = Fleet();
+        var nodes = fleet.Nodes;
+        if (!nodes.Any(n => n.Id == globalId && n.Kind == "global" && n.Enabled && n.ParentId == RootId && n.OwnerId == actor) ||
             !nodes.Any(n => n.Id == siteId && n.Kind == "local" && n.Enabled && n.ParentId == globalId))
             return null;
         var children = nodes.Where(n => n.Kind == "agent" && n.ParentId == siteId)
             .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ThenBy(n => n.Id).ToArray();
-        var reports = stations.FleetSnapshot(children);
+        var reports = stations.FleetSnapshot(fleet, children);
         return new SiteInventory(siteId, children.Select(agent =>
         {
             var report = reports[agent.Id];

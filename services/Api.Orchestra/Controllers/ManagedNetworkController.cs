@@ -25,15 +25,19 @@ public sealed class ManagedNetworkController(ManagedNetwork network, ManagedDepl
         orchestraUrl = network.OrchestraUrl, authUrl = network.AuthUrl, developer = Developer, owner = Owner, actor = Actor(),
         lan = state.Options.AllowInsecureTestHttp });
 
-    [HttpGet("topology")]
-    [ApiCapability("managed.topology.read", "Загрузить доступные узлы и связи между ними", "all")]
-    public IActionResult Topology() => Ok(network.Topology(Actor(), Developer).Where(item => !TeamMember || item.Node.Kind != "audit" || item.Node.OwnerId == Actor()));
+    private bool CurrentViewer => LiveAccountBoundary.Decide(User, true, false) == LiveAccountBoundary.Decision.Validate &&
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) && actor != Guid.Empty;
 
-    [HttpGet("access/{id:guid}")]
+    [HttpGet("topology"), RequireCurrentAccount, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ApiCapability("managed.topology.read", "Загрузить доступные узлы и связи между ними", "all")]
+    public IActionResult Topology() => CurrentViewer ? Ok(network.Topology(Actor(), Developer)) : Unauthorized();
+
+    [HttpGet("access/{id:guid}"), RequireCurrentAccount, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult Access(Guid id)
     {
+        if (!CurrentViewer) return Unauthorized();
         var node = network.Find(id);
-        return node is not null && node.Enabled && (!TeamMember || node.Kind != "audit" || node.OwnerId == Actor()) && network.CanRead(node, Actor(), Developer)
+        return node is not null && network.CanRead(node, Actor(), Developer)
             ? Ok(new { canRead = true, canManage = network.CanManage(node, Actor(), MayManageAsDeveloper(node.Id)) }) : NotFound();
     }
 

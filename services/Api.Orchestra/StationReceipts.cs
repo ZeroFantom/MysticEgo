@@ -42,9 +42,11 @@ internal sealed class StationReceipts
         Flush();
     }
 
-    internal void Forget(Guid id)
+    internal void Forget(IEnumerable<Guid> ids)
     {
-        if (!seen.Remove(id)) return;
+        var changed = false;
+        foreach (var id in ids) changed |= seen.Remove(id);
+        if (!changed) return;
         dirty = true;
         Flush();
     }

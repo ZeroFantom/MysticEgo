@@ -48,9 +48,35 @@ public sealed record SiteStation(Guid Id, string Name, bool Enabled, ReportState
 /// <summary>Станции одной площадки для владельца организации.</summary>
 public sealed record SiteInventory(Guid SiteId, SiteStation[] Stations);
 
+// A station can move between two sites managed by the same person. A valid account
+// on both sites must still start a new request and wait for a report on the new route.
+internal readonly record struct FleetRoute(Guid Global, Guid Local);
+
+internal sealed class FleetTopology(IEnumerable<ManagedNode> nodes, Guid root)
+{
+    // Reject ambiguous IDs rather than authorizing one row and reading a different one.
+    private readonly Dictionary<Guid, ManagedNode> index = nodes.Where(n => n.Id != Guid.Empty)
+        .GroupBy(n => n.Id).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single());
+
+    internal IEnumerable<ManagedNode> Nodes => index.Values;
+    internal ManagedNode? Find(Guid id) => index.GetValueOrDefault(id);
+
+    internal ManagedNode? Organization(ManagedNode node)
+    {
+        if (node.Kind == "global") return node.ParentId == root ? node : null;
+        var site = node.Kind == "local" ? node : node.Kind == "agent" ? Find(node.ParentId) : null;
+        if (site is not { Kind: "local" } || node.Kind == "agent" && !site.Enabled) return null;
+        return Find(site.ParentId) is { Kind: "global", Enabled: true } org && org.ParentId == root ? org : null;
+    }
+
+    internal FleetRoute? Route(ManagedNode node) => node is { Enabled:true, Kind:"agent" } &&
+        Organization(node) is { } org ? new(org.Id,node.ParentId) : null;
+}
+
 // One Orchestra receipt time and one freshness boundary for all rows of a response.
 // Retain the time for stale rows, never their inventory, error text or transport details.
-internal readonly record struct FleetObservation(ReportState State, DateTimeOffset? Seen, AgentPlatformInventory? Inventory)
+internal readonly record struct FleetObservation(ReportState State, DateTimeOffset? Seen, AgentPlatformInventory? Inventory,
+    StationObservation? Visible = null)
 {
     internal static FleetObservation Read(ManagedNode node, StationObservation? report, DateTimeOffset now, DateTimeOffset? previous)
     {
@@ -60,7 +86,10 @@ internal readonly record struct FleetObservation(ReportState State, DateTimeOffs
             : new(ReportState.Stale, previous, null);
         if (!report.FreshAt(now)) return new(ReportState.Stale, report.Seen, null);
         var confirmed = report.Healthy.Contains(node.Kind) && string.IsNullOrWhiteSpace(report.Error);
-        return new(confirmed ? ReportState.Current : ReportState.Issue, report.Seen,
-            node.Kind == "agent" ? report.Inventory : null);
+        var inventory = node.Kind == "agent" ? report.Inventory : null;
+        // The graph uses Healthy to draw a live badge. Never forward the station's
+        // untrusted error text or mark a role as healthy when it reported an error.
+        return new(confirmed ? ReportState.Current : ReportState.Issue, report.Seen, inventory,
+            new(report.Seen, confirmed ? [node.Kind] : [], null, report.Link, inventory));
     }
 }

@@ -9,6 +9,7 @@ namespace MysticEgo.Api.Orchestra;
 public sealed record Station(Guid Id, string Name, string[] Roles, bool Enabled, string? Machine = null);
 public sealed record StationObservation(DateTimeOffset Seen, string[] Healthy, string? Error, StationLink? Link = null, AgentPlatformInventory? Inventory = null)
 {
+    internal FleetRoute? Route { get; init; }
     internal bool FreshAt(DateTimeOffset now) => Seen <= now && now - Seen < TimeSpan.FromSeconds(30);
 }
 
@@ -50,6 +51,16 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
         }
     }
 
+    private static ManagedNode[] DisplayNodes(ManagedNode[] nodes, List<Station> registrations)
+    {
+        var rows = registrations.ToLookup(row => row.Id);
+        // Older registries may omit a managed entry. An explicit revocation,
+        // duplicate or conflicting role must never be treated as an active one.
+        return nodes.Select(n => rows.Contains(n.Id) &&
+            (rows[n.Id].Count() != 1 || rows[n.Id].First() is not { Enabled: true, Roles: [var role] } || role != n.Kind)
+            ? n with { Enabled = false } : n).ToArray();
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private List<Station> Load() => File.Exists(path)
         ? JsonSerializer.Deserialize<List<Station>>(File.ReadAllText(path), Json)! : [];
@@ -59,11 +70,30 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(stations, Json));
         File.Move(path + ".tmp", path, true);
     }
+    internal FleetTopology Topology()
+    {
+        lock (gate) return Topology(Load());
+    }
+
+    private FleetTopology Topology(List<Station> rows) =>
+        new(DisplayNodes(ManagedNetwork.ReadNodes(node.DataPath), rows),
+            Guid.TryParse(node.NodeId, out var root) ? root : Guid.Empty);
+
     public object List()
     {
-        lock (gate) return Load().Select(s => new { s.Id, s.Name, s.Roles, s.Enabled,
-            report = reports.TryGetValue(s.Id, out var report) ? report with { Inventory = null } : null }).ToArray();
+        lock (gate)
+        {
+            var rows = Load();
+            var topology = Topology(rows);
+            var registered = rows.Where(row => row.Roles is ["global" or "local" or "agent"])
+                .Select(row => row.Id).ToHashSet();
+            var visible = topology.Nodes.Where(n => registered.Contains(n.Id) && topology.Organization(n) is not null).ToArray();
+            var snapshot = FleetSnapshot(topology, visible);
+            return visible.Select(n => new { n.Id, n.Name, Roles = new[] { n.Kind }, n.Enabled,
+                report = snapshot[n.Id].Visible is { } report ? report with { Inventory = null } : null }).ToArray();
+        }
     }
+
     public async Task<StationProfile> Create(StationRequest request, string authorization, CancellationToken ct, bool requireUniqueName = true, string? machine = null)
     {
         if (!Regex.IsMatch(request.Name ?? "", @"^[\p{L}\p{N} _.-]{1,64}$") || string.IsNullOrWhiteSpace(request.Name))
@@ -122,13 +152,34 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
             return report?.FreshAt(time.GetUtcNow()) == true ? report : null;
         }
     }
-    internal Dictionary<Guid, FleetObservation> FleetSnapshot(IEnumerable<ManagedNode> scope)
+    internal Dictionary<Guid, FleetObservation> FleetSnapshot(FleetTopology topology, IEnumerable<ManagedNode> scope)
     {
         lock (gate)
         {
             var now = time.GetUtcNow();
-            return scope.ToDictionary(s => s.Id, s => FleetObservation.Read(s, reports.GetValueOrDefault(s.Id), now, receipts.Last(s.Id, now)));
+            return scope.ToDictionary(s => s.Id, s =>
+            {
+                var report = reports.GetValueOrDefault(s.Id);
+                if (s.Enabled && s.Kind == "agent" && report is not null &&
+                    (report.Route is null || report.Route != topology.Route(s)))
+                    return new FleetObservation(ReportState.Missing, null, null);
+                return FleetObservation.Read(s, report, now, receipts.Last(s.Id, now));
+            });
         }
+    }
+
+    // A parent can be re-enabled before the previous 30-second window expires.
+    // Its children need another check-in before they can be advertised as online.
+    private void ForgetReports(Guid id)
+    {
+        var ids = reports.Where(item => item.Value.Route is { } route && (route.Global == id || route.Local == id))
+            .Select(item => item.Key).Append(id).ToArray();
+        // Preserve the internal report used by existing diagnostics. Only invalidate
+        // its display binding when a parent rather than the station itself is disabled.
+        reports.Remove(id);
+        foreach (var child in ids)
+            if (child != id) reports[child] = reports[child] with { Route = null };
+        receipts.Forget(ids);
     }
 
     public bool SetEnabled(Guid id, bool enabled) => UpdateNode(id, null, enabled);
@@ -141,7 +192,7 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
             var index = rows.FindIndex(s => s.Id == id);
             if (index < 0) return false;
             rows[index] = rows[index] with { Enabled = enabled, Name = name ?? rows[index].Name };
-            if (!enabled) { reports.Remove(id); receipts.Forget(id); }
+            if (!enabled) ForgetReports(id);
             Save(rows);
             return true;
         }
@@ -153,8 +204,7 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
         {
             var rows = Load();
             rows.RemoveAll(x => x.Id == id);
-            reports.Remove(id);
-            receipts.Forget(id);
+            ForgetReports(id);
             Save(rows);
         }
         try
@@ -194,9 +244,23 @@ public sealed class StationRegistry(IConfiguration config, NodeOptions node, IHt
             }
             // A rejected identity must not create or refresh evidence of a station's presence.
             if (reason is not null) return new(false, reason);
+            FleetRoute? route = null;
+            if (row.Roles is ["agent"])
+            {
+                // Capture the route at receipt, not at the first subsequent inventory request.
+                try
+                {
+                    var topology = Topology(rows);
+                    if (topology.Find(id) is { } agent) route = topology.Route(agent);
+                }
+                catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+                {
+                    logger?.LogWarning("Agent report has no confirmed display assignment. Awaiting a new check-in.");
+                }
+            }
             reports[id] = new(time.GetUtcNow(), healthy, report.Error is { Length: > 300 } e ? e[..300] : report.Error, report.Link,
-                AgentPlatformInventory.ForStation(row.Roles, row.Enabled, report.Inventory));
-            if (row.Roles is ["agent"] or ["local"]) receipts.Accept(id, reports[id].Seen);
+                AgentPlatformInventory.ForStation(row.Roles, row.Enabled, report.Inventory)) { Route = route };
+            if (route is not null || row.Roles is ["local"]) receipts.Accept(id, reports[id].Seen);
             return new(row.Enabled);
         }
     }

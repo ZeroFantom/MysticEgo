@@ -8,8 +8,11 @@ namespace MysticEgo.Api.Orchestra.Controllers;
 [ApiController, Authorize, Route("api/v1/stations")]
 public sealed class StationsController(StationRegistry stations) : ControllerBase
 {
-    [HttpGet]
-    public IActionResult List() => EcosystemHierarchy.IsDeveloper(User) ? Ok(stations.List()) : Forbid();
+    [HttpGet, RequireCurrentAccount, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult List() =>
+        LiveAccountBoundary.Decide(User, true, false) == LiveAccountBoundary.Decision.Validate &&
+        Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor) &&
+        actor != Guid.Empty && EcosystemHierarchy.IsDeveloper(User) ? Ok(stations.List()) : Forbid();
 
     [HttpPost]
     public IActionResult Create() => StatusCode(410, new { error = "Выпускайте конфигурации через панель родительского узла." });

@@ -22,6 +22,7 @@ internal static class OrganizationSitesSmoke
 
     private sealed class Probe(Guid global, string parent) : HttpMessageHandler, IHttpClientFactory
     {
+        public Action? OnAccountCheck;
         public HttpStatusCode ParentStatus = HttpStatusCode.NoContent;
         public HttpStatusCode AccountStatus = HttpStatusCode.NoContent;
         public HttpClient CreateClient(string name) => new(this, false);
@@ -32,7 +33,10 @@ internal static class OrganizationSitesSmoke
             if (path == $"/api/auth/devices/validate/{global:D}/global" && token == parent)
                 return Task.FromResult(new HttpResponseMessage(ParentStatus));
             if (path == "/api/auth/sessions/validate" && token == "fixture.account")
+            {
+                OnAccountCheck?.Invoke();
                 return Task.FromResult(new HttpResponseMessage(AccountStatus));
+            }
             throw new Exception("Unexpected site overview probe");
         }
     }
@@ -74,12 +78,21 @@ internal static class OrganizationSitesSmoke
             var pending = Node(Guid.NewGuid(), "agent", site) with { Name = "PC3" };
             var old = Node(Guid.NewGuid(), "agent", site) with { Name = "PC4" };
             var owner = org with { Members = [], OwnerId = actor };
-            void Write(ManagedNode current, bool enabled = true, bool moved = false) =>
-                File.WriteAllText(Path.Combine(registry.FullName, "nodes.json"), JsonSerializer.Serialize(new[] {
-                    current, foreign, office with { Enabled = enabled }, other, moved ? pc1 with { ParentId = other.Id } : pc1,
-                    pc10, disabled, pending, old, Node(Guid.NewGuid(), "audit", site) with { Name = "secret-home" },
-                    Node(Guid.NewGuid(), "agent", other.Id) with { Name = "secret-foreign" }
-                }, json));
+            var second = Node(Guid.NewGuid(), "local", global) with { Name = "second" };
+            var secondPc = Node(Guid.NewGuid(), "agent", second.Id) with { Name = "PC20" };
+            var foreignPc = Node(Guid.NewGuid(), "agent", other.Id) with { Name = "secret-foreign" };
+            var foreignOwner = Guid.NewGuid();
+            var home = Node(Guid.NewGuid(), "audit", Guid.Empty) with { Name = "secret-home", OwnerId = actor };
+            void Write(ManagedNode current, bool enabled = true, bool moved = false, bool pair = false, bool transfer = false)
+            {
+                var entries = new List<ManagedNode> {
+                    current, pair ? foreign with { OwnerId = foreignOwner } : foreign, office with { Enabled = enabled }, other,
+                    pc1 with { ParentId = moved ? other.Id : transfer ? second.Id : site },
+                    pc10, disabled, pending, old, home, foreignPc
+                };
+                if (pair) entries.AddRange([second, secondPc]);
+                File.WriteAllText(Path.Combine(registry.FullName, "nodes.json"), JsonSerializer.Serialize(entries, json));
+            }
             Write(org);
 
             Task<IActionResult> Read() => controller.Get(default);
@@ -102,7 +115,7 @@ internal static class OrganizationSitesSmoke
                 throw new Exception("A shared owner or a guessed ID bypassed the bound parent");
 
             File.WriteAllText(Path.Combine(folder.FullName, "stations.json"),
-                JsonSerializer.Serialize(new[]{org, foreign, other, office, pc1, pc10, disabled, pending, old}
+                JsonSerializer.Serialize(new[]{org, foreign, other, office, pc1, pc10, disabled, pending, old, second, secondPc, foreignPc, home}
                     .Select(n => new Station(n.Id, n.Name, [n.Kind], n.Enabled)), json));
             using var services = new ServiceCollection().AddSingleton<IHttpClientFactory>(probe).BuildServiceProvider();
             request.HttpContext.RequestServices = services;
@@ -239,6 +252,52 @@ internal static class OrganizationSitesSmoke
                 throw new Exception("Station still visible after transfer");
             Write(owner, enabled:false);
             if (await Inventory() is not ForbidResult) throw new Exception("Disabled site returned inventory");
+            // Two sites under one Global and a private station of another organization.
+            Write(owner,pair:true);
+            Live(second, 'f');
+            Live(secondPc, '1');
+            Live(foreignPc, '2');
+            if (await Read() is not OkObjectResult { Value: OrganizationSiteOverview pair } ||
+                pair.Sites.Length != 2 || pair.Sites.Single(s => s.Id == second.Id) is not
+                    { RegisteredAgents: 1, ReportState: ReportState.Current, AgentReports.Current: 1 } ||
+                await controller.Stations(second.Id,default) is not OkObjectResult { Value: SiteInventory room } ||
+                room.Stations.Single().Id != secondPc.Id || await controller.Stations(other.Id,default) is not ForbidResult)
+                throw new Exception("Two-site overview, ownership and inventory disagree");
+            var graph = network.Topology(actor,false);
+            var view = JsonSerializer.Serialize(graph, json);
+            if (graph.Any(row => row.Node.Kind == "audit" || row.Node.Id == foreignPc.Id) ||
+                graph.Single(row => row.Node.Id == secondPc.Id).Report?.Inventory?.ServiceVersion != "1.2.3" ||
+                view.Contains("private-error") || view.Contains("secret-") || view.Contains("fixture-signing-material"))
+                throw new Exception("Graph disclosed personal, foreign or untrusted data");
+            Write(owner,pair:true,transfer:true);
+            if (network.OrganizationStations(global,actor,second.Id)!.Stations.Single(s => s.Id == pc1.Id) is not
+                { ReportState: ReportState.Missing, LastReportAt: null, Inventory: null } ||
+                network.Topology(actor,false).Single(s => s.Node.Id == pc1.Id).Report is not null)
+                throw new Exception("Transferred Agent retained prior site's report");
+            Live(pc1, 'c');
+            if (network.OrganizationSites(global,actor)!.Sites.Single(s => s.Id == second.Id).AgentReports.Current != 2)
+                throw new Exception("New site did not see fresh check-in after transfer");
+            Write(owner,pair:true);
+            stations.SetEnabled(site,false);
+            if (await Inventory() is not ForbidResult || network.CanRead(pc1,actor,false) ||
+                network.Topology(actor,false).Any(row => row.Node.ParentId == site) ||
+                network.OrganizationSites(global,actor)!.Sites.Single(s => s.Id == site) is not
+                    { RegisteredAgents: 0, ReportState: ReportState.Disabled } ||
+                network.OrganizationStations(global,actor,second.Id)!.Stations.Single().ReportState != ReportState.Current)
+                throw new Exception("Revoked Local leaked station data or affected sibling");
+            stations.SetEnabled(site,true);
+            Write(org,pair:true);
+            probe.OnAccountCheck = () => Write(org with { Members = [] },pair:true);
+            if (await Read() is not ForbidResult) throw new Exception("Member removed during validation received site details");
+            probe.OnAccountCheck = null;
+            Write(owner,pair:true);
+            probe.OnAccountCheck = () => stations.SetEnabled(global,false);
+            if (await Inventory() is not ForbidResult || network.Topology(actor,false).Any(row => row.Node.Kind == "agent"))
+                throw new Exception("Global disabled during validation returned Agent inventory");
+            probe.OnAccountCheck = null;
+            stations.SetEnabled(global,true);
+            Console.WriteLine("Two sites: independent status, transfer, privacy and revocation during approval passed.");
+
             Write(org with { Members = [] });
             if (await Read() is not ForbidResult) throw new Exception("Revoked member permitted");
             Write(org with {Enabled = false});
